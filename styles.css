@@ -6663,3 +6663,259 @@ body.port-open {
     grid-row: 2;
   }
 }
+
+/* Broadside duel HUD */
+.broadside-hud {
+  --broadside-port: #b03426;
+  --broadside-starboard: #36804a;
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(12px + env(safe-area-inset-top)) 16px
+    calc(16px + env(safe-area-inset-bottom));
+  color: var(--hud-ink);
+  font-family: var(--font-ui);
+  outline: none;
+}
+.broadside-hud[hidden] {
+  display: none;
+}
+body.broadside-active #seaWarning,
+body.broadside-active .course-slips,
+body.broadside-active #dockButton,
+body.broadside-active #exploreButton,
+body.broadside-active #debugButton,
+body.broadside-active #debugMenu {
+  visibility: hidden;
+}
+.broadside-status {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  width: min(100%, 680px);
+  margin: 0 auto;
+  padding: 10px 14px;
+  border: 1px solid var(--hud-rule);
+  border-radius: 8px;
+  background: var(--hud-paper-surface);
+  background-size: cover;
+  box-shadow: 0 6px 18px #0006;
+}
+.broadside-vessel h3 {
+  margin: 0 0 6px;
+  font: 700 14px/1.2 var(--font-display);
+  overflow-wrap: anywhere;
+}
+.broadside-vessel-enemy {
+  text-align: right;
+}
+.broadside-vessel-enemy h3 {
+  color: #8c261b;
+}
+.broadside-meters {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+}
+.broadside-meters > div {
+  display: grid;
+  grid-template-columns: 4.6em 1fr;
+  gap: 6px;
+  align-items: center;
+}
+.broadside-vessel-enemy .broadside-meters > div {
+  grid-template-columns: 1fr 4.6em;
+}
+.broadside-vessel-enemy .broadside-meters dt {
+  order: 2;
+}
+.broadside-meters dt {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hud-muted-ink);
+}
+.broadside-meters dd {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+}
+.broadside-vessel-enemy .broadside-meters dd {
+  flex-direction: row-reverse;
+}
+.broadside-bar {
+  flex: 1;
+  height: 7px;
+  border-radius: 4px;
+  background: #3a28184d;
+  overflow: hidden;
+}
+.broadside-bar > span {
+  display: block;
+  height: 100%;
+  background: #5f8f45;
+  transition: width 0.2s ease;
+}
+.broadside-bar > span[data-level="mid"] {
+  background: #c18a2e;
+}
+.broadside-bar > span[data-level="low"] {
+  background: #b03426;
+}
+.broadside-value {
+  min-width: 3ch;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.broadside-center {
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  max-width: 220px;
+  text-align: center;
+  font-size: 12px;
+}
+.broadside-kicker {
+  font: 700 11px/1 var(--font-ui);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8c261b;
+}
+.broadside-intent {
+  font-weight: 700;
+}
+.broadside-controls {
+  pointer-events: auto;
+  margin-top: auto !important;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: stretch;
+  width: min(100%, 760px);
+  margin: 0 auto;
+}
+.broadside-controls button {
+  min-height: 44px;
+  border: 1px solid #b89965;
+  border-radius: 6px;
+  background: linear-gradient(#4a4032, #252722);
+  color: #f0dfb4;
+  font: 700 13px/1.1 var(--font-ui);
+}
+.broadside-controls kbd {
+  margin-left: 4px;
+  padding: 1px 5px;
+  border: 1px solid #f0dfb466;
+  border-radius: 3px;
+  font: 600 11px/1.2 var(--font-ui);
+}
+.broadside-fire {
+  position: relative;
+  min-width: 150px;
+  padding: 8px 14px 12px;
+  overflow: hidden;
+}
+.broadside-fire-port {
+  border-left: 5px solid var(--broadside-port);
+}
+.broadside-fire-starboard {
+  border-right: 5px solid var(--broadside-starboard);
+}
+.broadside-fire:not(.ready) {
+  opacity: 0.7;
+}
+.broadside-fire.ready.bears {
+  box-shadow:
+    0 0 0 2px #f3d899,
+    0 0 16px #f3d89999;
+}
+.broadside-reload {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: #0006;
+}
+.broadside-reload > span {
+  display: block;
+  height: 100%;
+  background: #f3d899;
+}
+.broadside-ammo {
+  display: flex;
+  gap: 4px;
+}
+.broadside-ammo button {
+  padding: 6px 10px;
+}
+.broadside-ammo button[aria-pressed="true"] {
+  border-color: #f3d899;
+  background: linear-gradient(#7a5a2e, #4a3418);
+  box-shadow: inset 0 0 0 1px #f3d89980;
+}
+.broadside-strike {
+  padding: 6px 12px;
+  border-color: #c9a56880 !important;
+  background: #3a1a12 !important;
+}
+.broadside-help {
+  align-self: center;
+  max-width: min(100%, 560px);
+  margin: 8px 0 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #1a100acc;
+  color: #f0e1bf;
+  font-size: 12px;
+  text-align: center;
+}
+.broadside-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .broadside-status {
+    grid-template-columns: 1fr 1fr;
+    padding: 8px 10px;
+  }
+  .broadside-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    max-width: none;
+  }
+  .broadside-controls {
+    padding-left: 140px;
+    justify-content: flex-end;
+  }
+  .broadside-fire {
+    min-width: 0;
+    flex: 1 1 120px;
+  }
+  .broadside-help {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  .broadside-controls kbd {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .broadside-bar > span {
+    transition: none;
+  }
+}
