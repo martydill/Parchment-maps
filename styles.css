@@ -1988,6 +1988,27 @@ button.parchment {
   margin: 0;
   accent-color: #795a35;
 }
+.audio-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  text-align: left;
+}
+.audio-row label {
+  font-size: 13px;
+  color: var(--ink);
+}
+.audio-row input[type="range"] {
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  accent-color: #795a35;
+}
+.audio-row input:disabled {
+  opacity: 0.45;
+}
 .graphics-help,
 #graphicsStatus {
   margin: 8px 0 0;

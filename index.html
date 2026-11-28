@@ -1416,6 +1416,45 @@
             </p>
             <p id="graphicsStatus" role="status" aria-live="polite"></p>
           </fieldset>
+          <fieldset class="graphics-settings audio-settings">
+            <legend>Sound</legend>
+            <label class="graphics-toggle" for="audioEnabled">
+              <input id="audioEnabled" type="checkbox" checked />
+              Sound and music
+            </label>
+            <div class="audio-row">
+              <label for="audioMaster">Master</label>
+              <input id="audioMaster" type="range" min="0" max="100" step="5" />
+            </div>
+            <div class="audio-row">
+              <label for="audioMusic">Music</label>
+              <input id="audioMusic" type="range" min="0" max="100" step="5" />
+            </div>
+            <div class="audio-row">
+              <label for="audioAmbience">Sea &amp; wind</label>
+              <input
+                id="audioAmbience"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+              />
+            </div>
+            <div class="audio-row">
+              <label for="audioEffects">Effects</label>
+              <input
+                id="audioEffects"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+              />
+            </div>
+            <p class="graphics-help">
+              Wind, timbers, and gulls follow the weather and nearby harbors.
+              The score changes key with each season and swells as storms build.
+            </p>
+          </fieldset>
           <button class="parchment" id="closeMenu">Close Menu</button>
         </div>
       </div>
