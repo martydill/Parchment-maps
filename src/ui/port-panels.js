@@ -16,6 +16,7 @@ import {
   withdrawCargo,
 } from "../core/warehouses.js";
 import { cultivateOfficial } from "../core/jurisdictions.js";
+import { recordMilestone } from "../core/ship-identity.js";
 import {
   factionPrivilege,
   routePlanEffects,
@@ -80,7 +81,7 @@ let resolveCrisisIntervention, describeCargoRequirements, activeEventsAt;
 let currentLawText, canPassConvoyLaw, passConvoyLaw;
 let ensureContractOffers, bestTradeOpportunity, buyRumorLead;
 let renderPortSystems, updateHud;
-let cargoCapacities, activeShipClass, cargoCount;
+let cargoCapacities, cargoCount;
 let routesFrom,
   portVoyageEstimate,
   getPortByName,
@@ -114,7 +115,6 @@ function syncPortPanelContext() {
     renderPortSystems,
     updateHud,
     cargoCapacities,
-    activeShipClass,
     cargoCount,
     routesFrom,
     portVoyageEstimate,
@@ -622,7 +622,8 @@ export function renderWarehouse() {
   const stored = document.createElement("section");
   aboard.className = "warehouse-column";
   stored.className = "warehouse-column";
-  aboard.innerHTML = `<h4>Aboard ${activeShipClass().vesselName}</h4>`;
+  aboard.innerHTML = "<h4></h4>";
+  aboard.querySelector("h4").textContent = `Aboard ${game.flagship.name}`;
   stored.innerHTML = `<h4>${currentPort.name} warehouse</h4>`;
 
   if (!game.cargoLots.length)
@@ -993,7 +994,7 @@ export function renderShipyard() {
   const shipStats = document.getElementById("shipStats");
   shipStats.innerHTML =
     "<strong>" +
-    activeClass.vesselName +
+    escapeText(game.flagship.name) +
     " · " +
     activeClass.name +
     "</strong><span>" +
@@ -1057,10 +1058,17 @@ export function renderShipyard() {
       if (!result.ok) return showMessage(result.reason);
       applyShipUpgrades();
       normalizeCargoCompartments(game.cargoLots, cargoCapacities());
+      // The flagship's name, livery, log, and honors move with the captain.
+      if (result.purchased)
+        recordMilestone(game.flagship, {
+          day: game.day,
+          title: `Colors shifted to a new ${item.name.toLowerCase()}`,
+          detail: `${game.flagship.name} keeps her name and honors in a new hull.`,
+        });
       showMessage(
         result.purchased
-          ? `Purchased ${item.vesselName}, a ${item.name.toLowerCase()}.`
-          : `${item.vesselName} is now your active vessel.`,
+          ? `Purchased a ${item.name.toLowerCase()}; ${game.flagship.name} carries her colors aboard.`
+          : `${game.flagship.name} now sails as your ${item.name.toLowerCase()}.`,
       );
       renderPortSystems();
       updateHud();
@@ -1167,4 +1175,18 @@ export function renderShipyard() {
     }
     root.append(section);
   }
+}
+
+function escapeText(value) {
+  return String(value).replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character],
+  );
 }

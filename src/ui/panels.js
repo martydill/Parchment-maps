@@ -30,6 +30,11 @@ import { drawShip } from "../rendering.js?v=5";
 import { renderOfficerCards } from "./officer-ambitions.js";
 import { renderQuestJournal } from "./quest-journal.js";
 import { recordQuestTrade } from "../core/quests.js";
+import {
+  previewLivery,
+  renderShipLivery,
+  renderShipLogbook,
+} from "./ship-identity-panel.js";
 
 let panelContext;
 let acceptContract,
@@ -1531,7 +1536,7 @@ function renderFleetTally(ship) {
 // Portrait of the vessel for the top of the ship's register: the same
 // hand-inked drawing the chart uses, floated on the parchment with a pair of
 // chart-style wave marks.
-function drawShipRegisterArt(vesselClass) {
+function drawShipRegisterArt(vesselClass, look = {}) {
   const canvas = document.getElementById("shipRegisterArt");
   if (!canvas) return;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1559,7 +1564,10 @@ function drawShipRegisterArt(vesselClass) {
   c.save();
   c.translate(width / 2, height / 2 + 4);
   c.scale(1.8, 1.8);
-  drawShip(c, 0, 0, -Math.PI / 2, -Math.PI / 2 + 0.6, 0.42, vesselClass, 1.8);
+  drawShip(c, 0, 0, -Math.PI / 2, -Math.PI / 2 + 0.6, 0.42, vesselClass, 1.8, {
+    ...look,
+    sailKey: canvas,
+  });
   c.restore();
 }
 
@@ -1604,9 +1612,25 @@ export function renderShipPanel() {
   const activeClass = SHIP_CLASSES[game.shipUpgrades.activeClass];
   const ops = game.operations;
 
-  document.getElementById("shipRegisterName").textContent =
-    activeClass.vesselName;
-  drawShipRegisterArt(activeClass.id);
+  const flagship = game.flagship;
+  document.getElementById("shipRegisterName").textContent = flagship.name;
+  document.getElementById("shipFlag").textContent =
+    "Ship’s register · " + activeClass.name;
+  const drawRegisterArt = (livery) =>
+    drawShipRegisterArt(activeClass.id, panelContext.playerShipLook(livery));
+  drawRegisterArt(previewLivery(flagship));
+  renderShipLivery(document.getElementById("shipRegisterLivery"), {
+    identity: flagship,
+    inPort: Boolean(currentPort),
+    coins: game.coins,
+    onRename: panelContext.renameFlagship,
+    onRefit: panelContext.refitFlagship,
+    onPreview: drawRegisterArt,
+  });
+  renderShipLogbook(document.getElementById("shipRegisterLogbook"), {
+    identity: flagship,
+    vesselName: activeClass.name,
+  });
 
   document.getElementById("shipRegisterStats").innerHTML =
     "<strong>Fitting identity: " +

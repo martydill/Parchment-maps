@@ -971,3 +971,81 @@ test("chart zoom uses fewer cloth cells while retaining stitching and shadows", 
     ),
   );
 });
+
+test("the player's livery and battle honors repaint the drawn vessel", async () => {
+  const { liveryColors, shipHonorVisuals, createShipIdentity } =
+    await import("../src/core/ship-identity.js");
+  const fills = (calls) =>
+    new Set(
+      calls
+        .filter(([property]) => property === "fillStyle")
+        .map(([, value]) => value),
+    );
+  const strokes = (calls) =>
+    calls
+      .filter(([property]) => property === "strokeStyle")
+      .map(([, value]) => value);
+  const draw = (vesselClass, environment) => {
+    const context = canvasContext();
+    drawShip(context, 50, 60, 0.4, 1.2, 0.3, vesselClass, 1, {
+      time: 1,
+      reducedMotion: true,
+      ...environment,
+    });
+    return context.calls;
+  };
+  const identity = createShipIdentity();
+  identity.livery = {
+    hull: "admiralty",
+    sails: "crimson",
+    sailPattern: "bordered",
+    trim: "gold",
+    figurehead: "lion",
+  };
+  identity.record.battlesWon = 6;
+  identity.record.stormsWeathered = 4;
+  identity.record.battleScars = 3;
+  identity.honors = {
+    "battle-pennant": 1,
+    "victory-stars": 1,
+    "gilded-bow": 1,
+    "swift-streamer": 1,
+    "storm-sewn": 1,
+    "battle-scars": 1,
+    survivor: 1,
+  };
+  for (const vesselClass of SHIP_MODEL_IDS) {
+    const plain = draw(vesselClass, {});
+    const painted = draw(vesselClass, {
+      livery: liveryColors(identity.livery),
+      honors: shipHonorVisuals(identity),
+    });
+    const plainFills = fills(plain);
+    const paintedFills = fills(painted);
+    // Gold trim on the pennant, plus honor flags, stars, and the figurehead.
+    assert.ok(paintedFills.has("#c99a3a"), vesselClass);
+    assert.ok(!plainFills.has("#c99a3a"), vesselClass);
+    assert.ok(paintedFills.has("#a3241c"), vesselClass);
+    assert.ok(paintedFills.has("#7fb7df"), vesselClass);
+    assert.ok(paintedFills.has("#e7bf55"), vesselClass);
+    // Painted hull and dyed sails introduce pigments the timber model lacks.
+    const novel = [...paintedFills].filter((color) => !plainFills.has(color));
+    assert.ok(novel.length > 10, `${vesselClass}: ${novel.length}`);
+    // Scars and the scorched gunwale are drawn as extra strokes.
+    assert.ok(strokes(painted).includes("#c9a878"), vesselClass);
+    assert.ok(strokes(painted).includes("rgba(28,20,15,.62)"), vesselClass);
+    assert.ok(!strokes(plain).includes("#c9a878"), vesselClass);
+  }
+  // A gilded bow still shows a gold scroll without a carved figurehead.
+  const scroll = draw("cutter", {
+    honors: { gilded: true, scars: [], stars: 0, patches: 0 },
+  });
+  assert.ok(strokes(scroll).includes("#7a5418"));
+  // Every figurehead carving draws, even at chart zoom.
+  for (const figurehead of ["maiden", "eagle", "serpent", "dolphin", "odd"]) {
+    const calls = draw("brig", {
+      livery: { ...liveryColors(identity.livery), figurehead },
+    });
+    assert.ok(strokes(calls).includes("#c99a3a"), figurehead);
+  }
+});
