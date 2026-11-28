@@ -3,7 +3,7 @@ import {
   sampleShipMotion,
   sampleWaterReflection,
 } from "./core/seascape.js";
-import { getShipModelProfile } from "./core/ship-models.js";
+import { getShipModelProfile, timberShades } from "./core/ship-models.js";
 import { sailStitchLines } from "./core/ship-materials.js";
 import {
   updateSailResponse,
@@ -108,7 +108,11 @@ const SMOOTH_HULL_STATIONS = Object.freeze(
 );
 
 // Raised bulwarks frame the deck; the rail is the ink line of the sheer.
+// Custom or older profiles without their own height use this one.
 const BULWARK_HEIGHT = 0.95;
+function bulwarkHeight(profile) {
+  return profile.bulwark ?? BULWARK_HEIGHT;
+}
 // Cross-section from the turn of the bilge to the rail: the side swells out
 // to its widest wale, then tumbles home toward the cap rail.
 const HULL_SECTION = Object.freeze([
@@ -117,11 +121,32 @@ const HULL_SECTION = Object.freeze([
   [1, 0.86],
   [0.95, 1],
 ]);
-const STRAKE_TIMBER = Object.freeze([
-  ["#3d2b21", "#43301f", "#382820", "#47321f", "#3f2c21"],
-  ["#7a4c2b", "#83542f", "#734828", "#8a5933", "#7e502d"],
-  ["#5a3820", "#61402a", "#553521", "#664226", "#5c3a22"],
-]);
+// Fallback timber for profiles built outside the model catalogue.
+const DEFAULT_LIVERY = Object.freeze({
+  bottom: "#3d2b21",
+  topside: "#7a4c2b",
+  sheer: "#5a3820",
+  deck: "#9c7b52",
+  bulwark: "#5c3a22",
+  cap: "#d4b074",
+  sail: "#eadbb8",
+  cabin: Object.freeze({ top: "#a27a4b", side: "#6a4429" }),
+});
+function liveryOf(profile) {
+  return profile.livery ?? DEFAULT_LIVERY;
+}
+
+// Box pigments for a cabin or castle, shaded from the class's cabin colors.
+function cabinColors(livery) {
+  const [side, , shade, light] = timberShades(livery.cabin.side);
+  return {
+    top: livery.cabin.top,
+    bow: side,
+    stern: shade,
+    port: shade,
+    starboard: light,
+  };
+}
 
 function shipTransform(heading, motion) {
   // Hull, rigging, cloth, and reflections share one rotation per vessel draw.
@@ -185,11 +210,15 @@ function smoothHullWidth(profile, index) {
 
 function buildHullFaces(profile, seed = 0) {
   const length = profile.length;
+  const livery = liveryOf(profile);
+  const strakeTimber = [livery.bottom, livery.topside, livery.sheer].map(
+    timberShades,
+  );
   const stations = SMOOTH_HULL_STATIONS.map(([along], index) => {
     const halfBeam = smoothHullWidth(profile, index);
     const y = along * length;
     const top = deckHeight(profile, along);
-    const rail = top + BULWARK_HEIGHT;
+    const rail = top + bulwarkHeight(profile);
     const section = HULL_SECTION.map(([width, height]) => ({
       starboard: [halfBeam * width, y, 0.7 + (rail - 0.7) * height],
       port: [-halfBeam * width, y, 0.7 + (rail - 0.7) * height],
@@ -212,12 +241,12 @@ function buildHullFaces(profile, seed = 0) {
     for (let row = 0; row < 3; row++) {
       const lower = row;
       const upper = row + 1;
+      const shades = strakeTimber[row];
       const fill =
-        STRAKE_TIMBER[row][
+        shades[
           Math.floor(
-            damageNoise(seed * 19 + index * 7 + row * 31) *
-              STRAKE_TIMBER[row].length,
-          ) % STRAKE_TIMBER[row].length
+            damageNoise(seed * 19 + index * 7 + row * 31) * shades.length,
+          ) % shades.length
         ];
       for (const side of ["starboard", "port"]) {
         const topA = current[upper][side];
@@ -242,13 +271,13 @@ function buildHullFaces(profile, seed = 0) {
     const edgeNext = stations[index + 1].deckEdge;
     faces.push({
       vertices: [rail.starboard, railNext.starboard, edgeNext, edge],
-      fill: "#5c3a22",
+      fill: livery.bulwark,
       outline: "rgba(40,26,16,.3)",
     });
     const mirror = ([x, y, z]) => [-x, y, z];
     faces.push({
       vertices: [rail.port, mirror(edge), mirror(edgeNext), railNext.port],
-      fill: "#5c3a22",
+      fill: livery.bulwark,
       outline: "rgba(40,26,16,.3)",
     });
   }
@@ -262,7 +291,7 @@ function buildHullFaces(profile, seed = 0) {
       bow[0].port,
       bow[0].starboard,
     ],
-    fill: "#6e4527",
+    fill: strakeTimber[1][2],
     outline: "#392419",
   });
   // The flat transom closes the stern from cap rail to waterline.
@@ -276,12 +305,13 @@ function buildHullFaces(profile, seed = 0) {
         .map((point) => point.starboard),
       ...stern.slice(0, -1).map((point) => point.port),
     ],
-    fill: "#4d301c",
+    fill: strakeTimber[2][2],
     outline: "#2e1c11",
   });
 
   // Holystoned deck planks, pale against the darker bulwarks.
-  const deckTones = ["#9c7b52", "#a38158", "#97774f", "#a8875c", "#9f7e55"];
+  // Deck boards are scrubbed to a closer tone than the hull planking.
+  const deckTones = timberShades(livery.deck, 0.45);
   for (let plank = 0; plank < 5; plank++) {
     const edge = (station, across) => [
       station.deckEdge[0] * across,
@@ -742,7 +772,7 @@ function sailFaces(
         ]);
         faces.push({
           vertices: material.map((point) => point.slice(1)),
-          fill: "#eadbb8",
+          fill: liveryOf(profile).sail,
           cloth: true,
           hem:
             cell.points.filter(([, v]) => v === 0).length === 2
@@ -832,7 +862,7 @@ function bowsprit(profile) {
     [
       0,
       -profile.length * 0.5 - profile.length * 0.24,
-      deckHeight(profile, -0.5) + BULWARK_HEIGHT + 3.2,
+      deckHeight(profile, -0.5) + bulwarkHeight(profile) + 3.2,
     ],
   ];
 }
@@ -889,7 +919,7 @@ function standingRigging(profile, z) {
         add(head, [
           side * hullWidth(profile, y / profile.length) * 0.98,
           y,
-          deckHeight(profile, y / profile.length) + BULWARK_HEIGHT,
+          deckHeight(profile, y / profile.length) + bulwarkHeight(profile),
         ]);
       }
     if (index === 0)
@@ -1406,7 +1436,7 @@ export function drawShipSmokeTrail(
 
 // Cap rail, ink sheer line, and painted band follow the hull's smooth sheer
 // as depth-sorted line faces, so sails in front of the hull still cover them.
-function sheerLines(sheer, color) {
+function sheerLines(sheer, color, cap) {
   // Each side runs bow to stern as one polyline; the last crosses the transom.
   const across = (points) => [points[0].at(-1), points[1].at(-1)];
   const runs = [
@@ -1433,7 +1463,7 @@ function sheerLines(sheer, color) {
     {
       vertices: rail.map(([x, y, height]) => [x, y, height + 0.12]),
       line: true,
-      fill: "#d4b074",
+      fill: cap,
       width: 0.4,
       opacity: 0.9,
       depthBias: 0.6,
@@ -1607,14 +1637,24 @@ function drawShipModel(
     cabinEnd,
     deckHeight(profile, 0.3) + 0.1,
     deckHeight(profile, 0.3) + cabinHeight,
-    {
-      top: "#a27a4b",
-      bow: "#6a4429",
-      stern: "#4f321e",
-      port: "#5e3c25",
-      starboard: "#7d5332",
-    },
+    cabinColors(liveryOf(profile)),
   );
+  // Carracks raise a forecastle over the bow to match their high stern.
+  if (profile.forecastle) {
+    const half = hullWidth(profile, -0.36) * 0.78;
+    const base = deckHeight(profile, -0.36) + 0.1;
+    structures.push(
+      ...boxFaces(
+        -half,
+        half,
+        -profile.length * 0.44,
+        -profile.length * 0.28,
+        base,
+        base + 2.7,
+        cabinColors(liveryOf(profile)),
+      ),
+    );
+  }
   const sails = profile.masts.map((mast, index) =>
     sailFaces(
       mast,
@@ -1662,7 +1702,7 @@ function drawShipModel(
       height: cabinHeight,
     }),
     ...mastTops(profile),
-    ...sheerLines(hull.sheer, color),
+    ...sheerLines(hull.sheer, color, liveryOf(profile).cap),
     ...sails.flatMap((sail) => sail.faces),
     ...standingRigging(profile, z),
   ]

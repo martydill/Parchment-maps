@@ -474,7 +474,7 @@ test("hull reflections mirror model height across the water for every heading", 
       // The stem head: the bow station's cap rail above the raised bulwark.
       const x = profile.beam * 0.04 * 0.95;
       const y = -profile.length / 2;
-      const height = profile.deckHeight + profile.bowRise + 0.95;
+      const height = profile.deckHeight + profile.bowRise + profile.bulwark;
       const expectedX = x * Math.cos(heading) - y * Math.sin(heading);
       const expectedY =
         x * Math.sin(heading) + y * Math.cos(heading) + height * MAP_TILT_TAN;
@@ -1066,6 +1066,56 @@ test("stern galleries glow after dark on cabin vessels only", () => {
         property === "fillStyle" &&
         String(style).startsWith("rgb(") &&
         style.match(/\d+/g)[0] >= 220,
+    ),
+  );
+});
+
+test("hull, deck, and sail pigments follow each vessel class livery", () => {
+  const fills = (vesselClass) => {
+    const context = canvasContext();
+    drawMerchantShip(
+      context,
+      { x: 0, y: 0, angle: 0.6, vesselClass, idNum: 1 },
+      1,
+      0,
+      { reducedMotion: true, lighting: sceneLighting(0.5) },
+    );
+    return new Set(
+      context.calls
+        .filter(([property]) => property === "fillStyle")
+        .map(([, style]) => style),
+    );
+  };
+  const palettes = SHIP_MODEL_IDS.map(fills);
+  for (let a = 0; a < palettes.length; a++)
+    for (let b = a + 1; b < palettes.length; b++) {
+      const shared = [...palettes[a]].filter((style) => palettes[b].has(style));
+      assert.ok(
+        shared.length < palettes[a].size * 0.25,
+        `${SHIP_MODEL_IDS[a]} and ${SHIP_MODEL_IDS[b]} share most pigments`,
+      );
+    }
+  // The brig's black topsides stay darker than the dhow's golden teak.
+  const lightness = (vesselClass) => {
+    const { topside } = getShipModelProfile(vesselClass).livery;
+    return Number.parseInt(topside.slice(1, 3), 16);
+  };
+  assert.ok(lightness("brig") < lightness("dhow"));
+});
+
+test("profiles without a livery or bulwark fall back to oak timber", () => {
+  const plain = { ...getShipModelProfile("brig") };
+  delete plain.livery;
+  delete plain.bulwark;
+  const reflection = canvasContext();
+  drawHullReflection(reflection, plain, 0, { reducedMotion: true });
+  // The default bulwark still raises the stem head above the deck.
+  const height = plain.deckHeight + plain.bowRise + 0.95;
+  assert.ok(
+    reflection.calls.some(
+      ([method, , py]) =>
+        (method === "moveTo" || method === "lineTo") &&
+        Math.abs(py - (-plain.length / 2 + height * MAP_TILT_TAN)) < 1e-10,
     ),
   );
 });
