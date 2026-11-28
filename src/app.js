@@ -52,6 +52,7 @@ import {
   createAutoQualityTier,
   graphicsQualityProfile,
   normalizeAdaptiveResolution,
+  normalizeWebglEffects,
   normalizeGraphicsSetting,
 } from "./core/graphics-quality.js";
 import {
@@ -431,6 +432,7 @@ const fogCadence = createRenderCadence();
 // profile scales particles, screen-space masks, grain, and lightning.
 const GRAPHICS_KEY = "gilded-archipelago-graphics";
 const ADAPTIVE_RESOLUTION_KEY = "gilded-archipelago-adaptive-resolution";
+const WEBGL_EFFECTS_KEY = "gilded-archipelago-webgl-effects";
 let graphicsSetting = normalizeGraphicsSetting(
   localStorage.getItem(GRAPHICS_KEY),
 );
@@ -439,7 +441,11 @@ let adaptiveResolution = normalizeAdaptiveResolution(
 );
 let detectedTier = "high";
 let graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
-compositor.setEnabled(graphics.compositor);
+// GPU post-processing is its own toggle, independent of the quality tier.
+let webglEffects = normalizeWebglEffects(
+  localStorage.getItem(WEBGL_EFFECTS_KEY),
+);
+compositor.setEnabled(webglEffects);
 const autoGraphicsTier = createAutoQualityTier();
 // Opting in lets the frame-time controller lower resolution below the tier.
 // Otherwise Auto adjusts effects while keeping the full-resolution target.
@@ -456,7 +462,6 @@ function effectDetail() {
 }
 function applyGraphicsProfile() {
   graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
-  compositor.setEnabled(graphics.compositor);
   resize();
   fogCadence.reset();
   updateGraphicsStatus();
@@ -8353,6 +8358,7 @@ document.getElementById("loadGameButton").addEventListener("click", () => {
 const TIER_LABELS = { low: "Low", medium: "Medium", high: "High" };
 const graphicsQualitySelect = document.getElementById("graphicsQuality");
 const adaptiveResolutionToggle = document.getElementById("adaptiveResolution");
+const webglEffectsToggle = document.getElementById("webglEffects");
 const graphicsStatus = document.getElementById("graphicsStatus");
 function updateGraphicsStatus() {
   if (!graphicsQualitySelect || !graphicsStatus) return;
@@ -8362,6 +8368,7 @@ function updateGraphicsStatus() {
     "checked",
     adaptiveResolution,
   );
+  updateElementProperty(webglEffectsToggle, "checked", webglEffects);
   const tier = TIER_LABELS[graphics.tier] || "High";
   const summary =
     graphicsSetting === "auto"
@@ -8369,7 +8376,7 @@ function updateGraphicsStatus() {
       : graphics.ambientEffects
         ? `${tier} — resolution, ocean detail, particles, haze, and storm flashes scale with this tier.`
         : `${tier} — reduced resolution and ocean detail; decorative shadows, underwater detail, glitter, caustics, and depth blur are disabled.`;
-  const compositing = !graphics.compositor
+  const compositing = !webglEffects
     ? ""
     : compositor.supported
       ? " WebGL adds lantern bloom, paper grain, sea shimmer, and time-of-day grading."
@@ -8392,6 +8399,13 @@ adaptiveResolutionToggle.addEventListener("change", () => {
   renderQuality = createRenderQuality();
   autoGraphicsTier.reset();
   applyGraphicsProfile();
+});
+webglEffectsToggle.addEventListener("change", () => {
+  webglEffects = webglEffectsToggle.checked;
+  if (!automationConfig)
+    localStorage.setItem(WEBGL_EFFECTS_KEY, String(webglEffects));
+  compositor.setEnabled(webglEffects);
+  updateGraphicsStatus();
 });
 updateGraphicsStatus();
 

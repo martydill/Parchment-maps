@@ -7,8 +7,8 @@ export const QUALITY_TIERS = ["low", "medium", "high"];
 
 // One profile per tier. Callers treat them as read-only; every field is a
 // plain number or a plain options object so profiles can be shared freely.
-// "high" reproduces the historical fixed-effect rendering, plus the optional
-// WebGL compositor where the browser supports it.
+// "high" reproduces the historical fixed-effect rendering exactly. The WebGL
+// compositor is a separate preference, independent of the tier.
 export const GRAPHICS_PROFILES = {
   low: {
     tier: "low",
@@ -22,8 +22,6 @@ export const GRAPHICS_PROFILES = {
     ambientEffects: false,
     surfaceScale: 0.5,
     lightning: { intervalScale: 2.6, segments: 4, glow: false },
-    // The optional WebGL compositor (bloom, grain, grade, shimmer).
-    compositor: false,
   },
   medium: {
     tier: "medium",
@@ -35,7 +33,6 @@ export const GRAPHICS_PROFILES = {
     ambientEffects: true,
     surfaceScale: 0.75,
     lightning: { intervalScale: 1.7, segments: 6, glow: false },
-    compositor: false,
   },
   high: {
     tier: "high",
@@ -47,9 +44,6 @@ export const GRAPHICS_PROFILES = {
     ambientEffects: true,
     surfaceScale: 1,
     lightning: { intervalScale: 1, segments: 9, glow: true },
-    // Canvas 2D stays the source of truth; when WebGL2 is available the
-    // finished frame is post-processed on the GPU, otherwise it is shown as is.
-    compositor: true,
   },
 };
 
@@ -61,6 +55,13 @@ export function normalizeGraphicsSetting(value) {
 
 // Missing preferences (including older saves) leave adaptive resolution off.
 export function normalizeAdaptiveResolution(value) {
+  return value === true || value === "true";
+}
+
+// The WebGL compositor (bloom, grain, grade, shimmer) is opt-in and
+// independent of the quality tier; missing or malformed preferences leave it
+// off so older saves and weaker devices keep the plain Canvas 2D frame.
+export function normalizeWebglEffects(value) {
   return value === true || value === "true";
 }
 
