@@ -13,6 +13,7 @@ import {
   interveneInCrisis,
   interveneInCrisisWithCargo,
   normalizeCrisisState,
+  portAftermath,
 } from "../src/core/crises.js";
 
 test("crises progress from warning through active crisis to ignored aftermath", () => {
@@ -209,4 +210,72 @@ test("normalization repairs malformed and legacy crisis saves", () => {
   assert.equal(normalized.arcs.loomUnrest.outcome, "resolved");
   assert.equal(normalized.arcs.fenFever.phase, "dormant");
   assert.equal(normalized.arcs.fenFever.outcome, null);
+});
+
+test("an ignored crisis raises every harbor price and darkens the beacon", () => {
+  const fresh = createCrisisState();
+  assert.equal(portAftermath(fresh, PORT_NAMES.velquorin).lighthouse, "lit");
+  assert.equal(portAftermath(fresh, PORT_NAMES.velquorin).scar, null);
+  assert.equal(portAftermath(fresh, PORT_NAMES.velquorin).priceMultiplier, 1);
+
+  const ignored = advanceCrises(fresh, 30).state;
+  const loom = portAftermath(ignored, PORT_NAMES.velquorin);
+  assert.equal(loom.scar, "strike");
+  assert.equal(loom.lighthouse, "guttering");
+  assert.equal(loom.beacon.beams, false);
+  assert.equal(
+    loom.priceMultiplier,
+    CRISIS_TEMPLATES.loomUnrest.scar.portPrice,
+  );
+  assert.equal(
+    crisisEconomyModifiers(ignored, PORT_NAMES.velquorin, "iron").price,
+    CRISIS_TEMPLATES.loomUnrest.scar.portPrice,
+  );
+  assert.equal(
+    crisisEconomyModifiers(ignored, PORT_NAMES.velquorin, "silk").price,
+    CRISIS_TEMPLATES.loomUnrest.ignoredModifiers.price *
+      CRISIS_TEMPLATES.loomUnrest.scar.portPrice,
+  );
+
+  const collapsed = advanceCrises(fresh, 60).state;
+  const delvers = portAftermath(collapsed, PORT_NAMES.drazhOvek);
+  assert.equal(delvers.scar, "collapse");
+  assert.equal(delvers.lighthouse, "dark");
+  assert.equal(delvers.beacon.strength, 0);
+  assert.equal(
+    portAftermath(collapsed, PORT_NAMES.mirelune).scar,
+    "quarantine",
+  );
+  assert.equal(portAftermath(collapsed, PORT_NAMES.orvessaQuay).scar, null);
+});
+
+test("a resolved crisis renews the beacon without scarring prices", () => {
+  const active = advanceCrises(createCrisisState(), 15).state;
+  const resolved = interveneInCrisis(active, "loomUnrest", 100, 16).state;
+  const aftermath = portAftermath(resolved, PORT_NAMES.velquorin);
+  assert.equal(aftermath.lighthouse, "renewed");
+  assert.ok(aftermath.beacon.strength > 1);
+  assert.deepEqual(aftermath.renewed, ["loomUnrest"]);
+  assert.equal(aftermath.priceMultiplier, 1);
+  assert.equal(
+    crisisEconomyModifiers(resolved, PORT_NAMES.velquorin, "iron").price,
+    1,
+  );
+  assert.equal(portAftermath(active, PORT_NAMES.velquorin).lighthouse, "lit");
+});
+
+test("the worst ignored crisis sets the beacon condition", () => {
+  const state = createCrisisState();
+  state.arcs.loomUnrest.phase = "aftermath";
+  state.arcs.loomUnrest.outcome = "ignored";
+  state.arcs.delversCollapse.phase = "aftermath";
+  state.arcs.delversCollapse.outcome = "resolved";
+  assert.equal(
+    portAftermath(state, PORT_NAMES.drazhOvek).lighthouse,
+    "renewed",
+  );
+  assert.equal(
+    portAftermath(state, PORT_NAMES.velquorin).lighthouse,
+    "guttering",
+  );
 });

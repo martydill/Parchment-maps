@@ -47,10 +47,19 @@ function darknessUnchanged(
       return (
         Math.abs(previous.x - light.x) <= tolerance &&
         Math.abs(previous.y - light.y) <= tolerance &&
-        previous.index === light.index
+        previous.index === light.index &&
+        previous.strength === lighthouseStrength(light)
       );
     })
   );
+}
+
+// Crisis aftermath can leave a beacon guttering or dark; `strength` scales
+// its light and `beams: false` leaves only a low lamp without sweeping rays.
+export function lighthouseStrength(light) {
+  return Number.isFinite(light?.strength)
+    ? Math.max(0, Math.min(1.5, light.strength))
+    : 1;
 }
 
 function glow(c, x, y, radius, inner, outer = "rgba(255,255,255,0)") {
@@ -324,7 +333,12 @@ export function drawNightAtmosphere(
       storm: lighting.storm,
       shipX: ship.x,
       shipY: ship.y,
-      lighthouses: lighthouses.map(({ x, y, index }) => ({ x, y, index })),
+      lighthouses: lighthouses.map((light) => ({
+        x: light.x,
+        y: light.y,
+        index: light.index,
+        strength: lighthouseStrength(light),
+      })),
     };
   }
   c.drawImage(darknessCanvas, 0, 0, width, height);
@@ -348,15 +362,21 @@ export function drawNightAtmosphere(
   );
   for (const light of lighthouses) {
     const sample = sampleLighthouse(reducedMotion ? 0 : time, light.index);
+    const condition = lighthouseStrength(light);
+    if (condition <= 0) continue;
     const strength =
-      lighting.night * sample.intensity * (1 - lighting.storm * 0.3);
-    for (let beam = 0; beam < sample.beams; beam++)
+      lighting.night *
+      sample.intensity *
+      (1 - lighting.storm * 0.3) *
+      Math.min(1, condition);
+    const beams = light.beams === false ? 0 : sample.beams;
+    for (let beam = 0; beam < beams; beam++)
       drawLighthouseBeam(
         c,
         light,
         sample,
         sample.angle + beam * Math.PI,
-        strength * (beam === 0 ? 1 : 0.7),
+        strength * (beam === 0 ? 1 : 0.7) * condition,
         width,
         height,
       );
@@ -448,6 +468,8 @@ function paintDarkness(
   );
   d.restore();
   for (const light of lighthouses) {
+    const condition = Math.min(1, lighthouseStrength(light));
+    if (condition <= 0) continue;
     const { glowRadius, kind } = sampleLighthouse(0, light.index);
     lightBloom(
       d,
@@ -455,7 +477,7 @@ function paintDarkness(
       light.y + 5,
       glowRadius * 1.8,
       "0,0,0",
-      lighting.night * (kind === "flame" ? 0.48 : 0.38),
+      lighting.night * (kind === "flame" ? 0.48 : 0.38) * condition,
       0.5,
     );
   }
