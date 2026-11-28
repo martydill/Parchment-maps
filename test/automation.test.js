@@ -282,3 +282,74 @@ test("pilot finishes a coastal approach inside docking range without entering la
   }
   assert.fail("pilot held outside docking range");
 });
+
+test("pilot rejoins its route after drift hides every waypoint behind land", () => {
+  const field = buildSeaField(
+    [
+      {
+        poly: [
+          [400, 90],
+          [600, 90],
+          [600, 320],
+          [400, 320],
+        ],
+      },
+    ],
+    { width: 1000, height: 600 },
+  );
+  const pilot = createAutomationPilot(field);
+  const port = { x: 700, y: 200 };
+  assert.ok(pilot.plan({ x: 300, y: 200, angle: 0 }, port));
+  // A current sets the hull north of the island, where the island hides the
+  // planned waypoints. The pilot must not steer into that coast.
+  const ship = { x: 500, y: 70, angle: 0 };
+  let arrived = false;
+  for (let i = 0; i < 1500; i++) {
+    const steering = pilot.steer(ship);
+    const nx = (ship.x + Math.cos(steering.angle) * 2 + 1000) % 1000;
+    const ny = ship.y + Math.sin(steering.angle) * 2;
+    assert.ok(segmentClear(field, ship.x, ship.y, nx, ny));
+    ship.x = nx;
+    ship.y = ny;
+    ship.angle = steering.angle;
+    if (Math.hypot(ship.x - port.x, ship.y - port.y) < 15) {
+      arrived = true;
+      break;
+    }
+  }
+  assert.ok(arrived);
+});
+
+test("pilot keeps its route and throttles searches when it cannot rejoin", () => {
+  // A walled lagoon: water inside, with no passage to the open sea.
+  const field = buildSeaField(
+    [
+      {
+        poly: [
+          [300, 100],
+          [700, 100],
+          [700, 500],
+          [300, 500],
+          [300, 120],
+          [320, 120],
+          [320, 480],
+          [680, 480],
+          [680, 120],
+          [300, 120],
+        ],
+      },
+    ],
+    { width: 1000, height: 600 },
+  );
+  const lagoon = { x: 500, y: 300, angle: 0 };
+  assert.ok(segmentClear(field, 480, 300, 520, 300));
+  const pilot = createAutomationPilot(field, { replanTicks: 2 });
+  assert.ok(pilot.plan({ x: 100, y: 300, angle: 0 }, { x: 900, y: 300 }));
+  const first = pilot.steer(lagoon);
+  assert.ok(first, "a failed search keeps the existing route");
+  // During the cooldown the pilot reuses its route without another search.
+  assert.deepEqual(pilot.steer(lagoon), first);
+  assert.deepEqual(pilot.steer(lagoon), first);
+  // After the cooldown it searches again, still keeping the route on failure.
+  assert.deepEqual(pilot.steer(lagoon), first);
+});
