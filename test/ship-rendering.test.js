@@ -11,6 +11,7 @@ import {
 } from "../src/core/ship-models.js";
 import { MAP_TILT_TAN } from "../src/core/projection.js";
 import { sampleWaterReflection } from "../src/core/seascape.js";
+import { parchmentGrade } from "../src/core/ship-materials.js";
 import { litPigment, sceneLighting } from "../src/core/lighting.js";
 
 function canvasContext() {
@@ -840,7 +841,8 @@ test("scrambling deck crew man the player vessel as the storm arc builds", () =>
   drawShip(idle, 50, 60, 0.4, 1.2, 0.8, "brig", 1, { time: 5, crew: 0 });
   assert.ok(
     !idle.calls.some(
-      ([method, arg]) => method === "strokeStyle" && arg === "#2a1a0e",
+      ([method, arg]) =>
+        method === "strokeStyle" && arg === parchmentGrade("#2a1a0e"),
     ),
   );
   const scrambling = canvasContext();
@@ -849,7 +851,8 @@ test("scrambling deck crew man the player vessel as the storm arc builds", () =>
     crew: 1,
   });
   const crewStrokes = scrambling.calls.filter(
-    ([method, arg]) => method === "strokeStyle" && arg === "#2a1a0e",
+    ([method, arg]) =>
+      method === "strokeStyle" && arg === parchmentGrade("#2a1a0e"),
   );
   assert.ok(crewStrokes.length >= 5, `crew strokes: ${crewStrokes.length}`);
   assert.ok(
@@ -990,7 +993,7 @@ test("sunlit vessels throw one soft shadow onto the water that night removes", (
     );
     return context.calls.filter(
       ([property, style]) =>
-        property === "fillStyle" && String(style).startsWith("rgba(18,38,34,"),
+        property === "fillStyle" && String(style).startsWith("rgba(42,52,40,"),
     );
   };
   for (const vesselClass of SHIP_MODEL_IDS) {
@@ -1018,7 +1021,8 @@ test("the painted sheer band carries each vessel's color around the hull", () =>
     0,
     { reducedMotion: true, lighting },
   );
-  const band = litPigment("#2f5fa8", [0, 0, 1], lighting);
+  // The band is washed into the chart palette like every hull pigment.
+  const band = parchmentGrade(litPigment("#2f5fa8", [0, 0, 1], lighting));
   // Port side, starboard side, and the transom each get one painted run.
   assert.equal(
     context.calls.filter(

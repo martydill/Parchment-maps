@@ -4,7 +4,7 @@ import {
   sampleWaterReflection,
 } from "./core/seascape.js";
 import { getShipModelProfile, timberShades } from "./core/ship-models.js";
-import { sailStitchLines } from "./core/ship-materials.js";
+import { parchmentGrade, sailStitchLines } from "./core/ship-materials.js";
 import {
   updateSailResponse,
   sampleSailPoint,
@@ -519,7 +519,7 @@ function worldFace(face, heading, order, motion, lighting, spars) {
   if (face.line)
     return {
       ...face,
-      fill: litPigment(face.fill, [0, 0, 1], lighting),
+      fill: parchmentGrade(litPigment(face.fill, [0, 0, 1], lighting)),
       projected: vertices.map(({ x, y, z }) => [x, y - z * MAP_TILT_TAN]),
       depth:
         vertices.reduce(
@@ -556,7 +556,8 @@ function worldFace(face, heading, order, motion, lighting, spars) {
       vertices.length +
     (face.deck ? -1000 : 0) +
     (face.depthBias ?? 0);
-  let fill = litPigment(face.fill, normal, lighting);
+  let fill = parchmentGrade(litPigment(face.fill, normal, lighting));
+  // Lit glazing keeps its warmth; it is the one emissive accent on a hull.
   if (face.glow) fill = lanternGlass(fill, lighting);
   let opacity = 1;
   let shadows;
@@ -567,7 +568,9 @@ function worldFace(face, heading, order, motion, lighting, spars) {
     fill = litPigment(face.fill, visibleNormal, lighting);
     const channels = fill.match(/\d+/g).map(Number);
     const glow = [255, 237, 188];
-    fill = `rgb(${channels.map((value, axis) => Math.round(value + (glow[axis] - value) * transmission * 0.65)).join(",")})`;
+    fill = parchmentGrade(
+      `rgb(${channels.map((value, axis) => Math.round(value + (glow[axis] - value) * transmission * 0.65)).join(",")})`,
+    );
     if (lighting.daylight > 0.02 && lighting.storm < 0.95) {
       const plane = vertices.map(({ x, y, z }) => [x, y, z]);
       const projected = vertices.map((point) => [
@@ -710,7 +713,7 @@ function drawLine3d(c, a, b, heading, color, width, z, motion, alpha = 1) {
   const pb = projectedPoint(b, heading, motion);
   c.save();
   c.globalAlpha = alpha;
-  c.strokeStyle = color;
+  c.strokeStyle = parchmentGrade(color);
   c.lineWidth = width / z;
   c.lineCap = "round";
   c.beginPath();
@@ -1073,7 +1076,7 @@ function drawHullDetails(c, profile, heading, z, motion, lighting) {
         index ? c.lineTo(px, py) : c.moveTo(px, py),
       );
       c.closePath();
-      c.fillStyle = "#1c120b";
+      c.fillStyle = "#3a2a1c";
       c.fill();
       c.strokeStyle = "#8c3d26";
       c.lineWidth = 0.45 / z;
@@ -1448,7 +1451,7 @@ function sheerLines(sheer, color, cap) {
       vertices: band,
       line: true,
       fill: color,
-      width: 1.3,
+      width: 1.05,
       opacity: 0.92,
       depthBias: 0.6,
     },
@@ -1527,7 +1530,7 @@ function drawCastShadow(c, faces, sheer, spars, heading, motion, lighting) {
   const shadow = lighting.shadow;
   const strength = shadow?.strength ?? 0;
   if (!(strength > 0.02)) return;
-  const reach = Math.min(1.5, shadow.length);
+  const reach = Math.min(0.9, shadow.length);
   const ground = ({ x, y, z }) => [
     x + shadow.x * reach * Math.max(0, z),
     y + shadow.y * reach * Math.max(0, z),
@@ -1543,7 +1546,7 @@ function drawCastShadow(c, faces, sheer, spars, heading, motion, lighting) {
   );
   polygons.push(rail);
   c.save();
-  c.fillStyle = `rgba(18,38,34,${(0.13 * strength).toFixed(3)})`;
+  c.fillStyle = `rgba(42,52,40,${(0.075 * strength).toFixed(3)})`;
   c.beginPath();
   for (const polygon of polygons) {
     const area = polygon.reduce((sum, [x, y], index) => {
@@ -1557,7 +1560,7 @@ function drawCastShadow(c, faces, sheer, spars, heading, motion, lighting) {
     c.closePath();
   }
   c.fill();
-  c.strokeStyle = `rgba(18,38,34,${(0.1 * strength).toFixed(3)})`;
+  c.strokeStyle = `rgba(42,52,40,${(0.06 * strength).toFixed(3)})`;
   c.lineWidth = 0.45;
   c.lineCap = "round";
   c.beginPath();
@@ -1885,7 +1888,11 @@ function drawShipModel(
   c.lineTo(...pennantTip);
   c.lineTo(...pennantBase);
   c.closePath();
-  c.fillStyle = color;
+  c.fillStyle = parchmentGrade(color, {
+    desaturate: 0.2,
+    sepia: 0.12,
+    paper: 0.06,
+  });
   c.fill();
   c.strokeStyle = isPlayer ? "#f3d58f" : "#3d2618";
   c.lineWidth = (isPlayer ? 0.9 : 0.55) / z;
