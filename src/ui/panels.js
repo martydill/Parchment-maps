@@ -50,7 +50,6 @@ let acceptContract,
   chooseFactionCharter,
   factionRivals,
   SPECIALIST_ROSTER,
-  recordPlayerCompetition,
   handleDiscoveryDisposition,
   undertakeExpedition,
   addNews,
@@ -143,7 +142,6 @@ function syncPanelContext() {
     chooseFactionCharter,
     factionRivals,
     SPECIALIST_ROSTER,
-    recordPlayerCompetition,
     handleDiscoveryDisposition,
     undertakeExpedition,
     addNews,
@@ -965,21 +963,7 @@ export function tradeAtPort(key, direction, quantity) {
     );
     const sold = new Set(plan.soldLots);
     game.cargoLots = game.cargoLots.filter((lot) => !sold.has(lot));
-    const competition = recordPlayerCompetition(game.rivals, {
-      port: currentPort.name,
-      goodKey: key,
-      day: game.day,
-    });
-    game.rivals = competition.state;
-    if (competition.rivalId) {
-      const rival = RIVAL_CAPTAINS.find(
-        (entry) => entry.id === competition.rivalId,
-      );
-      addNews(
-        `Market contested with ${rival.house}`,
-        `Your ${goods[key].name} sale in ${currentPort.name} undercut a recent delivery by ${rival.captain}.`,
-      );
-    }
+    panelContext.recordRivalSale(currentPort, key, plan.soldLots.length);
     const event = worldEvents.ironShortage;
     if (event.active && currentPort.name === event.port && key === event.good) {
       game.milestone.shortageProfit += plan.soldLots.reduce(
@@ -1058,6 +1042,7 @@ export function renderLedger() {
     },
   });
   renderMilestone(document.getElementById("milestoneLedger"));
+  panelContext.renderRivalDossier();
   renderLegacies(document.getElementById("legacyLedger"));
   renderContractList(
     document.getElementById("activeContractsLedger"),
