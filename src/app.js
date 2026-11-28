@@ -434,8 +434,8 @@ const fogCadence = createRenderCadence();
 // Graphics quality: a user setting (auto/low/medium/high) persisted next to
 // the map seed, with "auto" tracking a frame-time detector. The resolved
 // profile scales particles, screen-space masks, grain, and lightning.
-const GRAPHICS_KEY = "gilded-archipelago-graphics";
-const ADAPTIVE_RESOLUTION_KEY = "gilded-archipelago-adaptive-resolution";
+const GRAPHICS_KEY = "parchment-maps-graphics";
+const ADAPTIVE_RESOLUTION_KEY = "parchment-maps-adaptive-resolution";
 let graphicsSetting = normalizeGraphicsSetting(
   localStorage.getItem(GRAPHICS_KEY),
 );
@@ -471,7 +471,7 @@ function setGraphicsSetting(next) {
   applyGraphicsProfile();
 }
 let mapOpening = null;
-const MAP_SEED_KEY = "gilded-archipelago-map-seed";
+const MAP_SEED_KEY = "parchment-maps-map-seed";
 const storedMapSeed = automationConfig
   ? null
   : localStorage.getItem(MAP_SEED_KEY);
@@ -609,7 +609,7 @@ let encounterAudioGain = null;
 let encounterDrums = [];
 let encounterSoundEnabled = true;
 // Synthesized soundscape: ambience, seasonal score, and one-shot cues.
-const AUDIO_KEY = "gilded-archipelago-audio";
+const AUDIO_KEY = "parchment-maps-audio";
 let audioSettings = normalizeAudioSettings(
   automationConfig ? { enabled: false } : localStorage.getItem(AUDIO_KEY),
 );
@@ -641,7 +641,7 @@ function portSeason(port) {
 let debugPaused = false;
 let debugPreviewPanels = [];
 let suppressSaving = false;
-const SAVE_KEY = "gilded-archipelago-save";
+const SAVE_KEY = "parchment-maps-save";
 
 // Visual-only ship damage presets for the debug menu. They never touch the
 // persisted operations state. Debug preferences are stored separately from
@@ -8531,7 +8531,7 @@ for (const [id, preset] of Object.entries(DEBUG_DAMAGE_PRESETS)) {
   debugDamageSelect.append(option);
 }
 
-const DEBUG_SETTINGS_KEY = "gilded-archipelago-debug-settings";
+const DEBUG_SETTINGS_KEY = "parchment-maps-debug-settings";
 const debugSelects = {
   raiderStrength: debugRaiderStrengthSelect,
   weather: debugWeatherSelect,

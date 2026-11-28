@@ -61,8 +61,8 @@ jobs:
       - name: Upload single-file game artifact
         uses: actions/upload-artifact@v4
         with:
-          name: gilded-archipelago-single-html
-          path: dist/gilded-archipelago.html
+          name: parchment-maps-single-html
+          path: dist/parchment-maps.html
           if-no-files-found: error
 
       - name: Publish GitHub release
@@ -74,7 +74,7 @@ jobs:
         run: |
           args=(
             "$RELEASE_TAG"
-            dist/gilded-archipelago.html
+            dist/parchment-maps.html
             --title "$RELEASE_TAG"
             --generate-notes
             --verify-tag
@@ -95,7 +95,7 @@ jobs:
           release_tag="build-${GITHUB_RUN_NUMBER}-${short_sha}"
           commit_subject="$(git log -1 --format=%s "$GITHUB_SHA")"
 
-          cp dist/gilded-archipelago.html "dist/gilded-archipelago-${release_tag}.html"
+          cp dist/parchment-maps.html "dist/parchment-maps-${release_tag}.html"
 
           notes_file="$(mktemp)"
           {
@@ -103,11 +103,11 @@ jobs:
             echo
             echo "Latest change: ${commit_subject}"
             echo
-            echo "Download \`gilded-archipelago-${release_tag}.html\` and open it in a browser to play."
+            echo "Download \`parchment-maps-${release_tag}.html\` and open it in a browser to play."
           } > "$notes_file"
 
           gh release create "$release_tag" \
-            "dist/gilded-archipelago-${release_tag}.html" \
+            "dist/parchment-maps-${release_tag}.html" \
             --target "$GITHUB_SHA" \
             --title "Build ${GITHUB_RUN_NUMBER} (${short_sha})" \
             --notes-file "$notes_file" \
