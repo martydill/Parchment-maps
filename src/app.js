@@ -365,6 +365,17 @@ import {
 } from "./core/map-generation.js";
 import { generateWorldMap } from "./core/world-generation.js";
 import { createWakeSystem } from "./core/wake-crossings.js";
+import { createInkWakeSystem } from "./core/ink-wake.js";
+import {
+  addShakeTrauma,
+  cameraShakeOffset,
+  createCameraShake,
+  stormCrestTrauma,
+  updateCameraFollow,
+  updateCameraShake,
+} from "./core/camera-feel.js";
+import { drawInkWake } from "./ink-wake-rendering.js";
+import { createOrnamentRendering } from "./ornament-rendering.js";
 import {
   buildSeaField,
   routeLaneAroundLand,
@@ -378,6 +389,7 @@ import {
   drawShip,
   drawWeatherEffects,
   portAccentColor,
+  vesselHeel,
   wrappedCircleIntersectsViewport,
 } from "./rendering.js?v=10";
 import {
@@ -564,6 +576,18 @@ let vw = 0,
 const camera = { x: 0, y: 0, zoom: 1 };
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const wakeSystem = createWakeSystem(WORLD.w);
+const inkWakeSystem = createInkWakeSystem(WORLD.w);
+// Eased camera follow and subtle shake. The follow spring owns the camera's
+// velocity; camera.x/y stay the single source every other system reads.
+let cameraFollow = null;
+let cameraShake = createCameraShake();
+let lastStormCrestTime = null;
+const CAMERA_SHAKE_KEY = "gilded-archipelago-camera-shake";
+let cameraShakeEnabled = localStorage.getItem(CAMERA_SHAKE_KEY) !== "false";
+function shakeCamera(amount) {
+  if (!cameraShakeEnabled || reducedMotion.matches) return;
+  cameraShake = addShakeTrauma(cameraShake, amount);
+}
 const seaRendering = createSeaRendering({
   WORLD,
   lands,
@@ -3189,6 +3213,11 @@ const onLand = createWrappedPolygonLookup(
   lands.map(({ poly }) => poly),
   WORLD.w,
 );
+const ornamentRendering = createOrnamentRendering({
+  world: WORLD,
+  monsters: worldMonsters,
+  isSea: (x, y) => !onLand(x, y),
+});
 
 const roughSeaParticles = createRoughSeaParticles(roughSeas, onLand);
 for (const particles of roughSeaParticles) {
@@ -3444,6 +3473,7 @@ function loadGameState() {
   if (!saved) return false;
 
   wakeSystem.clear();
+  inkWakeSystem.clear();
   Object.assign(game, saved.game);
   game.voyageLedger = normalizeVoyageLedger(saved.game.voyageLedger);
   game.marketNotes = normalizeMarketNotes(
@@ -5629,6 +5659,33 @@ function render() {
     !selectedTown &&
     !selectedMerchant &&
     !pendingCombat;
+  // Heavy seas break over the bow every few crests while underway.
+  const seconds = time / 1000;
+  if (moving && !debugPaused)
+    shakeCamera(
+      stormCrestTrauma(lastStormCrestTime, seconds, {
+        roughness: weather.roughness,
+        swell: arc.swell,
+      }),
+    );
+  lastStormCrestTime = seconds;
+  // Compass needles feel the same knocks the camera does.
+  ornamentRendering.update(seconds, {
+    kick: cameraShake.trauma > 0.3 ? cameraShake.trauma * 0.08 : 0,
+    reducedMotion: reducedMotion.matches,
+  });
+  const shake = cameraShakeOffset(cameraShake, seconds, {
+    enabled: cameraShakeEnabled,
+    reducedMotion: reducedMotion.matches,
+  });
+  if (shake.x || shake.y || shake.rotation) {
+    // Overscan a hair while shaking so the canvas edge never shows.
+    const overscan = 1 + 12 / Math.max(240, Math.min(vw, vh));
+    ctx.translate(vw / 2 + shake.x, vh / 2 + shake.y);
+    ctx.rotate(shake.rotation);
+    ctx.scale(overscan, overscan);
+    ctx.translate(-vw / 2, -vh / 2);
+  }
   const worldTransform = () => {
     ctx.save();
     ctx.translate(vw / 2, vh / 2);
@@ -5719,6 +5776,14 @@ function render() {
     day: debugSeasonDay ?? game.day,
     time: seaIceTime,
   });
+  ornamentRendering.drawWorld(ctx, {
+    camera,
+    vw,
+    vh,
+    time: visualTime / 1000,
+    windAngle: game.windAngle,
+    reducedMotion: reducedMotion.matches,
+  });
   const reflectedVessels = merchantShips.filter(
     (vessel) =>
       merchantVisible(vessel) && pointCurrentlyVisible(vessel.x, vessel.y),
@@ -5733,29 +5798,34 @@ function render() {
       ...raider,
       vesselClass: raider.attackStrength > 1 ? "brig" : "cutter",
     });
-  wakeSystem.update(
-    [
-      {
-        ...ship,
-        id: "player",
-        stern: 24,
-        active:
-          moving &&
-          ship.speed > 3 &&
-          !debugPaused &&
-          !encounters.active?.preview,
-      },
-      ...reflectedVessels.map((vessel) => ({
-        ...vessel,
-        id: vessel.damageKey ?? vessel.id ?? "raider",
-        active:
-          !debugPaused &&
-          !encounters.active?.preview &&
-          (!vessel.damageKey || vessel.damageKey.status === "sailing"),
-      })),
-    ],
-    time,
-  );
+  const wakeVessels = [
+    {
+      ...ship,
+      id: "player",
+      stern: 24,
+      active:
+        moving && ship.speed > 3 && !debugPaused && !encounters.active?.preview,
+    },
+    ...reflectedVessels.map((vessel) => ({
+      ...vessel,
+      id: vessel.damageKey ?? vessel.id ?? "raider",
+      active:
+        !debugPaused &&
+        !encounters.active?.preview &&
+        (!vessel.damageKey || vessel.damageKey.status === "sailing"),
+    })),
+  ];
+  wakeSystem.update(wakeVessels, time);
+  inkWakeSystem.update(wakeVessels, time);
+  // Ink trails lie under the foam: the pen record of where hulls have been.
+  for (const trail of inkWakeSystem.trails.values())
+    drawInkWake(ctx, trail.points, time, {
+      worldWidth: WORLD.w,
+      camera,
+      lifetime: inkWakeSystem.lifetime,
+      reducedMotion: reducedMotion.matches,
+      night: 1 - lighting.daylight,
+    });
   const wakeEnvironment = {
     lighting,
     bioluminescentSeas,
@@ -5977,7 +6047,7 @@ function render() {
         scale: 1.82,
         speed: moving ? ship.speed : 0,
         anchored: ship.anchored,
-        heel: playerDamage?.heel ?? 0,
+        heel: (playerDamage?.heel ?? 0) + vesselHeel(ship),
         settle: playerDamage?.settle ?? 0,
       },
     ],
@@ -6059,6 +6129,15 @@ function render() {
   }
   drawShipLanterns(ctx, shipScreen, lighting);
   chartSpray.draw(ctx, { vw, vh, particleScale: graphics.particleScale });
+  // The wind god keeps to the upwind margin, puffing along the live wind.
+  ornamentRendering.drawWindGod(ctx, {
+    vw,
+    vh,
+    time: visualTime / 1000,
+    windAngle: game.windAngle,
+    windStrength: game.windStrength,
+    reducedMotion: reducedMotion.matches,
+  });
 
   // Lamps and the docking ring sit above the weather wash, so ports and the
   // immediate approach remain discoverable as the scene darkens.
@@ -6382,6 +6461,8 @@ function resolveUnderwayDanger(type, exposure, speed, label) {
     stormResistance: operationalShipStats().stormResistance,
   });
   if (!result) return false;
+  // A breaking sea or a grounding jolts the view; keep it to a brief knock.
+  shakeCamera(type === "storm" ? 0.6 : 0.45);
   game.operations = applyComponentDamage(
     game.operations,
     result.componentDamage,
@@ -6684,9 +6765,21 @@ function update(dt) {
     }
   }
   if (!encounters.active || reducedMotion.matches) {
-    camera.x += (ship.x - camera.x) * Math.min(1, dt * 4.5);
-    camera.y += (ship.y - camera.y) * Math.min(1, dt * 4.5);
+    // Anything else that moved the camera (a cinematic, a restore) since the
+    // last step hands the spring a fresh state at the camera's position.
+    if (
+      !cameraFollow ||
+      cameraFollow.x !== camera.x ||
+      cameraFollow.y !== camera.y
+    )
+      cameraFollow = { x: camera.x, y: camera.y, vx: 0, vy: 0 };
+    cameraFollow = updateCameraFollow(cameraFollow, ship, dt, {
+      reducedMotion: reducedMotion.matches,
+    });
+    camera.x = cameraFollow.x;
+    camera.y = cameraFollow.y;
   }
+  cameraShake = updateCameraShake(cameraShake, dt);
   visibility.revealCooldown -= dt;
   if (visibility.revealCooldown <= 0) {
     revealCurrentView();
@@ -7645,6 +7738,10 @@ function showCombatTooltip(option, pinned = false) {
 
 function chooseCombatAction(action) {
   if (!pendingCombat) return;
+  // Cannon fire: a broadside rocks the view as the chart returns; a running
+  // fight while fleeing trades only a few parting shots.
+  if (action === "fight") shakeCamera(0.75);
+  else if (action === "flee") shakeCamera(0.35);
   const result = resolveCombatAction({
     action,
     attackStrength: pendingCombat.encounter.attackStrength,
@@ -8364,6 +8461,14 @@ function updateGraphicsStatus() {
 }
 graphicsQualitySelect.addEventListener("change", () => {
   setGraphicsSetting(graphicsQualitySelect.value);
+});
+const cameraShakeToggle = document.getElementById("cameraShake");
+updateElementProperty(cameraShakeToggle, "checked", cameraShakeEnabled);
+cameraShakeToggle.addEventListener("change", () => {
+  cameraShakeEnabled = cameraShakeToggle.checked;
+  if (!cameraShakeEnabled) cameraShake = createCameraShake();
+  if (!automationConfig)
+    localStorage.setItem(CAMERA_SHAKE_KEY, String(cameraShakeEnabled));
 });
 adaptiveResolutionToggle.addEventListener("change", () => {
   adaptiveResolution = adaptiveResolutionToggle.checked;

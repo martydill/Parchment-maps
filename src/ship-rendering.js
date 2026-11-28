@@ -11,6 +11,7 @@ import {
   sailBacklight,
   sailShadowSegment,
 } from "./core/sail-cloth.js";
+import { applyHullAttitude, updateHullAttitude } from "./core/hull-attitude.js";
 import { MAP_TILT_COS, MAP_TILT_SIN, MAP_TILT_TAN } from "./core/projection.js";
 import { litPigment, sceneLighting } from "./core/lighting.js";
 import {
@@ -59,6 +60,25 @@ function vesselSailResponse(key, options) {
   const response = updateSailResponse(sailResponses.get(key), options);
   sailResponses.set(key, response);
   return response;
+}
+
+// Heel into turns, list from a beam wind, and lift or dig the bow with way
+// gained or lost. Keyed like the sail response so wrap-copy redraws in one
+// frame share a pose; a repeated timestamp simply returns the held state.
+const hullAttitudes = new WeakMap();
+function vesselAttitude(key, options) {
+  const previous = hullAttitudes.get(key);
+  const attitude =
+    previous && previous.time === options.time
+      ? previous
+      : updateHullAttitude(previous, options);
+  hullAttitudes.set(key, attitude);
+  return attitude;
+}
+
+// The latest heel for a vessel, so its water reflection can lean with it.
+export function vesselHeel(key) {
+  return (key && hullAttitudes.get(key)?.heel) || 0;
 }
 const patchSpawns = new WeakMap();
 const hullFaceCache = new WeakMap();
@@ -1605,22 +1625,30 @@ export function drawMerchantShip(
   const angle = merchant.angle || 0;
   const damage = merchant.damage || null;
   const damageKey = merchant.damageKey || null;
-  const motion = sampleShipMotion({
+  const vesselKey = environment.sailKey || damageKey || merchant;
+  const swellMotion = sampleShipMotion({
     time: 0,
     speed: merchant.speed || 0,
     ...environment,
     seed: merchant.idNum || 0,
   });
-  motion.time = environment.reducedMotion ? 0 : (environment.time ?? 0);
-  motion.reducedMotion = environment.reducedMotion;
-  const response = vesselSailResponse(
-    environment.sailKey || damageKey || merchant,
-    {
+  const motion = applyHullAttitude(
+    swellMotion,
+    vesselAttitude(vesselKey, {
       ...environment,
       angle,
+      speed: merchant.speed || 0,
       time: environment.time ?? 0,
-    },
+    }),
   );
+  motion.time = environment.reducedMotion ? 0 : (environment.time ?? 0);
+  motion.reducedMotion = environment.reducedMotion;
+  const response = vesselSailResponse(vesselKey, {
+    ...environment,
+    gust: swellMotion.gust,
+    angle,
+    time: environment.time ?? 0,
+  });
   const relativeWind = (environment.windAngle || 0) - angle;
   const lighting = { ...sceneLighting(), ...environment.lighting };
   drawShipModel(
@@ -1673,18 +1701,30 @@ export function drawShip(
   const damage = environment.damage || null;
   const damageKey = environment.damageKey || null;
   const clock = environment.time ?? performance.now() / 1000;
+  const vesselKey = environment.sailKey || damageKey || c;
+  const swellMotion = sampleShipMotion({
+    time: clock,
+    ...environment,
+    windStrength,
+  });
   const motion = {
-    ...sampleShipMotion({
-      time: clock,
-      ...environment,
-      windStrength,
-    }),
+    ...applyHullAttitude(
+      swellMotion,
+      vesselAttitude(vesselKey, {
+        ...environment,
+        angle,
+        windAngle,
+        windStrength,
+        time: clock,
+      }),
+    ),
     // Deck hands sample the same frozen clock the hull does.
     time: environment.reducedMotion ? 0 : clock,
     reducedMotion: environment.reducedMotion,
   };
-  const response = vesselSailResponse(environment.sailKey || damageKey || c, {
+  const response = vesselSailResponse(vesselKey, {
     ...environment,
+    gust: swellMotion.gust,
     angle,
     windAngle,
     windStrength,

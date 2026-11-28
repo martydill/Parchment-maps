@@ -48,14 +48,15 @@ export {
   drawMerchantShip,
   drawShip,
   shipDrawProfile,
+  vesselHeel,
 } from "./ship-rendering.js?v=5";
+import { COMPASS_ROSES } from "./core/idle-ornaments.js";
 import {
   lands,
   ports,
   roughSeas,
   seaRegionLabels,
   worldCurrents,
-  worldMonsters,
   worldShoals,
 } from "./world-data.js";
 
@@ -1291,39 +1292,6 @@ export function createMapRendering({
     c.fillText(label, x, y + 52);
     c.restore();
   }
-  function drawSeaMonster(c, x, y, s = 1) {
-    c.save();
-    c.translate(x, y);
-    c.scale(s, s);
-    c.strokeStyle = "rgba(51,39,23,.68)";
-    c.fillStyle = "rgba(86,74,42,.22)";
-    c.lineWidth = 2;
-    c.beginPath();
-    c.moveTo(-35, 18);
-    c.bezierCurveTo(-10, -18, 8, -24, 20, -2);
-    c.bezierCurveTo(32, 20, 13, 33, -3, 25);
-    c.bezierCurveTo(-18, 18, -14, 5, -4, 2);
-    c.stroke();
-    c.beginPath();
-    c.moveTo(15, -3);
-    c.quadraticCurveTo(34, -25, 45, -12);
-    c.quadraticCurveTo(52, -3, 38, 5);
-    c.stroke();
-    c.beginPath();
-    c.arc(37, -10, 2.3, 0, Math.PI * 2);
-    c.fillStyle = "rgba(45,31,18,.8)";
-    c.fill();
-    c.beginPath();
-    c.moveTo(42, -18);
-    c.lineTo(48, -29);
-    c.lineTo(50, -16);
-    c.stroke();
-    c.beginPath();
-    c.moveTo(-10, 26);
-    c.bezierCurveTo(-20, 43, -38, 45, -45, 31);
-    c.stroke();
-    c.restore();
-  }
   // A Catalan-style wind rose: split vermilion-and-gold petals on the
   // cardinal points, verdant ones between, a fleur-de-lis at north, a cross
   // at east, and the classical winds named around the rim.
@@ -1793,7 +1761,7 @@ export function createMapRendering({
     // shoals, bars, currents and hazards
     worldShoals.forEach((values) => drawShoal(m, ...values));
     worldCurrents.forEach((values) => drawCurrent(m, ...values));
-    worldMonsters.forEach((values) => drawSeaMonster(m, ...values));
+    // Sea monsters are drawn live by the ornament layer so they can bob.
 
     // small islets and reefs, visually rich but not collision obstacles
     for (let i = 0; i < 210; i++) {
@@ -2030,9 +1998,9 @@ export function createMapRendering({
     ports.forEach((p) => drawPortIcon(m, p));
 
     // Geographic lettering is drawn separately so zoom can reveal it smoothly.
-    drawCompassRose(m, WORLD.w * 0.36, WORLD.h * 0.1, 84);
-    drawCompassRose(m, WORLD.w * 0.72, WORLD.h * 0.13, 70);
-    drawCompassRose(m, WORLD.w * 0.94, WORLD.h * 0.88, 66);
+    // Their needles are drawn live by the ornament layer so they can swing.
+    for (const rose of COMPASS_ROSES)
+      drawCompassRose(m, WORLD.w * rose.u, WORLD.h * rose.v, rose.radius);
 
     // title cartouche in the empty northwestern sea
     m.save();

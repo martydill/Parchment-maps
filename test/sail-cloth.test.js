@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  sailLuff,
+  sailPressure,
   updateSailResponse,
   sampleSailPoint,
   sailBacklight,
@@ -17,6 +19,7 @@ test("cloth pressure stays bounded and responds to wind in ship space", () => {
     y: -0.25,
     vx: 0,
     vy: 0,
+    luff: 0,
     time: 0,
   });
   for (const strength of [-1, 0, 0.11, 0.22, 9]) {
@@ -224,4 +227,70 @@ test("mast shadows follow light rays onto receiving cloth and reject parallel pl
     sailShadowSegment(plane, normal, [0, 0, 1], [0, 0, -1])[1],
     [0, 0, 0],
   );
+});
+
+test("cloth luffs only as the bow comes into the wind's eye", () => {
+  // windAngle is where the wind blows toward; heading against it is head-to-wind.
+  assert.equal(sailLuff(0, 0), 0, "running downwind");
+  assert.equal(sailLuff(0, Math.PI / 2), 0, "beam reach");
+  close(sailLuff(Math.PI, 0), 1);
+  close(sailLuff(Math.PI + Math.PI * 2, 0), 1);
+  const pinching = sailLuff(Math.PI - 0.5, 0);
+  assert.ok(pinching > 0 && pinching < 1);
+  assert.equal(sailLuff(), 0);
+});
+
+test("sail pressure billows with wind and gusts and collapses when luffing", () => {
+  close(sailPressure(0), 0.25);
+  close(sailPressure(0.22), 2);
+  close(sailPressure(9), 2);
+  close(sailPressure(-1), 0.25);
+  close(sailPressure(Number.NaN, Number.NaN), 0.25);
+  assert.ok(sailPressure(0.11) > sailPressure(0.05));
+  assert.ok(sailPressure(0.22, 1) > sailPressure(0.22, 0));
+  assert.ok(sailPressure(0.22, -1) < sailPressure(0.22, 0));
+  close(sailPressure(0, 1), 0.25);
+  close(sailPressure(0.22, 0, 1), 2 * 0.28);
+  // Gusts drive the spring target, but reduced motion holds the steady pose.
+  const gusting = updateSailResponse(null, {
+    windStrength: 0.22,
+    windAngle: Math.PI / 2,
+    gust: 1,
+  });
+  const steady = updateSailResponse(null, {
+    windStrength: 0.22,
+    windAngle: Math.PI / 2,
+    gust: 1,
+    reducedMotion: true,
+  });
+  assert.ok(gusting.x > steady.x);
+  close(steady.x, 2);
+  const luffing = updateSailResponse(null, {
+    windStrength: 0.22,
+    angle: Math.PI,
+  });
+  close(luffing.luff, 1);
+  assert.ok(Math.hypot(luffing.x, luffing.y) < 0.6);
+});
+
+test("a luffing sail shivers through the whole cloth, and stays still for reduced motion", () => {
+  const a = [0, 0, 10],
+    b = [10, 0, 10],
+    center = [5, 0, 0];
+  const base = { x: 0.2, y: 0, seed: 1 };
+  const spread = (options) => {
+    const values = [];
+    for (let step = 0; step < 24; step++)
+      values.push(
+        sampleSailPoint(a, b, center, 0.5, 0.5, {
+          ...base,
+          ...options,
+          time: step * 0.037,
+        })[1],
+      );
+    return Math.max(...values) - Math.min(...values);
+  };
+  assert.ok(spread({ luff: 1 }) > spread({ luff: 0 }) * 2);
+  assert.equal(spread({ luff: 1, reducedMotion: true }), 0);
+  assert.equal(spread({ luff: Number.NaN }), spread({ luff: 0 }));
 });

@@ -1,6 +1,26 @@
 import { clamp } from "./math.js";
 import { LIGHT_DIRECTION } from "./lighting.js";
 
+// How far the cloth has lost its wind. Zero on any point of sail that keeps
+// the canvas drawing; rising to one as the bow comes into the wind's eye.
+export function sailLuff(angle = 0, windAngle = 0) {
+  const intoWind = -Math.cos(windAngle - angle);
+  const t = clamp((intoWind - 0.64) / 0.32, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+// Belly pressure grows with wind strength and gusts, and collapses toward a
+// slack flap as the vessel points too high to sail.
+export function sailPressure(windStrength = 0, gust = 0, luff = 0) {
+  const wind = clamp(Number.isFinite(windStrength) ? windStrength : 0, 0, 0.22);
+  const puff = clamp(Number.isFinite(gust) ? gust : 0, -1, 1);
+  return (
+    (0.25 + (wind / 0.22) * 1.75) *
+    (1 + puff * 0.18 * (wind / 0.22)) *
+    (1 - clamp(luff, 0, 1) * 0.72)
+  );
+}
+
 // An exact critically damped spring in ship space. Presentation state only:
 // neither frame rate, map wrapping, nor saving a voyage changes the response.
 export function updateSailResponse(
@@ -10,10 +30,12 @@ export function updateSailResponse(
     angle = 0,
     windAngle = 0,
     windStrength = 0,
+    gust = 0,
     reducedMotion = false,
   } = {},
 ) {
-  const pressure = 0.25 + clamp(windStrength / 0.22, 0, 1) * 1.75;
+  const luff = sailLuff(angle, windAngle);
+  const pressure = sailPressure(windStrength, reducedMotion ? 0 : gust, luff);
   const relative = windAngle - angle;
   const target = {
     x: Math.sin(relative) * pressure,
@@ -21,9 +43,9 @@ export function updateSailResponse(
   };
   const dt = previous ? time - previous.time : 0;
   if (!previous || reducedMotion || dt < 0 || dt > 1)
-    return { ...target, vx: 0, vy: 0, time };
+    return { ...target, vx: 0, vy: 0, luff, time };
   if (dt === 0) return previous;
-  const result = { time };
+  const result = { time, luff };
   const frequency = 4.8;
   const decay = Math.exp(-frequency * dt);
   for (const axis of ["x", "y"]) {
@@ -51,6 +73,7 @@ export function sampleSailPoint(
     seed = 0,
     panel = 0,
     freeEdge = false,
+    luff = 0,
     reducedMotion = false,
   },
 ) {
@@ -67,12 +90,19 @@ export function sampleSailPoint(
     point[0] * 0.29 +
     seed * 2.399963 +
     panel * 1.7;
+  // A luffing sail shivers: a faster, shallower ripple runs through the
+  // whole cloth even though the belly has lost most of its pressure.
+  const slack = clamp(Number.isFinite(luff) ? luff : 0, 0, 1);
+  const shiver = slack
+    ? Math.sin(time * 13.5 + point[0] * 0.8 + panel * 2.1 + seed) * slack
+    : 0;
   const ripple = reducedMotion
     ? 0
-    : Math.sin(phase) * Math.sin(Math.PI * v) * pressure * 0.1;
+    : Math.sin(phase) * Math.sin(Math.PI * v) * pressure * 0.1 +
+      shiver * Math.sin(Math.PI * v) * 0.38;
   const flutter = reducedMotion
     ? 0
-    : Math.sin(phase + 0.8) * foot * pressure * 0.12;
+    : Math.sin(phase + 0.8) * foot * pressure * 0.12 + shiver * foot * 0.5;
   return [
     point[0] + x * (bow * 1.35 + foot * 0.35) - y * ripple,
     point[1] + y * (bow * 1.35 + foot * 0.35) + x * ripple + flutter,
