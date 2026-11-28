@@ -75,6 +75,7 @@ test("tiers scale effect scalars monotonically with high reproducing the classic
     grainAlpha: 0.28,
     ambientEffects: true,
     surfaceScale: 1,
+    paperRelief: 1,
     lightning: { intervalScale: 1, segments: 9, glow: true },
   });
   for (const field of [
@@ -84,6 +85,7 @@ test("tiers scale effect scalars monotonically with high reproducing the classic
     "maskScale",
     "grainAlpha",
     "surfaceScale",
+    "paperRelief",
   ]) {
     assert.ok(GRAPHICS_PROFILES.low[field] < GRAPHICS_PROFILES.medium[field]);
     assert.ok(GRAPHICS_PROFILES.medium[field] < GRAPHICS_PROFILES.high[field]);

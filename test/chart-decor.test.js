@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  COMPASS_HUB_RATIO,
+  COMPASS_ROSES,
+  TITLE_CARTOUCHE,
   WIND_ROSE_NAMES,
   cartoucheInscription,
   createRhumbWeb,
@@ -254,4 +257,20 @@ test("cartouche inscription names the home port deterministically", () => {
     [1, 2, 3, 4, 5].map((seed) => cartoucheInscription("Orvessa Quay", seed)),
   );
   assert.ok(variants.size > 1);
+});
+
+test("gilded furniture placements stay on the sheet and are frozen", () => {
+  assert.equal(COMPASS_ROSES.length, 3);
+  for (const rose of COMPASS_ROSES) {
+    assert.ok(rose.u > 0 && rose.u < 1 && rose.v > 0 && rose.v < 1);
+    assert.ok(rose.radius * COMPASS_HUB_RATIO > 4);
+    assert.ok(Object.isFrozen(rose));
+  }
+  assert.ok(Object.isFrozen(COMPASS_ROSES));
+  const { gilt } = TITLE_CARTOUCHE;
+  assert.ok(Object.isFrozen(gilt));
+  assert.ok(gilt.width > 0 && gilt.height > 0);
+  assert.ok(gilt.radius < gilt.height / 2);
+  assert.ok(WORLD.width * TITLE_CARTOUCHE.u + gilt.x >= 0);
+  assert.ok(WORLD.height * TITLE_CARTOUCHE.v + gilt.y >= 0);
 });

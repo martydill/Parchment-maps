@@ -12,6 +12,9 @@ import { MAP_TILT_TAN } from "./core/projection.js";
 import { coastFaceDepth } from "./core/seascape.js";
 import { LIGHT_DIRECTION } from "./core/lighting.js";
 import {
+  COMPASS_HUB_RATIO,
+  COMPASS_ROSES,
+  TITLE_CARTOUCHE,
   WIND_ROSE_NAMES,
   cartoucheInscription,
   createRhumbWeb,
@@ -26,6 +29,7 @@ import {
   tidelines,
   waxDrops,
 } from "./core/chart-decor.js";
+import { primaryFold } from "./core/paper-relief.js";
 import { createRadialStamp } from "./radial-stamp.js";
 import { drawParchmentShoal } from "./shoal-rendering.js";
 import { GRAPHICS_PROFILES } from "./core/graphics-quality.js";
@@ -1404,7 +1408,7 @@ export function createMapRendering({
     // Gilded hub.
     c.fillStyle = GOLD;
     c.beginPath();
-    c.arc(0, 0, r * 0.09, 0, Math.PI * 2);
+    c.arc(0, 0, r * COMPASS_HUB_RATIO, 0, Math.PI * 2);
     c.fill();
     c.strokeStyle = "rgba(42,28,16,.7)";
     c.lineWidth = 1;
@@ -1584,17 +1588,21 @@ export function createMapRendering({
     c.globalAlpha = 0.18;
     c.strokeStyle = "rgba(76,42,17,.34)";
     c.lineWidth = 3;
-    c.beginPath();
-    c.moveTo(WORLD.w * 0.49, 0);
-    c.bezierCurveTo(
-      WORLD.w * 0.5,
-      320,
-      WORLD.w * 0.47,
-      760,
-      WORLD.w * 0.5,
-      WORLD.h,
-    );
-    c.stroke();
+    const fold = primaryFold(WORLD.w, WORLD.h).points;
+    const strokeFold = (shift) => {
+      c.beginPath();
+      c.moveTo(fold[0][0] + shift, fold[0][1]);
+      c.bezierCurveTo(
+        fold[1][0] + shift,
+        fold[1][1],
+        fold[2][0] + shift,
+        fold[2][1],
+        fold[3][0] + shift,
+        fold[3][1],
+      );
+      c.stroke();
+    };
+    strokeFold(0);
     for (const crease of foldCreases(WORLD.w, WORLD.h, 6067)) {
       c.beginPath();
       c.moveTo(crease.x0, crease.y0);
@@ -1611,17 +1619,7 @@ export function createMapRendering({
     }
     c.strokeStyle = "rgba(255,244,205,.32)";
     c.lineWidth = 1;
-    c.beginPath();
-    c.moveTo(WORLD.w * 0.49 + 4, 0);
-    c.bezierCurveTo(
-      WORLD.w * 0.5 + 4,
-      320,
-      WORLD.w * 0.47 + 4,
-      760,
-      WORLD.w * 0.5 + 4,
-      WORLD.h,
-    );
-    c.stroke();
+    strokeFold(4);
     c.restore();
     // Polar wear darkens north and south only. East and west remain seamless
     // because those chart edges touch when sailing around the globe.
@@ -2030,13 +2028,12 @@ export function createMapRendering({
     ports.forEach((p) => drawPortIcon(m, p));
 
     // Geographic lettering is drawn separately so zoom can reveal it smoothly.
-    drawCompassRose(m, WORLD.w * 0.36, WORLD.h * 0.1, 84);
-    drawCompassRose(m, WORLD.w * 0.72, WORLD.h * 0.13, 70);
-    drawCompassRose(m, WORLD.w * 0.94, WORLD.h * 0.88, 66);
+    for (const rose of COMPASS_ROSES)
+      drawCompassRose(m, WORLD.w * rose.u, WORLD.h * rose.v, rose.radius);
 
     // title cartouche in the empty northwestern sea
     m.save();
-    m.translate(WORLD.w * 0.08, WORLD.h * 0.08);
+    m.translate(WORLD.w * TITLE_CARTOUCHE.u, WORLD.h * TITLE_CARTOUCHE.v);
     m.strokeStyle = "rgba(56,34,17,.55)";
     m.fillStyle = "rgba(222,195,135,.25)";
     m.lineWidth = 2;
@@ -2047,7 +2044,8 @@ export function createMapRendering({
     m.strokeStyle = "rgba(196,155,71,.5)";
     m.lineWidth = 1;
     m.beginPath();
-    roundedRectPath(m, -149, -46, 298, 100, 15);
+    const gilt = TITLE_CARTOUCHE.gilt;
+    roundedRectPath(m, gilt.x, gilt.y, gilt.width, gilt.height, gilt.radius);
     m.stroke();
     m.fillStyle = "rgba(47,29,15,.78)";
     m.font = "700 24px Georgia";
