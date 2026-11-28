@@ -76,6 +76,7 @@ test("tiers scale effect scalars monotonically with high reproducing the classic
     ambientEffects: true,
     surfaceScale: 1,
     lightning: { intervalScale: 1, segments: 9, glow: true },
+    compositor: true,
   });
   for (const field of [
     "resolutionScale",
@@ -212,4 +213,12 @@ test("a reset clears unfinished samples without losing the selected tier", () =>
   assert.equal(detector.tier, "medium");
   assert.equal(feed(detector, 14, 72 * 12), 1);
   assert.equal(detector.tier, "high");
+});
+
+test("only the high tier enables the optional WebGL compositor", () => {
+  assert.equal(GRAPHICS_PROFILES.low.compositor, false);
+  assert.equal(GRAPHICS_PROFILES.medium.compositor, false);
+  assert.equal(GRAPHICS_PROFILES.high.compositor, true);
+  assert.equal(graphicsQualityProfile("auto", "medium").compositor, false);
+  assert.equal(graphicsQualityProfile("auto").compositor, true);
 });

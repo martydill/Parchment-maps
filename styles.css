@@ -102,6 +102,22 @@ body {
   display: block;
   background: #b48e50;
 }
+/* The WebGL compositor shows the post-processed frame over the 2D canvas,
+   which stays in place (transparent) so it keeps receiving pointer input. */
+.compositor-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.compositor-overlay[hidden] {
+  display: none;
+}
+#game.composited {
+  opacity: 0;
+}
 .resource-icon-sprite {
   position: absolute;
   width: 0;

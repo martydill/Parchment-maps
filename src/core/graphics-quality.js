@@ -7,7 +7,8 @@ export const QUALITY_TIERS = ["low", "medium", "high"];
 
 // One profile per tier. Callers treat them as read-only; every field is a
 // plain number or a plain options object so profiles can be shared freely.
-// "high" reproduces the historical fixed-effect rendering exactly.
+// "high" reproduces the historical fixed-effect rendering, plus the optional
+// WebGL compositor where the browser supports it.
 export const GRAPHICS_PROFILES = {
   low: {
     tier: "low",
@@ -21,6 +22,8 @@ export const GRAPHICS_PROFILES = {
     ambientEffects: false,
     surfaceScale: 0.5,
     lightning: { intervalScale: 2.6, segments: 4, glow: false },
+    // The optional WebGL compositor (bloom, grain, grade, shimmer).
+    compositor: false,
   },
   medium: {
     tier: "medium",
@@ -32,6 +35,7 @@ export const GRAPHICS_PROFILES = {
     ambientEffects: true,
     surfaceScale: 0.75,
     lightning: { intervalScale: 1.7, segments: 6, glow: false },
+    compositor: false,
   },
   high: {
     tier: "high",
@@ -43,6 +47,9 @@ export const GRAPHICS_PROFILES = {
     ambientEffects: true,
     surfaceScale: 1,
     lightning: { intervalScale: 1, segments: 9, glow: true },
+    // Canvas 2D stays the source of truth; when WebGL2 is available the
+    // finished frame is post-processed on the GPU, otherwise it is shown as is.
+    compositor: true,
   },
 };
 

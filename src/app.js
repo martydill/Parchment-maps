@@ -377,9 +377,10 @@ import {
   drawSceneLightWash,
   drawShip,
   drawWeatherEffects,
+  lightningFlashLevel,
   portAccentColor,
   wrappedCircleIntersectsViewport,
-} from "./rendering.js?v=10";
+} from "./rendering.js?v=11";
 import {
   advanceTimeOfDay,
   nightSightLimit,
@@ -412,12 +413,16 @@ import { activateSectionTabs } from "./ui/tabs.js";
 import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=11";
 import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
+import { createWebglCompositor } from "./webgl-compositor.js";
+import { compositorGrade } from "./core/post-grade.js";
 
 const automationConfig = automationOptions(window.location.search);
 let automation = null;
 let automationTime = 0;
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
+// High tier optionally post-processes the finished 2D frame on the GPU.
+const compositor = createWebglCompositor(canvas);
 let DPR = 1;
 let renderQuality = createRenderQuality();
 const fogCadence = createRenderCadence();
@@ -434,6 +439,7 @@ let adaptiveResolution = normalizeAdaptiveResolution(
 );
 let detectedTier = "high";
 let graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
+compositor.setEnabled(graphics.compositor);
 const autoGraphicsTier = createAutoQualityTier();
 // Opting in lets the frame-time controller lower resolution below the tier.
 // Otherwise Auto adjusts effects while keeping the full-resolution target.
@@ -450,6 +456,7 @@ function effectDetail() {
 }
 function applyGraphicsProfile() {
   graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
+  compositor.setEnabled(graphics.compositor);
   resize();
   fogCadence.reset();
   updateGraphicsStatus();
@@ -6079,6 +6086,14 @@ function render() {
   // vignette
   ctx.fillStyle = vignetteGradient;
   ctx.fillRect(0, 0, vw, vh);
+
+  compositor.present(
+    compositorGrade(lighting, {
+      flash: lightningFlashLevel(visualTime),
+      reducedMotion: reducedMotion.matches,
+    }),
+    { time: visualTime / 1000, pixelRatio: DPR, cssWidth: vw, cssHeight: vh },
+  );
 }
 
 const input = { x: 0, y: 0, power: 0 };
@@ -8354,12 +8369,17 @@ function updateGraphicsStatus() {
       : graphics.ambientEffects
         ? `${tier} — resolution, ocean detail, particles, haze, and storm flashes scale with this tier.`
         : `${tier} — reduced resolution and ocean detail; decorative shadows, underwater detail, glitter, caustics, and depth blur are disabled.`;
+  const compositing = !graphics.compositor
+    ? ""
+    : compositor.supported
+      ? " WebGL adds lantern bloom, paper grain, sea shimmer, and time-of-day grading."
+      : " WebGL is unavailable, so bloom and grading are skipped.";
   updateElementProperty(
     graphicsStatus,
     "textContent",
     reducedMotion.matches
-      ? `${summary} Reduced motion keeps flashes and drifting weather still.`
-      : summary,
+      ? `${summary}${compositing} Reduced motion keeps flashes and drifting weather still.`
+      : `${summary}${compositing}`,
   );
 }
 graphicsQualitySelect.addEventListener("change", () => {
