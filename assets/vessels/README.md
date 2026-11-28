@@ -1,8 +1,8 @@
 # Vessel paintings
 
-Six transparent 1536 × 1024 PNG illustrations generated with the built-in imagegen tool. The cutter established the material rendering and palette; the remaining vessels used it as a style reference. Original generated files were copied into this directory. Both the dock and shipyard use these same plates.
+Six transparent 1536 × 1024 WebP illustrations generated with the built-in imagegen tool. The cutter established the material rendering and palette; the remaining vessels used it as a style reference. The original generated PNGs were converted to WebP (quality 85, lossless alpha) to keep the packaged game small. Both the dock and shipyard use these same plates.
 
-Files: `cutter.png`, `sloop.png`, `carrack.png`, `barque.png`, `brig.png`, `dhow.png`.
+Files: `cutter.webp`, `sloop.webp`, `carrack.webp`, `barque.webp`, `brig.webp`, `dhow.webp`.
 
 ## Cutter prompt
 
