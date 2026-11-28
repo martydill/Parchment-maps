@@ -24,32 +24,67 @@ if (!stylesheetTag.test(html) || !moduleTag.test(html)) {
   throw new Error("Could not find the expected stylesheet and module tags");
 }
 
-// Embed the menu materials and paintings in the downloadable game.
-let embeddedJavascript = javascript;
-let embeddedCss = css;
-for (const path of [
+// Embed the menu materials and paintings in the downloadable game. Each image
+// is inlined exactly once: JavaScript string literals become a shared variable,
+// and stylesheet url() references read it through a custom property that the
+// script sets, so an asset used in both places is not duplicated.
+const assetPaths = [
   "assets/map-opening/table-weathered.jpg",
   "assets/map-opening/parchment-weathered.jpg",
-  "assets/vessels/cutter.png",
-  "assets/vessels/sloop.png",
-  "assets/vessels/carrack.png",
-  "assets/vessels/barque.png",
-  "assets/vessels/brig.png",
-  "assets/vessels/dhow.png",
+  "assets/vessels/cutter.webp",
+  "assets/vessels/sloop.webp",
+  "assets/vessels/carrack.webp",
+  "assets/vessels/barque.webp",
+  "assets/vessels/brig.webp",
+  "assets/vessels/dhow.webp",
   "assets/expeditions/scout.webp",
   "assets/expeditions/expedition.webp",
   "assets/expeditions/deep.webp",
-]) {
+];
+const mimeTypes = {
+  ".jpg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+};
+
+let embeddedJavascript = javascript;
+let embeddedCss = css;
+const prelude = [];
+for (const [index, path] of assetPaths.entries()) {
+  const mime = mimeTypes[path.slice(path.lastIndexOf("."))];
+  if (!mime) throw new Error(`Unsupported asset type: ${path}`);
   const data = await readFile(path);
-  const mime = path.endsWith(".webp")
-    ? "image/webp"
-    : path.endsWith(".png")
-      ? "image/png"
-      : "image/jpeg";
   const dataUrl = `data:${mime};base64,${data.toString("base64")}`;
-  embeddedJavascript = embeddedJavascript.replaceAll(`./${path}`, dataUrl);
-  embeddedCss = embeddedCss.replaceAll(`./${path}`, dataUrl);
+  const variable = `__embeddedAsset${index}`;
+  const property = `--embedded-asset-${index}`;
+  const jsReference = `"./${path}"`;
+  const cssReference = `url("./${path}")`;
+  const inJavascript = embeddedJavascript.includes(jsReference);
+  const inCss = embeddedCss.includes(cssReference);
+
+  if (!inJavascript && !inCss) {
+    throw new Error(`Asset is not referenced by the game: ${path}`);
+  }
+  if (inJavascript) {
+    embeddedJavascript = embeddedJavascript.replaceAll(jsReference, variable);
+    prelude.push(`var ${variable} = "${dataUrl}";`);
+  }
+  if (inCss && inJavascript) {
+    embeddedCss = embeddedCss.replaceAll(cssReference, `var(${property})`);
+    prelude.push(
+      `document.documentElement.style.setProperty("${property}", 'url("' + ${variable} + '")');`,
+    );
+  } else if (inCss) {
+    embeddedCss = embeddedCss.replaceAll(cssReference, `url("${dataUrl}")`);
+  }
+  if (
+    embeddedJavascript.includes(`./${path}`) ||
+    embeddedCss.includes(`./${path}`)
+  ) {
+    throw new Error(`Asset has a reference that cannot be embedded: ${path}`);
+  }
 }
+embeddedJavascript = `${prelude.join("\n")}\n${embeddedJavascript}`;
 
 const packagedHtml = html
   .replace(
