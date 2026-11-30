@@ -213,6 +213,12 @@ const lightningState = {
   flickerUntil: 0,
 };
 let sheetLightGradient = null;
+// 0..1 brightness of the current lightning strike at `time` (the same clock
+// passed to drawWeatherEffects), for post-processing that blooms the flash.
+export function lightningFlashLevel(time) {
+  const remain = (lightningState.flashUntil - time) / 240;
+  return remain > 0 ? Math.min(1, remain) : 0;
+}
 let sheetLightSize = "";
 
 // Deterministic, allocation-free pseudo-random in [0, 1) keyed by (index, salt)

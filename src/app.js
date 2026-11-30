@@ -52,6 +52,7 @@ import {
   createAutoQualityTier,
   graphicsQualityProfile,
   normalizeAdaptiveResolution,
+  normalizeWebglEffects,
   normalizeGraphicsSetting,
 } from "./core/graphics-quality.js";
 import {
@@ -377,9 +378,10 @@ import {
   drawSceneLightWash,
   drawShip,
   drawWeatherEffects,
+  lightningFlashLevel,
   portAccentColor,
   wrappedCircleIntersectsViewport,
-} from "./rendering.js?v=10";
+} from "./rendering.js?v=11";
 import {
   advanceTimeOfDay,
   nightSightLimit,
@@ -412,6 +414,8 @@ import { activateSectionTabs } from "./ui/tabs.js";
 import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=11";
 import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
+import { createWebglCompositor } from "./webgl-compositor.js";
+import { compositorGrade } from "./core/post-grade.js";
 import { createAudioEngine } from "./audio-engine.js";
 import {
   ambientMix,
@@ -428,6 +432,8 @@ let automation = null;
 let automationTime = 0;
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
+// Optionally post-processes the finished 2D frame on the GPU (WebGL effects).
+const compositor = createWebglCompositor(canvas);
 let DPR = 1;
 let renderQuality = createRenderQuality();
 const fogCadence = createRenderCadence();
@@ -436,6 +442,7 @@ const fogCadence = createRenderCadence();
 // profile scales particles, screen-space masks, grain, and lightning.
 const GRAPHICS_KEY = "parchment-maps-graphics";
 const ADAPTIVE_RESOLUTION_KEY = "parchment-maps-adaptive-resolution";
+const WEBGL_EFFECTS_KEY = "parchment-maps-webgl-effects";
 let graphicsSetting = normalizeGraphicsSetting(
   localStorage.getItem(GRAPHICS_KEY),
 );
@@ -444,6 +451,11 @@ let adaptiveResolution = normalizeAdaptiveResolution(
 );
 let detectedTier = "high";
 let graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
+// GPU post-processing is its own toggle, independent of the quality tier.
+let webglEffects = normalizeWebglEffects(
+  localStorage.getItem(WEBGL_EFFECTS_KEY),
+);
+compositor.setEnabled(webglEffects);
 const autoGraphicsTier = createAutoQualityTier();
 // Opting in lets the frame-time controller lower resolution below the tier.
 // Otherwise Auto adjusts effects while keeping the full-resolution target.
@@ -6108,6 +6120,14 @@ function render() {
   // vignette
   ctx.fillStyle = vignetteGradient;
   ctx.fillRect(0, 0, vw, vh);
+
+  compositor.present(
+    compositorGrade(lighting, {
+      flash: lightningFlashLevel(visualTime),
+      reducedMotion: reducedMotion.matches,
+    }),
+    { time: visualTime / 1000, pixelRatio: DPR, cssWidth: vw, cssHeight: vh },
+  );
 }
 
 const input = { x: 0, y: 0, power: 0 };
@@ -8421,6 +8441,7 @@ document.getElementById("loadGameButton").addEventListener("click", () => {
 const TIER_LABELS = { low: "Low", medium: "Medium", high: "High" };
 const graphicsQualitySelect = document.getElementById("graphicsQuality");
 const adaptiveResolutionToggle = document.getElementById("adaptiveResolution");
+const webglEffectsToggle = document.getElementById("webglEffects");
 const graphicsStatus = document.getElementById("graphicsStatus");
 function updateGraphicsStatus() {
   if (!graphicsQualitySelect || !graphicsStatus) return;
@@ -8430,6 +8451,7 @@ function updateGraphicsStatus() {
     "checked",
     adaptiveResolution,
   );
+  updateElementProperty(webglEffectsToggle, "checked", webglEffects);
   const tier = TIER_LABELS[graphics.tier] || "High";
   const summary =
     graphicsSetting === "auto"
@@ -8437,12 +8459,17 @@ function updateGraphicsStatus() {
       : graphics.ambientEffects
         ? `${tier} — resolution, ocean detail, particles, haze, and storm flashes scale with this tier.`
         : `${tier} — reduced resolution and ocean detail; decorative shadows, underwater detail, glitter, caustics, and depth blur are disabled.`;
+  // Only mention the WebGL toggle when it cannot take effect.
+  const compositing =
+    webglEffects && !compositor.supported
+      ? " WebGL is unavailable, so bloom and grading are skipped."
+      : "";
   updateElementProperty(
     graphicsStatus,
     "textContent",
     reducedMotion.matches
-      ? `${summary} Reduced motion keeps flashes and drifting weather still.`
-      : summary,
+      ? `${summary}${compositing} Reduced motion keeps flashes and drifting weather still.`
+      : `${summary}${compositing}`,
   );
 }
 graphicsQualitySelect.addEventListener("change", () => {
@@ -8455,6 +8482,13 @@ adaptiveResolutionToggle.addEventListener("change", () => {
   renderQuality = createRenderQuality();
   autoGraphicsTier.reset();
   applyGraphicsProfile();
+});
+webglEffectsToggle.addEventListener("change", () => {
+  webglEffects = webglEffectsToggle.checked;
+  if (!automationConfig)
+    localStorage.setItem(WEBGL_EFFECTS_KEY, String(webglEffects));
+  compositor.setEnabled(webglEffects);
+  updateGraphicsStatus();
 });
 updateGraphicsStatus();
 

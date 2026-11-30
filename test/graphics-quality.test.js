@@ -7,6 +7,7 @@ import {
   GRAPHICS_SETTINGS,
   normalizeGraphicsSetting,
   normalizeAdaptiveResolution,
+  normalizeWebglEffects,
   QUALITY_TIERS,
   resolveQualityTier,
 } from "../src/core/graphics-quality.js";
@@ -212,4 +213,13 @@ test("a reset clears unfinished samples without losing the selected tier", () =>
   assert.equal(detector.tier, "medium");
   assert.equal(feed(detector, 14, 72 * 12), 1);
   assert.equal(detector.tier, "high");
+});
+
+test("WebGL effects default off and are independent of every tier", () => {
+  for (const value of [undefined, null, false, "false", "", "TRUE", 1, {}])
+    assert.equal(normalizeWebglEffects(value), false);
+  assert.equal(normalizeWebglEffects(true), true);
+  assert.equal(normalizeWebglEffects("true"), true);
+  for (const tier of QUALITY_TIERS)
+    assert.equal("compositor" in GRAPHICS_PROFILES[tier], false);
 });
