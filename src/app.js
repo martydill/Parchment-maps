@@ -8376,11 +8376,11 @@ function updateGraphicsStatus() {
       : graphics.ambientEffects
         ? `${tier} — resolution, ocean detail, particles, haze, and storm flashes scale with this tier.`
         : `${tier} — reduced resolution and ocean detail; decorative shadows, underwater detail, glitter, caustics, and depth blur are disabled.`;
-  const compositing = !webglEffects
-    ? ""
-    : compositor.supported
-      ? " WebGL adds lantern bloom, paper grain, sea shimmer, and time-of-day grading."
-      : " WebGL is unavailable, so bloom and grading are skipped.";
+  // Only mention the WebGL toggle when it cannot take effect.
+  const compositing =
+    webglEffects && !compositor.supported
+      ? " WebGL is unavailable, so bloom and grading are skipped."
+      : "";
   updateElementProperty(
     graphicsStatus,
     "textContent",
