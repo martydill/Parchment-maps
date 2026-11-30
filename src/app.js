@@ -416,13 +416,23 @@ import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
 import { compositorGrade } from "./core/post-grade.js";
+import { createAudioEngine } from "./audio-engine.js";
+import {
+  ambientMix,
+  landSighting,
+  musicIntensity,
+  normalizeAudioSettings,
+  portProximity,
+  seasonalKey,
+  stormWarningCue,
+} from "./core/soundscape.js";
 
 const automationConfig = automationOptions(window.location.search);
 let automation = null;
 let automationTime = 0;
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
-// High tier optionally post-processes the finished 2D frame on the GPU.
+// Optionally post-processes the finished 2D frame on the GPU (WebGL effects).
 const compositor = createWebglCompositor(canvas);
 let DPR = 1;
 let renderQuality = createRenderQuality();
@@ -430,9 +440,9 @@ const fogCadence = createRenderCadence();
 // Graphics quality: a user setting (auto/low/medium/high) persisted next to
 // the map seed, with "auto" tracking a frame-time detector. The resolved
 // profile scales particles, screen-space masks, grain, and lightning.
-const GRAPHICS_KEY = "gilded-archipelago-graphics";
-const ADAPTIVE_RESOLUTION_KEY = "gilded-archipelago-adaptive-resolution";
-const WEBGL_EFFECTS_KEY = "gilded-archipelago-webgl-effects";
+const GRAPHICS_KEY = "parchment-maps-graphics";
+const ADAPTIVE_RESOLUTION_KEY = "parchment-maps-adaptive-resolution";
+const WEBGL_EFFECTS_KEY = "parchment-maps-webgl-effects";
 let graphicsSetting = normalizeGraphicsSetting(
   localStorage.getItem(GRAPHICS_KEY),
 );
@@ -473,7 +483,7 @@ function setGraphicsSetting(next) {
   applyGraphicsProfile();
 }
 let mapOpening = null;
-const MAP_SEED_KEY = "gilded-archipelago-map-seed";
+const MAP_SEED_KEY = "parchment-maps-map-seed";
 const storedMapSeed = automationConfig
   ? null
   : localStorage.getItem(MAP_SEED_KEY);
@@ -610,6 +620,19 @@ let encounterAudio = null;
 let encounterAudioGain = null;
 let encounterDrums = [];
 let encounterSoundEnabled = true;
+// Synthesized soundscape: ambience, seasonal score, and one-shot cues.
+const AUDIO_KEY = "parchment-maps-audio";
+let audioSettings = normalizeAudioSettings(
+  automationConfig ? { enabled: false } : localStorage.getItem(AUDIO_KEY),
+);
+const soundscape = createAudioEngine({ settings: audioSettings });
+let soundscapeRefresh = 0;
+let landSightingState = {};
+let lastStormStage = null;
+let lastSquallAhead = false;
+function playCue(name, options) {
+  return soundscape.play(name, options);
+}
 let debugWeather = null;
 let debugTimeOfDay = null;
 let debugStormArc = null;
@@ -630,7 +653,7 @@ function portSeason(port) {
 let debugPaused = false;
 let debugPreviewPanels = [];
 let suppressSaving = false;
-const SAVE_KEY = "gilded-archipelago-save";
+const SAVE_KEY = "parchment-maps-save";
 
 // Visual-only ship damage presets for the debug menu. They never touch the
 // persisted operations state. Debug preferences are stored separately from
@@ -2396,6 +2419,7 @@ function completeSurveyContracts(event) {
     );
     changeStanding(contract.faction, rewards.standing);
     game.completedContracts++;
+    playCue("contract");
     addNews(
       "Survey commission fulfilled",
       `${contract.title} earned ${rewards.coins} crowns, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
@@ -2441,6 +2465,7 @@ function resolveContractsAtPort(port) {
 
     if (outcome.completed) {
       game.completedContracts++;
+      playCue("contract");
       if (
         contract.origin === PORT_NAMES.orvessaQuay &&
         contract.faction !== FACTION_NAMES.syrrelwakeOarwrightPact
@@ -3250,6 +3275,7 @@ function buildVisibilityPolygon(force = false) {
   visibility.polygon.length = 0;
   visibility.terrainPolygon.length = 0;
   const nearShoreLandIndices = new Set();
+  let landInSight = false;
   for (let i = 0; i < visibility.rays; i++) {
     const a = (i / visibility.rays) * Math.PI * 2;
     const dx = Math.cos(a),
@@ -3309,6 +3335,7 @@ function buildVisibilityPolygon(force = false) {
         }
       }
     }
+    if (hitLandIndex >= 0) landInSight = true;
     const nearShore = hitLandIndex >= 0 && hit < 200;
     if (nearShore) nearShoreLandIndices.add(hitLandIndex);
     const visibleHit = Math.min(localRadius, hit + 5);
@@ -3323,6 +3350,7 @@ function buildVisibilityPolygon(force = false) {
     });
   }
   visibility.nearShoreLandIndices = [...nearShoreLandIndices];
+  visibility.landInSight = landInSight;
   visibility.lastX = ship.x;
   visibility.lastY = ship.y;
   visibility.lastRadius = radius;
@@ -3852,6 +3880,7 @@ const ui = {
 };
 const panelContext = {
   chooseOfficerAmbition,
+  playCue,
   plotOfficerCourse,
   refreshPortWorkspace() {
     refreshPortWorkspaces({
@@ -6111,18 +6140,18 @@ const MAP_MARGIN = 58;
 const EDGE_RECOVERY_ZONE = 155;
 
 function unlockEncounterAudio(event) {
-  if (!event.isTrusted || !encounterSoundEnabled) return;
+  if (!event.isTrusted || automationConfig) return;
+  // One shared context serves the soundscape, the cues, and the encounter
+  // drums, so the menu's volume settings govern all of them.
+  const context = soundscape.unlock();
+  if (!context || encounterAudio) return;
   try {
-    if (!encounterAudio) {
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!Audio) return;
-      encounterAudio = new Audio();
-      encounterAudioGain = encounterAudio.createGain();
-      encounterAudioGain.gain.value = 0.22;
-      encounterAudioGain.connect(encounterAudio.destination);
-    }
-    if (encounterAudio.state === "suspended")
-      encounterAudio.resume().catch(() => {});
+    encounterAudio = context;
+    encounterAudioGain = context.createGain();
+    encounterAudioGain.gain.value = 0.6;
+    encounterAudioGain.connect(
+      soundscape.bus("effects") ?? context.destination,
+    );
   } catch {
     // The visual entrance also works in browsers without Web Audio.
     encounterAudio = null;
@@ -6448,6 +6477,8 @@ function updateSeaWarning() {
   };
   const arcWarning = arcWarnings[arc.stage];
   if (arcWarning && arc.grade >= 1) lines.push(arcWarning);
+  const stormCue = stormWarningCue(lastStormStage, arc.stage);
+  lastStormStage = arc.stage;
   const ahead = hazardAhead({
     position: ship,
     heading: ship.angle,
@@ -6465,7 +6496,12 @@ function updateSeaWarning() {
     lines.push(
       `${ahead.name.toUpperCase()} ${ahead.distance < 60 ? "UNDER KEEL" : "AHEAD"} · slow below ${shipSpeedKnots(45, waterline).toFixed(1)} knots or steer clear`,
     );
-  else if (ahead?.type === "storm")
+  const squallAhead = ahead?.type === "storm";
+  if (stormCue) playCue(stormCue.cue, { severity: stormCue.severity });
+  else if (squallAhead && !lastSquallAhead && !ship.anchored)
+    playCue("storm", { severity: 1 });
+  lastSquallAhead = squallAhead;
+  if (ahead?.type === "storm")
     lines.push(
       `SQUALL ${ahead.distance < 60 ? "AROUND YOU" : "AHEAD"} · slow below ${shipSpeedKnots(95, waterline).toFixed(1)} knots or steer clear`,
     );
@@ -6711,6 +6747,15 @@ function update(dt) {
   if (visibility.revealCooldown <= 0) {
     revealCurrentView();
     visibility.revealCooldown = 0.12;
+    const sighting = landSighting(landSightingState, {
+      landVisible: Boolean(visibility.landInSight),
+      voyageDistance: game.voyageDistance,
+    });
+    landSightingState = sighting.state;
+    if (sighting.sighted && !nearPort) {
+      playCue("land");
+      showMessage("LAND HO · a coast rises over the horizon.", 2.8);
+    }
   }
   ship.trail.unshift({
     x: ship.x - Math.cos(ship.angle) * 20,
@@ -6835,6 +6880,42 @@ function advanceGameFrame(dt, encounterDt, now) {
       recordMerchantSighting(merchant);
   }
 }
+// Feed the synthesized soundscape the current sea state a few times a
+// second; the engine itself schedules notes and effects every frame.
+function updateSoundscape(dt) {
+  if (!soundscape.running) return;
+  soundscapeRefresh -= dt;
+  if (soundscapeRefresh <= 0) {
+    soundscapeRefresh = 0.25;
+    const weather = currentWeather();
+    const arc = currentStormArc();
+    let harborDistance = Infinity;
+    for (const port of ports)
+      harborDistance = Math.min(
+        harborDistance,
+        wrappedDistance(ship.x, ship.y, port.x, port.y),
+      );
+    soundscape.update({
+      ambience: ambientMix({
+        roughness: weather.roughness,
+        windStrength: game.windStrength,
+        stormBuild: arc.build,
+        birds: arc.birds,
+        speed: ship.anchored ? 0 : ship.speed,
+        maxSpeed: ship.maxSpeed,
+        portProximity: portProximity(harborDistance),
+        docked: Boolean(currentPort),
+      }),
+      season: seasonalKey(debugSeasonDay ?? game.day),
+      storm: musicIntensity({ stormBuild: arc.build, stage: arc.stage }),
+    });
+  }
+  soundscape.tick();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) soundscape.suspend();
+  else soundscape.resume();
+});
 function loop(now) {
   if (!fpsSampleStart || now - fpsSampleStart > 2000) {
     fpsSampleStart = now;
@@ -6883,6 +6964,7 @@ function loop(now) {
       applyGraphicsProfile();
     }
     advanceGameFrame(dt, Math.max(0, frameMs / 1000), now);
+    updateSoundscape(dt);
     render();
     animatePortPanels(now);
   }
@@ -7665,6 +7747,7 @@ function showCombatTooltip(option, pinned = false) {
 
 function chooseCombatAction(action) {
   if (!pendingCombat) return;
+  if (action === "fight") playCue("cannon");
   const result = resolveCombatAction({
     action,
     attackStrength: pendingCombat.encounter.attackStrength,
@@ -8409,6 +8492,42 @@ webglEffectsToggle.addEventListener("change", () => {
 });
 updateGraphicsStatus();
 
+const audioEnabledToggle = document.getElementById("audioEnabled");
+const audioSliders = ["master", "music", "ambience", "effects"].map(
+  (channel) => [
+    channel,
+    document.getElementById(
+      `audio${channel[0].toUpperCase()}${channel.slice(1)}`,
+    ),
+  ],
+);
+function renderAudioSettings() {
+  updateElementProperty(audioEnabledToggle, "checked", audioSettings.enabled);
+  for (const [channel, slider] of audioSliders) {
+    updateElementProperty(
+      slider,
+      "value",
+      String(Math.round(audioSettings[channel] * 100)),
+    );
+    slider.disabled = !audioSettings.enabled;
+  }
+}
+function setAudioSettings(next) {
+  audioSettings = soundscape.setSettings({ ...audioSettings, ...next });
+  if (!automationConfig)
+    localStorage.setItem(AUDIO_KEY, JSON.stringify(audioSettings));
+  if (audioSettings.enabled) soundscape.unlock();
+  renderAudioSettings();
+}
+audioEnabledToggle.addEventListener("change", () =>
+  setAudioSettings({ enabled: audioEnabledToggle.checked }),
+);
+for (const [channel, slider] of audioSliders)
+  slider.addEventListener("input", () =>
+    setAudioSettings({ [channel]: Number(slider.value) / 100 }),
+  );
+renderAudioSettings();
+
 const debugButton = document.getElementById("debugButton");
 const debugMenu = document.getElementById("debugMenu");
 const debugShipTypeSelect = document.getElementById("debugShipType");
@@ -8446,7 +8565,7 @@ for (const [id, preset] of Object.entries(DEBUG_DAMAGE_PRESETS)) {
   debugDamageSelect.append(option);
 }
 
-const DEBUG_SETTINGS_KEY = "gilded-archipelago-debug-settings";
+const DEBUG_SETTINGS_KEY = "parchment-maps-debug-settings";
 const debugSelects = {
   raiderStrength: debugRaiderStrengthSelect,
   weather: debugWeatherSelect,

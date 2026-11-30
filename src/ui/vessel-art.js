@@ -1,11 +1,11 @@
 // One painted vessel plate is shared by the catalog and dock inspection.
 const VESSEL_ART = {
-  cutter: "./assets/vessels/cutter.png",
-  sloop: "./assets/vessels/sloop.png",
-  carrack: "./assets/vessels/carrack.png",
-  barque: "./assets/vessels/barque.png",
-  brig: "./assets/vessels/brig.png",
-  dhow: "./assets/vessels/dhow.png",
+  cutter: "./assets/vessels/cutter.webp",
+  sloop: "./assets/vessels/sloop.webp",
+  carrack: "./assets/vessels/carrack.webp",
+  barque: "./assets/vessels/barque.webp",
+  brig: "./assets/vessels/brig.webp",
+  dhow: "./assets/vessels/dhow.webp",
 };
 
 export function vesselArtworkUrl(id = "cutter") {

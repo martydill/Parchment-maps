@@ -38,7 +38,7 @@ try {
       reducedMotion: "reduce",
     });
     await context.addInitScript(() => {
-      localStorage.setItem("gilded-archipelago-graphics", "low");
+      localStorage.setItem("parchment-maps-graphics", "low");
     });
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(String(error)));
@@ -170,7 +170,7 @@ try {
       reducedMotion: "reduce",
     });
     await context.addInitScript(() =>
-      localStorage.setItem("gilded-archipelago-graphics", "low"),
+      localStorage.setItem("parchment-maps-graphics", "low"),
     );
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(String(error)));

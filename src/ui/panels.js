@@ -1017,6 +1017,7 @@ export function tradeAtPort(key, direction, quantity) {
     );
   }
   economyState(currentPort, key).stock = plan.stockAfter;
+  panelContext.playCue?.(direction === "buy" ? "purchase" : "sale");
   panelContext.rememberLocalMarket();
   syncCargoCounts(game, goods);
   if (direction === "sell") updateMilestoneCompletion();
