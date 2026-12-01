@@ -161,7 +161,7 @@ function shipTransform(heading, motion) {
   };
 }
 
-function rotatePoint([x, y, z], _heading, motion) {
+function rotatePoint([x, y, z], motion) {
   // Roll around the keel, then pitch around the beam, before heading and
   // orthographic projection. Rigging and cloth use this same transform.
   const rolledX = x * motion.cosRoll + z * motion.sinRoll;
@@ -180,7 +180,7 @@ function rotatePoint([x, y, z], _heading, motion) {
 }
 
 function projectedPoint(point, heading, motion) {
-  const world = rotatePoint(point, heading, motion);
+  const world = rotatePoint(point, motion);
   return [world.x, world.y - world.z * MAP_TILT_TAN];
 }
 
@@ -411,7 +411,7 @@ export function drawHullReflection(c, profile, heading, environment = {}) {
   const daylight = environment.lighting?.daylight ?? 1;
   const polygons = hullFaces(profile).map(({ vertices }) => {
     const points = vertices.map((vertex) => {
-      const point = rotatePoint(vertex, heading, motion);
+      const point = rotatePoint(vertex, motion);
       return [point.x, point.y + Math.max(0, point.z) * MAP_TILT_TAN];
     });
     // Matching winding makes one ink silhouette, without dark seams where
@@ -513,9 +513,7 @@ function lanternGlass(fill, lighting) {
 }
 
 function worldFace(face, heading, order, motion, lighting, spars) {
-  const vertices = face.vertices.map((vertex) =>
-    rotatePoint(vertex, heading, motion),
-  );
+  const vertices = face.vertices.map((vertex) => rotatePoint(vertex, motion));
   if (face.line)
     return {
       ...face,
@@ -1540,7 +1538,7 @@ function drawCastShadow(c, faces, sheer, spars, heading, motion, lighting) {
     .map((face) => face.world.map(ground));
   const rail = [...sheer.rail[0], ...sheer.rail[1].toReversed()].map(
     (point) => {
-      const world = rotatePoint(point, heading, motion);
+      const world = rotatePoint(point, motion);
       return ground(world);
     },
   );
@@ -1680,7 +1678,7 @@ function drawShipModel(
     lines.push(...mastSpars(mast, profile, index));
     return lines.map((line) =>
       line.map((point) => {
-        const world = rotatePoint(point, heading, motion);
+        const world = rotatePoint(point, motion);
         return [world.x, world.y, world.z];
       }),
     );
@@ -1690,7 +1688,7 @@ function drawShipModel(
     ? [
         ...spars,
         bowsprit(profile).map((point) => {
-          const world = rotatePoint(point, heading, motion);
+          const world = rotatePoint(point, motion);
           return [world.x, world.y, world.z];
         }),
       ]

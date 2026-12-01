@@ -1,4 +1,5 @@
 import { pointInPolygon } from "./geometry.js";
+import { lcgRandom } from "./math.js";
 
 // Seconds on the presentation clock, independent of voyage time and saves.
 // This is a visual intertidal skin; never feed it into collision or routing.
@@ -28,14 +29,6 @@ export function planTidalShoreline(segments) {
     }));
 }
 
-function randomSource(seed) {
-  let value = seed >>> 0;
-  return () => {
-    value = (Math.imul(value, 1664525) + 1013904223) >>> 0;
-    return value / 4294967296;
-  };
-}
-
 // A visual skin on the existing, unwrapped coastline. Authored navigation
 // geometry stays fixed; both the chart plate and animated surf use this plan.
 export function planShoreline(poly, seed, biome = "temperate") {
@@ -46,7 +39,7 @@ export function planShoreline(poly, seed, biome = "temperate") {
     area += x * next[1] - next[0] * y;
   });
   const facing = Math.sign(area) || 1;
-  const random = randomSource(seed);
+  const random = lcgRandom(seed);
   const segments = [];
   let distance = 0;
   for (let i = 0; i < poly.length; i++) {
@@ -142,7 +135,7 @@ export function planPigmentGrains(poly, seed, count = 100) {
   const width = Math.max(...xs) - left,
     height = Math.max(...ys) - top;
   if (width === 0 || height === 0) return [];
-  const random = randomSource(seed);
+  const random = lcgRandom(seed);
   const grains = [];
   for (
     let attempt = 0;

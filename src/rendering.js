@@ -9,6 +9,7 @@ import { pointInWrappedPolygon, polygonCentroid } from "./core/geometry.js";
 import { unwrapPath } from "./core/routes.js";
 import { portEvolution } from "./core/regional.js";
 import { MAP_TILT_TAN } from "./core/projection.js";
+import { mulberry32 } from "./core/math.js";
 import { coastFaceDepth } from "./core/seascape.js";
 import { LIGHT_DIRECTION } from "./core/lighting.js";
 import {
@@ -79,16 +80,6 @@ export function portAccentColor(port) {
   for (const character of region)
     hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
   return REGIONAL_PIGMENTS[hash % REGIONAL_PIGMENTS.length];
-}
-
-function seeded(n) {
-  let t = n + 0x6d2b79f5;
-  return () => {
-    t += 0x6d2b79f5;
-    let r = Math.imul(t ^ (t >>> 15), 1 | t);
-    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
-    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 export function isLandPoint(x, y, worldWidth, landShapes = lands) {
@@ -174,7 +165,7 @@ export function wrappedCircleIntersectsViewport(
 
 export function createRoughSeaParticles(seas, isOnLand) {
   return seas.map((sea, seaIndex) => {
-    const rnd = seeded(9300 + seaIndex * 131);
+    const rnd = mulberry32(9300 + seaIndex * 131);
     const particles = [];
     const count = Math.round(22 * sea.strength);
     for (let i = 0; i < count; i++) {
@@ -1502,7 +1493,7 @@ export function createMapRendering({
     base.addColorStop(1, sea[2]);
     c.fillStyle = base;
     c.fillRect(0, 0, WORLD.w, WORLD.h);
-    const rnd = seeded(9917);
+    const rnd = mulberry32(9917);
     c.save();
     for (let i = 0; i < 110; i++) {
       const x = rnd() * WORLD.w;
@@ -1691,7 +1682,7 @@ export function createMapRendering({
 
   function buildMapLayer() {
     drawParchmentBase(m);
-    const rnd = seeded(91);
+    const rnd = mulberry32(91);
 
     // Broad, translucent soundings make the open sea read as a set of basins
     // instead of a single flat wash. Repeat fields at the meridian seam.
@@ -1751,7 +1742,7 @@ export function createMapRendering({
       }
     }
     roughSeas.forEach((sea, seaIndex) => {
-      const seaRnd = seeded(8200 + seaIndex * 97);
+      const seaRnd = mulberry32(8200 + seaIndex * 97);
       for (let i = 0; i < 155 * sea.strength; i++) {
         const theta = seaRnd() * Math.PI * 2;
         const radius = Math.sqrt(seaRnd());

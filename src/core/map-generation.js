@@ -1,13 +1,11 @@
-const TAU = Math.PI * 2;
+import {
+  clamp,
+  hashString,
+  wrap as wrapLongitude,
+  wrappedDelta,
+} from "./math.js";
 
-function numericSeed(seed) {
-  let value = 2166136261;
-  for (const character of String(seed)) {
-    value ^= character.charCodeAt(0);
-    value = Math.imul(value, 16777619);
-  }
-  return value >>> 0;
-}
+const TAU = Math.PI * 2;
 
 function phase(seed, channel) {
   const value = Math.imul(seed ^ (channel * 0x9e3779b9), 0x85ebca6b);
@@ -17,21 +15,6 @@ function phase(seed, channel) {
 function unitValue(seed, channel) {
   const value = Math.imul(seed ^ (channel * 0x9e3779b9), 0x85ebca6b);
   return (value >>> 0) / 4294967296;
-}
-
-function wrapLongitude(x, width) {
-  return ((x % width) + width) % width;
-}
-
-function wrappedDelta(target, origin, width) {
-  let delta = wrapLongitude(target, width) - wrapLongitude(origin, width);
-  if (delta > width / 2) delta -= width;
-  if (delta < -width / 2) delta += width;
-  return delta;
-}
-
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
 }
 
 export function createDistinctMapSeed(previousSeed, randomValues) {
@@ -56,7 +39,7 @@ export function createMapTransform(
     margin = 90,
   } = {},
 ) {
-  const value = numericSeed(seed);
+  const value = hashString(String(seed));
   const usableHeight = height - margin * 2;
   const scaleX = width / sourceWidth;
   const scaleY = usableHeight / sourceHeight;
@@ -93,7 +76,7 @@ export function createMapTransform(
   const regionParameters = new Map();
   function regionOffset(x, y, regionKey, center) {
     if (!regionParameters.has(regionKey)) {
-      const regionSeed = numericSeed(`${seed}:${regionKey}`);
+      const regionSeed = hashString(String(`${seed}:${regionKey}`));
       regionParameters.set(regionKey, {
         angle: (unitValue(regionSeed, 1) - 0.5) * 1.5,
         stretchX: 0.72 + unitValue(regionSeed, 2) * 0.6,
@@ -117,7 +100,7 @@ export function createMapTransform(
   }
 
   function regionPoint(x, y, regionKey, center) {
-    const regionSeed = numericSeed(`${seed}:${regionKey}`);
+    const regionSeed = hashString(String(`${seed}:${regionKey}`));
     const projectedCenter = point(center.x, center.y);
     const offset = regionOffset(x, y, regionKey, center);
     return {

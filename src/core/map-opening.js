@@ -1,11 +1,7 @@
+import { smoothstep } from "./math.js";
+
 export const MAP_OPENING_DURATION = 2400;
 const TIMELINE_DURATION = 3000;
-
-const clamp = (value) => Math.max(0, Math.min(1, value));
-const smooth = (value) => {
-  const t = clamp(value);
-  return t * t * (3 - 2 * t);
-};
 
 // The weighted roll and camera move overlap. Material wear fades only during
 // the final handoff, so zooming early does not wash out the old parchment.
@@ -13,9 +9,9 @@ const smooth = (value) => {
 export function mapOpeningFrame(elapsed, reducedMotion = false) {
   const time =
     Math.max(0, elapsed) * (TIMELINE_DURATION / MAP_OPENING_DURATION);
-  const unroll = smooth((time - 150) / 1850);
-  const approach = smooth((time - 550) / (TIMELINE_DURATION - 550));
-  const handoff = smooth((time - 2100) / (TIMELINE_DURATION - 2100));
+  const unroll = smoothstep(0, 1, (time - 150) / 1850);
+  const approach = smoothstep(0, 1, (time - 550) / (TIMELINE_DURATION - 550));
+  const handoff = smoothstep(0, 1, (time - 2100) / (TIMELINE_DURATION - 2100));
   const settle = Math.sin(unroll * Math.PI * 3) * (1 - unroll) * 0.008;
   const complete = reducedMotion || time >= TIMELINE_DURATION;
   if (complete)

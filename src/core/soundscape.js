@@ -1,12 +1,10 @@
-import { clamp } from "./math.js";
+import { clamp, clamp01 } from "./math.js";
 import { seasonAtDay } from "./seasons.js";
 
 // Pure soundscape decisions: what the sea, the ship, the harbor, and the
 // score should sound like for a given moment. The Web Audio engine in
 // src/audio-engine.js only turns these numbers into nodes, so every choice
 // here stays deterministic and testable without a browser.
-
-const clamp01 = (value) => clamp(Number.isFinite(value) ? value : 0, 0, 1);
 
 export const AUDIO_CHANNELS = ["music", "ambience", "effects"];
 

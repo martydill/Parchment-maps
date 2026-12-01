@@ -1,4 +1,5 @@
 import { pointInPolygon } from "./geometry.js";
+import { lcgRandom } from "./math.js";
 import { LAND_NAMES } from "../names.js";
 import { sculptedRidgeLayers } from "./terrain-detail.js";
 import { planRiverDetails } from "./rivers.js";
@@ -27,14 +28,6 @@ const regionalBiomes = new Map([
 
 export function terrainBiome(name) {
   return regionalBiomes.get(name) || "temperate";
-}
-
-function randomSource(seed) {
-  let value = seed >>> 0;
-  return () => {
-    value = (Math.imul(value, 1664525) + 1013904223) >>> 0;
-    return value / 4294967296;
-  };
 }
 
 function polygonArea(poly) {
@@ -83,7 +76,7 @@ export function planLandTerrain(poly, seed, mountainous = false) {
     plains: [],
   };
   if (poly.length < 3) return empty;
-  const random = randomSource(seed);
+  const random = lcgRandom(seed);
   const xs = poly.map((point) => point[0]);
   const ys = poly.map((point) => point[1]);
   const left = Math.min(...xs);
@@ -230,7 +223,7 @@ export function planTerrainIllustration(
   );
   const result = { ...terrain, riverDetails, biome, ridges: [], groves: [] };
   if (poly.length < 3 || polygonArea(poly) < 300) return result;
-  const random = randomSource(seed + 7919);
+  const random = lcgRandom(seed + 7919);
   const clear = (point, radius) =>
     riverDetails.settlements.every(
       (house) =>

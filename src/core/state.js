@@ -91,7 +91,7 @@ export function addNews(game, title, body, limit = 18) {
   game.news = game.news.slice(0, limit);
 }
 
-export function changeStanding(game, faction, amount, _clamp) {
+export function changeStanding(game, faction, amount) {
   applyStandingChange(game.factionStanding, faction, amount);
   return game.factionStanding[faction];
 }

@@ -1,6 +1,4 @@
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
+import { clamp, smoothstep } from "./math.js";
 
 function angularDifference(a, b) {
   return Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -34,11 +32,6 @@ export function weatherAppearance({
   };
 }
 
-function smooth(start, end, value) {
-  const t = clamp((value - start) / (end - start), 0, 1);
-  return t * t * (3 - 2 * t);
-}
-
 // Visual fronts follow the voyage's existing weather cycle. Clouds lead the
 // rain on approach, rain stops first on departure, and sunlight breaks through
 // lingering cloud. All channels meet continuously at pattern boundaries.
@@ -60,38 +53,38 @@ export function sampleWeatherFront(patterns, progress = 0) {
   const incoming = to.storm > from.storm;
   const outgoing = to.storm < from.storm;
   const blend = (a, b, response) => a + (b - a) * response;
-  const storm = blend(from.storm, to.storm, smooth(0.05, 0.95, t));
+  const storm = blend(from.storm, to.storm, smoothstep(0.05, 0.95, t));
   const cloud = blend(
     Math.max(from.cloud, from.storm * 0.95),
     Math.max(to.cloud, to.storm * 0.95),
     incoming
-      ? smooth(0, 0.7, t)
+      ? smoothstep(0, 0.7, t)
       : outgoing
-        ? smooth(0.35, 1, t)
-        : smooth(0, 1, t),
+        ? smoothstep(0.35, 1, t)
+        : smoothstep(0, 1, t),
   );
   const rain = blend(
     from.rain,
     to.rain,
     incoming
-      ? smooth(0.42, 0.95, t)
+      ? smoothstep(0.42, 0.95, t)
       : outgoing
-        ? smooth(0, 0.65, t)
-        : smooth(0, 1, t),
+        ? smoothstep(0, 0.65, t)
+        : smoothstep(0, 1, t),
   );
   const lightning = blend(
     from.lightning,
     to.lightning,
     incoming
-      ? smooth(0.7, 1, t)
+      ? smoothstep(0.7, 1, t)
       : outgoing
-        ? smooth(0, 0.42, t)
-        : smooth(0, 1, t),
+        ? smoothstep(0, 0.42, t)
+        : smoothstep(0, 1, t),
   );
-  const fog = blend(from.fog, to.fog, smooth(0, 1, t));
+  const fog = blend(from.fog, to.fog, smoothstep(0, 1, t));
   const sunbreak = outgoing
-    ? smooth(0.2, 0.6, t) *
-      (1 - smooth(0.8, 1, t)) *
+    ? smoothstep(0.2, 0.6, t) *
+      (1 - smoothstep(0.8, 1, t)) *
       (from.storm - to.storm) *
       (1 - fog * 0.5)
     : 0;

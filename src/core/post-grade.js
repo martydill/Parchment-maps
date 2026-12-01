@@ -3,9 +3,7 @@
 // the scene lighting so the grade can be tested without a GPU; the shader
 // module only uploads what this returns.
 
-function clamp01(value) {
-  return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
-}
+import { clamp01 } from "./math.js";
 
 function mix(a, b, t) {
   return a + (b - a) * t;

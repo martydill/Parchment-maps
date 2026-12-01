@@ -9,7 +9,6 @@ import {
   normalizeTimeOfDay,
   sceneLighting,
   solarGeometry,
-  timeOfDayLabel,
 } from "../src/core/lighting.js";
 import { drawMerchantShip } from "../src/ship-rendering.js";
 
@@ -19,10 +18,6 @@ test("time of day wraps and moves through dawn, noon, dusk, and night", () => {
   assert.equal(advanceTimeOfDay(0.75, 18), 0);
   assert.equal(advanceTimeOfDay(0.5, -12), 0.5);
   assert.equal(advanceTimeOfDay(NaN, NaN), 0.5);
-  assert.equal(timeOfDayLabel(sceneLighting(0)), "Night");
-  assert.equal(timeOfDayLabel(sceneLighting(0.25)), "Sunrise");
-  assert.equal(timeOfDayLabel(sceneLighting(0.5)), "Daylight");
-  assert.equal(timeOfDayLabel(sceneLighting(0.75)), "Sunset");
   assert.equal(sceneLighting(1).night, sceneLighting(0).night);
   assert.equal(sceneLighting(NaN).night, 0);
 });
