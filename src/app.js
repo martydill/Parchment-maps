@@ -812,7 +812,7 @@ function getInterpolatedWeather() {
     front: weatherFront,
   };
 }
-function setWeatherForDay(_day) {
+function setWeatherForDay() {
   const weather = getInterpolatedWeather();
   game.weatherName = weather.name;
   game.weatherVisibilityKm = weather.visibilityKm;
@@ -1744,7 +1744,7 @@ function addNews(title, body) {
   recordNews(game, title, body);
 }
 function changeStanding(faction, amount) {
-  return adjustStanding(game, faction, amount, clamp);
+  return adjustStanding(game, faction, amount);
 }
 function guildStanding() {
   return game.factionStanding[FACTION_NAMES.syrrelwakeOarwrightPact] || 0;
@@ -3451,11 +3451,11 @@ function ensureIntelOffers(port) {
 function performIntelAction(report) {
   document.getElementById("reportPanel").style.display = "none";
   if (report.type === "forecast") {
-    openTownDetails(getPortByName(report.affectedPort), false);
+    openTownDetails(getPortByName(report.affectedPort));
     return;
   }
   if (report.type === "market") {
-    openTownDetails(getPortByName(report.sellPort), false);
+    openTownDetails(getPortByName(report.sellPort));
     return;
   }
   if (report.type === "shipping") {
@@ -4794,7 +4794,7 @@ function renderPortCity() {
     button.type = "button";
     button.className = "atlas-route";
     button.innerHTML = `<span><b>${destination.name}</b><small>~${estimate.days} days · ${estimate.provisionsNeeded} stores</small></span><span aria-hidden="true">→</span>`;
-    button.onclick = () => openTownDetails(destination, true);
+    button.onclick = () => openTownDetails(destination);
     connections.append(button);
   }
   if (!connections.children.length)
@@ -5002,7 +5002,7 @@ function renderTownOverview(port) {
     button.className = "atlas-route";
     const passage = portVoyageEstimate(port, destination);
     button.innerHTML = `<svg viewBox="0 0 52 24" aria-hidden="true"><circle cx="4" cy="18" r="3"/><path d="M7 18Q22 18 25 9T45 5"/><circle cx="48" cy="5" r="3"/></svg><span><b>${destination.name}</b><small>~${passage.days} days · ${passage.provisionsNeeded} stores</small></span><span aria-hidden="true">→</span>`;
-    button.onclick = () => openTownDetails(destination, true);
+    button.onclick = () => openTownDetails(destination);
     connections.append(button);
   }
   if (!connections.children.length)
@@ -5136,7 +5136,7 @@ function animatePortPanels(now) {
   }
 }
 
-function openTownDetails(port, _fromChart = false) {
+function openTownDetails(port) {
   if (!port) return;
   if (currentPort === port) {
     closeTownDetails();
@@ -7540,7 +7540,7 @@ canvas.addEventListener("pointerup", (e) => {
     world.y,
     Math.max(45, 34 / camera.zoom),
   );
-  if (port) openTownDetails(port, false);
+  if (port) openTownDetails(port);
 });
 canvas.addEventListener("pointermove", (e) => {
   if (
@@ -9316,7 +9316,7 @@ minimap.addEventListener("pointerup", (e) => {
     return;
   }
   const port = nearestKnownPort(x, y, 72);
-  if (port) openTownDetails(port, true);
+  if (port) openTownDetails(port);
 });
 document
   .getElementById("closeMap")
@@ -9374,7 +9374,7 @@ addEventListener(
 const restoredSavedGame = loadGameState();
 if (!restoredSavedGame) {
   applyShipUpgrades();
-  setWeatherForDay(game.day);
+  setWeatherForDay();
   processWorldEventsForDay();
 }
 buildVisibilityPolygon(true);

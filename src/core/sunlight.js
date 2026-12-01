@@ -1,8 +1,6 @@
+import { clamp01 } from "./math.js";
 import { raySegmentDistance } from "./geometry.js";
 import { sceneLighting } from "./lighting.js";
-
-const clamp01 = (value) =>
-  Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
 
 // Trace toward the sun in unwrapped island coordinates. A headland can block
 // light even when the local shore faces the sun, leaving sheltered water cool.

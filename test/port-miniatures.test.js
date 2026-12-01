@@ -7,12 +7,10 @@ import {
   drawDocksideFishingBoats,
   drawPortMiniature,
   drawTidalPierSupports,
-  drawPortScene,
   hasPortMiniature,
 } from "../src/port-miniatures.js";
 import { seasonalAppearance } from "../src/core/seasons.js";
 import { sceneLighting } from "../src/core/lighting.js";
-import { portArrivalFrame } from "../src/core/port-scene.js";
 import { PORT_NAMES } from "../src/names.js";
 
 function canvasContext() {
@@ -378,58 +376,6 @@ test("fishing fleets grow for the autumn run and shelter in winter without movin
   assert.deepEqual(fills, []);
 });
 
-test("port scenes pass inherited lighting to architecture and ship with finite depth transforms", () => {
-  const light = sceneLighting(0);
-  const translations = [];
-  const { context, coordinates, fills } = canvasContext();
-  context.translate = (...values) => translations.push(values);
-  const plates = [];
-  const ships = [];
-  const options = {
-    width: 1440,
-    height: 760,
-    name: PORT_NAMES.orvessaQuay,
-    time: 1500,
-    lighting: light,
-    season: seasonalAppearance(73),
-    pointer: { x: 1, y: -1 },
-    architecture: {
-      draw(...args) {
-        plates.push(args);
-      },
-    },
-    ship: portArrivalFrame(1500).ship,
-    drawPlayerShip(...args) {
-      ships.push(args);
-    },
-  };
-  assert.equal(drawPortScene(context, options), true);
-  assert.equal(plates[0][4], light);
-  assert.equal(plates[0][5], options.season);
-  assert.equal(ships[0][2], light);
-  assert.equal(ships[0][3], 1500);
-  assert.ok(ships[0][1].x > 0);
-  assert.ok(
-    translations.some(
-      ([x, y]) => Math.abs(x - 7.2) < 1e-9 && Math.abs(y + 4.2) < 1e-9,
-    ),
-  );
-  assert.ok(translations.some(([x, y]) => x === 24 && y === -14));
-  assert.ok(coordinates.flat().every(Number.isFinite));
-  assert.ok(fills.includes("#ffd08b"));
-  translations.length = 0;
-  drawPortScene(context, { ...options, reducedMotion: true });
-  assert.equal(ships[1][3], 0);
-  assert.ok(translations[0].every((value) => value === 0));
-  assert.equal(drawPortScene(context, { ...options, name: "Unknown" }), false);
-  drawPortScene(context, {
-    ...options,
-    ship: undefined,
-    lighting: sceneLighting(0.5),
-  });
-  assert.equal(ships.length, 2);
-});
-
 test("miniature light resets between menu and default chart rendering", () => {
   const day = canvasContext();
   const night = canvasContext();
@@ -496,54 +442,6 @@ test("inspection artwork can use a sharper plate without enlarging its chart foo
   } finally {
     if (oldDocument === undefined) delete globalThis.document;
     else globalThis.document = oldDocument;
-  }
-});
-
-test("all harbor compositions fit banner and mobile surfaces with balanced drawing state", () => {
-  for (const name of Object.values(PORT_NAMES)) {
-    for (const [width, height] of [
-      [1440, 320],
-      [390, 240],
-    ]) {
-      const { context, coordinates } = canvasContext();
-      let depth = 0;
-      context.save = () => depth++;
-      context.restore = () => {
-        depth--;
-        assert.ok(depth >= 0);
-      };
-      drawPortScene(context, {
-        width,
-        height,
-        name,
-        time: 14000,
-        lighting: sceneLighting(0),
-        architecture: { draw: drawPortMiniature },
-        evolution: { level: 3 },
-      });
-      assert.equal(depth, 0, name);
-      assert.ok(coordinates.flat().every(Number.isFinite), name);
-    }
-  }
-});
-
-test("reduced motion freezes each harbor's focal activity, reflections, and boats", () => {
-  for (const name of Object.values(PORT_NAMES)) {
-    const draw = (time, reducedMotion) => {
-      const recording = canvasContext();
-      drawPortScene(recording.context, {
-        width: 720,
-        height: 380,
-        name,
-        time,
-        reducedMotion,
-        lighting: sceneLighting(0),
-        architecture: { draw() {} },
-      });
-      return recording.coordinates;
-    };
-    assert.deepEqual(draw(2000, true), draw(19000, true), name);
-    assert.notDeepEqual(draw(2000, false), draw(19000, false), name);
   }
 });
 

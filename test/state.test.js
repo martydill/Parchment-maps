@@ -48,10 +48,9 @@ test("addNews prepends entries and enforces the configured history limit", () =>
 
 test("changeStanding initializes, adjusts, and clamps faction standing", () => {
   const game = createGameState();
-  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-  assert.equal(changeStanding(game, "Guild", 20, clamp), 20);
-  assert.equal(changeStanding(game, "Guild", 200, clamp), 100);
-  assert.equal(changeStanding(game, "Guild", -250, clamp), -100);
+  assert.equal(changeStanding(game, "Guild", 20), 20);
+  assert.equal(changeStanding(game, "Guild", 200), 100);
+  assert.equal(changeStanding(game, "Guild", -250), -100);
 });
 
 test("helping a faction costs standing with its rival", () => {

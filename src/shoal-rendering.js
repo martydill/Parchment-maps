@@ -1,17 +1,11 @@
+import { lcgRandom } from "./core/math.js";
+
 // Static watercolor plates are shared by the sailing view and the chart.
 // Transparent pigment leaves the chart's paper grain and wave marks visible.
 const plates = new Map();
 
-function randomSource(seed) {
-  let value = seed | 0;
-  return () => {
-    value = (Math.imul(value, 1664525) + 1013904223) | 0;
-    return (value >>> 0) / 4294967296;
-  };
-}
-
 function createPlate(x, y, rx, ry) {
-  const random = randomSource(Math.round(x * 7 + y * 13));
+  const random = lcgRandom(Math.round(x * 7 + y * 13));
   const canvas = document.createElement("canvas");
   const scale = 2;
   canvas.width = Math.ceil(rx * 2 * scale);

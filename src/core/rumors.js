@@ -1,4 +1,4 @@
-import { hash } from "./cargo.js";
+import { hashString as hash } from "./math.js";
 
 export const RUMOR_COST = 14;
 export const BASE_RUMOR_RADIUS = 210;
