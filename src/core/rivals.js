@@ -4,8 +4,7 @@ import {
   PERSON_NAMES,
   HOUSE_NAMES,
 } from "../names.js";
-import { hash } from "./cargo.js";
-import { clamp } from "./math.js";
+import { clamp, hashString as hash } from "./math.js";
 
 export const RIVAL_CAPTAINS = Object.freeze([
   {
