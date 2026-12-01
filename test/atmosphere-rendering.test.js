@@ -342,7 +342,7 @@ test("paired optics cast opposite feathered beams in their own color", () => {
   );
 });
 
-test("optics differ in arm count, spacing and edge treatment", () => {
+test("optics differ in edge treatment and core shafts", () => {
   const cones = (index) => {
     const context = canvasContext();
     const state = options();
@@ -374,16 +374,6 @@ test("optics differ in arm count, spacing and edge treatment", () => {
     ),
   );
   assert.ok(Math.abs(offset - fanSample.beamWidth * 1.3) < 1e-9);
-  // Three arms at 120 degrees and four at right angles.
-  const tri = cones(7);
-  assert.equal(tri.ends.length, 3 * 6);
-  const cross = cones(9);
-  assert.equal(cross.ends.length, 4 * 5);
-  const arm = (ends, n) => Math.atan2(ends[n][2] - 240, ends[n][1] - 320);
-  const quarter = arm(cross.ends, 5) - arm(cross.ends, 0);
-  assert.ok(
-    Math.abs(Math.cos(quarter)) < 1e-9 && Math.abs(Math.sin(quarter)) > 0.99,
-  );
 });
 
 test("flashing optics dim their beams between bursts", () => {

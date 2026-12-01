@@ -89,20 +89,22 @@ test("beacons have stable individual sweep speeds and ranges", () => {
 });
 
 test("lighthouse profiles mix open fire, fixed lamps and distinct rotating optics", () => {
-  const profiles = Array.from({ length: 40 }, (_, index) =>
+  const profiles = Array.from({ length: 32 }, (_, index) =>
     sampleLighthouse(0, index),
   );
   assert.equal(profiles.filter(({ kind }) => kind === "flame").length, 8);
   // Every port's glass is tinted slightly differently, even within a family.
-  assert.ok(new Set(profiles.map(({ color }) => color)).size > 30);
-  assert.notEqual(profiles[0].color, profiles[10].color);
+  assert.ok(new Set(profiles.map(({ color }) => color)).size > 24);
+  assert.notEqual(profiles[0].color, profiles[8].color);
   assert.ok(profiles.some(({ reach }) => reach < 50));
   assert.ok(profiles.some(({ reach }) => reach > 270));
   assert.ok(profiles.some(({ beamWidth }) => beamWidth > 0.4));
   assert.ok(
     profiles.some(({ beamWidth, beams }) => beams > 0 && beamWidth < 0.05),
   );
-  for (const count of [1, 2, 3, 4])
+  // Optics cast a single beam or an opposed pair, never a star of arms.
+  assert.ok(profiles.every(({ beams }) => beams <= 2));
+  for (const count of [1, 2])
     assert.ok(profiles.some(({ beams }) => beams === count));
   for (const { beams, beamSpacing } of profiles)
     assert.equal(beamSpacing, beams ? (Math.PI * 2) / beams : 0);
@@ -139,8 +141,8 @@ test("lighthouse profiles mix open fire, fixed lamps and distinct rotating optic
   const speeds = rotating.map(({ rotationSpeed }) => Math.abs(rotationSpeed));
   assert.ok(Math.max(...speeds) > Math.min(...speeds) * 6);
   // Even the same optical family has different proportions at another port.
-  assert.notEqual(profiles[0].reach, profiles[10].reach);
-  assert.notEqual(profiles[0].beamWidth, profiles[10].beamWidth);
+  assert.notEqual(profiles[0].reach, profiles[8].reach);
+  assert.notEqual(profiles[0].beamWidth, profiles[8].beamWidth);
 });
 
 test("flashing optics burst in groups and sector lights swing within an arc", () => {
@@ -162,12 +164,12 @@ test("flashing optics burst in groups and sector lights swing within an arc", ()
   for (const index of [0, 2, 4, 7])
     assert.equal(sampleLighthouse(1234, index).pulse, 1);
 
-  const swing = sampleLighthouse(0, 8);
+  const swing = sampleLighthouse(0, 7);
   assert.equal(swing.pattern, "swing");
   assert.equal(swing.rotationSpeed, 0);
   const bearings = Array.from(
     { length: 400 },
-    (_, step) => sampleLighthouse(step * 250, 8).angle - swing.angle,
+    (_, step) => sampleLighthouse(step * 250, 7).angle - swing.angle,
   );
   assert.ok(Math.max(...bearings) > 0.6 && Math.max(...bearings) <= 0.85);
   assert.ok(Math.min(...bearings) < -0.6 && Math.min(...bearings) >= -0.85);
@@ -177,7 +179,7 @@ test("flames flicker in place and fixed lanterns keep their bearing", () => {
   const fixed = Array.from({ length: 30 }, (_, index) => index).filter(
     (index) => sampleLighthouse(0, index).pattern === "steady",
   );
-  assert.deepEqual(fixed, [1, 5, 6, 11, 15, 16, 21, 25, 26]);
+  assert.deepEqual(fixed, [1, 5, 6, 9, 13, 14, 17, 21, 22, 25, 29]);
   for (const index of fixed) {
     const still = sampleLighthouse(0, index);
     const later = sampleLighthouse(1234, index);

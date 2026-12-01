@@ -120,17 +120,6 @@ const LIGHTHOUSE_PROFILES = [
     pattern: "steady",
     edge: "soft",
   },
-  // A rose-violet three-armed optic turning briskly backwards.
-  {
-    kind: "lens",
-    reach: 165,
-    width: 0.075,
-    speed: -0.00025,
-    bloom: 27,
-    color: "243,209,240",
-    beams: 3,
-    core: 0.3,
-  },
   // A red sector light swinging back and forth across the approach.
   {
     kind: "lens",
@@ -144,19 +133,6 @@ const LIGHTHOUSE_PROFILES = [
     swing: 0.85,
     edge: "crisp",
     core: 0.35,
-  },
-  // A slow teal cross of four soft arms, flashing once per pass.
-  {
-    kind: "lens",
-    reach: 150,
-    width: 0.15,
-    speed: 0.00006,
-    bloom: 28,
-    color: "182,232,220",
-    beams: 4,
-    pattern: "flash",
-    flashes: 1,
-    edge: "soft",
   },
 ];
 
