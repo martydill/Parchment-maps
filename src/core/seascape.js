@@ -38,43 +38,173 @@ export function coastalFlockSize(index) {
 
 // Screen-space presentation profiles. The port index is stable across saves
 // and wrapped world copies; none of these variations need persisted state.
+// `pattern` sets how the optic moves: a continuous "sweep", a sweeping
+// "flash" that blinks in groups, a back-and-forth "swing", or "steady".
+// `edge` picks the feathering ("soft" fans, "crisp" pencils) and `core`
+// adds a bright central shaft to the cone.
 const LIGHTHOUSE_PROFILES = [
-  // kind, reach, beam half-angle, radians/ms, bloom, RGB, beam count
-  ["lens", 245, 0.065, 0.00013, 30, "255,230,185", 1],
-  ["flame", 62, 0, 0, 25, "255,151,67", 0],
-  ["lens", 195, 0.32, 0.000032, 36, "255,211,146", 1],
-  ["lens", 82, 0.18, -0.00018, 19, "208,235,231", 1],
-  ["lens", 275, 0.095, 0.000095, 32, "211,227,255", 2],
-  ["flame", 44, 0, 0, 19, "255,178,91", 0],
-  ["lantern", 110, 0.25, 0, 24, "255,218,175", 1],
-  ["lens", 170, 0.14, -0.00025, 27, "237,224,255", 1],
+  // Long pencil beam of warm white with a bright core.
+  {
+    kind: "lens",
+    reach: 255,
+    width: 0.022,
+    speed: 0.00013,
+    bloom: 30,
+    color: "253,237,205",
+    beams: 1,
+    edge: "crisp",
+    core: 0.85,
+  },
+  {
+    kind: "flame",
+    reach: 62,
+    width: 0,
+    speed: 0,
+    bloom: 25,
+    color: "255,151,67",
+    beams: 0,
+  },
+  // A broad, lazy amber fan.
+  {
+    kind: "lens",
+    reach: 190,
+    width: 0.32,
+    speed: 0.000032,
+    bloom: 36,
+    color: "253,211,152",
+    beams: 1,
+    edge: "soft",
+  },
+  // A short green harbor light that flashes twice as it turns.
+  {
+    kind: "lens",
+    reach: 120,
+    width: 0.12,
+    speed: -0.00018,
+    bloom: 21,
+    color: "190,239,199",
+    beams: 1,
+    pattern: "flash",
+    flashes: 2,
+    core: 0.4,
+  },
+  // Paired blue-white optics on opposite bearings.
+  {
+    kind: "lens",
+    reach: 275,
+    width: 0.05,
+    speed: 0.000095,
+    bloom: 32,
+    color: "218,226,240",
+    beams: 2,
+    core: 0.5,
+  },
+  {
+    kind: "flame",
+    reach: 44,
+    width: 0,
+    speed: 0,
+    bloom: 19,
+    color: "255,178,91",
+    beams: 0,
+  },
+  // A fixed lantern cone that only breathes.
+  {
+    kind: "lantern",
+    reach: 110,
+    width: 0.28,
+    speed: 0,
+    bloom: 24,
+    color: "253,219,183",
+    beams: 1,
+    pattern: "steady",
+    edge: "soft",
+  },
+  // A red sector light swinging back and forth across the approach.
+  {
+    kind: "lens",
+    reach: 205,
+    width: 0.19,
+    speed: 0.00055,
+    bloom: 26,
+    color: "253,170,146",
+    beams: 1,
+    pattern: "swing",
+    swing: 0.85,
+    edge: "crisp",
+    core: 0.35,
+  },
 ];
 
 // Includes the maximum profile variation, bloom and flame/ember footprint.
 export const MAX_LIGHTHOUSE_REACH = 320;
 
+const smoothBump = (x) => (x <= 0 || x >= 1 ? 0 : Math.sin(x * Math.PI) ** 2);
+
 export function sampleLighthouse(time = 0, index = 0) {
   const t = Number.isFinite(time) ? time : 0;
   const id = Number.isFinite(index) ? Math.abs(Math.trunc(index)) : 0;
-  const [kind, range, width, speed, bloom, color, beams] =
-    LIGHTHOUSE_PROFILES[id % LIGHTHOUSE_PROFILES.length];
+  const profile = LIGHTHOUSE_PROFILES[id % LIGHTHOUSE_PROFILES.length];
+  const { kind, reach, width, speed, bloom, beams } = profile;
+  const pattern = profile.pattern ?? (kind === "flame" ? "steady" : "sweep");
   const fraction = (value) => value - Math.floor(value);
   const seed = fraction(Math.sin(id * 127.1 + 4.7) * 43758.5453);
+  const tint = fraction(seed * 7.31);
   const phase = id * 2.399963;
   const flame = kind === "flame";
   const flicker =
     Math.sin(t * 0.0071 + phase) * 0.09 +
     Math.sin(t * 0.0173 + phase * 1.7) * 0.05;
+  const rate = speed * (0.85 + seed * 0.3);
+  const rotationSpeed = pattern === "swing" ? 0 : rate;
+  const angle =
+    pattern === "swing"
+      ? phase + Math.sin(t * rate) * profile.swing
+      : t * rotationSpeed + phase;
+  // Group flashes: quick bright bursts within a period, dim between them.
+  // The first burst peaks at time zero so reduced motion shows a lit beam.
+  let pulse = 1;
+  if (pattern === "flash") {
+    const cycle = fraction(t / (4200 + seed * 1600));
+    let burst = 0;
+    for (let flash = 0; flash < profile.flashes; flash++)
+      burst = Math.max(
+        burst,
+        smoothBump((cycle - flash * 0.13 + 0.045) / 0.09),
+      );
+    pulse = 0.22 + burst * 0.78;
+  }
+  // Each port's glass tints its light a touch warmer or cooler.
+  const color = profile.color
+    .split(",")
+    .map((channel, slot) =>
+      Math.round(
+        Math.min(
+          255,
+          Math.max(
+            0,
+            Number(channel) +
+              (tint - 0.5) * (slot === 1 ? 10 : slot === 0 ? 16 : -16),
+          ),
+        ),
+      ),
+    )
+    .join(",");
   return {
     kind,
-    angle: t * speed * (0.85 + seed * 0.3) + phase,
-    reach: range * (0.88 + seed * 0.24),
-    beamWidth: width * (0.85 + seed * 0.3),
-    rotationSpeed: speed * (0.85 + seed * 0.3),
+    pattern,
+    angle,
+    reach: reach * (0.88 + seed * 0.24),
+    beamWidth: width * (0.55 + fraction(seed * 3.7) * 1.2),
+    beamSpacing: beams > 0 ? (Math.PI * 2) / beams : 0,
+    rotationSpeed,
     glowRadius: bloom * (0.9 + seed * 0.2),
     lampRadius: 2.1 + seed * 0.9,
     color,
     beams,
+    edge: profile.edge ?? "even",
+    core: profile.core ?? 0,
+    pulse,
     intensity: flame
       ? 0.9 + flicker
       : 0.94 + Math.sin(t * 0.0007 + phase) * 0.06,
