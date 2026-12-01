@@ -1,7 +1,7 @@
 import { nearestWrapped, smoothstep } from "./math.js";
 
 export const ENCOUNTER_DURATION = 2.6;
-export const ENCOUNTER_COOLDOWN = 45;
+const ENCOUNTER_COOLDOWN = 45;
 
 // Presentation state is deliberately transient: a save never resumes midway
 // through a camera move, and the pursuit remains owned by the raider system.

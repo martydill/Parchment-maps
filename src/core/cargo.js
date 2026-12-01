@@ -1,13 +1,13 @@
 import { clamp, hashString as hash } from "./math.js";
 
-export const QUALITY_GRADES = Object.freeze({
+const QUALITY_GRADES = Object.freeze({
   poor: { label: "Poor", value: 0.72 },
   common: { label: "Common", value: 1 },
   fine: { label: "Fine", value: 1.24 },
   masterwork: { label: "Masterwork", value: 1.55 },
 });
 
-export const PROVENANCE_GRADES = Object.freeze({
+const PROVENANCE_GRADES = Object.freeze({
   ordinary: { label: "Ordinary provenance", value: 1 },
   notable: { label: "Notable provenance", value: 1.08 },
   renowned: { label: "Renowned provenance", value: 1.18 },

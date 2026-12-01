@@ -49,11 +49,7 @@ import {
   drawCoastalFaces,
   drawCoastalLand,
 } from "./shoreline-rendering.js";
-export {
-  drawMerchantShip,
-  drawShip,
-  shipDrawProfile,
-} from "./ship-rendering.js?v=5";
+export { drawMerchantShip, drawShip } from "./ship-rendering.js?v=5";
 import {
   lands,
   ports,

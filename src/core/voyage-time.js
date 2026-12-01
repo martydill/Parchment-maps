@@ -1,6 +1,6 @@
 export const SAILING_SECONDS_PER_DAY = 12;
-export const BASELINE_WORLD_SPEED = 175;
-export const ESTIMATED_CRUISE_SPEED_FACTOR = 0.5;
+const BASELINE_WORLD_SPEED = 175;
+const ESTIMATED_CRUISE_SPEED_FACTOR = 0.5;
 
 export function estimateVoyageDays(
   distance,

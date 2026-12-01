@@ -437,7 +437,7 @@ export function normalizeShipUpgradeState(state) {
   return normalized;
 }
 
-export function findUpgrade(id) {
+function findUpgrade(id) {
   for (const slot of UPGRADE_SLOTS) {
     const item = SHIP_UPGRADES[slot.id].find(
       (candidate) => candidate.id === id,

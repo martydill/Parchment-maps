@@ -1,8 +1,8 @@
-export const WAREHOUSE_CAPACITY = 24;
-export const WAREHOUSE_LEASE_COST = 60;
-export const WAREHOUSE_TRUSTED_LEASE_COST = 30;
-export const WAREHOUSE_TRUSTED_STANDING = 10;
-export const WAREHOUSE_AGING_RATE = 0.25;
+const WAREHOUSE_CAPACITY = 24;
+const WAREHOUSE_LEASE_COST = 60;
+const WAREHOUSE_TRUSTED_LEASE_COST = 30;
+const WAREHOUSE_TRUSTED_STANDING = 10;
+const WAREHOUSE_AGING_RATE = 0.25;
 
 export function createWarehouseState() {
   return {};

@@ -6,12 +6,12 @@ import { clamp } from "./math.js";
 
 // Component damage below these fractions leaves no visible trace; above them
 // each effect ramps toward full strength across the matching range.
-export const DAMAGE_TEAR_THRESHOLD = 0.3;
-export const DAMAGE_TEAR_RANGE = 0.45;
-export const DAMAGE_SPLINTER_THRESHOLD = 0.18;
-export const DAMAGE_SPLINTER_RANGE = 0.5;
+const DAMAGE_TEAR_THRESHOLD = 0.3;
+const DAMAGE_TEAR_RANGE = 0.45;
+const DAMAGE_SPLINTER_THRESHOLD = 0.18;
+const DAMAGE_SPLINTER_RANGE = 0.5;
 export const DAMAGE_SMOKE_THRESHOLD = 0.72;
-export const DAMAGE_SMOKE_RANGE = 0.23;
+const DAMAGE_SMOKE_RANGE = 0.23;
 export const DAMAGE_MAX_HEEL = 0.18;
 export const DAMAGE_MAX_SETTLE = 2.2;
 
@@ -22,8 +22,8 @@ export const REPAIR_PATCH_DAYS = 8;
 export const SMOKE_PUFF_LIFE = 3.4;
 export const SMOKE_SPAWN_INTERVAL = 0.16;
 export const SMOKE_MAX_PUFFS = 18;
-export const SMOKE_RISE = 6.5;
-export const SMOKE_DRIFT = 26;
+const SMOKE_RISE = 6.5;
+const SMOKE_DRIFT = 26;
 
 // One deterministic 0..1 noise value per seed pair.
 export function damageNoise(seed, salt = 0) {

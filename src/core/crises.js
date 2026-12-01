@@ -366,7 +366,7 @@ export function applyCrisisAftermath(regionalState, template, outcome) {
   return regionalState;
 }
 
-export const LIGHTHOUSE_CONDITIONS = Object.freeze({
+const LIGHTHOUSE_CONDITIONS = Object.freeze({
   renewed: Object.freeze({
     label: "Relit and renewed",
     strength: 1.15,

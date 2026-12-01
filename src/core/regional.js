@@ -1,6 +1,6 @@
 import { clamp } from "./math.js";
 
-export const INFRASTRUCTURE_NAMES = Object.freeze([
+const INFRASTRUCTURE_NAMES = Object.freeze([
   "Subsistence",
   "Established",
   "Industrial",

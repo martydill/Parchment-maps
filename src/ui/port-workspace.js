@@ -38,7 +38,7 @@ function revealCollectionDetail(detail) {
   target.scrollIntoView({ block: "nearest" });
 }
 
-export function activatePortActivity(section, name) {
+function activatePortActivity(section, name) {
   if (!section) return;
   const tabs = [...section.querySelectorAll(".activity-tab")];
   if (!tabs.some((tab) => tab.dataset.activity === name))
@@ -268,7 +268,7 @@ function cardDetail(root, card, name, art) {
   };
 }
 
-export function pagedCollection(
+function pagedCollection(
   root,
   cards,
   {

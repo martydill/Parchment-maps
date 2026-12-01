@@ -8,7 +8,7 @@ import {
 } from "./crew.js";
 import { estimateVoyageDays } from "./voyage-time.js";
 
-export const FACTION_PRIVILEGES = Object.freeze([
+const FACTION_PRIVILEGES = Object.freeze([
   {
     standing: 10,
     label: "Trusted factor",

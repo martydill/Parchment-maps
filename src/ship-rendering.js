@@ -32,8 +32,6 @@ import { createAlphaPalette } from "./style-palette.js";
 import { createRadialStamp } from "./radial-stamp.js";
 import { drawBowWater } from "./bow-water-rendering.js";
 
-export { getShipModelProfile as shipDrawProfile } from "./core/ship-models.js";
-
 const sternFoamStyle = createAlphaPalette("255,248,213", 0, 0.4, 128);
 const sternCrestStyle = createAlphaPalette("255,249,218", 0, 0.2, 128);
 const reflectionInkStyle = createAlphaPalette("45,57,45", 0, 0.34, 128);
@@ -1395,7 +1393,7 @@ function drawRepairPatches(
 
 // Thin smoke streaming from a critically holed hull. The trail lives in world
 // space and is keyed to the persistent vessel so it survives across frames.
-export function drawShipSmokeTrail(
+function drawShipSmokeTrail(
   c,
   damageKey,
   x,

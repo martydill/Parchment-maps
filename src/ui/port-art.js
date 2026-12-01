@@ -49,7 +49,7 @@ export function heraldry(index = 0) {
   return `<svg class="heraldic-art" viewBox="0 0 88 100" aria-hidden="true" focusable="false"><path d="M11 8q33 9 66 0v48q-2 22-33 39Q13 78 11 56z" fill="${colors[key]}" stroke="#9c8054" stroke-width="2"/><path d="M17 16q27 6 54 0v39q-1 18-27 32Q18 73 17 55z" fill="none" stroke="#e5d0a4" opacity=".7"/><g fill="none" stroke="#eddbb7" stroke-width="2" stroke-linejoin="round">${emblems[key]}</g></svg>`;
 }
 
-export function crewPortrait(role = "deck") {
+function crewPortrait(role = "deck") {
   const key = role.toLowerCase();
   const marine = key.includes("marine");
   const artisan = key.includes("artisan");

@@ -327,7 +327,7 @@ function drawMerchantMarkers(
 
 // A small house pennant where each rival captain was last seen, fading with
 // age, labelled with the captain's surname and how many days ago.
-export function drawRivalSightings(c, sx, sy, sightings, wrapX) {
+function drawRivalSightings(c, sx, sy, sightings, wrapX) {
   c.save();
   c.font = "italic 700 11px Georgia";
   c.textBaseline = "middle";
@@ -366,7 +366,7 @@ export function drawRivalSightings(c, sx, sy, sightings, wrapX) {
   c.restore();
 }
 
-export function rivalSurname(captain) {
+function rivalSurname(captain) {
   return String(captain).trim().split(/\s+/).at(-1);
 }
 

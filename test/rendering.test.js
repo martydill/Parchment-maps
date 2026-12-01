@@ -4,10 +4,10 @@ import test from "node:test";
 import {
   createRoughSeaParticles,
   isLandPoint,
-  shipDrawProfile,
   wrappedCircleIntersectsViewport,
 } from "../src/rendering.js";
 import { SHIP_CLASSES } from "../src/core/upgrades.js";
+import { getShipModelProfile as shipDrawProfile } from "../src/core/ship-models.js";
 
 const seas = [
   { x: 100, y: 200, rx: 80, ry: 40, strength: 1, angle: 0.3 },

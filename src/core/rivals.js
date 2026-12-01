@@ -210,7 +210,7 @@ export const RIVAL_PERSONAS = Object.freeze({
   },
 });
 
-export const RIVAL_ARC_STAGES = Object.freeze([
+const RIVAL_ARC_STAGES = Object.freeze([
   "Strangers",
   "Noticed",
   "Entangled",
@@ -222,11 +222,11 @@ const SCHEME_DAYS = Object.freeze({ shadow: 6, undercut: 4, rumor: 6 });
 const ARC_OUTCOMES = ["duel-won", "duel-lost", "merged", "betrayed"];
 const ARC_PATHS = ["duel", "merger", "betrayal"];
 export const UNDERCUT_MULTIPLIER = 0.86;
-export const UNDERCUT_STOCK = 5;
-export const RUMOR_STANDING_PENALTY = 3;
-export const BETRAYAL_STANDING_PENALTY = 6;
+const UNDERCUT_STOCK = 5;
+const RUMOR_STANDING_PENALTY = 3;
+const BETRAYAL_STANDING_PENALTY = 6;
 export const RUMOR_ANSWER_COST = 6;
-export const MERGER_DIVIDEND_SHARE = 0.2;
+const MERGER_DIVIDEND_SHARE = 0.2;
 const RELIANCE_WINDOW = 24;
 const PATH_THRESHOLD = 20;
 

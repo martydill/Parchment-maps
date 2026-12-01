@@ -1,7 +1,7 @@
 import { PORT_NAMES } from "../names.js";
 import { clamp } from "./math.js";
 
-export const LEGAL_STATUSES = Object.freeze({
+const LEGAL_STATUSES = Object.freeze({
   legal: { label: "Legal", duty: 0, permit: false, limit: Infinity },
   taxed: { label: "Taxed", duty: 0.12, permit: false, limit: Infinity },
   licensed: { label: "Licensed", duty: 0.06, permit: true, limit: Infinity },

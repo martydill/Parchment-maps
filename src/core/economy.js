@@ -1,7 +1,7 @@
 import { clamp } from "./math.js";
 
-export const MARKET_HALF_SPREAD = 0.06;
-export const DEFAULT_MARKET_TARGET = 26;
+const MARKET_HALF_SPREAD = 0.06;
+const DEFAULT_MARKET_TARGET = 26;
 
 export function economyCondition(state) {
   const ratio = state.stock / state.target;
