@@ -40,6 +40,11 @@ export const DISENGAGE_RANGE = 600;
 export const BASE_RELOAD = 4.2;
 export const MAX_DUEL_SECONDS = 240;
 const WEATHER_GAUGE_DOT = 0.3;
+// Raiders sail as a share of the player's own combat speed, so every hull,
+// from a nimble cutter to an armed merchantman, can choose its range. Heavy
+// boarding ships are the slowest; fast-cutter crews close most of the gap.
+export const ENEMY_SPEED_SHARE = Object.freeze([0.82, 0.86, 0.78]);
+export const MAX_ENEMY_SPEED_SHARE = 0.92;
 
 // Outcomes in which the player kept the ship and drove the enemy off.
 export const BROADSIDE_VICTORIES = Object.freeze(
@@ -171,6 +176,15 @@ export function createBroadsideState({
   const weapons = clamp(Number(components.weapons ?? 100), 0, 100);
   const moraleValue = clamp(Number(morale) || 0, 0, 100);
   const fightModifier = Number(profile.fightModifier) || 0;
+  const playerSpeed = Math.max(
+    60,
+    (Number(playerStats.maxSpeed) || 175) * 0.62,
+  );
+  const enemySpeedShare = clamp(
+    ENEMY_SPEED_SHARE[tier - 1] - (Number(profile.fleeModifier) || 0) * 0.5,
+    0.7,
+    MAX_ENEMY_SPEED_SHARE,
+  );
   const state = {
     elapsed: 0,
     rng: seedInt(seed),
@@ -194,7 +208,7 @@ export function createBroadsideState({
       hull: clamp(Number(components.hull ?? 100), 20, 100),
       rigging: clamp(Number(components.rigging ?? 100), 20, 100),
       crew: 55 + moraleValue * 0.45,
-      maxSpeed: Math.max(60, (Number(playerStats.maxSpeed) || 175) * 0.62),
+      maxSpeed: playerSpeed,
       turnRate: Math.max(0.6, (Number(playerStats.turnRate) || 2.7) * 0.55),
       guns: broadsideGunCount(defense, weapons),
       accuracy: 0.55 + Math.min(0.3, gunnery * 0.12) + moraleValue / 600,
@@ -205,10 +219,10 @@ export function createBroadsideState({
       hull: 45 + tier * 22,
       rigging: 50 + tier * 15,
       crew: 55 + tier * 14 + fightModifier * 50,
-      maxSpeed: 98 - tier * 3 - (Number(profile.fleeModifier) || 0) * 120,
-      turnRate: 1.25 + (tier === 1 ? 0.25 : 0),
+      maxSpeed: playerSpeed * enemySpeedShare,
+      turnRate: 1.05 + (tier === 1 ? 0.2 : 0),
       guns: 2 + tier * 2,
-      accuracy: 0.42 + tier * 0.07 + fightModifier * 0.3,
+      accuracy: 0.38 + tier * 0.06 + fightModifier * 0.3,
       reloadTime: BASE_RELOAD + 0.8 - tier * 0.35,
     }),
     boarders: Boolean(

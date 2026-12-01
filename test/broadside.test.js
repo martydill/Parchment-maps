@@ -497,3 +497,23 @@ test("a duel tolerates missing stats, profile, and positions", () => {
   assert.equal(odd.roughness, 1);
   assert.ok(odd.rng > 0);
 });
+
+test("every raider sails slower than the player's own ship", () => {
+  for (const playerSpeed of [120, 175, 240])
+    for (const profile of Object.values(COMBAT_ENEMY_PROFILES))
+      for (const strength of [1, 2, 3]) {
+        const state = duel({
+          strength,
+          profile,
+          playerStats: { maxSpeed: playerSpeed, turnRate: 2.7 },
+        });
+        assert.ok(state.enemy.maxSpeed < state.player.maxSpeed);
+        assert.ok(state.enemy.turnRate < state.player.turnRate);
+      }
+  const nimble = duel({ profile: COMBAT_ENEMY_PROFILES.cutters });
+  const slow = duel({ profile: COMBAT_ENEMY_PROFILES.smugglers });
+  assert.ok(nimble.enemy.maxSpeed > slow.enemy.maxSpeed);
+  const heavy = duel({ strength: 3 });
+  const armed = duel({ strength: 2 });
+  assert.ok(heavy.enemy.maxSpeed < armed.enemy.maxSpeed);
+});

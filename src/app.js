@@ -8475,7 +8475,7 @@ function updateBroadside(dt) {
   const command = {
     active: helm.active,
     desiredAngle: helm.active ? helm.desiredAngle : broadside.player.angle,
-    power: helm.active ? helm.power : 0.55,
+    power: helm.active ? helm.power : 0.85,
     fire: broadsideQueue.fire,
     ammo: broadsideQueue.ammo,
     strike: broadsideQueue.strike,
