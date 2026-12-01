@@ -32,6 +32,8 @@ export function renderChartPanel({
   onOpenTown,
   ports,
   punchCurrentVisibility,
+  rivalSightings = [],
+  rivalSightingList = null,
   ship,
   world,
   wrapX,
@@ -105,6 +107,8 @@ export function renderChartPanel({
   });
   drawScheduledEventMarkers(c, sx, sy, { eventTemplates, game, getPortByName });
   drawMerchantMarkers(c, sx, sy, { merchantShips, merchantVisible, wrapX });
+  drawRivalSightings(c, sx, sy, rivalSightings, wrapX);
+  renderRivalSightingList(rivalSightingList, rivalSightings);
   drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX });
   renderChartedCities({
     chartedCities,
@@ -314,6 +318,64 @@ function drawMerchantMarkers(
     c.closePath();
     c.fill();
     c.stroke();
+  }
+}
+
+// A small house pennant where each rival captain was last seen, fading with
+// age, labelled with the captain's surname and how many days ago.
+export function drawRivalSightings(c, sx, sy, sightings, wrapX) {
+  c.save();
+  c.font = "italic 700 11px Georgia";
+  c.textBaseline = "middle";
+  const placed = [];
+  for (const sighting of sightings) {
+    const x = wrapX(sighting.x) * sx;
+    const y = sighting.y * sy;
+    // Stack labels for captains seen at the same spot instead of overprinting.
+    const crowd = placed.filter(
+      (point) => Math.abs(point.x - x) < 70 && Math.abs(point.y - y) < 18,
+    ).length;
+    placed.push({ x, y });
+    const labelY = y - 7.5 + crowd * 16;
+    c.globalAlpha = Math.max(0.45, 1 - sighting.age * 0.06);
+    c.strokeStyle = "#3a2414";
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(x, y + 7);
+    c.lineTo(x, y - 11);
+    c.stroke();
+    c.fillStyle = "#9c2f22";
+    c.beginPath();
+    c.moveTo(x, y - 11);
+    c.lineTo(x + 11, y - 7.5);
+    c.lineTo(x, y - 4);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    const label = `${rivalSurname(sighting.rival.captain)} · ${sighting.age === 0 ? "today" : `${sighting.age}d`}`;
+    const width = c.measureText(label).width + 8;
+    c.fillStyle = "rgba(250,236,201,.88)";
+    c.fillRect(x + 13, labelY - 7.5, width, 15);
+    c.fillStyle = "#5b1d14";
+    c.fillText(label, x + 17, labelY);
+  }
+  c.restore();
+}
+
+export function rivalSurname(captain) {
+  return String(captain).trim().split(/\s+/).at(-1);
+}
+
+function renderRivalSightingList(list, sightings) {
+  if (!list) return;
+  list.replaceChildren();
+  list.hidden = sightings.length === 0;
+  for (const sighting of sightings.slice(0, 4)) {
+    const item = document.createElement("li");
+    const name = document.createElement("b");
+    name.textContent = `${sighting.rival.captain}${sighting.age === 0 ? "" : ` · ${sighting.age}d ago`}`;
+    item.append(name, document.createTextNode(` ${sighting.line}`));
+    list.append(item);
   }
 }
 
