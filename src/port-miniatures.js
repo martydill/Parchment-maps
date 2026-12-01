@@ -1599,8 +1599,115 @@ export function drawPortMiniature(
       () => cargo(c, 0, 0, 1),
     );
   }
+  if (development.scar) drawHarborScar(c, layout, development.scar);
   c.restore();
   return true;
+}
+
+// Lasting marks of a crisis nobody resolved: soot over the quarter, then the
+// crisis's own signature — barricades, quarantine flags or mine spoil.
+function drawHarborScar(c, layout, kind) {
+  const houses = layout.houses;
+  for (const [index, [u, v, w, d]] of houses.entries()) {
+    if (index % 2) continue;
+    const [x, y] = point(u, v, 0);
+    c.fillStyle = "rgba(52,43,36,.28)";
+    c.beginPath();
+    c.ellipse(x, y + 1, w * 0.62, d * 0.32, 0, 0, Math.PI * 2);
+    c.fill();
+  }
+  const walk = layout.walk?.length >= 2 ? layout.walk : null;
+  const along = (progress) =>
+    walk ? samplePromenade(walk, progress) : [0, 0, 0];
+  if (kind === "strike") {
+    for (const progress of [0.3, 0.7]) {
+      const [u, v, z] = along(progress);
+      for (const tilt of [-1, 1])
+        line(
+          c,
+          [u - 5, v - tilt * 2, z],
+          [u + 5, v + tilt * 2, z + 5],
+          "#5d4430",
+          1.2,
+        );
+      line(c, [u + 7, v, z], [u + 7, v, z + 16], "#3e3025", 0.9);
+      face(
+        c,
+        [
+          [u + 7, v, z + 16],
+          [u + 15, v + 1, z + 14],
+          [u + 11, v + 1, z + 11],
+          [u + 7, v, z + 11],
+        ],
+        "#7c2f26",
+        "#3c2a20",
+        0.5,
+      );
+    }
+  } else if (kind === "quarantine") {
+    for (const [index, [u, v, , , h]] of houses.entries()) {
+      if (index % 2) continue;
+      line(
+        c,
+        [u - 2, v, h * 0.4],
+        [u + 2, v, h * 0.7],
+        "rgba(244,236,214,.85)",
+        0.8,
+      );
+      line(
+        c,
+        [u + 2, v, h * 0.4],
+        [u - 2, v, h * 0.7],
+        "rgba(244,236,214,.85)",
+        0.8,
+      );
+    }
+    for (const progress of [0.15, 0.55, 0.9]) {
+      const [u, v, z] = along(progress);
+      line(c, [u, v, z], [u, v, z + 18], "#3e3025", 0.9);
+      face(
+        c,
+        [
+          [u, v, z + 18],
+          [u + 8, v, z + 18],
+          [u + 8, v, z + 13],
+          [u, v, z + 13],
+        ],
+        "#d8b93c",
+        "#5b4a22",
+        0.5,
+      );
+    }
+  } else if (kind === "collapse") {
+    for (const [index, progress] of [0.2, 0.5, 0.8].entries()) {
+      const [u, v, z] = along(progress);
+      const size = 7 + index * 2;
+      face(
+        c,
+        [
+          [u - size, v - size * 0.5, z],
+          [u + size, v - size * 0.4, z],
+          [u + size * 0.3, v, z + size * 0.9],
+          [u - size * 0.4, v + size * 0.2, z + size * 0.7],
+        ],
+        "#6d665d",
+        "#3d3731",
+        0.5,
+      );
+      line(
+        c,
+        [u - size, v, z + 2],
+        [u + size * 0.6, v + 2, z + size],
+        "#4b3527",
+        1.1,
+      );
+      const [x, y] = point(u, v, z + size * 1.6);
+      c.fillStyle = "rgba(120,110,96,.22)";
+      c.beginPath();
+      c.ellipse(x, y, size * 1.1, size * 0.6, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
 }
 
 function drawSeasonalGardens(c, season) {

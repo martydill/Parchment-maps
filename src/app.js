@@ -192,7 +192,19 @@ import {
   crisisAtPort,
   crisisEconomyModifiers,
   normalizeCrisisState,
+  portAftermath,
 } from "./core/crises.js";
+import {
+  advanceFactionWars,
+  buildTerritoryGrid,
+  FACTION_WARS,
+  normalizeFactionWarState,
+  warClaims,
+  warEconomyModifiers,
+  warFronts,
+  warsAtPort,
+  warSettlementInfluence,
+} from "./core/faction-wars.js";
 import {
   applyComponentDamage,
   adjustedIntelCost,
@@ -298,13 +310,30 @@ import {
   resolveCrewIncident,
 } from "./core/crew.js";
 import {
+  acceptRivalMerger,
+  activeRivalRumors,
+  advanceRivalDay,
   aidRival,
+  answerRivalRumor,
+  collectRivalDividends,
+  describeRivalActivity,
   normalizeRivalState,
   recordPlayerCompetition,
+  recordPlayerTrade,
+  recordPlayerVoyage,
   recordRivalDelivery,
+  recordRivalSighting,
+  resolveRivalDuel,
   RIVAL_CAPTAINS,
+  RUMOR_ANSWER_COST,
+  rivalArcSummary,
+  rivalDuelOdds,
   rivalForMerchant,
+  rivalMergerCost,
+  rivalPriceMultiplier,
   rivalRelationshipLabel,
+  rivalShadowTarget,
+  rivalSightings,
   tradeRivalIntelligence,
 } from "./core/rivals.js";
 import {
@@ -399,7 +428,8 @@ import {
 } from "./port-miniatures.js?v=6";
 import { portArrivalFrame, PORT_ARRIVAL_DURATION } from "./core/port-scene.js";
 import { planPortIllustration } from "./core/port-illustrations.js";
-import { renderChartPanel } from "./ui/chart-panel.js?v=6";
+import { renderChartPanel } from "./ui/chart-panel.js?v=8";
+import { renderRivalDossier } from "./ui/rival-dossier.js";
 import {
   configureUiPanels,
   openMarketGood,
@@ -1836,6 +1866,7 @@ function dynamicEventModifiers(port, key) {
   }
   const crisis = crisisEconomyModifiers(game.regionalCrises, port.name, key);
   price *= crisis.price;
+  price *= warEconomyModifiers(game.factionWars, port.name, key).price;
   production += crisis.production;
   consumption += crisis.consumption;
   return { price, production, consumption };
@@ -1865,6 +1896,70 @@ function processRegionalCrisesForDay() {
     addNews(template.title + ": lasting aftermath", template.ignored);
     arc.outcome = transition.outcome;
   }
+}
+const portsByName = Object.fromEntries(ports.map((port) => [port.name, port]));
+// A victorious faction installs a garrison council in the defeated harbor.
+// Port politics are rebuilt from world data on load, so this is idempotent and
+// re-applied from the saved war outcome.
+function applyWarOccupation(template, victor) {
+  const occupation = warSettlementInfluence(template, victor);
+  const port = occupation && getPortByName(occupation.port);
+  if (!port || port.factions.some((f) => f.name === occupation.faction))
+    return null;
+  port.factions.push({
+    name: occupation.faction,
+    influence: 5,
+    note: `Garrison council installed after ${template.title}.`,
+  });
+  shiftFactionInfluence(port, occupation.faction, occupation.amount);
+  return occupation;
+}
+function processFactionWarsForDay() {
+  const result = advanceFactionWars(game.factionWars, game.day, {
+    standings: game.factionStanding,
+    seed: game.mapSeed ?? "",
+  });
+  game.factionWars = result.state;
+  for (const transition of result.transitions) {
+    const template = FACTION_WARS[transition.id];
+    const [left, right] = template.ports;
+    if (transition.phase === "brewing") {
+      addNews(`${template.title}: war clouds`, template.cause);
+    } else if (transition.phase === "active") {
+      addNews(
+        template.title,
+        `Fighting has begun between ${left} and ${right}. The border on your chart will move as the war turns. Iron, timber, provisions and medicine are dear in both harbors.`,
+      );
+      showMessage(`WAR · ${template.title} · ${left} against ${right}`, 5);
+    } else if (transition.phase === "front") {
+      const loser = transition.leader === left ? right : left;
+      addNews(
+        `${template.title}: the front moves`,
+        `${transition.leader} has pushed its border deeper into the hinterland of ${loser}.`,
+      );
+    } else if (transition.phase === "settled") {
+      if (!transition.victor) {
+        addNews(
+          `${template.title}: an armed truce`,
+          `Neither ${left} nor ${right} could break the other. The new border is fixed where the armies halted.`,
+        );
+        continue;
+      }
+      const loser = transition.victor === left ? right : left;
+      const occupation = applyWarOccupation(template, transition.victor);
+      addNews(
+        `${template.title}: ${transition.victor} triumphant`,
+        `${loser} has ceded its borderlands. ${occupation ? `${occupation.faction} now sits on the harbor council of ${loser}, and its imports carry a war indemnity.` : ""}`.trim(),
+      );
+      showMessage(`WAR ENDS · ${transition.victor} redraws the border`, 5);
+    }
+  }
+}
+function harborEvolution(port) {
+  return {
+    ...portEvolution(game.regionalEconomy[port.name]),
+    scar: portAftermath(game.regionalCrises, port.name).scar,
+  };
 }
 function initializeEconomy() {
   configurePortIndustries();
@@ -1957,6 +2052,7 @@ function eventPriceMultiplier(port, key) {
   let multiplier =
     e.active && port.name === e.port && key === e.good ? e.multiplier : 1;
   multiplier *= dynamicEventModifiers(port, key).price;
+  multiplier *= rivalPriceMultiplier(game.rivals, port.name, key, game.day);
   return multiplier;
 }
 function lawPriceMultiplier(port, key) {
@@ -2191,8 +2287,10 @@ function advanceDays(days) {
     processOfficerAmbitions();
     processWorldEventsForDay();
     processRegionalCrisesForDay();
+    processFactionWarsForDay();
     runEconomyDay();
     runFleetDay(game);
+    runRivalDay();
     for (const route of advanceDiscoveryConsequences(
       game.discoveries,
       game.day,
@@ -2674,7 +2772,16 @@ function chooseMerchantCargo(origin, destination) {
 function chooseNextMerchantLeg(merchant) {
   const origin = getPortByName(merchant.destination);
   const choices = routesFrom(origin.name);
-  const route = choices[(merchant.legCount + merchant.idNum) % choices.length];
+  const shadowTarget = rivalShadowTarget(
+    game.rivals,
+    merchant.rivalId,
+    origin.name,
+    game.day,
+  );
+  const route =
+    choices.find(
+      (entry) => shadowTarget && [entry.a, entry.b].includes(shadowTarget),
+    ) || choices[(merchant.legCount + merchant.idNum) % choices.length];
   const destination = route.a === origin.name ? route.b : route.a;
   const dest = getPortByName(destination),
     cargoKey = chooseMerchantCargo(origin, dest),
@@ -2769,6 +2876,181 @@ function updateMerchantShips(dt) {
     merchant.y = p.y;
     merchant.angle = p.angle;
   }
+  updateRivalSightings(dt);
+}
+
+function goodName(key) {
+  return goods[key]?.name || key;
+}
+function merchantActivityLine(merchant) {
+  return describeRivalActivity(game.rivals, merchant.rivalId, {
+    origin: merchant.origin,
+    destination: merchant.destination,
+    cargoName: `${merchant.cargoUnits} ${goodName(merchant.cargoKey)}`,
+    day: game.day,
+    goodName,
+  });
+}
+function noteRivalSighting(merchant, place = "") {
+  if (!merchant?.rivalId) return;
+  recordRivalSighting(game.rivals, merchant.rivalId, {
+    x: wrapX(merchant.x),
+    y: merchant.y,
+    day: game.day,
+    line: merchantActivityLine(merchant),
+    place,
+  });
+}
+// Throttled so the visibility polygon test runs a few times a second rather
+// than once per merchant per frame.
+let rivalSightingClock = 0;
+function updateRivalSightings(dt) {
+  rivalSightingClock -= dt;
+  if (rivalSightingClock > 0) return;
+  rivalSightingClock = 0.75;
+  for (const merchant of merchantShips)
+    if (merchant.rivalId && pointCurrentlyVisible(merchant.x, merchant.y))
+      noteRivalSighting(merchant);
+}
+function trackRivalShips(rivalId, untilDay) {
+  for (const merchant of merchantShips)
+    if (merchant.rivalId === rivalId)
+      merchant.trackedUntil = Math.max(merchant.trackedUntil, untilDay);
+}
+// Applies the world-side consequences of rival schemes and story beats.
+function applyRivalEvents(events = []) {
+  for (const event of events) {
+    if (event.type === "scheme" && event.kind === "undercut") {
+      const port = getPortByName(event.port);
+      const state = port && game.economy[port.name]?.[event.goodKey];
+      if (state) state.stock = clampNumber(state.stock + event.stock, 0, 70);
+    } else if (event.type === "scheme" && event.kind === "rumor") {
+      const port = getPortByName(event.port);
+      if (port)
+        changeStanding(dominantFaction(port).name, -event.standingPenalty);
+    } else if (event.type === "scheme" && event.kind === "shadow") {
+      trackRivalShips(event.rivalId, game.day + 3);
+    } else if (event.type === "betrayal") {
+      const port = event.port && getPortByName(event.port);
+      const state = port && game.economy[port.name]?.[event.goodKey];
+      if (state) state.stock = clampNumber(state.stock + 8, 0, 70);
+      const rumorPort = event.rumorPort && getPortByName(event.rumorPort);
+      if (rumorPort)
+        changeStanding(dominantFaction(rumorPort).name, -event.standingPenalty);
+      showMessage(`BETRAYAL · ${event.title}`, 5);
+    } else if (event.type === "arc" && event.path === "duel") {
+      trackRivalShips(event.rivalId, game.day + 10);
+      showMessage(
+        `CHALLENGE · ${event.title}. Their ship is marked on your chart.`,
+        5,
+      );
+    } else if (event.type === "arc" && event.path === "merger") {
+      showMessage(`PROPOSAL · ${event.title}. See the Rivals ledger.`, 5);
+    }
+    addNews(event.title, event.body);
+  }
+}
+function runRivalDay() {
+  const result = advanceRivalDay(game.rivals, { day: game.day, goodName });
+  game.rivals = result.state;
+  applyRivalEvents(result.events);
+}
+// On docking: log the passage for rivals to study, collect merger dividends,
+// and note which rival ships are lying in the same roads.
+function rivalsAtDocking(port, fromPort) {
+  if (fromPort)
+    game.rivals = recordPlayerVoyage(game.rivals, {
+      from: fromPort,
+      to: port.name,
+      day: game.day,
+    });
+  const dividends = collectRivalDividends(game.rivals);
+  game.rivals = dividends.state;
+  if (dividends.coins > 0) {
+    game.coins += dividends.coins;
+    addNews(
+      "Partnership dividends",
+      `Your merged houses paid ${dividends.coins} crowns into your account at ${port.name}.`,
+    );
+  }
+  for (const merchant of merchantShips)
+    if (
+      merchant.rivalId &&
+      wrappedDistance(merchant.x, merchant.y, port.x, port.y) < 110
+    )
+      noteRivalSighting(merchant, `In the roads off ${port.name}`);
+  const rumors = activeRivalRumors(game.rivals, port.name, game.day);
+  if (rumors.length) {
+    const rival = RIVAL_CAPTAINS.find(
+      (entry) => entry.id === rumors[0].rivalId,
+    );
+    showMessage(
+      `WHISPERS · ${rival.captain} has been talking about you here. Answer it in the Rivals ledger.`,
+      5,
+    );
+  }
+}
+function rivalDuelStrength() {
+  const stats = operationalShipStats();
+  return (
+    2 +
+    stats.defense +
+    crewVoyageModifiers(game.operations.crew).defense +
+    specialistCombatBonus(game.specialists)
+  );
+}
+function challengeRival(rivalId) {
+  const result = resolveRivalDuel(game.rivals, rivalId, {
+    day: game.day,
+    strength: rivalDuelStrength(),
+    coins: game.coins,
+  });
+  if (!result.ok) return showMessage(result.reason);
+  game.rivals = result.state;
+  game.coins = result.coins;
+  game.operations.components.hull = clampNumber(
+    game.operations.components.hull - result.hullDamage,
+    0,
+    100,
+  );
+  addNews(result.title, result.body);
+  showMessage(`${result.won ? "DUEL WON" : "DUEL LOST"} · ${result.title}`, 5);
+  updateHud();
+  saveGameState();
+}
+function mergeWithRival(rivalId) {
+  const result = acceptRivalMerger(game.rivals, rivalId, {
+    day: game.day,
+    coins: game.coins,
+  });
+  if (!result.ok) return showMessage(result.reason);
+  game.rivals = result.state;
+  game.coins = result.coins;
+  addNews(result.title, result.body);
+  showMessage(`MERGER · ${result.title}`, 5);
+  updateHud();
+  saveGameState();
+}
+function answerRumor(rivalId) {
+  if (!currentPort)
+    return showMessage("Dock at the port to answer the whispers.");
+  const result = answerRivalRumor(game.rivals, rivalId, {
+    port: currentPort.name,
+    day: game.day,
+    coins: game.coins,
+  });
+  if (!result.ok) return showMessage(result.reason);
+  game.rivals = result.state;
+  game.coins = result.coins;
+  changeStanding(dominantFaction(currentPort).name, result.standingRestored);
+  const rival = RIVAL_CAPTAINS.find((entry) => entry.id === rivalId);
+  addNews(
+    "Whispers answered",
+    `You stood a round in ${currentPort.name} and put ${rival.captain}'s tales to rest.`,
+  );
+  applyRivalEvents(result.events);
+  updateHud();
+  saveGameState();
 }
 
 function fleetContext() {
@@ -2791,12 +3073,14 @@ function fleetContext() {
     specialistState: game.specialists,
     recordCompetition: (portName, key, day) => {
       const port = getPortByName(portName);
-      if (port)
-        game.rivals = recordPlayerCompetition(game.rivals, {
-          port: port.name,
-          goodKey: key,
-          day,
-        });
+      if (!port) return;
+      const competition = recordPlayerCompetition(game.rivals, {
+        port: port.name,
+        goodKey: key,
+        day,
+      });
+      game.rivals = competition.state;
+      applyRivalEvents(competition.events);
     },
   };
 }
@@ -2924,6 +3208,7 @@ function openVesselDetails(merchant) {
   if (!merchant) return;
   selectedMerchant = merchant;
   recordMerchantSighting(merchant);
+  noteRivalSighting(merchant);
   const rival = rivalForMerchant(merchant);
   const rivalState = rival ? game.rivals.captains[rival.id] : null;
   document.getElementById("vesselFlag").textContent = rival
@@ -2953,6 +3238,10 @@ function openVesselDetails(merchant) {
   document.getElementById("vesselHouse").textContent = rivalState
     ? `${rival.style} · reputation ${rivalState.reputation} · ${rivalState.deliveries} deliveries`
     : "No major house affiliation";
+  const arcSummary = rival ? rivalArcSummary(game.rivals, rival.id) : null;
+  document.getElementById("vesselArc").textContent = arcSummary
+    ? `${arcSummary.stageLabel} · ${merchantActivityLine(merchant)} ${arcSummary.line}`
+    : "No personal stake in your affairs.";
   const src = buyPriceFor(getPortByName(merchant.origin), merchant.cargoKey),
     dst = sellPriceFor(getPortByName(merchant.destination), merchant.cargoKey),
     margin = dst - src;
@@ -2987,6 +3276,7 @@ function openVesselDetails(merchant) {
       game.rivals = result.state;
       game.coins = result.coins;
       merchant.trackedUntil = Math.max(merchant.trackedUntil, game.day + 5);
+      applyRivalEvents(result.events);
       addNews(
         `Terms exchanged with ${rival.captain}`,
         `${rival.house} shared its current route and will remain marked on your chart through Day ${game.day + 5}.`,
@@ -3010,11 +3300,38 @@ function openVesselDetails(merchant) {
         `${rival.house} accepts your aid`,
         `${rival.captain} received provisions at sea and now regards you more warmly.`,
       );
+      applyRivalEvents(result.events);
       showMessage("RIVAL AID · Relationship improved.", 4);
       openVesselDetails(merchant);
       updateHud();
     };
     actions.append(intelligence, aid);
+    const arc = rivalArcSummary(game.rivals, rival.id);
+    if (arc.path === "duel" && !arc.outcome) {
+      const odds = Math.round(
+        rivalDuelOdds(game.rivals, rival.id, rivalDuelStrength()) * 100,
+      );
+      const duel = document.createElement("button");
+      duel.className = "parchment";
+      duel.textContent = `Answer the challenge · ~${odds}% odds`;
+      duel.onclick = () => {
+        challengeRival(rival.id);
+        openVesselDetails(merchant);
+      };
+      actions.append(duel);
+    }
+    if (arc.path === "merger" && !arc.outcome) {
+      const cost = rivalMergerCost(game.rivals, rival.id);
+      const merge = document.createElement("button");
+      merge.className = "parchment";
+      merge.textContent = `Accept the merger · ${cost} crowns`;
+      merge.disabled = game.coins < cost;
+      merge.onclick = () => {
+        mergeWithRival(rival.id);
+        openVesselDetails(merchant);
+      };
+      actions.append(merge);
+    }
   }
   document.getElementById("vesselPanel").style.display = "grid";
 }
@@ -3512,6 +3829,16 @@ function loadGameState() {
   );
   game.exploration = normalizeExplorationState(game.exploration);
   game.regionalCrises = normalizeCrisisState(game.regionalCrises);
+  game.factionWars = normalizeFactionWarState(game.factionWars);
+  // Saves from before border wars catch up silently to the campaign day.
+  if (!saved.game.factionWars)
+    game.factionWars = advanceFactionWars(game.factionWars, game.day, {
+      standings: game.factionStanding,
+      seed: game.mapSeed ?? "",
+    }).state;
+  for (const arc of Object.values(game.factionWars.wars))
+    if (arc.phase === "settled" && arc.victor)
+      applyWarOccupation(FACTION_WARS[arc.id], arc.victor);
   game.operations = normalizeOperationsState(game.operations);
   game.operations.crew = normalizeCrewState(game.operations.crew);
   game.specialists = normalizeSpecialistState(game.specialists);
@@ -3885,6 +4212,52 @@ const ui = {
   plottedCourseClear: document.getElementById("plottedCourseClear"),
 };
 const panelContext = {
+  recordRivalSale(port, key, units) {
+    game.rivals = recordPlayerTrade(game.rivals, {
+      port: port.name,
+      goodKey: key,
+      units,
+      day: game.day,
+    });
+    const competition = recordPlayerCompetition(game.rivals, {
+      port: port.name,
+      goodKey: key,
+      day: game.day,
+    });
+    game.rivals = competition.state;
+    if (competition.rivalId) {
+      const rival = RIVAL_CAPTAINS.find(
+        (entry) => entry.id === competition.rivalId,
+      );
+      addNews(
+        `Market contested with ${rival.house}`,
+        `Your ${goods[key].name} sale in ${port.name} undercut a recent delivery by ${rival.captain}.`,
+      );
+    }
+    applyRivalEvents(competition.events);
+  },
+  renderRivalDossier() {
+    renderRivalDossier(document.getElementById("rivalLedger"), {
+      captains: RIVAL_CAPTAINS,
+      state: game.rivals,
+      day: game.day,
+      currentPortName: currentPort?.name || null,
+      arcSummary: rivalArcSummary,
+      relationshipLabel: rivalRelationshipLabel,
+      activeRumors: activeRivalRumors,
+      mergerCost: rivalMergerCost,
+      coins: game.coins,
+      rumorCost: RUMOR_ANSWER_COST,
+      onMerge(rivalId) {
+        mergeWithRival(rivalId);
+        renderLedger();
+      },
+      onAnswerRumor(rivalId) {
+        answerRumor(rivalId);
+        renderLedger();
+      },
+    });
+  },
   chooseOfficerAmbition,
   playCue,
   plotOfficerCourse,
@@ -4701,7 +5074,7 @@ function drawMenuPort(surface, port, time) {
     time,
     lighting,
     season: portSeason(port),
-    evolution: portEvolution(game.regionalEconomy[port.name]),
+    evolution: harborEvolution(port),
     windAngle: game.windAngle,
     pointer,
     reducedMotion: reducedMotion.matches,
@@ -4788,6 +5161,30 @@ function openTownDetails(port) {
   document.getElementById("townSecurity").textContent = port.security;
   document.getElementById("townDominantFaction").textContent =
     dominantFaction(port).name + " (" + dominantFaction(port).influence + "%)";
+  const aftermath = portAftermath(game.regionalCrises, port.name);
+  document.getElementById("townBeacon").textContent = aftermath.beacon.label;
+  const consequences = [
+    ...aftermath.scars.map(
+      (scar) =>
+        `${scar.label}: ${scar.description} Harbor prices +${Math.round((scar.portPrice - 1) * 100)}%.`,
+    ),
+    ...warsAtPort(game.factionWars, port.name).map((arc) => {
+      const [left, right] = arc.template.ports;
+      const enemy = port.name === left ? right : left;
+      if (arc.phase === "brewing")
+        return `${arc.template.title}: war with ${enemy} is imminent.`;
+      if (arc.phase === "active")
+        return `${arc.template.title}: at war with ${enemy}; materials of war are dear.`;
+      if (!arc.victor)
+        return `${arc.template.title}: an armed truce holds with ${enemy}.`;
+      return arc.victor === port.name
+        ? `${arc.template.title}: won borderlands from ${enemy}.`
+        : `${arc.template.title}: ceded borderlands to ${enemy}; imports carry a war indemnity.`;
+    }),
+  ];
+  const consequenceText = document.getElementById("townConsequences");
+  consequenceText.textContent = consequences.join(" ");
+  consequenceText.hidden = consequences.length === 0;
   const factions = document.getElementById("townFactions");
   factions.innerHTML = "";
   port.factions.forEach((faction) => {
@@ -5167,7 +5564,7 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
   for (const port of ports) {
     const placement = portMiniaturePlacements.get(port.name);
     if (!placement) continue;
-    const evolution = portEvolution(game.regionalEconomy[port.name]);
+    const evolution = harborEvolution(port);
     if (
       isWorldCircleInViewport(placement.x, placement.y, 52, z) &&
       isWorldPointExplored(placement.x, placement.y)
@@ -5935,10 +6332,19 @@ function render() {
       const port = ports[index];
       const y = vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS;
       if (y < -MAX_LIGHTHOUSE_REACH || y > vh + MAX_LIGHTHOUSE_REACH) continue;
+      // An unresolved crisis leaves the beacon guttering or dark.
+      const { beacon } = portAftermath(game.regionalCrises, port.name);
+      if (beacon.strength <= 0) continue;
       for (const copy of beaconCopies) {
         const x = vw / 2 + (port.x + copy - camera.x) * z;
         if (x > -MAX_LIGHTHOUSE_REACH && x < vw + MAX_LIGHTHOUSE_REACH)
-          activeLighthouses.push({ x, y, index });
+          activeLighthouses.push({
+            x,
+            y,
+            index,
+            strength: beacon.strength,
+            beams: beacon.beams,
+          });
       }
     }
   }
@@ -7288,6 +7694,7 @@ function openPort() {
   document.getElementById("seaWarning").hidden = true;
   ship.speed = 0;
   ship.anchored = true;
+  const arrivedFrom = game.departedFromPort;
   if (game.departedFromPort !== null && game.voyageDistance > 35) {
     const fee = dockingFee(game.regionalEconomy[currentPort.name]);
     const paid = Math.min(game.coins, fee);
@@ -7447,6 +7854,7 @@ function openPort() {
     );
   }
   resolveContractsAtPort(currentPort);
+  rivalsAtDocking(currentPort, arrivedFrom);
   rememberLocalMarket();
   const officerAtPort = game.specialists.officers.find(
     (officer) =>
@@ -8823,8 +9231,30 @@ debugMenu.addEventListener("click", (event) => {
     );
 });
 
+let territoryCache = null;
+function chartTerritories() {
+  const claims = warClaims(game.factionWars, portsByName, WORLD.w);
+  const key = JSON.stringify(
+    Object.entries(claims).map(([name, claim]) => [name, Math.round(claim)]),
+  );
+  if (territoryCache?.key !== key)
+    territoryCache = {
+      key,
+      grid: buildTerritoryGrid({
+        lands,
+        ports,
+        claims,
+        width: WORLD.w,
+        height: WORLD.h,
+        cell: 24,
+      }),
+    };
+  return territoryCache.grid;
+}
 function renderChart() {
   renderChartPanel({
+    territories: chartTerritories(),
+    warFronts: warFronts(game.factionWars, portsByName, WORLD.w),
     activeRumorLeads,
     buildVisibilityPolygon,
     chartedCities,
@@ -8857,6 +9287,8 @@ function renderChart() {
     onOpenTown: openTownDetails,
     ports,
     punchCurrentVisibility,
+    rivalSightings: rivalSightings(game.rivals, game.day),
+    rivalSightingList: document.getElementById("rivalSightings"),
     ship,
     world: WORLD,
     wrapX,
