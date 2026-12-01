@@ -98,7 +98,7 @@ test("lighthouse profiles mix open fire, fixed lamps and distinct rotating optic
   assert.notEqual(profiles[0].color, profiles[10].color);
   assert.ok(profiles.some(({ reach }) => reach < 50));
   assert.ok(profiles.some(({ reach }) => reach > 270));
-  assert.ok(profiles.some(({ beamWidth }) => beamWidth > 0.35));
+  assert.ok(profiles.some(({ beamWidth }) => beamWidth > 0.4));
   assert.ok(
     profiles.some(({ beamWidth, beams }) => beams > 0 && beamWidth < 0.05),
   );
@@ -118,9 +118,22 @@ test("lighthouse profiles mix open fire, fixed lamps and distinct rotating optic
   assert.ok(profiles.some(({ beams, core }) => beams > 0 && core === 0));
   // Hues span green, red and blue-leaning lights, not only warm whites.
   const channels = profiles.map(({ color }) => color.split(",").map(Number));
-  assert.ok(channels.some(([r, g]) => g > r + 60));
-  assert.ok(channels.some(([r, g, b]) => r > g + 100 && r > b + 100));
-  assert.ok(channels.some(([r, , b]) => b > r + 40));
+  assert.ok(channels.some(([r, g]) => g > r + 35));
+  assert.ok(channels.some(([r, g, b]) => r > g + 60 && r > b + 80));
+  assert.ok(channels.some(([r, , b]) => b > r + 15));
+  // Beam colors stay muted: tinted whites rather than saturated lamps.
+  profiles.forEach(({ kind }, index) => {
+    if (kind === "flame") return;
+    const rgb = channels[index];
+    assert.ok(Math.max(...rgb) - Math.min(...rgb) < 130);
+    assert.ok(Math.min(...rgb) > 120);
+  });
+  // Beam widths span from hairline pencils to broad fans.
+  const widths = profiles
+    .filter(({ beams }) => beams > 0)
+    .map(({ beamWidth }) => beamWidth);
+  assert.ok(Math.max(...widths) > Math.min(...widths) * 20);
+  assert.ok(Math.min(...widths) < 0.02 && Math.max(...widths) > 0.45);
   const rotating = profiles.filter(({ rotationSpeed }) => rotationSpeed !== 0);
   assert.ok(rotating.some(({ rotationSpeed }) => rotationSpeed < 0));
   const speeds = rotating.map(({ rotationSpeed }) => Math.abs(rotationSpeed));
