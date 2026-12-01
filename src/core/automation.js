@@ -169,19 +169,35 @@ export function chooseAutomationVoyage(origin, candidates, width, visits = {}) {
 export function createAutomationPilot(field, options = {}) {
   const planner = createPassagePlanner(field, options);
   const safe = planner.field;
+  const replanTicks = options.replanTicks ?? 30;
   let points = [];
   let approachFrom = null;
   let approaching = false;
+  let port = null;
+  let replanCooldown = 0;
+  const load = (ship) => {
+    const passage = planner.plan(ship, port);
+    points = passage?.points || [];
+    approachFrom = passage?.approachFrom || null;
+    approaching = false;
+    return points.length > 0;
+  };
+  // Index of the farthest waypoint in straight-line view, or -1 if none is.
+  const visible = (ship, grid) => {
+    for (let i = points.length - 1; i >= 0; i--)
+      if (segmentClear(grid, ship.x, ship.y, points[i][0], points[i][1]))
+        return i;
+    return -1;
+  };
   return {
-    plan(ship, port) {
-      const passage = planner.plan(ship, port);
-      points = passage?.points || [];
-      approachFrom = passage?.approachFrom || null;
-      approaching = false;
-      return points.length > 0;
+    plan(ship, destination) {
+      port = destination;
+      replanCooldown = 0;
+      return load(ship);
     },
     steer(ship) {
       if (!points.length) return null;
+      replanCooldown = Math.max(0, replanCooldown - 1);
       if (
         Math.hypot(
           wrappedDelta(approachFrom[0], ship.x, field.width),
@@ -189,23 +205,19 @@ export function createAutomationPilot(field, options = {}) {
         ) < 120
       )
         approaching = true;
-      let target = points[0];
-      for (let i = points.length - 1; i >= 0; i--) {
-        const point = points[i];
-        if (
-          segmentClear(
-            approaching ? field : safe,
-            ship.x,
-            ship.y,
-            point[0],
-            point[1],
-          )
-        ) {
-          target = point;
-          points.splice(0, i);
-          break;
-        }
+      let index = visible(ship, approaching ? field : safe);
+      // Currents, wind, and shallows recovery can set the hull off the
+      // planned corridor until land hides every remaining waypoint. Steering
+      // straight at a hidden waypoint drives the bow into that coast, so
+      // rejoin the route from where the ship actually is.
+      if (index < 0 && replanCooldown === 0 && visible(ship, field) < 0) {
+        replanCooldown = replanTicks;
+        const before = { points, approachFrom, approaching };
+        if (load(ship)) index = visible(ship, safe);
+        else ({ points, approachFrom, approaching } = before);
       }
+      const target = points[Math.max(0, index)];
+      if (index > 0) points.splice(0, index);
       const dx = wrappedDelta(target[0], ship.x, field.width);
       const dy = target[1] - ship.y;
       const angle = Math.atan2(dy, dx);

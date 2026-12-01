@@ -13,6 +13,7 @@ const mime = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
+  ".webp": "image/webp",
 };
 
 export async function serveGame() {
@@ -104,7 +105,7 @@ export async function runAutomation({
         : {}),
     });
     await context.addInitScript(() => {
-      localStorage.setItem("gilded-archipelago-graphics", "low");
+      localStorage.setItem("parchment-maps-graphics", "low");
     });
     page = await context.newPage();
     page.on("pageerror", (error) => report.errors.push(String(error)));

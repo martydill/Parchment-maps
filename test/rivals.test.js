@@ -40,6 +40,10 @@ test("rival state is complete, independent, and normalizes old saves", () => {
     deliveries: 2,
     lastAidDay: 0,
     lastMetDay: 0,
+    dividends: 0,
+    arc: { beats: 0, stage: 0, path: null, outcome: null, outcomeDay: 0 },
+    scheme: null,
+    sighting: null,
   });
   assert.deepEqual(normalized.claims, [
     {

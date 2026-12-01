@@ -107,10 +107,14 @@ export function harborDevelopment(evolution = {}) {
   const level = Number.isFinite(evolution.level)
     ? Math.max(0, Math.min(3, Math.floor(evolution.level)))
     : 1;
-  const crisis = Boolean(evolution.crisis);
+  const scar = ["strike", "quarantine", "collapse"].includes(evolution.scar)
+    ? evolution.scar
+    : null;
+  const crisis = Boolean(evolution.crisis) || Boolean(scar);
   return {
     level,
     crisis,
+    scar,
     docks: 1 + Math.max(0, level - 1),
     cargo: crisis ? 1 : 2 + level * 2,
     workers: crisis ? 2 : 3 + level * 2,

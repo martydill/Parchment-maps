@@ -5,10 +5,112 @@ const freezeModel = (model) =>
     stern: model.length / 2,
     deckY: 0,
     masts: Object.freeze(model.masts.map(Object.freeze)),
+    livery: Object.freeze({
+      ...model.livery,
+      cabin: Object.freeze({ ...model.livery.cabin }),
+    }),
   });
+
+// Each class is built from its own timber and canvas: base pigments per hull
+// strake, deck, inner bulwark, cabin, cap rail, and sail cloth.
+const LIVERIES = {
+  // Sea-green painted topsides over honey oak: a tidy coastal packet.
+  cutter: {
+    bottom: "#3e2c1f",
+    topside: "#4f6a56",
+    sheer: "#3d5446",
+    deck: "#ad8a5c",
+    bulwark: "#5d7a64",
+    cap: "#dcb97a",
+    sail: "#efe2c2",
+    cabin: { top: "#8d9a7d", side: "#4f6a56" },
+  },
+  // Red cedar planking under a tanbark sail, low and sleek.
+  sloop: {
+    bottom: "#4a2a1f",
+    topside: "#8a4a2f",
+    sheer: "#5e2f20",
+    deck: "#a77b55",
+    bulwark: "#6b3a26",
+    cap: "#c99a62",
+    sail: "#d39d70",
+    cabin: { top: "#9b6a48", side: "#6e3c27" },
+  },
+  // Tarred timber below ochre-painted upper works and weathered canvas.
+  carrack: {
+    bottom: "#2f2520",
+    topside: "#5a3d26",
+    sheer: "#c2a06a",
+    deck: "#86684a",
+    bulwark: "#7d5f3a",
+    cap: "#3a2618",
+    sail: "#e3c99a",
+    cabin: { top: "#8e6c46", side: "#b08f5c" },
+  },
+  // Sun-silvered survey timber, pale deck, and grey-white working canvas.
+  barque: {
+    bottom: "#3a3530",
+    topside: "#7d7264",
+    sheer: "#4c4740",
+    deck: "#aea08a",
+    bulwark: "#625a4f",
+    cap: "#cfc4ae",
+    sail: "#e0dccd",
+    cabin: { top: "#9a8f7c", side: "#6f6658" },
+  },
+  // Black-painted topsides, gilt rail, and crisp white naval canvas.
+  brig: {
+    bottom: "#2b2622",
+    topside: "#2f2b28",
+    sheer: "#26211e",
+    deck: "#b3a17f",
+    bulwark: "#8a3d2a",
+    cap: "#d9b56a",
+    sail: "#f3ecdc",
+    cabin: { top: "#a4865c", side: "#3a3430" },
+  },
+  // Golden teak over a tallow-whitened bottom, with sun-bleached cotton.
+  dhow: {
+    bottom: "#d8cfb8",
+    topside: "#a56b33",
+    sheer: "#7a4a24",
+    deck: "#b9925f",
+    bulwark: "#8a5a2c",
+    cap: "#e2c08a",
+    sail: "#ede2c7",
+    cabin: { top: "#b48a55", side: "#83552c" },
+  },
+};
+
+// Five deterministic plank shades around one base pigment, so neighbouring
+// boards differ while the whole hull keeps its class colour.
+const PLANK_SHADES = Object.freeze([1, 1.07, 0.94, 1.12, 0.98]);
+export function timberShades(hex, spread = 1) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return Object.freeze([hex]);
+  const channels = [1, 3, 5].map((offset) =>
+    Number.parseInt(hex.slice(offset, offset + 2), 16),
+  );
+  return Object.freeze(
+    PLANK_SHADES.map(
+      (shade) =>
+        `#${channels
+          .map((value) =>
+            Math.max(
+              0,
+              Math.min(255, Math.round(value * (1 + (shade - 1) * spread))),
+            )
+              .toString(16)
+              .padStart(2, "0"),
+          )
+          .join("")}`,
+    ),
+  );
+}
 
 export const SHIP_MODEL_PROFILES = Object.freeze({
   cutter: freezeModel({
+    livery: LIVERIES.cutter,
+    bulwark: 0.85,
     length: 31,
     beam: 8,
     deckHeight: 4.2,
@@ -21,6 +123,8 @@ export const SHIP_MODEL_PROFILES = Object.freeze({
     pennantY: -10,
   }),
   sloop: freezeModel({
+    livery: LIVERIES.sloop,
+    bulwark: 0.55,
     length: 30,
     beam: 6.4,
     deckHeight: 3.3,
@@ -33,6 +137,9 @@ export const SHIP_MODEL_PROFILES = Object.freeze({
     pennantY: -9,
   }),
   carrack: freezeModel({
+    livery: LIVERIES.carrack,
+    bulwark: 1.35,
+    forecastle: true,
     length: 39,
     beam: 13,
     deckHeight: 5.8,
@@ -49,6 +156,8 @@ export const SHIP_MODEL_PROFILES = Object.freeze({
     pennantY: -13,
   }),
   barque: freezeModel({
+    livery: LIVERIES.barque,
+    bulwark: 0.95,
     length: 42,
     beam: 9.3,
     deckHeight: 4.6,
@@ -65,6 +174,8 @@ export const SHIP_MODEL_PROFILES = Object.freeze({
     pennantY: -12,
   }),
   brig: freezeModel({
+    livery: LIVERIES.brig,
+    bulwark: 1.15,
     length: 36,
     beam: 10.4,
     deckHeight: 4.8,
@@ -81,6 +192,8 @@ export const SHIP_MODEL_PROFILES = Object.freeze({
     pennantY: -11,
   }),
   dhow: freezeModel({
+    livery: LIVERIES.dhow,
+    bulwark: 0.7,
     length: 33,
     beam: 8.7,
     deckHeight: 3.8,

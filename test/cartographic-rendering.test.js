@@ -131,3 +131,45 @@ test("lettering inherits opacity and restores canvas state for the next layer", 
   assert.equal(r.c.globalAlpha, 0.5);
   assert.equal(r.c.font, "12px serif");
 });
+
+test("raised ink draws shadow and highlight edges in world space under each glyph", () => {
+  const renderer = createCartographicRendering({ ...options, lands: [] });
+  const fills = [];
+  let angle = 0;
+  const c = {
+    ...recording().c,
+    fillStyle: "",
+    rotate(value) {
+      angle = value;
+    },
+    fillText(text, x, y) {
+      fills.push({ text, x, y, style: this.fillStyle, angle });
+    },
+  };
+  const relief = {
+    shadow: { dx: -1, dy: 0, color: "shadow" },
+    highlight: { dx: 1, dy: 0, color: "highlight" },
+  };
+  renderer.draw(c, { relief });
+  assert.equal(fills.length % 3, 0);
+  for (let index = 0; index < fills.length; index += 3) {
+    const [shadow, highlight, ink] = fills.slice(index, index + 3);
+    assert.equal(shadow.style, "shadow");
+    assert.equal(highlight.style, "highlight");
+    assert.notEqual(ink.style, "highlight");
+    assert.deepEqual([ink.x, ink.y], [0, 0]);
+    // Rotating the glyph-frame offset back by the glyph angle recovers the
+    // requested world-space offset.
+    const worldX =
+      highlight.x * Math.cos(highlight.angle) -
+      highlight.y * Math.sin(highlight.angle);
+    const worldY =
+      highlight.x * Math.sin(highlight.angle) +
+      highlight.y * Math.cos(highlight.angle);
+    assert.ok(Math.abs(worldX - 1) < 1e-9);
+    assert.ok(Math.abs(worldY) < 1e-9);
+  }
+  const plain = [];
+  renderer.draw({ ...c, fillText: (text) => plain.push(text) });
+  assert.equal(plain.length * 3, fills.length);
+});

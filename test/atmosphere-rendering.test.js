@@ -45,8 +45,10 @@ globalThis.document = {
   },
 };
 let drawNightAtmosphere;
+let lighthouseStrength;
 try {
-  ({ drawNightAtmosphere } = await import("../src/atmosphere-rendering.js"));
+  ({ drawNightAtmosphere, lighthouseStrength } =
+    await import("../src/atmosphere-rendering.js"));
 } finally {
   if (previousDocument === undefined) delete globalThis.document;
   else globalThis.document = previousDocument;
@@ -433,4 +435,33 @@ test("zoom repaints the ship's light pool while a steady zoom reuses it", () => 
   assert.equal(paints(), initial + 1);
   drawNightAtmosphere(context, { ...state, zoom: 0.4 });
   assert.equal(paints(), initial + 2);
+});
+
+test("crisis-dimmed beacons lose their beams and dark beacons cast no light", () => {
+  assert.equal(lighthouseStrength({}), 1);
+  assert.equal(lighthouseStrength(null), 1);
+  assert.equal(lighthouseStrength({ strength: -2 }), 0);
+  assert.equal(lighthouseStrength({ strength: 9 }), 1.5);
+  const beams = (lighthouses) => {
+    const context = canvasContext();
+    drawNightAtmosphere(context, { ...options(), lighthouses });
+    return context.calls.filter(([name]) => name === "lineTo").length;
+  };
+  const lit = beams([{ x: 180, y: 200, index: 2 }]);
+  assert.ok(lit > 0);
+  assert.equal(
+    beams([{ x: 180, y: 200, index: 2, strength: 0.4, beams: false }]),
+    0,
+  );
+  assert.equal(beams([{ x: 180, y: 200, index: 2, strength: 0 }]), 0);
+  const repaint = paints();
+  drawNightAtmosphere(canvasContext(), {
+    ...options(),
+    lighthouses: [{ x: 180, y: 200, index: 2, strength: 0.4 }],
+  });
+  drawNightAtmosphere(canvasContext(), {
+    ...options(),
+    lighthouses: [{ x: 180, y: 200, index: 2, strength: 1 }],
+  });
+  assert.ok(paints() > repaint);
 });

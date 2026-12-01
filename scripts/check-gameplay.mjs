@@ -21,7 +21,7 @@ try {
       reducedMotion: "reduce",
     });
     await context.addInitScript(() =>
-      localStorage.setItem("gilded-archipelago-graphics", "low"),
+      localStorage.setItem("parchment-maps-graphics", "low"),
     );
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(String(error)));
@@ -29,7 +29,7 @@ try {
     await page.waitForFunction(() => !document.getElementById("hud").inert);
     await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
     await page.addInitScript((mobile) => {
-      const key = "gilded-archipelago-save";
+      const key = "parchment-maps-save";
       const saved = JSON.parse(localStorage.getItem(key));
       saved.game.operations.morale = 20;
       for (const group of Object.values(saved.game.operations.crew.groups))
@@ -96,7 +96,7 @@ try {
     });
     await page.locator("#grantShoreLeave").click();
     const saved = await page.evaluate(() =>
-      JSON.parse(localStorage.getItem("gilded-archipelago-save")),
+      JSON.parse(localStorage.getItem("parchment-maps-save")),
     );
     assert.equal(saved.game.day, 2);
     assert.equal(saved.game.coins, 489);
@@ -130,7 +130,7 @@ try {
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.addInitScript(() =>
-    localStorage.setItem("gilded-archipelago-graphics", "low"),
+    localStorage.setItem("parchment-maps-graphics", "low"),
   );
   await page.goto(`${server.url}/?automation=step&seed=gameplay-receipts`);
   await page.waitForFunction(() => window.parchmentAutomation?.version === 1);
