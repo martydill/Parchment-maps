@@ -21,6 +21,8 @@ export const GRAPHICS_PROFILES = {
     // The baked chart, animated surface, vessels, fog, and weather remain live.
     ambientEffects: false,
     surfaceScale: 0.5,
+    // Live paper relief (fibers, creases, raised ink, gilt) is off on low.
+    paperRelief: 0,
     lightning: { intervalScale: 2.6, segments: 4, glow: false },
   },
   medium: {
@@ -32,6 +34,7 @@ export const GRAPHICS_PROFILES = {
     grainAlpha: 0.17,
     ambientEffects: true,
     surfaceScale: 0.75,
+    paperRelief: 0.7,
     lightning: { intervalScale: 1.7, segments: 6, glow: false },
   },
   high: {
@@ -43,6 +46,7 @@ export const GRAPHICS_PROFILES = {
     grainAlpha: 0.28,
     ambientEffects: true,
     surfaceScale: 1,
+    paperRelief: 1,
     lightning: { intervalScale: 1, segments: 9, glow: true },
   },
 };

@@ -13,6 +13,8 @@ import {
 import { harborSuggestion } from "./core/harbor-suggestion.js";
 import { harborFoamObstacles } from "./core/obstacle-foam.js";
 import { createCartographicRendering } from "./cartographic-rendering.js";
+import { createPaperReliefRendering } from "./paper-relief-rendering.js";
+import { inkRelief, paperLight } from "./core/paper-relief.js";
 import { labelZoomOpacity } from "./core/cartography.js";
 import { createSeasonalWorldRendering } from "./seasonal-world-rendering.js";
 import { createChartSprayRendering } from "./chart-spray-rendering.js";
@@ -1651,6 +1653,10 @@ const mapTypography = createCartographicRendering({
 document.fonts?.addEventListener("loadingdone", () =>
   mapTypography.invalidate(),
 );
+const paperRelief = createPaperReliefRendering({
+  worldWidth: WORLD.w,
+  worldHeight: WORLD.h,
+});
 let typographyZoom = camera.zoom;
 let typographyFrameTime = null;
 
@@ -5875,16 +5881,30 @@ function render() {
     ctx.stroke();
   }
   ctx.restore();
+  // The sheet itself answers the scene light: raised lettering, then fiber
+  // relief, fold creases, and gold-leaf glints over the finished chart.
+  const sheetLight = graphics.paperRelief > 0 ? paperLight(lighting) : null;
+  const viewBounds = {
+    left: camera.x - halfW,
+    right: camera.x + halfW,
+    top: camera.y - halfH,
+    bottom: camera.y + halfH,
+  };
   mapTypography.draw(ctx, {
     zoom: typographyZoom,
     copies: worldCopiesNear(camera.x),
-    bounds: {
-      left: camera.x - halfW,
-      right: camera.x + halfW,
-      top: camera.y - halfH,
-      bottom: camera.y + halfH,
-    },
+    bounds: viewBounds,
+    relief: sheetLight ? inkRelief(sheetLight, z) : null,
   });
+  if (sheetLight)
+    paperRelief.draw(ctx, {
+      light: sheetLight,
+      bounds: viewBounds,
+      copies: worldCopiesNear(camera.x),
+      zoom: z,
+      relief: graphics.paperRelief,
+      eye: { x: camera.x, y: camera.y, z: (vh * 1.2) / z },
+    });
   ctx.restore(); // Restore world transform
 
   shipScreen.x = vw / 2 + (nearestWrappedX(ship.x, camera.x) - camera.x) * z;

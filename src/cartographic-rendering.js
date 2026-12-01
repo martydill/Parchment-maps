@@ -77,7 +77,12 @@ export function createCartographicRendering({ lands, seas, worldWidth }) {
     invalidate() {
       prepared = false;
     },
-    draw(c, { zoom = 1, overview = false, copies = [0], bounds } = {}) {
+    // `relief` (from inkRelief in core/paper-relief.js) embosses each glyph:
+    // a highlight edge toward the light and a shadow edge away from it.
+    draw(
+      c,
+      { zoom = 1, overview = false, copies = [0], bounds, relief = null } = {},
+    ) {
       c.save();
       if (!prepared) prepare(c);
       const inheritedAlpha = c.globalAlpha;
@@ -115,6 +120,21 @@ export function createCartographicRendering({ lands, seas, worldWidth }) {
             c.translate(glyph.x + offset, glyph.y);
             c.rotate(glyph.angle);
             c.strokeText(label.text[index], 0, 0);
+            if (relief) {
+              // Offsets are world-space; rotate them into the glyph frame.
+              const cos = Math.cos(-glyph.angle);
+              const sin = Math.sin(-glyph.angle);
+              const ink = c.fillStyle;
+              for (const edge of [relief.shadow, relief.highlight]) {
+                c.fillStyle = edge.color;
+                c.fillText(
+                  label.text[index],
+                  edge.dx * cos - edge.dy * sin,
+                  edge.dx * sin + edge.dy * cos,
+                );
+              }
+              c.fillStyle = ink;
+            }
             c.fillText(label.text[index], 0, 0);
             c.restore();
           });
