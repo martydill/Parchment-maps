@@ -15,7 +15,7 @@ try {
     reducedMotion: "no-preference",
   });
   const stored = {
-    "gilded-archipelago-save": JSON.stringify({
+    "parchment-maps-save": JSON.stringify({
       version: 1,
       game: { coins: 999999 },
       ship: {},
@@ -23,9 +23,9 @@ try {
       worldEvents: {},
       gameStarted: true,
     }),
-    "gilded-archipelago-map-seed": "existing-player-world",
-    "gilded-archipelago-debug-settings": JSON.stringify({ paused: true }),
-    "gilded-archipelago-graphics": "low",
+    "parchment-maps-map-seed": "existing-player-world",
+    "parchment-maps-debug-settings": JSON.stringify({ paused: true }),
+    "parchment-maps-graphics": "low",
   };
   await context.addInitScript((stored) => {
     for (const [key, value] of Object.entries(stored))
@@ -232,7 +232,7 @@ try {
     "undefined",
   );
   const saved = await manual.evaluate(() =>
-    JSON.parse(localStorage.getItem("gilded-archipelago-save")),
+    JSON.parse(localStorage.getItem("parchment-maps-save")),
   );
   assert.equal(saved.gameStarted, true);
   await manual.keyboard.down("ArrowRight");
@@ -245,7 +245,7 @@ try {
   await manual.keyboard.up("ArrowRight");
   await manual.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   const moved = await manual.evaluate(() =>
-    JSON.parse(localStorage.getItem("gilded-archipelago-save")),
+    JSON.parse(localStorage.getItem("parchment-maps-save")),
   );
   assert.equal(moved.ship.anchored, false);
   assert.deepEqual(errors, []);

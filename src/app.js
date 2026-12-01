@@ -26,6 +26,8 @@ import {
 import { harborSuggestion } from "./core/harbor-suggestion.js";
 import { harborFoamObstacles } from "./core/obstacle-foam.js";
 import { createCartographicRendering } from "./cartographic-rendering.js";
+import { createPaperReliefRendering } from "./paper-relief-rendering.js";
+import { inkRelief, paperLight } from "./core/paper-relief.js";
 import { labelZoomOpacity } from "./core/cartography.js";
 import { createSeasonalWorldRendering } from "./seasonal-world-rendering.js";
 import { createChartSprayRendering } from "./chart-spray-rendering.js";
@@ -65,6 +67,7 @@ import {
   createAutoQualityTier,
   graphicsQualityProfile,
   normalizeAdaptiveResolution,
+  normalizeWebglEffects,
   normalizeGraphicsSetting,
 } from "./core/graphics-quality.js";
 import {
@@ -308,13 +311,30 @@ import {
   resolveCrewIncident,
 } from "./core/crew.js";
 import {
+  acceptRivalMerger,
+  activeRivalRumors,
+  advanceRivalDay,
   aidRival,
+  answerRivalRumor,
+  collectRivalDividends,
+  describeRivalActivity,
   normalizeRivalState,
   recordPlayerCompetition,
+  recordPlayerTrade,
+  recordPlayerVoyage,
   recordRivalDelivery,
+  recordRivalSighting,
+  resolveRivalDuel,
   RIVAL_CAPTAINS,
+  RUMOR_ANSWER_COST,
+  rivalArcSummary,
+  rivalDuelOdds,
   rivalForMerchant,
+  rivalMergerCost,
+  rivalPriceMultiplier,
   rivalRelationshipLabel,
+  rivalShadowTarget,
+  rivalSightings,
   tradeRivalIntelligence,
 } from "./core/rivals.js";
 import {
@@ -390,9 +410,10 @@ import {
   drawSceneLightWash,
   drawShip,
   drawWeatherEffects,
+  lightningFlashLevel,
   portAccentColor,
   wrappedCircleIntersectsViewport,
-} from "./rendering.js?v=10";
+} from "./rendering.js?v=11";
 import {
   advanceTimeOfDay,
   nightSightLimit,
@@ -408,7 +429,8 @@ import {
 } from "./port-miniatures.js?v=6";
 import { portArrivalFrame, PORT_ARRIVAL_DURATION } from "./core/port-scene.js";
 import { planPortIllustration } from "./core/port-illustrations.js";
-import { renderChartPanel } from "./ui/chart-panel.js?v=6";
+import { renderChartPanel } from "./ui/chart-panel.js?v=8";
+import { renderRivalDossier } from "./ui/rival-dossier.js";
 import {
   configureUiPanels,
   openMarketGood,
@@ -425,20 +447,35 @@ import { activateSectionTabs } from "./ui/tabs.js";
 import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=11";
 import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
+import { createWebglCompositor } from "./webgl-compositor.js";
+import { compositorGrade } from "./core/post-grade.js";
+import { createAudioEngine } from "./audio-engine.js";
+import {
+  ambientMix,
+  landSighting,
+  musicIntensity,
+  normalizeAudioSettings,
+  portProximity,
+  seasonalKey,
+  stormWarningCue,
+} from "./core/soundscape.js";
 
 const automationConfig = automationOptions(window.location.search);
 let automation = null;
 let automationTime = 0;
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
+// Optionally post-processes the finished 2D frame on the GPU (WebGL effects).
+const compositor = createWebglCompositor(canvas);
 let DPR = 1;
 let renderQuality = createRenderQuality();
 const fogCadence = createRenderCadence();
 // Graphics quality: a user setting (auto/low/medium/high) persisted next to
 // the map seed, with "auto" tracking a frame-time detector. The resolved
 // profile scales particles, screen-space masks, grain, and lightning.
-const GRAPHICS_KEY = "gilded-archipelago-graphics";
-const ADAPTIVE_RESOLUTION_KEY = "gilded-archipelago-adaptive-resolution";
+const GRAPHICS_KEY = "parchment-maps-graphics";
+const ADAPTIVE_RESOLUTION_KEY = "parchment-maps-adaptive-resolution";
+const WEBGL_EFFECTS_KEY = "parchment-maps-webgl-effects";
 let graphicsSetting = normalizeGraphicsSetting(
   localStorage.getItem(GRAPHICS_KEY),
 );
@@ -447,6 +484,11 @@ let adaptiveResolution = normalizeAdaptiveResolution(
 );
 let detectedTier = "high";
 let graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
+// GPU post-processing is its own toggle, independent of the quality tier.
+let webglEffects = normalizeWebglEffects(
+  localStorage.getItem(WEBGL_EFFECTS_KEY),
+);
+compositor.setEnabled(webglEffects);
 const autoGraphicsTier = createAutoQualityTier();
 // Opting in lets the frame-time controller lower resolution below the tier.
 // Otherwise Auto adjusts effects while keeping the full-resolution target.
@@ -474,7 +516,7 @@ function setGraphicsSetting(next) {
   applyGraphicsProfile();
 }
 let mapOpening = null;
-const MAP_SEED_KEY = "gilded-archipelago-map-seed";
+const MAP_SEED_KEY = "parchment-maps-map-seed";
 const storedMapSeed = automationConfig
   ? null
   : localStorage.getItem(MAP_SEED_KEY);
@@ -611,6 +653,19 @@ let encounterAudio = null;
 let encounterAudioGain = null;
 let encounterDrums = [];
 let encounterSoundEnabled = true;
+// Synthesized soundscape: ambience, seasonal score, and one-shot cues.
+const AUDIO_KEY = "parchment-maps-audio";
+let audioSettings = normalizeAudioSettings(
+  automationConfig ? { enabled: false } : localStorage.getItem(AUDIO_KEY),
+);
+const soundscape = createAudioEngine({ settings: audioSettings });
+let soundscapeRefresh = 0;
+let landSightingState = {};
+let lastStormStage = null;
+let lastSquallAhead = false;
+function playCue(name, options) {
+  return soundscape.play(name, options);
+}
 let debugWeather = null;
 let debugTimeOfDay = null;
 let debugStormArc = null;
@@ -631,7 +686,7 @@ function portSeason(port) {
 let debugPaused = false;
 let debugPreviewPanels = [];
 let suppressSaving = false;
-const SAVE_KEY = "gilded-archipelago-save";
+const SAVE_KEY = "parchment-maps-save";
 
 // Visual-only ship damage presets for the debug menu. They never touch the
 // persisted operations state. Debug preferences are stored separately from
@@ -1629,6 +1684,10 @@ const mapTypography = createCartographicRendering({
 document.fonts?.addEventListener("loadingdone", () =>
   mapTypography.invalidate(),
 );
+const paperRelief = createPaperReliefRendering({
+  worldWidth: WORLD.w,
+  worldHeight: WORLD.h,
+});
 let typographyZoom = camera.zoom;
 let typographyFrameTime = null;
 
@@ -1981,6 +2040,7 @@ function eventPriceMultiplier(port, key) {
   let multiplier =
     e.active && port.name === e.port && key === e.good ? e.multiplier : 1;
   multiplier *= dynamicEventModifiers(port, key).price;
+  multiplier *= rivalPriceMultiplier(game.rivals, port.name, key, game.day);
   return multiplier;
 }
 function lawPriceMultiplier(port, key) {
@@ -2217,6 +2277,7 @@ function advanceDays(days) {
     processRegionalCrisesForDay();
     runEconomyDay();
     runFleetDay(game);
+    runRivalDay();
     for (const route of advanceDiscoveryConsequences(
       game.discoveries,
       game.day,
@@ -2449,6 +2510,7 @@ function completeSurveyContracts(event) {
     );
     changeStanding(contract.faction, rewards.standing);
     game.completedContracts++;
+    playCue("contract");
     addNews(
       "Survey commission fulfilled",
       `${contract.title} earned ${rewards.coins} crowns, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
@@ -2494,6 +2556,7 @@ function resolveContractsAtPort(port) {
 
     if (outcome.completed) {
       game.completedContracts++;
+      playCue("contract");
       if (
         contract.origin === PORT_NAMES.orvessaQuay &&
         contract.faction !== FACTION_NAMES.syrrelwakeOarwrightPact
@@ -2696,7 +2759,16 @@ function chooseMerchantCargo(origin, destination) {
 function chooseNextMerchantLeg(merchant) {
   const origin = getPortByName(merchant.destination);
   const choices = routesFrom(origin.name);
-  const route = choices[(merchant.legCount + merchant.idNum) % choices.length];
+  const shadowTarget = rivalShadowTarget(
+    game.rivals,
+    merchant.rivalId,
+    origin.name,
+    game.day,
+  );
+  const route =
+    choices.find(
+      (entry) => shadowTarget && [entry.a, entry.b].includes(shadowTarget),
+    ) || choices[(merchant.legCount + merchant.idNum) % choices.length];
   const destination = route.a === origin.name ? route.b : route.a;
   const dest = getPortByName(destination),
     cargoKey = chooseMerchantCargo(origin, dest),
@@ -2791,6 +2863,181 @@ function updateMerchantShips(dt) {
     merchant.y = p.y;
     merchant.angle = p.angle;
   }
+  updateRivalSightings(dt);
+}
+
+function goodName(key) {
+  return goods[key]?.name || key;
+}
+function merchantActivityLine(merchant) {
+  return describeRivalActivity(game.rivals, merchant.rivalId, {
+    origin: merchant.origin,
+    destination: merchant.destination,
+    cargoName: `${merchant.cargoUnits} ${goodName(merchant.cargoKey)}`,
+    day: game.day,
+    goodName,
+  });
+}
+function noteRivalSighting(merchant, place = "") {
+  if (!merchant?.rivalId) return;
+  recordRivalSighting(game.rivals, merchant.rivalId, {
+    x: wrapX(merchant.x),
+    y: merchant.y,
+    day: game.day,
+    line: merchantActivityLine(merchant),
+    place,
+  });
+}
+// Throttled so the visibility polygon test runs a few times a second rather
+// than once per merchant per frame.
+let rivalSightingClock = 0;
+function updateRivalSightings(dt) {
+  rivalSightingClock -= dt;
+  if (rivalSightingClock > 0) return;
+  rivalSightingClock = 0.75;
+  for (const merchant of merchantShips)
+    if (merchant.rivalId && pointCurrentlyVisible(merchant.x, merchant.y))
+      noteRivalSighting(merchant);
+}
+function trackRivalShips(rivalId, untilDay) {
+  for (const merchant of merchantShips)
+    if (merchant.rivalId === rivalId)
+      merchant.trackedUntil = Math.max(merchant.trackedUntil, untilDay);
+}
+// Applies the world-side consequences of rival schemes and story beats.
+function applyRivalEvents(events = []) {
+  for (const event of events) {
+    if (event.type === "scheme" && event.kind === "undercut") {
+      const port = getPortByName(event.port);
+      const state = port && game.economy[port.name]?.[event.goodKey];
+      if (state) state.stock = clampNumber(state.stock + event.stock, 0, 70);
+    } else if (event.type === "scheme" && event.kind === "rumor") {
+      const port = getPortByName(event.port);
+      if (port)
+        changeStanding(dominantFaction(port).name, -event.standingPenalty);
+    } else if (event.type === "scheme" && event.kind === "shadow") {
+      trackRivalShips(event.rivalId, game.day + 3);
+    } else if (event.type === "betrayal") {
+      const port = event.port && getPortByName(event.port);
+      const state = port && game.economy[port.name]?.[event.goodKey];
+      if (state) state.stock = clampNumber(state.stock + 8, 0, 70);
+      const rumorPort = event.rumorPort && getPortByName(event.rumorPort);
+      if (rumorPort)
+        changeStanding(dominantFaction(rumorPort).name, -event.standingPenalty);
+      showMessage(`BETRAYAL · ${event.title}`, 5);
+    } else if (event.type === "arc" && event.path === "duel") {
+      trackRivalShips(event.rivalId, game.day + 10);
+      showMessage(
+        `CHALLENGE · ${event.title}. Their ship is marked on your chart.`,
+        5,
+      );
+    } else if (event.type === "arc" && event.path === "merger") {
+      showMessage(`PROPOSAL · ${event.title}. See the Rivals ledger.`, 5);
+    }
+    addNews(event.title, event.body);
+  }
+}
+function runRivalDay() {
+  const result = advanceRivalDay(game.rivals, { day: game.day, goodName });
+  game.rivals = result.state;
+  applyRivalEvents(result.events);
+}
+// On docking: log the passage for rivals to study, collect merger dividends,
+// and note which rival ships are lying in the same roads.
+function rivalsAtDocking(port, fromPort) {
+  if (fromPort)
+    game.rivals = recordPlayerVoyage(game.rivals, {
+      from: fromPort,
+      to: port.name,
+      day: game.day,
+    });
+  const dividends = collectRivalDividends(game.rivals);
+  game.rivals = dividends.state;
+  if (dividends.coins > 0) {
+    game.coins += dividends.coins;
+    addNews(
+      "Partnership dividends",
+      `Your merged houses paid ${dividends.coins} crowns into your account at ${port.name}.`,
+    );
+  }
+  for (const merchant of merchantShips)
+    if (
+      merchant.rivalId &&
+      wrappedDistance(merchant.x, merchant.y, port.x, port.y) < 110
+    )
+      noteRivalSighting(merchant, `In the roads off ${port.name}`);
+  const rumors = activeRivalRumors(game.rivals, port.name, game.day);
+  if (rumors.length) {
+    const rival = RIVAL_CAPTAINS.find(
+      (entry) => entry.id === rumors[0].rivalId,
+    );
+    showMessage(
+      `WHISPERS · ${rival.captain} has been talking about you here. Answer it in the Rivals ledger.`,
+      5,
+    );
+  }
+}
+function rivalDuelStrength() {
+  const stats = operationalShipStats();
+  return (
+    2 +
+    stats.defense +
+    crewVoyageModifiers(game.operations.crew).defense +
+    specialistCombatBonus(game.specialists)
+  );
+}
+function challengeRival(rivalId) {
+  const result = resolveRivalDuel(game.rivals, rivalId, {
+    day: game.day,
+    strength: rivalDuelStrength(),
+    coins: game.coins,
+  });
+  if (!result.ok) return showMessage(result.reason);
+  game.rivals = result.state;
+  game.coins = result.coins;
+  game.operations.components.hull = clampNumber(
+    game.operations.components.hull - result.hullDamage,
+    0,
+    100,
+  );
+  addNews(result.title, result.body);
+  showMessage(`${result.won ? "DUEL WON" : "DUEL LOST"} · ${result.title}`, 5);
+  updateHud();
+  saveGameState();
+}
+function mergeWithRival(rivalId) {
+  const result = acceptRivalMerger(game.rivals, rivalId, {
+    day: game.day,
+    coins: game.coins,
+  });
+  if (!result.ok) return showMessage(result.reason);
+  game.rivals = result.state;
+  game.coins = result.coins;
+  addNews(result.title, result.body);
+  showMessage(`MERGER · ${result.title}`, 5);
+  updateHud();
+  saveGameState();
+}
+function answerRumor(rivalId) {
+  if (!currentPort)
+    return showMessage("Dock at the port to answer the whispers.");
+  const result = answerRivalRumor(game.rivals, rivalId, {
+    port: currentPort.name,
+    day: game.day,
+    coins: game.coins,
+  });
+  if (!result.ok) return showMessage(result.reason);
+  game.rivals = result.state;
+  game.coins = result.coins;
+  changeStanding(dominantFaction(currentPort).name, result.standingRestored);
+  const rival = RIVAL_CAPTAINS.find((entry) => entry.id === rivalId);
+  addNews(
+    "Whispers answered",
+    `You stood a round in ${currentPort.name} and put ${rival.captain}'s tales to rest.`,
+  );
+  applyRivalEvents(result.events);
+  updateHud();
+  saveGameState();
 }
 
 function fleetContext() {
@@ -2813,12 +3060,14 @@ function fleetContext() {
     specialistState: game.specialists,
     recordCompetition: (portName, key, day) => {
       const port = getPortByName(portName);
-      if (port)
-        game.rivals = recordPlayerCompetition(game.rivals, {
-          port: port.name,
-          goodKey: key,
-          day,
-        });
+      if (!port) return;
+      const competition = recordPlayerCompetition(game.rivals, {
+        port: port.name,
+        goodKey: key,
+        day,
+      });
+      game.rivals = competition.state;
+      applyRivalEvents(competition.events);
     },
   };
 }
@@ -2946,6 +3195,7 @@ function openVesselDetails(merchant) {
   if (!merchant) return;
   selectedMerchant = merchant;
   recordMerchantSighting(merchant);
+  noteRivalSighting(merchant);
   const rival = rivalForMerchant(merchant);
   const rivalState = rival ? game.rivals.captains[rival.id] : null;
   document.getElementById("vesselFlag").textContent = rival
@@ -2975,6 +3225,10 @@ function openVesselDetails(merchant) {
   document.getElementById("vesselHouse").textContent = rivalState
     ? `${rival.style} · reputation ${rivalState.reputation} · ${rivalState.deliveries} deliveries`
     : "No major house affiliation";
+  const arcSummary = rival ? rivalArcSummary(game.rivals, rival.id) : null;
+  document.getElementById("vesselArc").textContent = arcSummary
+    ? `${arcSummary.stageLabel} · ${merchantActivityLine(merchant)} ${arcSummary.line}`
+    : "No personal stake in your affairs.";
   const src = buyPriceFor(getPortByName(merchant.origin), merchant.cargoKey),
     dst = sellPriceFor(getPortByName(merchant.destination), merchant.cargoKey),
     margin = dst - src;
@@ -3009,6 +3263,7 @@ function openVesselDetails(merchant) {
       game.rivals = result.state;
       game.coins = result.coins;
       merchant.trackedUntil = Math.max(merchant.trackedUntil, game.day + 5);
+      applyRivalEvents(result.events);
       addNews(
         `Terms exchanged with ${rival.captain}`,
         `${rival.house} shared its current route and will remain marked on your chart through Day ${game.day + 5}.`,
@@ -3032,11 +3287,38 @@ function openVesselDetails(merchant) {
         `${rival.house} accepts your aid`,
         `${rival.captain} received provisions at sea and now regards you more warmly.`,
       );
+      applyRivalEvents(result.events);
       showMessage("RIVAL AID · Relationship improved.", 4);
       openVesselDetails(merchant);
       updateHud();
     };
     actions.append(intelligence, aid);
+    const arc = rivalArcSummary(game.rivals, rival.id);
+    if (arc.path === "duel" && !arc.outcome) {
+      const odds = Math.round(
+        rivalDuelOdds(game.rivals, rival.id, rivalDuelStrength()) * 100,
+      );
+      const duel = document.createElement("button");
+      duel.className = "parchment";
+      duel.textContent = `Answer the challenge · ~${odds}% odds`;
+      duel.onclick = () => {
+        challengeRival(rival.id);
+        openVesselDetails(merchant);
+      };
+      actions.append(duel);
+    }
+    if (arc.path === "merger" && !arc.outcome) {
+      const cost = rivalMergerCost(game.rivals, rival.id);
+      const merge = document.createElement("button");
+      merge.className = "parchment";
+      merge.textContent = `Accept the merger · ${cost} crowns`;
+      merge.disabled = game.coins < cost;
+      merge.onclick = () => {
+        mergeWithRival(rival.id);
+        openVesselDetails(merchant);
+      };
+      actions.append(merge);
+    }
   }
   document.getElementById("vesselPanel").style.display = "grid";
 }
@@ -3303,6 +3585,7 @@ function buildVisibilityPolygon(force = false) {
   visibility.polygon.length = 0;
   visibility.terrainPolygon.length = 0;
   const nearShoreLandIndices = new Set();
+  let landInSight = false;
   for (let i = 0; i < visibility.rays; i++) {
     const a = (i / visibility.rays) * Math.PI * 2;
     const dx = Math.cos(a),
@@ -3362,6 +3645,7 @@ function buildVisibilityPolygon(force = false) {
         }
       }
     }
+    if (hitLandIndex >= 0) landInSight = true;
     const nearShore = hitLandIndex >= 0 && hit < 200;
     if (nearShore) nearShoreLandIndices.add(hitLandIndex);
     const visibleHit = Math.min(localRadius, hit + 5);
@@ -3376,6 +3660,7 @@ function buildVisibilityPolygon(force = false) {
     });
   }
   visibility.nearShoreLandIndices = [...nearShoreLandIndices];
+  visibility.landInSight = landInSight;
   visibility.lastX = ship.x;
   visibility.lastY = ship.y;
   visibility.lastRadius = radius;
@@ -3912,7 +4197,54 @@ const panelContext = {
   playerShipLook,
   renameFlagship,
   refitFlagship,
+  recordRivalSale(port, key, units) {
+    game.rivals = recordPlayerTrade(game.rivals, {
+      port: port.name,
+      goodKey: key,
+      units,
+      day: game.day,
+    });
+    const competition = recordPlayerCompetition(game.rivals, {
+      port: port.name,
+      goodKey: key,
+      day: game.day,
+    });
+    game.rivals = competition.state;
+    if (competition.rivalId) {
+      const rival = RIVAL_CAPTAINS.find(
+        (entry) => entry.id === competition.rivalId,
+      );
+      addNews(
+        `Market contested with ${rival.house}`,
+        `Your ${goods[key].name} sale in ${port.name} undercut a recent delivery by ${rival.captain}.`,
+      );
+    }
+    applyRivalEvents(competition.events);
+  },
+  renderRivalDossier() {
+    renderRivalDossier(document.getElementById("rivalLedger"), {
+      captains: RIVAL_CAPTAINS,
+      state: game.rivals,
+      day: game.day,
+      currentPortName: currentPort?.name || null,
+      arcSummary: rivalArcSummary,
+      relationshipLabel: rivalRelationshipLabel,
+      activeRumors: activeRivalRumors,
+      mergerCost: rivalMergerCost,
+      coins: game.coins,
+      rumorCost: RUMOR_ANSWER_COST,
+      onMerge(rivalId) {
+        mergeWithRival(rivalId);
+        renderLedger();
+      },
+      onAnswerRumor(rivalId) {
+        answerRumor(rivalId);
+        renderLedger();
+      },
+    });
+  },
   chooseOfficerAmbition,
+  playCue,
   plotOfficerCourse,
   refreshPortWorkspace() {
     refreshPortWorkspaces({
@@ -5908,16 +6240,30 @@ function render() {
     ctx.stroke();
   }
   ctx.restore();
+  // The sheet itself answers the scene light: raised lettering, then fiber
+  // relief, fold creases, and gold-leaf glints over the finished chart.
+  const sheetLight = graphics.paperRelief > 0 ? paperLight(lighting) : null;
+  const viewBounds = {
+    left: camera.x - halfW,
+    right: camera.x + halfW,
+    top: camera.y - halfH,
+    bottom: camera.y + halfH,
+  };
   mapTypography.draw(ctx, {
     zoom: typographyZoom,
     copies: worldCopiesNear(camera.x),
-    bounds: {
-      left: camera.x - halfW,
-      right: camera.x + halfW,
-      top: camera.y - halfH,
-      bottom: camera.y + halfH,
-    },
+    bounds: viewBounds,
+    relief: sheetLight ? inkRelief(sheetLight, z) : null,
   });
+  if (sheetLight)
+    paperRelief.draw(ctx, {
+      light: sheetLight,
+      bounds: viewBounds,
+      copies: worldCopiesNear(camera.x),
+      zoom: z,
+      relief: graphics.paperRelief,
+      eye: { x: camera.x, y: camera.y, z: (vh * 1.2) / z },
+    });
   ctx.restore(); // Restore world transform
 
   shipScreen.x = vw / 2 + (nearestWrappedX(ship.x, camera.x) - camera.x) * z;
@@ -6154,6 +6500,14 @@ function render() {
   // vignette
   ctx.fillStyle = vignetteGradient;
   ctx.fillRect(0, 0, vw, vh);
+
+  compositor.present(
+    compositorGrade(lighting, {
+      flash: lightningFlashLevel(visualTime),
+      reducedMotion: reducedMotion.matches,
+    }),
+    { time: visualTime / 1000, pixelRatio: DPR, cssWidth: vw, cssHeight: vh },
+  );
 }
 
 const input = { x: 0, y: 0, power: 0 };
@@ -6166,18 +6520,18 @@ const MAP_MARGIN = 58;
 const EDGE_RECOVERY_ZONE = 155;
 
 function unlockEncounterAudio(event) {
-  if (!event.isTrusted || !encounterSoundEnabled) return;
+  if (!event.isTrusted || automationConfig) return;
+  // One shared context serves the soundscape, the cues, and the encounter
+  // drums, so the menu's volume settings govern all of them.
+  const context = soundscape.unlock();
+  if (!context || encounterAudio) return;
   try {
-    if (!encounterAudio) {
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!Audio) return;
-      encounterAudio = new Audio();
-      encounterAudioGain = encounterAudio.createGain();
-      encounterAudioGain.gain.value = 0.22;
-      encounterAudioGain.connect(encounterAudio.destination);
-    }
-    if (encounterAudio.state === "suspended")
-      encounterAudio.resume().catch(() => {});
+    encounterAudio = context;
+    encounterAudioGain = context.createGain();
+    encounterAudioGain.gain.value = 0.6;
+    encounterAudioGain.connect(
+      soundscape.bus("effects") ?? context.destination,
+    );
   } catch {
     // The visual entrance also works in browsers without Web Audio.
     encounterAudio = null;
@@ -6513,6 +6867,8 @@ function updateSeaWarning() {
   };
   const arcWarning = arcWarnings[arc.stage];
   if (arcWarning && arc.grade >= 1) lines.push(arcWarning);
+  const stormCue = stormWarningCue(lastStormStage, arc.stage);
+  lastStormStage = arc.stage;
   const ahead = hazardAhead({
     position: ship,
     heading: ship.angle,
@@ -6530,7 +6886,12 @@ function updateSeaWarning() {
     lines.push(
       `${ahead.name.toUpperCase()} ${ahead.distance < 60 ? "UNDER KEEL" : "AHEAD"} · slow below ${shipSpeedKnots(45, waterline).toFixed(1)} knots or steer clear`,
     );
-  else if (ahead?.type === "storm")
+  const squallAhead = ahead?.type === "storm";
+  if (stormCue) playCue(stormCue.cue, { severity: stormCue.severity });
+  else if (squallAhead && !lastSquallAhead && !ship.anchored)
+    playCue("storm", { severity: 1 });
+  lastSquallAhead = squallAhead;
+  if (ahead?.type === "storm")
     lines.push(
       `SQUALL ${ahead.distance < 60 ? "AROUND YOU" : "AHEAD"} · slow below ${shipSpeedKnots(95, waterline).toFixed(1)} knots or steer clear`,
     );
@@ -6783,6 +7144,15 @@ function update(dt) {
   if (visibility.revealCooldown <= 0) {
     revealCurrentView();
     visibility.revealCooldown = 0.12;
+    const sighting = landSighting(landSightingState, {
+      landVisible: Boolean(visibility.landInSight),
+      voyageDistance: game.voyageDistance,
+    });
+    landSightingState = sighting.state;
+    if (sighting.sighted && !nearPort) {
+      playCue("land");
+      showMessage("LAND HO · a coast rises over the horizon.", 2.8);
+    }
   }
   ship.trail.unshift({
     x: ship.x - Math.cos(ship.angle) * 20,
@@ -6907,6 +7277,42 @@ function advanceGameFrame(dt, encounterDt, now) {
       recordMerchantSighting(merchant);
   }
 }
+// Feed the synthesized soundscape the current sea state a few times a
+// second; the engine itself schedules notes and effects every frame.
+function updateSoundscape(dt) {
+  if (!soundscape.running) return;
+  soundscapeRefresh -= dt;
+  if (soundscapeRefresh <= 0) {
+    soundscapeRefresh = 0.25;
+    const weather = currentWeather();
+    const arc = currentStormArc();
+    let harborDistance = Infinity;
+    for (const port of ports)
+      harborDistance = Math.min(
+        harborDistance,
+        wrappedDistance(ship.x, ship.y, port.x, port.y),
+      );
+    soundscape.update({
+      ambience: ambientMix({
+        roughness: weather.roughness,
+        windStrength: game.windStrength,
+        stormBuild: arc.build,
+        birds: arc.birds,
+        speed: ship.anchored ? 0 : ship.speed,
+        maxSpeed: ship.maxSpeed,
+        portProximity: portProximity(harborDistance),
+        docked: Boolean(currentPort),
+      }),
+      season: seasonalKey(debugSeasonDay ?? game.day),
+      storm: musicIntensity({ stormBuild: arc.build, stage: arc.stage }),
+    });
+  }
+  soundscape.tick();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) soundscape.suspend();
+  else soundscape.resume();
+});
 function loop(now) {
   if (!fpsSampleStart || now - fpsSampleStart > 2000) {
     fpsSampleStart = now;
@@ -6955,6 +7361,7 @@ function loop(now) {
       applyGraphicsProfile();
     }
     advanceGameFrame(dt, Math.max(0, frameMs / 1000), now);
+    updateSoundscape(dt);
     render();
     animatePortPanels(now);
   }
@@ -7258,6 +7665,7 @@ function openPort() {
   document.getElementById("seaWarning").hidden = true;
   ship.speed = 0;
   ship.anchored = true;
+  const arrivedFrom = game.departedFromPort;
   if (game.departedFromPort !== null && game.voyageDistance > 35) {
     const fee = dockingFee(game.regionalEconomy[currentPort.name]);
     const paid = Math.min(game.coins, fee);
@@ -7425,6 +7833,7 @@ function openPort() {
     );
   }
   resolveContractsAtPort(currentPort);
+  rivalsAtDocking(currentPort, arrivedFrom);
   rememberLocalMarket();
   const officerAtPort = game.specialists.officers.find(
     (officer) =>
@@ -7747,6 +8156,7 @@ function showCombatTooltip(option, pinned = false) {
 function chooseCombatAction(action) {
   if (!pendingCombat) return;
   const hullBefore = game.operations.components.hull;
+  if (action === "fight") playCue("cannon");
   const result = resolveCombatAction({
     action,
     attackStrength: pendingCombat.encounter.attackStrength,
@@ -8463,6 +8873,7 @@ document.getElementById("loadGameButton").addEventListener("click", () => {
 const TIER_LABELS = { low: "Low", medium: "Medium", high: "High" };
 const graphicsQualitySelect = document.getElementById("graphicsQuality");
 const adaptiveResolutionToggle = document.getElementById("adaptiveResolution");
+const webglEffectsToggle = document.getElementById("webglEffects");
 const graphicsStatus = document.getElementById("graphicsStatus");
 function updateGraphicsStatus() {
   if (!graphicsQualitySelect || !graphicsStatus) return;
@@ -8472,6 +8883,7 @@ function updateGraphicsStatus() {
     "checked",
     adaptiveResolution,
   );
+  updateElementProperty(webglEffectsToggle, "checked", webglEffects);
   const tier = TIER_LABELS[graphics.tier] || "High";
   const summary =
     graphicsSetting === "auto"
@@ -8479,12 +8891,17 @@ function updateGraphicsStatus() {
       : graphics.ambientEffects
         ? `${tier} — resolution, ocean detail, particles, haze, and storm flashes scale with this tier.`
         : `${tier} — reduced resolution and ocean detail; decorative shadows, underwater detail, glitter, caustics, and depth blur are disabled.`;
+  // Only mention the WebGL toggle when it cannot take effect.
+  const compositing =
+    webglEffects && !compositor.supported
+      ? " WebGL is unavailable, so bloom and grading are skipped."
+      : "";
   updateElementProperty(
     graphicsStatus,
     "textContent",
     reducedMotion.matches
-      ? `${summary} Reduced motion keeps flashes and drifting weather still.`
-      : summary,
+      ? `${summary}${compositing} Reduced motion keeps flashes and drifting weather still.`
+      : `${summary}${compositing}`,
   );
 }
 graphicsQualitySelect.addEventListener("change", () => {
@@ -8498,7 +8915,50 @@ adaptiveResolutionToggle.addEventListener("change", () => {
   autoGraphicsTier.reset();
   applyGraphicsProfile();
 });
+webglEffectsToggle.addEventListener("change", () => {
+  webglEffects = webglEffectsToggle.checked;
+  if (!automationConfig)
+    localStorage.setItem(WEBGL_EFFECTS_KEY, String(webglEffects));
+  compositor.setEnabled(webglEffects);
+  updateGraphicsStatus();
+});
 updateGraphicsStatus();
+
+const audioEnabledToggle = document.getElementById("audioEnabled");
+const audioSliders = ["master", "music", "ambience", "effects"].map(
+  (channel) => [
+    channel,
+    document.getElementById(
+      `audio${channel[0].toUpperCase()}${channel.slice(1)}`,
+    ),
+  ],
+);
+function renderAudioSettings() {
+  updateElementProperty(audioEnabledToggle, "checked", audioSettings.enabled);
+  for (const [channel, slider] of audioSliders) {
+    updateElementProperty(
+      slider,
+      "value",
+      String(Math.round(audioSettings[channel] * 100)),
+    );
+    slider.disabled = !audioSettings.enabled;
+  }
+}
+function setAudioSettings(next) {
+  audioSettings = soundscape.setSettings({ ...audioSettings, ...next });
+  if (!automationConfig)
+    localStorage.setItem(AUDIO_KEY, JSON.stringify(audioSettings));
+  if (audioSettings.enabled) soundscape.unlock();
+  renderAudioSettings();
+}
+audioEnabledToggle.addEventListener("change", () =>
+  setAudioSettings({ enabled: audioEnabledToggle.checked }),
+);
+for (const [channel, slider] of audioSliders)
+  slider.addEventListener("input", () =>
+    setAudioSettings({ [channel]: Number(slider.value) / 100 }),
+  );
+renderAudioSettings();
 
 const debugButton = document.getElementById("debugButton");
 const debugMenu = document.getElementById("debugMenu");
@@ -8537,7 +8997,7 @@ for (const [id, preset] of Object.entries(DEBUG_DAMAGE_PRESETS)) {
   debugDamageSelect.append(option);
 }
 
-const DEBUG_SETTINGS_KEY = "gilded-archipelago-debug-settings";
+const DEBUG_SETTINGS_KEY = "parchment-maps-debug-settings";
 const debugSelects = {
   raiderStrength: debugRaiderStrengthSelect,
   weather: debugWeatherSelect,
@@ -8809,6 +9269,8 @@ function renderChart() {
     onOpenTown: openTownDetails,
     ports,
     punchCurrentVisibility,
+    rivalSightings: rivalSightings(game.rivals, game.day),
+    rivalSightingList: document.getElementById("rivalSightings"),
     ship,
     world: WORLD,
     wrapX,

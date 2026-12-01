@@ -11,7 +11,8 @@ import {
 } from "../src/core/ship-models.js";
 import { MAP_TILT_TAN } from "../src/core/projection.js";
 import { sampleWaterReflection } from "../src/core/seascape.js";
-import { sceneLighting } from "../src/core/lighting.js";
+import { parchmentGrade } from "../src/core/ship-materials.js";
+import { litPigment, sceneLighting } from "../src/core/lighting.js";
 
 function canvasContext() {
   const calls = [];
@@ -256,8 +257,13 @@ test("contact shadows hug the keel through headings, low sun, and night", () => 
           [0, 0],
         );
         assert.ok(Math.hypot(...center) < profile.length * 0.005);
+        // The flat transom is the widest point at either end of the keel.
         assert.ok(
-          core.every((point) => Math.hypot(...point) <= profile.length * 0.51),
+          core.every(
+            (point) =>
+              Math.hypot(...point) <=
+              Math.hypot(profile.length * 0.5, profile.beam * 0.53),
+          ),
         );
         if (noonCore)
           assert.deepEqual(
@@ -466,9 +472,10 @@ test("hull reflections mirror model height across the water for every heading", 
     for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
       const context = canvasContext();
       drawHullReflection(context, profile, heading, { reducedMotion: true });
-      const x = profile.beam * 0.05;
+      // The stem head: the bow station's cap rail above the raised bulwark.
+      const x = profile.beam * 0.04 * 0.95;
       const y = -profile.length / 2;
-      const height = profile.deckHeight + profile.bowRise;
+      const height = profile.deckHeight + profile.bowRise + profile.bulwark;
       const expectedX = x * Math.cos(heading) - y * Math.sin(heading);
       const expectedY =
         x * Math.sin(heading) + y * Math.cos(heading) + height * MAP_TILT_TAN;
@@ -834,7 +841,8 @@ test("scrambling deck crew man the player vessel as the storm arc builds", () =>
   drawShip(idle, 50, 60, 0.4, 1.2, 0.8, "brig", 1, { time: 5, crew: 0 });
   assert.ok(
     !idle.calls.some(
-      ([method, arg]) => method === "strokeStyle" && arg === "#2a1a0e",
+      ([method, arg]) =>
+        method === "strokeStyle" && arg === parchmentGrade("#2a1a0e"),
     ),
   );
   const scrambling = canvasContext();
@@ -843,7 +851,8 @@ test("scrambling deck crew man the player vessel as the storm arc builds", () =>
     crew: 1,
   });
   const crewStrokes = scrambling.calls.filter(
-    ([method, arg]) => method === "strokeStyle" && arg === "#2a1a0e",
+    ([method, arg]) =>
+      method === "strokeStyle" && arg === parchmentGrade("#2a1a0e"),
   );
   assert.ok(crewStrokes.length >= 5, `crew strokes: ${crewStrokes.length}`);
   assert.ok(
@@ -975,6 +984,10 @@ test("chart zoom uses fewer cloth cells while retaining stitching and shadows", 
 test("the player's livery and battle honors repaint the drawn vessel", async () => {
   const { liveryColors, shipHonorVisuals, createShipIdentity } =
     await import("../src/core/ship-identity.js");
+  const { parchmentGrade } = await import("../src/core/ship-materials.js");
+  // Flags and painted honors share the pennant's lighter parchment grade.
+  const flag = (color) =>
+    parchmentGrade(color, { desaturate: 0.2, sepia: 0.12, paper: 0.06 });
   const fills = (calls) =>
     new Set(
       calls
@@ -1023,29 +1036,178 @@ test("the player's livery and battle honors repaint the drawn vessel", async () 
     const plainFills = fills(plain);
     const paintedFills = fills(painted);
     // Gold trim on the pennant, plus honor flags, stars, and the figurehead.
-    assert.ok(paintedFills.has("#c99a3a"), vesselClass);
-    assert.ok(!plainFills.has("#c99a3a"), vesselClass);
-    assert.ok(paintedFills.has("#a3241c"), vesselClass);
-    assert.ok(paintedFills.has("#7fb7df"), vesselClass);
-    assert.ok(paintedFills.has("#e7bf55"), vesselClass);
+    assert.ok(paintedFills.has(flag("#c99a3a")), vesselClass);
+    assert.ok(!plainFills.has(flag("#c99a3a")), vesselClass);
+    assert.ok(paintedFills.has(flag("#a3241c")), vesselClass);
+    assert.ok(paintedFills.has(flag("#7fb7df")), vesselClass);
+    assert.ok(paintedFills.has(flag("#e7bf55")), vesselClass);
     // Painted hull and dyed sails introduce pigments the timber model lacks.
     const novel = [...paintedFills].filter((color) => !plainFills.has(color));
     assert.ok(novel.length > 10, `${vesselClass}: ${novel.length}`);
     // Scars and the scorched gunwale are drawn as extra strokes.
-    assert.ok(strokes(painted).includes("#c9a878"), vesselClass);
-    assert.ok(strokes(painted).includes("rgba(28,20,15,.62)"), vesselClass);
-    assert.ok(!strokes(plain).includes("#c9a878"), vesselClass);
+    assert.ok(
+      strokes(painted).includes(parchmentGrade("#c9a878")),
+      vesselClass,
+    );
+    assert.ok(
+      strokes(painted).includes(parchmentGrade("rgba(28,20,15,.62)")),
+      vesselClass,
+    );
+    assert.ok(!strokes(plain).includes(parchmentGrade("#c9a878")), vesselClass);
   }
   // A gilded bow still shows a gold scroll without a carved figurehead.
   const scroll = draw("cutter", {
     honors: { gilded: true, scars: [], stars: 0, patches: 0 },
   });
-  assert.ok(strokes(scroll).includes("#7a5418"));
+  assert.ok(strokes(scroll).includes(parchmentGrade("#7a5418")));
   // Every figurehead carving draws, even at chart zoom.
   for (const figurehead of ["maiden", "eagle", "serpent", "dolphin", "odd"]) {
     const calls = draw("brig", {
       livery: { ...liveryColors(identity.livery), figurehead },
     });
-    assert.ok(strokes(calls).includes("#c99a3a"), figurehead);
+    assert.ok(strokes(calls).includes(parchmentGrade("#c99a3a")), figurehead);
   }
+});
+
+test("sunlit vessels throw one soft shadow onto the water that night removes", () => {
+  const shadowFills = (lighting, vesselClass) => {
+    const context = canvasContext();
+    drawMerchantShip(
+      context,
+      { x: 0, y: 0, angle: 0.8, vesselClass, idNum: 2 },
+      1,
+      0,
+      { reducedMotion: true, lighting },
+    );
+    return context.calls.filter(
+      ([property, style]) =>
+        property === "fillStyle" && String(style).startsWith("rgba(42,52,40,"),
+    );
+  };
+  for (const vesselClass of SHIP_MODEL_IDS) {
+    // Every sail, the hull, and its spars share a single nonzero fill.
+    assert.equal(shadowFills(sceneLighting(0.5), vesselClass).length, 1);
+    assert.equal(shadowFills(sceneLighting(0), vesselClass).length, 0);
+    assert.equal(shadowFills(sceneLighting(0.5, 1), vesselClass).length, 1);
+  }
+  const alpha = ([, style]) =>
+    Number(style.slice(style.lastIndexOf(",") + 1, -1));
+  assert.ok(
+    alpha(shadowFills(sceneLighting(0.5, 1), "brig")[0]) <
+      alpha(shadowFills(sceneLighting(0.5), "brig")[0]),
+    "storm cloud softens the cast shadow",
+  );
+});
+
+test("the painted sheer band carries each vessel's color around the hull", () => {
+  const lighting = sceneLighting(0.5);
+  const context = canvasContext();
+  drawMerchantShip(
+    context,
+    { x: 0, y: 0, angle: 1.1, vesselClass: "barque", color: "#2f5fa8" },
+    1,
+    0,
+    { reducedMotion: true, lighting },
+  );
+  // The band is washed into the chart palette like every hull pigment.
+  const band = parchmentGrade(litPigment("#2f5fa8", [0, 0, 1], lighting));
+  // Port side, starboard side, and the transom each get one painted run.
+  assert.equal(
+    context.calls.filter(
+      ([property, style]) => property === "strokeStyle" && style === band,
+    ).length,
+    3,
+  );
+});
+
+test("stern galleries glow after dark on cabin vessels only", () => {
+  const lanterns = (vesselClass, time) => {
+    const context = canvasContext();
+    // Stern toward the viewer, so the aft cabin wall faces the camera.
+    drawMerchantShip(
+      context,
+      { x: 0, y: 0, angle: -Math.PI / 2, vesselClass, idNum: 1 },
+      1,
+      0,
+      { reducedMotion: true, lighting: sceneLighting(time) },
+    );
+    return context.calls.filter(([property, style]) => {
+      if (property !== "fillStyle" || !String(style).startsWith("rgb("))
+        return false;
+      const [red, , blue] = style.match(/\d+/g).map(Number);
+      return red >= 220 && blue < 150;
+    }).length;
+  };
+  assert.equal(lanterns("carrack", 0), 4);
+  assert.equal(lanterns("barque", 0), 3);
+  assert.equal(lanterns("cutter", 0), 2);
+  assert.equal(lanterns("sloop", 0), 0);
+  assert.ok(lanterns("carrack", 0.5) < 4, "daylight glazing stays muted");
+  // Bow toward the viewer hides the aft cabin wall and its windows.
+  const context = canvasContext();
+  drawMerchantShip(
+    context,
+    { x: 0, y: 0, angle: Math.PI / 2, vesselClass: "carrack", idNum: 1 },
+    1,
+    0,
+    { reducedMotion: true, lighting: sceneLighting(0) },
+  );
+  assert.ok(
+    !context.calls.some(
+      ([property, style]) =>
+        property === "fillStyle" &&
+        String(style).startsWith("rgb(") &&
+        style.match(/\d+/g)[0] >= 220,
+    ),
+  );
+});
+
+test("hull, deck, and sail pigments follow each vessel class livery", () => {
+  const fills = (vesselClass) => {
+    const context = canvasContext();
+    drawMerchantShip(
+      context,
+      { x: 0, y: 0, angle: 0.6, vesselClass, idNum: 1 },
+      1,
+      0,
+      { reducedMotion: true, lighting: sceneLighting(0.5) },
+    );
+    return new Set(
+      context.calls
+        .filter(([property]) => property === "fillStyle")
+        .map(([, style]) => style),
+    );
+  };
+  const palettes = SHIP_MODEL_IDS.map(fills);
+  for (let a = 0; a < palettes.length; a++)
+    for (let b = a + 1; b < palettes.length; b++) {
+      const shared = [...palettes[a]].filter((style) => palettes[b].has(style));
+      assert.ok(
+        shared.length < palettes[a].size * 0.25,
+        `${SHIP_MODEL_IDS[a]} and ${SHIP_MODEL_IDS[b]} share most pigments`,
+      );
+    }
+  // The brig's black topsides stay darker than the dhow's golden teak.
+  const lightness = (vesselClass) => {
+    const { topside } = getShipModelProfile(vesselClass).livery;
+    return Number.parseInt(topside.slice(1, 3), 16);
+  };
+  assert.ok(lightness("brig") < lightness("dhow"));
+});
+
+test("profiles without a livery or bulwark fall back to oak timber", () => {
+  const plain = { ...getShipModelProfile("brig") };
+  delete plain.livery;
+  delete plain.bulwark;
+  const reflection = canvasContext();
+  drawHullReflection(reflection, plain, 0, { reducedMotion: true });
+  // The default bulwark still raises the stem head above the deck.
+  const height = plain.deckHeight + plain.bowRise + 0.95;
+  assert.ok(
+    reflection.calls.some(
+      ([method, , py]) =>
+        (method === "moveTo" || method === "lineTo") &&
+        Math.abs(py - (-plain.length / 2 + height * MAP_TILT_TAN)) < 1e-10,
+    ),
+  );
 });

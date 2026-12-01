@@ -7,6 +7,7 @@ import {
   GRAPHICS_SETTINGS,
   normalizeGraphicsSetting,
   normalizeAdaptiveResolution,
+  normalizeWebglEffects,
   QUALITY_TIERS,
   resolveQualityTier,
 } from "../src/core/graphics-quality.js";
@@ -75,6 +76,7 @@ test("tiers scale effect scalars monotonically with high reproducing the classic
     grainAlpha: 0.28,
     ambientEffects: true,
     surfaceScale: 1,
+    paperRelief: 1,
     lightning: { intervalScale: 1, segments: 9, glow: true },
   });
   for (const field of [
@@ -84,6 +86,7 @@ test("tiers scale effect scalars monotonically with high reproducing the classic
     "maskScale",
     "grainAlpha",
     "surfaceScale",
+    "paperRelief",
   ]) {
     assert.ok(GRAPHICS_PROFILES.low[field] < GRAPHICS_PROFILES.medium[field]);
     assert.ok(GRAPHICS_PROFILES.medium[field] < GRAPHICS_PROFILES.high[field]);
@@ -212,4 +215,13 @@ test("a reset clears unfinished samples without losing the selected tier", () =>
   assert.equal(detector.tier, "medium");
   assert.equal(feed(detector, 14, 72 * 12), 1);
   assert.equal(detector.tier, "high");
+});
+
+test("WebGL effects default off and are independent of every tier", () => {
+  for (const value of [undefined, null, false, "false", "", "TRUE", 1, {}])
+    assert.equal(normalizeWebglEffects(value), false);
+  assert.equal(normalizeWebglEffects(true), true);
+  assert.equal(normalizeWebglEffects("true"), true);
+  for (const tier of QUALITY_TIERS)
+    assert.equal("compositor" in GRAPHICS_PROFILES[tier], false);
 });

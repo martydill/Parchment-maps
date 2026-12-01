@@ -3,8 +3,8 @@ import {
   sampleShipMotion,
   sampleWaterReflection,
 } from "./core/seascape.js";
-import { getShipModelProfile } from "./core/ship-models.js";
-import { sailStitchLines } from "./core/ship-materials.js";
+import { getShipModelProfile, timberShades } from "./core/ship-models.js";
+import { parchmentGrade, sailStitchLines } from "./core/ship-materials.js";
 import {
   updateSailResponse,
   sampleSailPoint,
@@ -78,16 +78,88 @@ function getSmokeStamp() {
   return smokeStamp;
 }
 
+// A fine entry at the bow, the widest frame just forward of midships, and a
+// flat transom astern give every hull a readable direction of travel.
 const HULL_STATIONS = Object.freeze([
-  [-0.5, 0.05],
-  [-0.42, 0.54],
-  [-0.29, 0.82],
-  [-0.12, 0.98],
-  [0.12, 0.94],
-  [0.3, 0.78],
-  [0.43, 0.57],
-  [0.5, 0.05],
+  [-0.5, 0.04],
+  [-0.42, 0.4],
+  [-0.3, 0.74],
+  [-0.13, 0.96],
+  [0.12, 0.98],
+  [0.29, 0.88],
+  [0.43, 0.7],
+  [0.5, 0.52],
 ]);
+
+// Catmull-Rom midpoints between each pair of stations smooth the faceted
+// planking without changing the waterline used by shadows and spray.
+const SMOOTH_HULL_STATIONS = Object.freeze(
+  HULL_STATIONS.flatMap(([along, width], index) => {
+    const next = HULL_STATIONS[index + 1];
+    if (!next) return [[along, width]];
+    const previous = HULL_STATIONS[Math.max(0, index - 1)][1];
+    const after =
+      HULL_STATIONS[Math.min(HULL_STATIONS.length - 1, index + 2)][1];
+    const middle = (-previous + 9 * width + 9 * next[1] - after) / 16;
+    return [
+      [along, width],
+      [(along + next[0]) / 2, Math.max(0.02, middle)],
+    ];
+  }),
+);
+
+// Raised bulwarks frame the deck; the rail is the ink line of the sheer.
+// Custom or older profiles without their own height use this one.
+const BULWARK_HEIGHT = 0.95;
+function bulwarkHeight(profile) {
+  return profile.bulwark ?? BULWARK_HEIGHT;
+}
+// Cross-section from the turn of the bilge to the rail: the side swells out
+// to its widest wale, then tumbles home toward the cap rail.
+const HULL_SECTION = Object.freeze([
+  [0.66, 0],
+  [0.93, 0.42],
+  [1, 0.86],
+  [0.95, 1],
+]);
+// Fallback timber for profiles built outside the model catalogue.
+const DEFAULT_LIVERY = Object.freeze({
+  bottom: "#3d2b21",
+  topside: "#7a4c2b",
+  sheer: "#5a3820",
+  deck: "#9c7b52",
+  bulwark: "#5c3a22",
+  cap: "#d4b074",
+  sail: "#eadbb8",
+  cabin: Object.freeze({ top: "#a27a4b", side: "#6a4429" }),
+});
+function liveryOf(profile) {
+  return profile.livery ?? DEFAULT_LIVERY;
+}
+
+// The player's hull paint covers the topsides and bulwarks; the bottom keeps
+// more tar so the class's timber still reads through the chosen color.
+function paintedLivery(livery, paint) {
+  return {
+    ...livery,
+    bottom: mixHex(livery.bottom, paint, 0.45),
+    topside: mixHex(livery.topside, paint, 0.78),
+    sheer: mixHex(livery.sheer, paint, 0.72),
+    bulwark: mixHex(livery.bulwark, paint, 0.7),
+  };
+}
+
+// Box pigments for a cabin or castle, shaded from the class's cabin colors.
+function cabinColors(livery) {
+  const [side, , shade, light] = timberShades(livery.cabin.side);
+  return {
+    top: livery.cabin.top,
+    bow: side,
+    stern: shade,
+    port: shade,
+    starboard: light,
+  };
+}
 
 function shipTransform(heading, motion) {
   // Hull, rigging, cloth, and reflections share one rotation per vessel draw.
@@ -163,117 +235,121 @@ function mixHex(from, to, amount) {
   );
 }
 
+function smoothHullWidth(profile, index) {
+  return profile.beam * SMOOTH_HULL_STATIONS[index][1];
+}
+
 function buildHullFaces(profile, seed = 0, paint = null) {
   const length = profile.length;
-  const stations = HULL_STATIONS.map(([along, width]) => {
+  const livery = paint
+    ? paintedLivery(liveryOf(profile), paint)
+    : liveryOf(profile);
+  const strakeTimber = [livery.bottom, livery.topside, livery.sheer].map(
+    timberShades,
+  );
+  const stations = SMOOTH_HULL_STATIONS.map(([along], index) => {
+    const halfBeam = smoothHullWidth(profile, index);
     const y = along * length;
-    const halfBeam = width * profile.beam;
     const top = deckHeight(profile, along);
+    const rail = top + bulwarkHeight(profile);
+    const section = HULL_SECTION.map(([width, height]) => ({
+      starboard: [halfBeam * width, y, 0.7 + (rail - 0.7) * height],
+      port: [-halfBeam * width, y, 0.7 + (rail - 0.7) * height],
+    }));
     return {
       along,
-      starboardTop: [halfBeam, y, top],
-      starboardBottom: [halfBeam * 0.72, y, 0.7],
-      portTop: [-halfBeam, y, top],
-      portBottom: [-halfBeam * 0.72, y, 0.7],
+      section,
+      deckEdge: [halfBeam * 0.86, y, top],
     };
   });
 
   const faces = [];
+  const mix = (a, b, amount) =>
+    a.map((value, axis) => value + (b[axis] - value) * amount);
+  // Three strakes per side: tarred bottom, warm oak topsides, and the
+  // darker sheer strake that carries the painted band below the rail.
   for (let index = 0; index < stations.length - 1; index++) {
-    const current = stations[index];
-    const next = stations[index + 1];
+    const current = stations[index].section;
+    const next = stations[index + 1].section;
+    for (let row = 0; row < 3; row++) {
+      const lower = row;
+      const upper = row + 1;
+      const shades = strakeTimber[row];
+      const fill =
+        shades[
+          Math.floor(
+            damageNoise(seed * 19 + index * 7 + row * 31) * shades.length,
+          ) % shades.length
+        ];
+      for (const side of ["starboard", "port"]) {
+        const topA = current[upper][side];
+        const bottomA = current[lower][side];
+        const topB = next[upper][side];
+        const bottomB = next[lower][side];
+        faces.push({
+          vertices:
+            side === "starboard"
+              ? [topA, bottomA, bottomB, topB]
+              : [topA, topB, bottomB, bottomA],
+          fill,
+          outline: "rgba(48,31,19,.26)",
+          grain: [mix(topA, bottomA, 0.5), mix(topB, bottomB, 0.5)],
+        });
+      }
+    }
+    // Inner bulwark faces lean toward the deck and sit in their own shade.
+    const rail = current.at(-1);
+    const railNext = next.at(-1);
+    const edge = stations[index].deckEdge;
+    const edgeNext = stations[index + 1].deckEdge;
     faces.push({
-      vertices: [
-        current.starboardTop,
-        current.starboardBottom,
-        next.starboardBottom,
-        next.starboardTop,
-      ],
-      fill: index % 2 ? "#79502d" : "#704426",
-      outline: "#392419",
+      vertices: [rail.starboard, railNext.starboard, edgeNext, edge],
+      fill: livery.bulwark,
+      outline: "rgba(40,26,16,.3)",
     });
+    const mirror = ([x, y, z]) => [-x, y, z];
     faces.push({
-      vertices: [
-        current.portTop,
-        next.portTop,
-        next.portBottom,
-        current.portBottom,
-      ],
-      fill: index % 2 ? "#603a22" : "#704426",
-      outline: "#392419",
+      vertices: [rail.port, mirror(edge), mirror(edgeNext), railNext.port],
+      fill: livery.bulwark,
+      outline: "rgba(40,26,16,.3)",
     });
   }
 
-  // Three timber strakes follow the hull's taper. Pigment varies by board,
-  // never by frame, and fine grain stays on each depth-sorted surface.
-  const timber = [
-    ["#95623a", "#a37144", "#8d5934", "#a87546", "#99663b"],
-    ["#704329", "#7c4d2e", "#694027", "#815131", "#75462b"],
-    ["#422d22", "#4a3225", "#3c2b22", "#503627", "#453025"],
-  ];
-  const mix = (a, b, amount) =>
-    a.map((value, axis) => value + (b[axis] - value) * amount);
-  const strakes = faces.flatMap((face, index) => {
-    const [a, b, d, e] = face.vertices;
-    // Port faces run along the keel first; starboard faces run down the side.
-    const [topA, bottomA, bottomB, topB] =
-      index % 2 ? [a, e, d, b] : [a, b, d, e];
-    return Array.from({ length: 3 }, (_, row) => {
-      const top = row / 3;
-      const bottom = (row + 1) / 3;
-      const vertices = [
-        mix(topA, bottomA, top),
-        mix(topA, bottomA, bottom),
-        mix(topB, bottomB, bottom),
-        mix(topB, bottomB, top),
-      ];
-      const board =
-        timber[row][
-          Math.floor(
-            damageNoise(seed * 19 + index * 7 + row * 31) * timber[row].length,
-          ) % timber[row].length
-        ];
-      return {
-        vertices: index % 2 ? vertices.toReversed() : vertices,
-        // Paint covers the topsides; the lowest strake keeps more tar so the
-        // timber grain still reads through the player's colors.
-        fill: paint ? mixHex(board, paint, [0.78, 0.72, 0.45][row]) : board,
-        outline: "rgba(48,31,19,.26)",
-        grain: [mix(topA, bottomA, top + 0.16), mix(topB, bottomB, top + 0.16)],
-      };
-    });
-  });
-  faces.splice(0, faces.length, ...strakes);
-
-  const bow = stations[0];
-  const stern = stations.at(-1);
+  const bow = stations[0].section;
+  const stern = stations.at(-1).section;
   faces.push({
     vertices: [
-      bow.portTop,
-      bow.starboardTop,
-      bow.starboardBottom,
-      bow.portBottom,
+      bow.at(-1).starboard,
+      bow.at(-1).port,
+      bow[0].port,
+      bow[0].starboard,
     ],
-    fill: paint ? mixHex("#8a5a31", paint, 0.7) : "#8a5a31",
+    fill: strakeTimber[1][2],
     outline: "#392419",
   });
+  // The flat transom closes the stern from cap rail to waterline.
   faces.push({
     vertices: [
-      stern.starboardTop,
-      stern.portTop,
-      stern.portBottom,
-      stern.starboardBottom,
+      stern.at(-1).port,
+      stern.at(-1).starboard,
+      ...stern
+        .toReversed()
+        .slice(1)
+        .map((point) => point.starboard),
+      ...stern.slice(0, -1).map((point) => point.port),
     ],
-    fill: paint ? mixHex("#56351f", paint, 0.6) : "#56351f",
-    outline: "#392419",
+    fill: strakeTimber[2][2],
+    outline: "#2e1c11",
   });
 
-  const deckTones = ["#a8753d", "#b18149", "#a4713b", "#b5874e", "#ac7c43"];
+  // Holystoned deck planks, pale against the darker bulwarks.
+  // Deck boards are scrubbed to a closer tone than the hull planking.
+  const deckTones = timberShades(livery.deck, 0.45);
   for (let plank = 0; plank < 5; plank++) {
     const edge = (station, across) => [
-      station.starboardTop[0] * across,
-      station.starboardTop[1],
-      station.starboardTop[2],
+      station.deckEdge[0] * across,
+      station.deckEdge[1],
+      station.deckEdge[2],
     ];
     faces.push({
       deck: true,
@@ -283,22 +359,27 @@ function buildHullFaces(profile, seed = 0, paint = null) {
           .toReversed()
           .map((station) => edge(station, -1 + plank * 0.4)),
       ],
-      // The outer planks double as painted caprails, so a livery still
-      // reads from the chart's near-overhead view of the deck.
-      fill:
-        paint && (plank === 0 || plank === 4)
-          ? mixHex(
-              deckTones[
-                (plank + Math.abs(Math.trunc(seed))) % deckTones.length
-              ],
-              paint,
-              0.7,
-            )
-          : deckTones[(plank + Math.abs(Math.trunc(seed))) % deckTones.length],
+      fill: deckTones[(plank + Math.abs(Math.trunc(seed))) % deckTones.length],
       outline: "rgba(57,36,25,.28)",
     });
   }
 
+  // Sheer and band polylines are shared by rail caps, paint, and shadows.
+  faces.sheer = {
+    rail: ["starboard", "port"].map((side) =>
+      stations.map((station) => station.section.at(-1)[side]),
+    ),
+    band: ["starboard", "port"].map((side) =>
+      stations.map((station) => {
+        const [x, y, z] = mix(
+          station.section[2][side],
+          station.section[3][side],
+          0.35,
+        );
+        return [x * 1.012, y, z];
+      }),
+    ),
+  };
   return faces;
 }
 
@@ -453,6 +534,19 @@ function boxFaces(x1, x2, y1, y2, z1, z2, colors = {}) {
   ];
 }
 
+// Stern and cabin glazing reflects warm daylight and glows from within once
+// the lamps are lit, so a ship's stern reads even on a dark sea.
+function lanternGlass(fill, lighting) {
+  const channels = fill.match(/\d+/g)?.map(Number);
+  if (!channels || channels.length < 3) return fill;
+  const glow = [255, 205, 120];
+  const amount = clamp(0.2 + (lighting.night ?? 0) * 0.75, 0, 1);
+  return `rgb(${channels
+    .slice(0, 3)
+    .map((value, axis) => Math.round(value + (glow[axis] - value) * amount))
+    .join(",")})`;
+}
+
 function worldFace(face, heading, order, motion, lighting, spars) {
   const vertices = face.vertices.map((vertex) =>
     rotatePoint(vertex, heading, motion),
@@ -460,13 +554,15 @@ function worldFace(face, heading, order, motion, lighting, spars) {
   if (face.line)
     return {
       ...face,
-      fill: litPigment(face.fill, [0, 0, 1], lighting),
+      fill: parchmentGrade(litPigment(face.fill, [0, 0, 1], lighting)),
       projected: vertices.map(({ x, y, z }) => [x, y - z * MAP_TILT_TAN]),
       depth:
         vertices.reduce(
           (sum, point) => sum + point.y * MAP_TILT_SIN + point.z * MAP_TILT_COS,
           0,
-        ) / vertices.length,
+        ) /
+          vertices.length +
+        (face.depthBias ?? 0),
       order,
     };
   const first = vertices[0];
@@ -485,12 +581,19 @@ function worldFace(face, heading, order, motion, lighting, spars) {
   normal = normal.map((component) => component / length);
   const facing = normal[1] * MAP_TILT_SIN + normal[2] * MAP_TILT_COS;
   if (!face.doubleSided && facing <= 0.001) return null;
+  // Deck planks are painted before everything standing on or around them;
+  // their averaged depth would otherwise hide the far bulwark and rail.
   const depth =
     vertices.reduce(
       (total, point) => total + point.y * MAP_TILT_SIN + point.z * MAP_TILT_COS,
       0,
-    ) / vertices.length;
-  let fill = litPigment(face.fill, normal, lighting);
+    ) /
+      vertices.length +
+    (face.deck ? -1000 : 0) +
+    (face.depthBias ?? 0);
+  let fill = parchmentGrade(litPigment(face.fill, normal, lighting));
+  // Lit glazing keeps its warmth; it is the one emissive accent on a hull.
+  if (face.glow) fill = lanternGlass(fill, lighting);
   let opacity = 1;
   let shadows;
   let transmission = 0;
@@ -500,7 +603,9 @@ function worldFace(face, heading, order, motion, lighting, spars) {
     fill = litPigment(face.fill, visibleNormal, lighting);
     const channels = fill.match(/\d+/g).map(Number);
     const glow = [255, 237, 188];
-    fill = `rgb(${channels.map((value, axis) => Math.round(value + (glow[axis] - value) * transmission * 0.65)).join(",")})`;
+    fill = parchmentGrade(
+      `rgb(${channels.map((value, axis) => Math.round(value + (glow[axis] - value) * transmission * 0.65)).join(",")})`,
+    );
     if (lighting.daylight > 0.02 && lighting.storm < 0.95) {
       const plane = vertices.map(({ x, y, z }) => [x, y, z]);
       const projected = vertices.map((point) => [
@@ -529,6 +634,7 @@ function worldFace(face, heading, order, motion, lighting, spars) {
   return {
     ...face,
     fill,
+    world: face.cloth ? vertices : undefined,
     projected: vertices.map((point) => [
       point.x,
       point.y - point.z * MAP_TILT_TAN,
@@ -561,8 +667,10 @@ function paintFaces(c, faces, z) {
       c.save();
       c.beginPath();
       c.moveTo(...face.projected[0]);
-      c.lineTo(...face.projected[1]);
+      for (let index = 1; index < face.projected.length; index++)
+        c.lineTo(...face.projected[index]);
       c.strokeStyle = face.fill;
+      c.lineJoin = "round";
       c.lineWidth = face.width / z;
       c.globalAlpha = face.opacity;
       c.stroke();
@@ -640,7 +748,7 @@ function drawLine3d(c, a, b, heading, color, width, z, motion, alpha = 1) {
   const pb = projectedPoint(b, heading, motion);
   c.save();
   c.globalAlpha = alpha;
-  c.strokeStyle = color;
+  c.strokeStyle = parchmentGrade(color);
   c.lineWidth = width / z;
   c.lineCap = "round";
   c.beginPath();
@@ -661,14 +769,14 @@ function sailFaces(
   grid = 3,
   cloth = null,
 ) {
-  const sailColor = cloth?.color || "#eadbb8";
+  const sailColor = cloth?.color || liveryOf(profile).sail;
   const patchColor = mixHex(sailColor, "#b99a68", 0.5);
   const faces = [];
   const fringes = [];
   const seams = [];
   const baseY = mast.y;
   const sails = Math.max(1, mast.sails);
-  const addCloth = (vertices, panel = 0) => {
+  const addCloth = (vertices, panel = 0, cellGrid = grid) => {
     const center = vertices.reduce(
       (sum, vertex) =>
         sum.map((value, index) => value + vertex[index] / vertices.length),
@@ -678,7 +786,7 @@ function sailFaces(
       tear > 0
         ? sailTearLayout(seed * 7 + mastIndex * 131 + panel * 29, tear)
         : null;
-    const size = layout ? SAIL_TEAR_GRID : grid;
+    const size = layout ? SAIL_TEAR_GRID : cellGrid;
     const cells = layout ? layout.cells : clothCells.get(size);
     const top = Math.max(...vertices.map((point) => point[2]));
     for (let index = 0; index < vertices.length; index++) {
@@ -743,6 +851,19 @@ function sailFaces(
     }
   };
 
+  // Fore-and-aft headsail between the foremast and the bowsprit end.
+  if (mastIndex === 0 && hasBowsprit(profile)) {
+    const [, tip] = bowsprit(profile);
+    const tack = tip.map(
+      (value, axis) => value + (axis === 1 ? profile.length * 0.03 : 0),
+    );
+    const head = [0, baseY - 0.6, mast.height * 0.78];
+    const clewAlong = (baseY - 4) / profile.length;
+    const clew = [0, baseY - 4, deckHeight(profile, clewAlong) + 2.4];
+    // A narrow headsail reads well with a coarser cloth lattice.
+    addCloth([head, tack, clew], 11, 2);
+  }
+
   if (profile.rig === "lateen") {
     const yard = mast.yard;
     const lower = deckHeight(profile, baseY / profile.length) + 1;
@@ -776,6 +897,23 @@ function sailFaces(
     addCloth(vertices, tier + mastIndex);
   }
   return { faces, fringes, seams };
+}
+
+function hasBowsprit(profile) {
+  return profile.rig !== "lateen";
+}
+
+// The bowsprit steeves up from the stem, carrying the headsail tack.
+function bowsprit(profile) {
+  const heel = -0.4;
+  return [
+    [0, heel * profile.length, deckHeight(profile, heel) + 0.7],
+    [
+      0,
+      -profile.length * 0.5 - profile.length * 0.24,
+      deckHeight(profile, -0.5) + bulwarkHeight(profile) + 3.2,
+    ],
+  ];
 }
 
 // Spars follow the same attachments as the cloth, for both the visible timber
@@ -828,13 +966,18 @@ function standingRigging(profile, z) {
       for (const along of z < 0.55 ? [0.08] : [-0.06, 0.08]) {
         const y = mast.y + profile.length * along;
         add(head, [
-          side * hullWidth(profile, y / profile.length) * 0.9,
+          side * hullWidth(profile, y / profile.length) * 0.98,
           y,
-          deckHeight(profile, y / profile.length) + 0.3,
+          deckHeight(profile, y / profile.length) + bulwarkHeight(profile),
         ]);
       }
     if (index === 0)
-      add(head, [0, -profile.length * 0.5, deckHeight(profile, -0.5) + 0.3]);
+      add(
+        head,
+        hasBowsprit(profile)
+          ? bowsprit(profile)[1]
+          : [0, -profile.length * 0.5, deckHeight(profile, -0.5) + 0.3],
+      );
     else {
       const previous = profile.masts[index - 1];
       add(head, [0, previous.y, previous.height * 0.94]);
@@ -895,97 +1038,102 @@ function drawDeckCrew(c, profile, heading, z, motion, intensity) {
   }
 }
 
-function shipDeckLines(c, profile, heading, z, motion) {
+function strokeSegments3d(c, segments, heading, color, width, z, motion) {
+  if (!segments.length) return;
   c.save();
-  c.strokeStyle = "rgba(67,43,25,.6)";
-  c.lineWidth = 0.65 / z;
-  for (let y = -profile.length * 0.34; y <= profile.length * 0.36; y += 3.2) {
-    const along = y / profile.length;
-    const half = hullWidth(profile, along) * 0.82;
-    const height = deckHeight(profile, along) + 0.06;
-    drawLine3d(
-      c,
-      [-half, y, height],
-      [half, y, height],
-      heading,
-      "rgba(74,48,28,.5)",
-      0.55,
-      z,
-      motion,
-      0.75,
-    );
+  c.strokeStyle = color;
+  c.lineWidth = width / z;
+  c.lineCap = "round";
+  c.beginPath();
+  for (const [a, b] of segments) {
+    c.moveTo(...projectedPoint(a, heading, motion));
+    c.lineTo(...projectedPoint(b, heading, motion));
   }
+  c.stroke();
+  c.restore();
+}
+
+// Staggered butt joints break each deck plank into lengths of timber, and a
+// framed hatch grating sits amidships. Each family is a single ink stroke.
+function shipDeckLines(c, profile, heading, z, motion) {
+  const joints = [];
+  const stride = 5.4;
+  for (let plank = 0; plank < 5; plank++) {
+    const left = -1 + plank * 0.4 + 0.04;
+    const right = left + 0.32;
+    for (
+      let y = -profile.length * 0.36 + ((plank * 2.3) % stride);
+      y <= profile.length * 0.4;
+      y += stride
+    ) {
+      const along = y / profile.length;
+      const half = hullWidth(profile, along) * 0.86;
+      const height = deckHeight(profile, along) + 0.05;
+      joints.push([
+        [half * left, y, height],
+        [half * right, y, height],
+      ]);
+    }
+  }
+  strokeSegments3d(c, joints, heading, "rgba(74,48,28,.4)", 0.4, z, motion);
+
   const hatchY = profile.length * 0.03;
   const hatchSize = profile.beam * 0.25;
-  drawLine3d(
-    c,
-    [-hatchSize, hatchY - 1.2, profile.deckHeight + 0.12],
-    [hatchSize, hatchY - 1.2, profile.deckHeight + 0.12],
-    heading,
-    "#49301e",
-    0.8,
-    z,
-    motion,
-  );
-  drawLine3d(
-    c,
-    [hatchSize, hatchY - 1.2, profile.deckHeight + 0.12],
-    [hatchSize, hatchY + 1.2, profile.deckHeight + 0.12],
-    heading,
-    "#49301e",
-    0.8,
-    z,
-    motion,
-  );
-  drawLine3d(
-    c,
-    [hatchSize, hatchY + 1.2, profile.deckHeight + 0.12],
-    [-hatchSize, hatchY + 1.2, profile.deckHeight + 0.12],
-    heading,
-    "#49301e",
-    0.8,
-    z,
-    motion,
-  );
-  drawLine3d(
-    c,
-    [-hatchSize, hatchY + 1.2, profile.deckHeight + 0.12],
-    [-hatchSize, hatchY - 1.2, profile.deckHeight + 0.12],
-    heading,
-    "#49301e",
-    0.8,
-    z,
-    motion,
-  );
-  c.restore();
+  const top = profile.deckHeight + 0.3;
+  const corners = [
+    [-hatchSize, hatchY - 1.4],
+    [hatchSize, hatchY - 1.4],
+    [hatchSize, hatchY + 1.4],
+    [-hatchSize, hatchY + 1.4],
+  ];
+  const coaming = corners.map(([x, y], index) => [
+    [x, y, top],
+    [...corners[(index + 1) % 4], top],
+  ]);
+  const grating = [-0.5, 0, 0.5].map((across) => [
+    [hatchSize * across, hatchY - 1.3, top],
+    [hatchSize * across, hatchY + 1.3, top],
+  ]);
+  strokeSegments3d(c, grating, heading, "rgba(52,34,21,.65)", 0.45, z, motion);
+  strokeSegments3d(c, coaming, heading, "#3e2817", 0.9, z, motion);
 }
 
 function drawHullDetails(c, profile, heading, z, motion, lighting) {
   const facingSide = Math.sin(heading) >= 0 ? 1 : -1;
   if (profile.guns) {
-    c.fillStyle = "#241810";
+    // Square ports with red-ochre lids, cut into the sheer strake.
     for (const y of [
       -profile.length * 0.2,
       -profile.length * 0.02,
       profile.length * 0.16,
       profile.length * 0.32,
     ]) {
-      const x = facingSide * hullWidth(profile, y / profile.length) * 0.83;
-      const point = projectedPoint(
-        [x, y, profile.deckHeight * 0.55],
-        heading,
-        motion,
-      );
+      const along = y / profile.length;
+      const x = facingSide * hullWidth(profile, along) * 1.005;
+      const middle = deckHeight(profile, along) - 0.15;
+      const port = [
+        [x, y - 0.8, middle + 0.6],
+        [x, y + 0.8, middle + 0.6],
+        [x, y + 0.8, middle - 0.6],
+        [x, y - 0.8, middle - 0.6],
+      ].map((point) => projectedPoint(point, heading, motion));
       c.beginPath();
-      c.ellipse(point[0], point[1], 1.1 / z, 0.82 / z, 0, 0, Math.PI * 2);
+      port.forEach(([px, py], index) =>
+        index ? c.lineTo(px, py) : c.moveTo(px, py),
+      );
+      c.closePath();
+      c.fillStyle = "#3a2a1c";
       c.fill();
+      c.strokeStyle = "#8c3d26";
+      c.lineWidth = 0.45 / z;
+      c.stroke();
       drawLine3d(
         c,
-        [x + facingSide * 0.25, y, profile.deckHeight * 0.53],
-        [x + facingSide * 2.1, y, profile.deckHeight * 0.53],
+        [x, y, middle - 0.05],
+        [x + facingSide * 2.1, y, middle - 0.05],
         heading,
-        "#392719",
-        0.65,
+        "#2b2018",
+        0.75,
         z,
         motion,
       );
@@ -1040,11 +1188,11 @@ function drawHullDetails(c, profile, heading, z, motion, lighting) {
       profile.deckHeight + 0.12,
       profile.deckHeight + 2.2,
       {
-        top: index % 2 ? "#c49a5c" : "#b1844b",
-        bow: "#79502e",
-        stern: "#684328",
-        port: "#835632",
-        starboard: "#9a6939",
+        top: index % 2 ? "#9c7647" : "#8d6a3f",
+        bow: "#634127",
+        stern: "#563822",
+        port: "#6b462a",
+        starboard: "#7d5633",
       },
     );
     paintFaces(
@@ -1335,6 +1483,143 @@ export function drawShipSmokeTrail(
   c.restore();
 }
 
+// Cap rail, ink sheer line, and painted band follow the hull's smooth sheer
+// as depth-sorted line faces, so sails in front of the hull still cover them.
+function sheerLines(sheer, color, cap) {
+  // Each side runs bow to stern as one polyline; the last crosses the transom.
+  const across = (points) => [points[0].at(-1), points[1].at(-1)];
+  const runs = [
+    ...sheer.rail.map((rail, side) => [rail, sheer.band[side]]),
+    [across(sheer.rail), across(sheer.band)],
+  ];
+  return runs.flatMap(([rail, band]) => [
+    {
+      vertices: band,
+      line: true,
+      fill: color,
+      width: 1.05,
+      opacity: 0.92,
+      depthBias: 0.6,
+    },
+    {
+      vertices: rail,
+      line: true,
+      fill: "#2a1a10",
+      width: 0.95,
+      opacity: 0.9,
+      depthBias: 0.6,
+    },
+    {
+      vertices: rail.map(([x, y, height]) => [x, y, height + 0.12]),
+      line: true,
+      fill: cap,
+      width: 0.4,
+      opacity: 0.9,
+      depthBias: 0.6,
+    },
+  ]);
+}
+
+// Larger vessels carry a glazed stern gallery across the aft cabin wall.
+function sternWindows(profile, cabin) {
+  const count = { high: 4, survey: 3, small: 2 }[profile.cabin] ?? 0;
+  if (!count) return [];
+  const y = cabin.end + 0.06;
+  const span = cabin.width * 0.82;
+  const width = (span * 2) / count;
+  return Array.from({ length: count }, (_, index) => {
+    const left = -span + width * index + width * 0.2;
+    const right = left + width * 0.6;
+    return {
+      vertices: [
+        [left, y, cabin.base + cabin.height * 0.72],
+        [right, y, cabin.base + cabin.height * 0.72],
+        [right, y, cabin.base + cabin.height * 0.38],
+        [left, y, cabin.base + cabin.height * 0.38],
+      ],
+      fill: "#c49a56",
+      outline: "#2e1c11",
+      glow: true,
+    };
+  });
+}
+
+// Square-rigged lower masts carry a fighting top where the topmast steps.
+function mastTops(profile) {
+  if (profile.rig !== "square" && profile.rig !== "barque") return [];
+  return profile.masts
+    .filter((_, index) => profile.rig === "square" || index < 2)
+    .flatMap((mast) => {
+      const height = mast.height * 0.6;
+      return boxFaces(
+        -1.5,
+        1.5,
+        mast.y - 1.4,
+        mast.y + 0.9,
+        height,
+        height + 0.45,
+        {
+          top: "#8f6337",
+          bow: "#4a2f1c",
+          stern: "#3f2818",
+          port: "#4a2f1c",
+          starboard: "#5a3a22",
+        },
+      );
+    });
+}
+
+// Sunlight throws the hull, masts, and sails onto the water as one soft,
+// even shade. Every polygon shares one nonzero fill, so overlapping cloth
+// never doubles the darkness.
+function drawCastShadow(c, faces, sheer, spars, heading, motion, lighting) {
+  const shadow = lighting.shadow;
+  const strength = shadow?.strength ?? 0;
+  if (!(strength > 0.02)) return;
+  const reach = Math.min(0.9, shadow.length);
+  const ground = ({ x, y, z }) => [
+    x + shadow.x * reach * Math.max(0, z),
+    y + shadow.y * reach * Math.max(0, z),
+  ];
+  const polygons = faces
+    .filter((face) => face.cloth)
+    .map((face) => face.world.map(ground));
+  const rail = [...sheer.rail[0], ...sheer.rail[1].toReversed()].map(
+    (point) => {
+      const world = rotatePoint(point, heading, motion);
+      return ground(world);
+    },
+  );
+  polygons.push(rail);
+  c.save();
+  c.fillStyle = `rgba(42,52,40,${(0.075 * strength).toFixed(3)})`;
+  c.beginPath();
+  for (const polygon of polygons) {
+    const area = polygon.reduce((sum, [x, y], index) => {
+      const next = polygon[(index + 1) % polygon.length];
+      return sum + x * next[1] - next[0] * y;
+    }, 0);
+    const points = area < 0 ? polygon.toReversed() : polygon;
+    points.forEach(([x, y], index) =>
+      index ? c.lineTo(x, y) : c.moveTo(x, y),
+    );
+    c.closePath();
+  }
+  c.fill();
+  c.strokeStyle = `rgba(42,52,40,${(0.06 * strength).toFixed(3)})`;
+  c.lineWidth = 0.45;
+  c.lineCap = "round";
+  c.beginPath();
+  for (const [a, b] of spars) {
+    const [ax, ay] = ground({ x: a[0], y: a[1], z: a[2] });
+    const [bx, by] = ground({ x: b[0], y: b[1], z: b[2] });
+    c.moveTo(ax, ay);
+    c.lineTo(bx, by);
+  }
+  c.stroke();
+  c.restore();
+}
+
 function drawShipModel(
   c,
   vesselClass,
@@ -1406,14 +1691,24 @@ function drawShipModel(
     cabinEnd,
     deckHeight(profile, 0.3) + 0.1,
     deckHeight(profile, 0.3) + cabinHeight,
-    {
-      top: "#c49758",
-      bow: "#78502f",
-      stern: "#56361f",
-      port: "#684329",
-      starboard: "#92633b",
-    },
+    cabinColors(liveryOf(profile)),
   );
+  // Carracks raise a forecastle over the bow to match their high stern.
+  if (profile.forecastle) {
+    const half = hullWidth(profile, -0.36) * 0.78;
+    const base = deckHeight(profile, -0.36) + 0.1;
+    structures.push(
+      ...boxFaces(
+        -half,
+        half,
+        -profile.length * 0.44,
+        -profile.length * 0.28,
+        base,
+        base + 2.7,
+        cabinColors(liveryOf(profile)),
+      ),
+    );
+  }
   const sails = profile.masts.map((mast, index) =>
     sailFaces(
       mast,
@@ -1444,9 +1739,27 @@ function drawShipModel(
       }),
     );
   });
+  // The bowsprit shades the water, but sits too low to cross any canvas.
+  const castSpars = hasBowsprit(profile)
+    ? [
+        ...spars,
+        bowsprit(profile).map((point) => {
+          const world = rotatePoint(point, heading, motion);
+          return [world.x, world.y, world.z];
+        }),
+      ]
+    : spars;
   const faces = [
     ...hull,
     ...structures,
+    ...sternWindows(profile, {
+      end: cabinEnd,
+      width: cabinWidth,
+      base: deckHeight(profile, 0.3) + 0.1,
+      height: cabinHeight,
+    }),
+    ...mastTops(profile),
+    ...sheerLines(hull.sheer, color, liveryOf(profile).cap),
     ...sails.flatMap((sail) => sail.faces),
     ...standingRigging(profile, z),
   ]
@@ -1454,6 +1767,7 @@ function drawShipModel(
       worldFace(face, heading, order, motion, lighting, spars),
     )
     .filter(Boolean);
+  drawCastShadow(c, faces, hull.sheer, castSpars, heading, motion, lighting);
   paintFaces(c, faces, z);
 
   // Moving hems hold the silhouette together; ragged threads border the real
@@ -1479,26 +1793,6 @@ function drawShipModel(
     }
   }
 
-  // A narrow painted waterline carries each vessel's color across the hull.
-  // It also keeps smaller ships identifiable when their pennants are tiny.
-  {
-    const side = Math.sin(heading) >= 0 ? 1 : -1;
-    for (let index = 0; index < HULL_STATIONS.length - 1; index++) {
-      const [from] = HULL_STATIONS[index];
-      const [to] = HULL_STATIONS[index + 1];
-      drawLine3d(
-        c,
-        [side * hullWidth(profile, from) * 0.92, from * profile.length, 2.3],
-        [side * hullWidth(profile, to) * 0.92, to * profile.length, 2.3],
-        heading,
-        color,
-        1.25,
-        z,
-        motion,
-        0.85,
-      );
-    }
-  }
   if (honors) drawHonorMarks(c, profile, heading, z, motion, honors);
   if (damage?.patch > 0 && damageKey)
     drawRepairPatches(
@@ -1567,10 +1861,28 @@ function drawShipModel(
 
   // Standing rigging and bowsprit give the model a readable three dimensional
   // silhouette. Cloth and its seams share a curved, wind-driven surface.
+  if (hasBowsprit(profile)) {
+    const [heel, tip] = bowsprit(profile);
+    drawLine3d(c, heel, tip, heading, "#3a2618", 1.1, z, motion);
+    drawLine3d(
+      c,
+      heel.map((v, axis) => v + (axis === 2 ? 0.3 : 0)),
+      tip.map((v, axis) => v + (axis === 2 ? 0.3 : 0)),
+      heading,
+      litPigment("#c39b5e", [0, 0, 1], lighting),
+      0.35,
+      z,
+      motion,
+      0.85,
+    );
+  }
   for (const [index, mast] of profile.masts.entries()) {
     const base = deckHeight(profile, mast.y / profile.length) + 0.6;
     const top = [0, mast.y, mast.height];
-    drawLine3d(c, [0, mast.y, base], top, heading, "#352519", 0.9, z, motion);
+    const cap = [0, mast.y, mast.height * 0.62];
+    // Lower masts are stout; the topmasts above the cap taper to the truck.
+    drawLine3d(c, [0, mast.y, base], cap, heading, "#2f2015", 1.45, z, motion);
+    drawLine3d(c, cap, top, heading, "#352519", 0.85, z, motion);
     drawLine3d(
       c,
       [-0.75, mast.y, base + 1.3],
@@ -1584,16 +1896,17 @@ function drawShipModel(
     );
     drawLine3d(
       c,
-      [-0.7, mast.y, base + 1],
-      [0.7, mast.y, mast.height - 1],
+      [-0.35, mast.y, base + 1],
+      [-0.25, mast.y, mast.height - 1],
       heading,
-      "#b58c50",
-      0.55,
+      litPigment("#c49a5c", [-1, 0, 0.4], lighting),
+      0.45,
       z,
       motion,
+      0.85,
     );
     for (const [a, b] of mastSpars(mast, profile, index)) {
-      drawLine3d(c, a, b, heading, "#493321", 0.75, z, motion);
+      drawLine3d(c, a, b, heading, "#3b2819", 0.95, z, motion);
       drawLine3d(
         c,
         a.map((v, axis) => v + (axis === 2 ? 0.25 : 0)),
@@ -1638,7 +1951,7 @@ function drawShipModel(
   c.lineTo(...pennantTip);
   c.lineTo(...pennantBase);
   c.closePath();
-  c.fillStyle = color;
+  c.fillStyle = parchmentGrade(color, FLAG_GRADE);
   c.fill();
   c.strokeStyle = isPlayer ? "#f3d58f" : "#3d2618";
   c.lineWidth = (isPlayer ? 0.9 : 0.55) / z;
@@ -1667,6 +1980,10 @@ function drawShipModel(
   }
   c.restore();
 }
+
+// Flags and painted honors keep more color than timber, but still sit in
+// the chart's ink-on-parchment grade.
+const FLAG_GRADE = Object.freeze({ desaturate: 0.2, sepia: 0.12, paper: 0.06 });
 
 // A cloth honor flag streaming downwind from one masthead.
 function drawHonorFlag(c, mast, heading, z, motion, windX, windY, flag) {
@@ -1702,7 +2019,7 @@ function drawHonorFlag(c, mast, heading, z, motion, windX, windY, flag) {
   c.beginPath();
   points.forEach(([x, y], index) => (index ? c.lineTo(x, y) : c.moveTo(x, y)));
   c.closePath();
-  c.fillStyle = flag.color;
+  c.fillStyle = parchmentGrade(flag.color, FLAG_GRADE);
   c.fill();
   c.strokeStyle = "rgba(61,38,24,.7)";
   c.lineWidth = 0.35 / z;
@@ -1779,7 +2096,7 @@ function drawHonorMarks(c, profile, heading, z, motion, honors) {
         else c.moveTo(px, py);
       }
       c.closePath();
-      c.fillStyle = "#e7bf55";
+      c.fillStyle = parchmentGrade("#e7bf55", FLAG_GRADE);
       c.fill();
     }
   }
@@ -1878,10 +2195,12 @@ function drawFigurehead(c, profile, heading, z, motion, lighting, options) {
       heading,
       motion,
     );
-  const pigment = litPigment(
-    options.gilded ? "#d9a93a" : "#cdb084",
-    [0, -0.7, 0.7],
-    lighting,
+  const pigment = parchmentGrade(
+    litPigment(
+      options.gilded ? "#d9a93a" : "#cdb084",
+      [0, -0.7, 0.7],
+      lighting,
+    ),
   );
   c.beginPath();
   shape.body.forEach((vertex, index) => {
@@ -1892,7 +2211,7 @@ function drawFigurehead(c, profile, heading, z, motion, lighting, options) {
   c.closePath();
   c.fillStyle = pigment;
   c.fill();
-  c.strokeStyle = options.gilded ? "#7a5418" : options.trim;
+  c.strokeStyle = parchmentGrade(options.gilded ? "#7a5418" : options.trim);
   c.lineWidth = 0.5 / z;
   c.lineJoin = "round";
   c.stroke();

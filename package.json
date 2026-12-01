@@ -1,10 +1,10 @@
 {
-  "name": "gilded-archipelago",
+  "name": "parchment-maps",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "package": "mkdir -p dist .package-tmp && npx --yes esbuild@0.25.5 src/app.js --bundle --format=iife --target=es2020 --outfile=.package-tmp/game.js && node scripts/assemble-single-html.mjs .package-tmp/game.js dist/gilded-archipelago.html && rm -rf .package-tmp",
+    "package": "mkdir -p dist .package-tmp && npx --yes esbuild@0.25.5 src/app.js --bundle --format=iife --target=es2020 --outfile=.package-tmp/game.js && node scripts/assemble-single-html.mjs .package-tmp/game.js dist/parchment-maps.html && rm -rf .package-tmp",
     "test": "node --test",
     "automate": "node scripts/automate.mjs",
     "test:automation": "node scripts/check-automation.mjs",

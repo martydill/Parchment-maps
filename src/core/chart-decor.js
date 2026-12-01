@@ -282,3 +282,18 @@ export function cartoucheInscription(homePort, seed = 7) {
   ];
   return phrases[Math.floor(rng() * phrases.length) % phrases.length];
 }
+
+// Placement of the gilded chart furniture, as fractions of the sheet, shared
+// by the baked map layer and the live gold-leaf glints drawn over it.
+export const COMPASS_ROSES = Object.freeze([
+  Object.freeze({ u: 0.36, v: 0.1, radius: 84 }),
+  Object.freeze({ u: 0.72, v: 0.13, radius: 70 }),
+  Object.freeze({ u: 0.94, v: 0.88, radius: 66 }),
+]);
+export const COMPASS_HUB_RATIO = 0.09;
+// The title cartouche's inner gilt rule, relative to its centre.
+export const TITLE_CARTOUCHE = Object.freeze({
+  u: 0.08,
+  v: 0.08,
+  gilt: Object.freeze({ x: -149, y: -46, width: 298, height: 100, radius: 15 }),
+});

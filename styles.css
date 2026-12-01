@@ -102,6 +102,22 @@ body {
   display: block;
   background: #b48e50;
 }
+/* The WebGL compositor shows the post-processed frame over the 2D canvas,
+   which stays in place (transparent) so it keeps receiving pointer input. */
+.compositor-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.compositor-overlay[hidden] {
+  display: none;
+}
+#game.composited {
+  opacity: 0;
+}
 .resource-icon-sprite {
   position: absolute;
   width: 0;
@@ -1987,6 +2003,27 @@ button.parchment {
   height: 18px;
   margin: 0;
   accent-color: #795a35;
+}
+.audio-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  text-align: left;
+}
+.audio-row label {
+  font-size: 13px;
+  color: var(--ink);
+}
+.audio-row input[type="range"] {
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  accent-color: #795a35;
+}
+.audio-row input:disabled {
+  opacity: 0.45;
 }
 .graphics-help,
 #graphicsStatus {
@@ -6803,5 +6840,92 @@ body.port-open {
   #portPanel .departure-status {
     grid-column: 2;
     grid-row: 2;
+  }
+}
+
+/* Rival houses: personal arcs, sightings and decisions. */
+.rival-card {
+  background: rgba(92, 55, 25, 0.1);
+  border: 1px solid rgba(79, 47, 22, 0.28);
+  border-left: 4px solid rgba(79, 47, 22, 0.35);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+.rival-card.rival-stage-2 {
+  border-left-color: #b07a2e;
+}
+.rival-card.rival-stage-3 {
+  border-left-color: #9c2f22;
+}
+.rival-card.rival-outcome-merged {
+  border-left-color: #3f7a4a;
+}
+.rival-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.rival-card h4 {
+  margin: 0;
+  font-size: 15px;
+}
+.rival-card p {
+  margin: 4px 0;
+  line-height: 1.35;
+}
+.rival-arc-track {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0;
+}
+.rival-arc-track i {
+  width: 22px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(79, 47, 22, 0.2);
+}
+.rival-arc-track i.reached {
+  background: #9c2f22;
+}
+.rival-sighting-line {
+  font-style: italic;
+}
+.rival-card .rival-actions {
+  margin-top: 8px;
+}
+.vessel-arc {
+  grid-column: 1 / -1;
+}
+.legend-rival {
+  border-color: #9c2f22 !important;
+  border-radius: 2px !important;
+  background: #9c2f22;
+}
+.rival-sightings {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  max-width: min(360px, calc(100% - 20px));
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+  pointer-events: none;
+  color: #fff0c5;
+  background: rgba(52, 31, 16, 0.82);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.rival-sightings li + li {
+  margin-top: 4px;
+}
+.rival-sightings b {
+  color: #f4c98a;
+}
+@media (max-width: 620px) {
+  .rival-sightings li:nth-child(n + 3) {
+    display: none;
   }
 }
