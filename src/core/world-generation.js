@@ -1,4 +1,5 @@
 import { pointInPolygon, polygonCentroid } from "./geometry.js";
+import { wrap } from "./math.js";
 
 function bounds(poly) {
   return {
@@ -117,10 +118,6 @@ function area(poly) {
       }, 0),
     ) / 2
   );
-}
-
-function wrap(x, width) {
-  return ((x % width) + width) % width;
 }
 
 function longitudeDelta(x, origin, width) {

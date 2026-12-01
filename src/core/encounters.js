@@ -1,12 +1,7 @@
-import { clamp, nearestWrapped } from "./math.js";
+import { nearestWrapped, smoothstep } from "./math.js";
 
 export const ENCOUNTER_DURATION = 2.6;
 export const ENCOUNTER_COOLDOWN = 45;
-
-const smooth = (value) => {
-  const t = clamp(value, 0, 1);
-  return t * t * (3 - 2 * t);
-};
 
 // Presentation state is deliberately transient: a save never resumes midway
 // through a camera move, and the pursuit remains owned by the raider system.
@@ -46,11 +41,11 @@ export function encounterFrame(
   const t = Math.max(0, elapsed);
   const duration = reducedMotion ? 0.9 : ENCOUNTER_DURATION;
   const complete = t >= duration;
-  const entrance = reducedMotion ? 1 : smooth(t / 0.25);
-  const exit = smooth((t - (duration - 0.55)) / 0.55);
+  const entrance = reducedMotion ? 1 : smoothstep(0, 1, t / 0.25);
+  const exit = smoothstep(0, 1, (t - (duration - 0.55)) / 0.55);
   const focus = reducedMotion
     ? 0
-    : smooth(t / 0.65) * (kind === "raider" ? 1 : 1 - exit);
+    : smoothstep(0, 1, t / 0.65) * (kind === "raider" ? 1 : 1 - exit);
   return {
     complete,
     bars: complete ? 0 : reducedMotion ? 1 : entrance * (1 - exit),
@@ -58,7 +53,7 @@ export function encounterFrame(
       ? 0
       : reducedMotion
         ? 1
-        : smooth((t - 0.12) / 0.3) * (1 - exit),
+        : smoothstep(0, 1, (t - 0.12) / 0.3) * (1 - exit),
     focus,
     zoom: 1 + focus * 0.9,
     timeScale: reducedMotion || complete ? 1 : 1 - entrance * (1 - exit) * 0.88,

@@ -2,11 +2,9 @@
 // gold leaf all answer the same sun (or moon) that lights the world. Pure
 // math only — the canvas work lives in src/paper-relief-rendering.js.
 
-const TAU = Math.PI * 2;
+import { clamp01, mulberry32 } from "./math.js";
 
-function clamp01(value) {
-  return Math.max(0, Math.min(1, value));
-}
+const TAU = Math.PI * 2;
 
 function finiteOr(value, fallback) {
   return Number.isFinite(value) ? value : fallback;
@@ -15,16 +13,6 @@ function finiteOr(value, fallback) {
 function normalize3(x, y, z) {
   const length = Math.hypot(x, y, z);
   return length > 0 ? { x: x / length, y: y / length, z: z / length } : null;
-}
-
-function seeded(initialSeed) {
-  let t = (initialSeed >>> 0) + 0x9e3779b9;
-  return () => {
-    t += 0x6d2b79f5;
-    let r = Math.imul(t ^ (t >>> 15), 1 | t);
-    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
-    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 export const PAPER_TILE_SIZE = 128;
@@ -42,7 +30,7 @@ export function paperTileWorldSize(worldWidth, target = 96) {
 // pulp's cockle, plus long laid fibers running roughly along the sheet.
 export function paperHeightField(size = PAPER_TILE_SIZE, seed = 1) {
   const n = Math.max(4, Math.floor(finiteOr(size, PAPER_TILE_SIZE)));
-  const rng = seeded(finiteOr(seed, 1));
+  const rng = mulberry32((finiteOr(seed, 1) >>> 0) + 0x9e3779b9 - 0x6d2b79f5);
   const heights = new Float32Array(n * n);
   for (const [cells, weight] of [
     [8, 0.18],

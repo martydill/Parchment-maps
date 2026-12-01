@@ -1,4 +1,4 @@
-import { clamp } from "./math.js";
+import { clamp, hashString as hash } from "./math.js";
 
 export const QUALITY_GRADES = Object.freeze({
   poor: { label: "Poor", value: 0.72 },
@@ -46,15 +46,6 @@ export const CARGO_COMPARTMENTS = Object.freeze({
     description: "Hidden storage that sharply reduces customs risk.",
   },
 });
-
-export function hash(text) {
-  let value = 2166136261;
-  for (const character of text) {
-    value ^= character.charCodeAt(0);
-    value = Math.imul(value, 16777619);
-  }
-  return value >>> 0;
-}
 
 export function createCargoLot({
   key,

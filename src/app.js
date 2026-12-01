@@ -12,6 +12,15 @@ import {
   renameShip,
   shipHonorVisuals,
 } from "./core/ship-identity.js";
+import {
+  AMMUNITION,
+  broadsideGunCount,
+  broadsideReadout,
+  broadsideResult,
+  createBroadsideState,
+  sideAngle,
+  stepBroadside,
+} from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
 import { createPassagePlanner } from "./core/passages.js";
 import { crewReadiness, previewShoreLeave } from "./core/crew-readiness.js";
@@ -96,6 +105,7 @@ import {
   nearestWrapped,
   normalizeAngle,
   wrap,
+  wrappedDelta,
   wrappedDistance as calculateWrappedDistance,
 } from "./core/math.js";
 import {
@@ -205,7 +215,19 @@ import {
   crisisAtPort,
   crisisEconomyModifiers,
   normalizeCrisisState,
+  portAftermath,
 } from "./core/crises.js";
+import {
+  advanceFactionWars,
+  buildTerritoryGrid,
+  FACTION_WARS,
+  normalizeFactionWarState,
+  warClaims,
+  warEconomyModifiers,
+  warFronts,
+  warsAtPort,
+  warSettlementInfluence,
+} from "./core/faction-wars.js";
 import {
   applyComponentDamage,
   adjustedIntelCost,
@@ -645,6 +667,12 @@ let combatInertElements = [];
 let combatTooltipOption = null;
 let combatTooltipPinned = false;
 let pendingEncounterCombat = null;
+// The live broadside duel is transient presentation and simulation state; a
+// save taken mid-fight keeps the pursuing raider, so a reload resumes the chase.
+let broadside = null;
+let broadsideFx = [];
+let broadsideShake = 0;
+const broadsideQueue = { fire: null, ammo: null, strike: false };
 const encounters = createEncounterState();
 const encounterOverlay = document.getElementById("encounterIntro");
 let encounterFocus = null;
@@ -813,7 +841,7 @@ function getInterpolatedWeather() {
     front: weatherFront,
   };
 }
-function setWeatherForDay(_day) {
+function setWeatherForDay() {
   const weather = getInterpolatedWeather();
   game.weatherName = weather.name;
   game.weatherVisibilityKm = weather.visibilityKm;
@@ -1797,7 +1825,7 @@ function refitFlagship(changes) {
   return true;
 }
 function changeStanding(faction, amount) {
-  return adjustStanding(game, faction, amount, clamp);
+  return adjustStanding(game, faction, amount);
 }
 function guildStanding() {
   return game.factionStanding[FACTION_NAMES.syrrelwakeOarwrightPact] || 0;
@@ -1919,6 +1947,7 @@ function dynamicEventModifiers(port, key) {
   }
   const crisis = crisisEconomyModifiers(game.regionalCrises, port.name, key);
   price *= crisis.price;
+  price *= warEconomyModifiers(game.factionWars, port.name, key).price;
   production += crisis.production;
   consumption += crisis.consumption;
   return { price, production, consumption };
@@ -1948,6 +1977,70 @@ function processRegionalCrisesForDay() {
     addNews(template.title + ": lasting aftermath", template.ignored);
     arc.outcome = transition.outcome;
   }
+}
+const portsByName = Object.fromEntries(ports.map((port) => [port.name, port]));
+// A victorious faction installs a garrison council in the defeated harbor.
+// Port politics are rebuilt from world data on load, so this is idempotent and
+// re-applied from the saved war outcome.
+function applyWarOccupation(template, victor) {
+  const occupation = warSettlementInfluence(template, victor);
+  const port = occupation && getPortByName(occupation.port);
+  if (!port || port.factions.some((f) => f.name === occupation.faction))
+    return null;
+  port.factions.push({
+    name: occupation.faction,
+    influence: 5,
+    note: `Garrison council installed after ${template.title}.`,
+  });
+  shiftFactionInfluence(port, occupation.faction, occupation.amount);
+  return occupation;
+}
+function processFactionWarsForDay() {
+  const result = advanceFactionWars(game.factionWars, game.day, {
+    standings: game.factionStanding,
+    seed: game.mapSeed ?? "",
+  });
+  game.factionWars = result.state;
+  for (const transition of result.transitions) {
+    const template = FACTION_WARS[transition.id];
+    const [left, right] = template.ports;
+    if (transition.phase === "brewing") {
+      addNews(`${template.title}: war clouds`, template.cause);
+    } else if (transition.phase === "active") {
+      addNews(
+        template.title,
+        `Fighting has begun between ${left} and ${right}. The border on your chart will move as the war turns. Iron, timber, provisions and medicine are dear in both harbors.`,
+      );
+      showMessage(`WAR · ${template.title} · ${left} against ${right}`, 5);
+    } else if (transition.phase === "front") {
+      const loser = transition.leader === left ? right : left;
+      addNews(
+        `${template.title}: the front moves`,
+        `${transition.leader} has pushed its border deeper into the hinterland of ${loser}.`,
+      );
+    } else if (transition.phase === "settled") {
+      if (!transition.victor) {
+        addNews(
+          `${template.title}: an armed truce`,
+          `Neither ${left} nor ${right} could break the other. The new border is fixed where the armies halted.`,
+        );
+        continue;
+      }
+      const loser = transition.victor === left ? right : left;
+      const occupation = applyWarOccupation(template, transition.victor);
+      addNews(
+        `${template.title}: ${transition.victor} triumphant`,
+        `${loser} has ceded its borderlands. ${occupation ? `${occupation.faction} now sits on the harbor council of ${loser}, and its imports carry a war indemnity.` : ""}`.trim(),
+      );
+      showMessage(`WAR ENDS · ${transition.victor} redraws the border`, 5);
+    }
+  }
+}
+function harborEvolution(port) {
+  return {
+    ...portEvolution(game.regionalEconomy[port.name]),
+    scar: portAftermath(game.regionalCrises, port.name).scar,
+  };
 }
 function initializeEconomy() {
   configurePortIndustries();
@@ -2275,6 +2368,7 @@ function advanceDays(days) {
     processOfficerAmbitions();
     processWorldEventsForDay();
     processRegionalCrisesForDay();
+    processFactionWarsForDay();
     runEconomyDay();
     runFleetDay(game);
     runRivalDay();
@@ -3438,11 +3532,11 @@ function ensureIntelOffers(port) {
 function performIntelAction(report) {
   document.getElementById("reportPanel").style.display = "none";
   if (report.type === "forecast") {
-    openTownDetails(getPortByName(report.affectedPort), false);
+    openTownDetails(getPortByName(report.affectedPort));
     return;
   }
   if (report.type === "market") {
-    openTownDetails(getPortByName(report.sellPort), false);
+    openTownDetails(getPortByName(report.sellPort));
     return;
   }
   if (report.type === "shipping") {
@@ -3816,6 +3910,16 @@ function loadGameState() {
   );
   game.exploration = normalizeExplorationState(game.exploration);
   game.regionalCrises = normalizeCrisisState(game.regionalCrises);
+  game.factionWars = normalizeFactionWarState(game.factionWars);
+  // Saves from before border wars catch up silently to the campaign day.
+  if (!saved.game.factionWars)
+    game.factionWars = advanceFactionWars(game.factionWars, game.day, {
+      standings: game.factionStanding,
+      seed: game.mapSeed ?? "",
+    }).state;
+  for (const arc of Object.values(game.factionWars.wars))
+    if (arc.phase === "settled" && arc.victor)
+      applyWarOccupation(FACTION_WARS[arc.id], arc.victor);
   game.operations = normalizeOperationsState(game.operations);
   game.operations.crew = normalizeCrewState(game.operations.crew);
   game.specialists = normalizeSpecialistState(game.specialists);
@@ -4779,7 +4883,7 @@ function renderPortCity() {
     button.type = "button";
     button.className = "atlas-route";
     button.innerHTML = `<span><b>${destination.name}</b><small>~${estimate.days} days · ${estimate.provisionsNeeded} stores</small></span><span aria-hidden="true">→</span>`;
-    button.onclick = () => openTownDetails(destination, true);
+    button.onclick = () => openTownDetails(destination);
     connections.append(button);
   }
   if (!connections.children.length)
@@ -4987,7 +5091,7 @@ function renderTownOverview(port) {
     button.className = "atlas-route";
     const passage = portVoyageEstimate(port, destination);
     button.innerHTML = `<svg viewBox="0 0 52 24" aria-hidden="true"><circle cx="4" cy="18" r="3"/><path d="M7 18Q22 18 25 9T45 5"/><circle cx="48" cy="5" r="3"/></svg><span><b>${destination.name}</b><small>~${passage.days} days · ${passage.provisionsNeeded} stores</small></span><span aria-hidden="true">→</span>`;
-    button.onclick = () => openTownDetails(destination, true);
+    button.onclick = () => openTownDetails(destination);
     connections.append(button);
   }
   if (!connections.children.length)
@@ -5059,7 +5163,7 @@ function drawMenuPort(surface, port, time) {
     time,
     lighting,
     season: portSeason(port),
-    evolution: portEvolution(game.regionalEconomy[port.name]),
+    evolution: harborEvolution(port),
     windAngle: game.windAngle,
     pointer,
     reducedMotion: reducedMotion.matches,
@@ -5122,7 +5226,7 @@ function animatePortPanels(now) {
   }
 }
 
-function openTownDetails(port, _fromChart = false) {
+function openTownDetails(port) {
   if (!port) return;
   if (currentPort === port) {
     closeTownDetails();
@@ -5147,6 +5251,30 @@ function openTownDetails(port, _fromChart = false) {
   document.getElementById("townSecurity").textContent = port.security;
   document.getElementById("townDominantFaction").textContent =
     dominantFaction(port).name + " (" + dominantFaction(port).influence + "%)";
+  const aftermath = portAftermath(game.regionalCrises, port.name);
+  document.getElementById("townBeacon").textContent = aftermath.beacon.label;
+  const consequences = [
+    ...aftermath.scars.map(
+      (scar) =>
+        `${scar.label}: ${scar.description} Harbor prices +${Math.round((scar.portPrice - 1) * 100)}%.`,
+    ),
+    ...warsAtPort(game.factionWars, port.name).map((arc) => {
+      const [left, right] = arc.template.ports;
+      const enemy = port.name === left ? right : left;
+      if (arc.phase === "brewing")
+        return `${arc.template.title}: war with ${enemy} is imminent.`;
+      if (arc.phase === "active")
+        return `${arc.template.title}: at war with ${enemy}; materials of war are dear.`;
+      if (!arc.victor)
+        return `${arc.template.title}: an armed truce holds with ${enemy}.`;
+      return arc.victor === port.name
+        ? `${arc.template.title}: won borderlands from ${enemy}.`
+        : `${arc.template.title}: ceded borderlands to ${enemy}; imports carry a war indemnity.`;
+    }),
+  ];
+  const consequenceText = document.getElementById("townConsequences");
+  consequenceText.textContent = consequences.join(" ");
+  consequenceText.hidden = consequences.length === 0;
   const factions = document.getElementById("townFactions");
   factions.innerHTML = "";
   port.factions.forEach((faction) => {
@@ -5526,7 +5654,7 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
   for (const port of ports) {
     const placement = portMiniaturePlacements.get(port.name);
     if (!placement) continue;
-    const evolution = portEvolution(game.regionalEconomy[port.name]);
+    const evolution = harborEvolution(port);
     if (
       isWorldCircleInViewport(placement.x, placement.y, 52, z) &&
       isWorldPointExplored(placement.x, placement.y)
@@ -5736,6 +5864,7 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
   const raider = game.seaRaid.raider;
   if (
     raider &&
+    !broadside &&
     pointCurrentlyVisible(raider.x, raider.y) &&
     isWorldCircleInViewport(raider.x, raider.y, 60, z)
   ) {
@@ -6033,11 +6162,11 @@ function render() {
     !ship.anchored &&
     !currentPort &&
     !selectedTown &&
-    !selectedMerchant &&
-    !pendingCombat;
+    (!pendingCombat || Boolean(broadside));
+  const shake = broadsideShakeOffset(time);
   const worldTransform = () => {
     ctx.save();
-    ctx.translate(vw / 2, vh / 2);
+    ctx.translate(vw / 2 + shake.x, vh / 2 + shake.y);
     ctx.scale(z, z * MAP_TILT_COS);
     ctx.translate(-camera.x, -camera.y);
   };
@@ -6294,10 +6423,19 @@ function render() {
       const port = ports[index];
       const y = vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS;
       if (y < -MAX_LIGHTHOUSE_REACH || y > vh + MAX_LIGHTHOUSE_REACH) continue;
+      // An unresolved crisis leaves the beacon guttering or dark.
+      const { beacon } = portAftermath(game.regionalCrises, port.name);
+      if (beacon.strength <= 0) continue;
       for (const copy of beaconCopies) {
         const x = vw / 2 + (port.x + copy - camera.x) * z;
         if (x > -MAX_LIGHTHOUSE_REACH && x < vw + MAX_LIGHTHOUSE_REACH)
-          activeLighthouses.push({ x, y, index });
+          activeLighthouses.push({
+            x,
+            y,
+            index,
+            strength: beacon.strength,
+            beams: beacon.beams,
+          });
       }
     }
   }
@@ -6341,10 +6479,11 @@ function render() {
     ctx.restore();
   }
   if (
-    encounters.active?.kind === "raider" &&
-    (encounters.active.preview || game.seaRaid.raider)
+    (broadside && game.seaRaid.raider) ||
+    (encounters.active?.kind === "raider" &&
+      (encounters.active.preview || game.seaRaid.raider))
   ) {
-    const raider = encounters.active.preview
+    const raider = encounters.active?.preview
       ? encounters.active
       : game.seaRaid.raider;
     drawMerchantShip(
@@ -6433,6 +6572,7 @@ function render() {
       ),
     },
   );
+  drawBroadsideLayer(ctx, z);
   if (nearPort) {
     const px = nearestWrappedX(nearPort.x, ship.x);
     ctx.strokeStyle = "rgba(182,115,61,.75)";
@@ -6923,6 +7063,11 @@ function update(dt) {
   if (gameStarted) {
     game.timeOfDay = advanceTimeOfDay(game.timeOfDay, dt);
     updateFleetShips(dt);
+  }
+  if (broadside && gameStarted) {
+    updateMerchantShips(dt);
+    updateBroadside(dt);
+    return;
   }
   if (
     !gameStarted ||
@@ -7511,7 +7656,7 @@ canvas.addEventListener("pointerup", (e) => {
     world.y,
     Math.max(45, 34 / camera.zoom),
   );
-  if (port) openTownDetails(port, false);
+  if (port) openTownDetails(port);
 });
 canvas.addEventListener("pointermove", (e) => {
   if (
@@ -8080,6 +8225,13 @@ function previewCombatAction(action) {
   });
 }
 
+function broadsidePreviewGuns() {
+  return broadsideGunCount(
+    pendingCombat.stats.defense + specialistCombatBonus(game.specialists),
+    game.operations.components?.weapons,
+  );
+}
+
 function describeCombatConsequence(action, result) {
   const outcomeLabels = {
     escaped: "Escapes",
@@ -8119,10 +8271,13 @@ function renderCombatActions() {
     const action = button.dataset.combatAction;
     const result = previewCombatAction(action);
     const tooltip = document.getElementById(`combatTooltip-${action}`);
-    tooltip.querySelector(".combat-tooltip-description").textContent =
-      result.description;
-    tooltip.querySelector(".combat-tooltip-consequence").textContent =
-      describeCombatConsequence(action, result);
+    const duel = action === "fight" && !automation;
+    tooltip.querySelector(".combat-tooltip-description").textContent = duel
+      ? `Take the helm against ${pendingCombat.encounter.attackStrength > 2 ? "a heavy boarding ship" : "the raider"}. Steer to bring a battery to bear, fire on the roll, and choose round, chain, or grape shot.`
+      : result.description;
+    tooltip.querySelector(".combat-tooltip-consequence").textContent = duel
+      ? `${broadsidePreviewGuns()} guns a side  ·  Q / E fire  ·  1–3 shot  ·  Win to take prize salvage; lose and be boarded`
+      : describeCombatConsequence(action, result);
   });
 }
 
@@ -8154,8 +8309,11 @@ function showCombatTooltip(option, pinned = false) {
 }
 
 function chooseCombatAction(action) {
-  if (!pendingCombat) return;
-  const hullBefore = game.operations.components.hull;
+  if (!pendingCombat || broadside) return;
+  if (action === "fight" && !automation) {
+    startBroadside();
+    return;
+  }
   if (action === "fight") playCue("cannon");
   const result = resolveCombatAction({
     action,
@@ -8171,6 +8329,13 @@ function chooseCombatAction(action) {
     officerBonus: combatOfficerBonus(action),
     locationAdvantage: combatLocationAdvantage(),
   });
+  applyCombatResult(action, result);
+  showMessage(`HOSTILE ENCOUNTER · ${result.description}`, 5);
+  closeCombatEncounter();
+}
+
+function applyCombatResult(action, result) {
+  const hullBefore = game.operations.components.hull;
   game.operations = applyComponentDamage(
     game.operations,
     result.componentDamage,
@@ -8182,7 +8347,7 @@ function chooseCombatAction(action) {
   );
   if (action === "surrender")
     game.specialists = adjustSpecialistLoyalty(game.specialists, "gunner", -8);
-  if (result.outcome === "repelled") {
+  if (result.outcome === "repelled" || result.victory) {
     game.legacyProgress ||= { piratesRepelled: 0 };
     game.legacyProgress.piratesRepelled += 1;
   }
@@ -8203,6 +8368,7 @@ function chooseCombatAction(action) {
     recordBattle(game.flagship, {
       day: game.day,
       outcome: result.outcome,
+      victory: Boolean(result.victory),
       description: `${result.description}${cargoText}`,
       hullBefore,
       hullAfter: game.operations.components.hull,
@@ -8212,8 +8378,6 @@ function chooseCombatAction(action) {
     `Sea encounter: ${result.outcome}`,
     `${result.description}${cargoText}${result.prizeValue ? ` Prize salvage yielded ${result.prizeValue} crowns.` : ""}`,
   );
-  showMessage(`HOSTILE ENCOUNTER · ${result.description}`, 5);
-  closeCombatEncounter();
 }
 
 function closeCombatEncounter() {
@@ -8238,6 +8402,504 @@ function closeCombatEncounter() {
     combatFocus.focus({ preventScroll: true });
   else document.getElementById("mapButton").focus({ preventScroll: true });
   combatFocus = null;
+}
+
+const broadsideHud = document.getElementById("broadsideHud");
+const BROADSIDE_PORT_COLOR = "rgba(176, 52, 38, 0.6)";
+const BROADSIDE_STARBOARD_COLOR = "rgba(54, 128, 74, 0.6)";
+
+function startBroadside() {
+  const raider = game.seaRaid.raider;
+  const { profile, stats, encounter, seed } = pendingCombat;
+  hideCombatTooltip();
+  // Open water between the two hulls: if the raider caught us at the rail,
+  // put a little sea between them so the first exchange is a gunnery one.
+  let enemy = raider
+    ? { x: raider.x, y: raider.y, angle: raider.angle }
+    : { x: ship.x + 220, y: ship.y, angle: Math.PI };
+  const dx = wrappedDelta(enemy.x, ship.x, WORLD.w);
+  const dy = enemy.y - ship.y;
+  const distance = Math.hypot(dx, dy);
+  if (distance < 200) {
+    const bearing = distance > 1 ? Math.atan2(dy, dx) : ship.angle + 1;
+    for (const reach of [240, 200, 160, 120]) {
+      const x = ship.x + Math.cos(bearing) * reach;
+      const y = ship.y + Math.sin(bearing) * reach;
+      if (raiderOpenWater(x, y)) {
+        enemy = { x, y, angle: bearing + Math.PI / 2 };
+        break;
+      }
+    }
+  }
+  const weather = currentWeather();
+  broadside = createBroadsideState({
+    seed,
+    windAngle: game.windAngle,
+    roughness: weather.roughness,
+    worldWidth: WORLD.w,
+    strength: encounter.attackStrength,
+    profile,
+    playerStats: {
+      ...stats,
+      defense: stats.defense + specialistCombatBonus(game.specialists),
+    },
+    morale: game.operations.morale,
+    components: game.operations.components,
+    gunnery: specialistPower(game.specialists, "gunner"),
+    player: { x: ship.x, y: ship.y, angle: ship.angle },
+    enemy,
+  });
+  broadside.player.speed = Math.min(
+    ship.speed * 0.6,
+    broadside.player.maxSpeed,
+  );
+  broadsideFx = [];
+  broadsideShake = 0;
+  Object.assign(broadsideQueue, { fire: null, ammo: null, strike: false });
+  syncBroadsideWorld();
+  document.getElementById("combatPanel").style.display = "none";
+  document.body.classList.remove("combat-active");
+  document.body.classList.add("broadside-active");
+  for (const element of combatInertElements) element.inert = false;
+  combatInertElements = [];
+  const playerClass = SHIP_CLASSES[game.shipUpgrades.activeClass];
+  document.getElementById("broadsidePlayerName").textContent =
+    playerClass.vesselName;
+  document.getElementById("broadsideEnemyName").textContent = profile.label;
+  broadsideHud.hidden = false;
+  keys.clear();
+  updateBroadsideHud();
+  broadsideHud.focus({ preventScroll: true });
+  announceBroadside(
+    `Broadside duel with ${profile.label}. Steer to bring a battery to bear. Q fires port, E fires starboard.`,
+  );
+  showMessage(
+    "CLEAR FOR ACTION · bring a battery to bear and fire on the roll",
+    3.5,
+  );
+}
+
+function announceBroadside(text) {
+  const live = document.getElementById("broadsideLive");
+  if (live.textContent !== text) live.textContent = text;
+}
+
+function syncBroadsideWorld() {
+  const { player, enemy } = broadside;
+  ship.x = player.x;
+  ship.y = player.y;
+  ship.angle = player.angle;
+  ship.speed = player.speed;
+  if (game.seaRaid.raider)
+    Object.assign(game.seaRaid.raider, {
+      x: enemy.x,
+      y: enemy.y,
+      angle: enemy.angle,
+      speed: enemy.speed,
+      mode: "chase",
+    });
+}
+
+function queueBroadsideFire(side) {
+  if (broadside) broadsideQueue.fire = side;
+}
+
+function selectBroadsideAmmo(ammo) {
+  if (!broadside || !AMMUNITION[ammo]) return;
+  broadsideQueue.ammo = ammo;
+  broadside.player.ammo = ammo;
+  announceBroadside(
+    `${AMMUNITION[ammo].label} loaded. ${AMMUNITION[ammo].description}`,
+  );
+  updateBroadsideHud();
+}
+
+function addBroadsideFx(effect) {
+  broadsideFx.push({ age: 0, ...effect });
+  if (broadsideFx.length > 160) broadsideFx.splice(0, broadsideFx.length - 160);
+}
+
+function handleBroadsideEvents(events) {
+  for (const event of events) {
+    if (event.type === "broadside") {
+      const vessel = broadside[event.owner];
+      const forward = { x: Math.cos(vessel.angle), y: Math.sin(vessel.angle) };
+      for (let gun = 0; gun < event.guns; gun++) {
+        const along =
+          event.guns === 1 ? 0 : (gun / (event.guns - 1) - 0.5) * 26;
+        const x = event.x + forward.x * along + Math.cos(event.angle) * 12;
+        const y = event.y + forward.y * along + Math.sin(event.angle) * 12;
+        addBroadsideFx({ type: "flash", x, y, angle: event.angle, life: 0.18 });
+        addBroadsideFx({
+          type: "smoke",
+          x,
+          y,
+          vx: Math.cos(event.angle) * 22 + Math.cos(game.windAngle) * 16,
+          vy: Math.sin(event.angle) * 22 + Math.sin(game.windAngle) * 16,
+          size: 7 + (gun % 3) * 2,
+          life: 2.6 + (gun % 2) * 0.6,
+        });
+      }
+      broadsideShake = Math.max(
+        broadsideShake,
+        event.owner === "player" ? 0.55 : 0.3,
+      );
+      playCue("cannon");
+    } else if (event.type === "hit") {
+      addBroadsideFx({
+        type: "hit",
+        x: event.x,
+        y: event.y,
+        life: 0.7,
+        ammo: event.ammo,
+      });
+      if (event.owner === "enemy")
+        broadsideShake = Math.max(broadsideShake, 0.8);
+    } else if (event.type === "splash") {
+      addBroadsideFx({ type: "splash", x: event.x, y: event.y, life: 0.9 });
+    } else if (event.type === "grapple") {
+      showMessage(
+        "GRAPNELS · the ships are locked together. Repel boarders!",
+        3,
+      );
+      announceBroadside("Grappled. Boarding fight under way.");
+    } else if (event.type === "aground") {
+      if (edgeMessageCooldown <= 0) {
+        showMessage("Shoal water — bear away from the coast.", 1.8);
+        edgeMessageCooldown = 2;
+      }
+    }
+  }
+}
+
+function broadsidePausedByPanel() {
+  return [
+    ...document.querySelectorAll(
+      "[aria-modal='true'], #menuPanel, #minimapWrap",
+    ),
+  ].some((panel) => panel.getClientRects().length > 0);
+}
+
+function updateBroadside(dt) {
+  if (broadsidePausedByPanel()) return;
+  edgeMessageCooldown = Math.max(0, edgeMessageCooldown - dt);
+  const helm = readInput();
+  const command = {
+    active: helm.active,
+    desiredAngle: helm.active ? helm.desiredAngle : broadside.player.angle,
+    power: helm.active ? helm.power : 0.85,
+    fire: broadsideQueue.fire,
+    ammo: broadsideQueue.ammo,
+    strike: broadsideQueue.strike,
+  };
+  Object.assign(broadsideQueue, { fire: null, ammo: null, strike: false });
+  const { events } = stepBroadside(broadside, command, dt, {
+    worldWidth: WORLD.w,
+    isOpen: raiderOpenWater,
+  });
+  syncBroadsideWorld();
+  handleBroadsideEvents(events);
+  for (const effect of broadsideFx) {
+    effect.age += dt;
+    if (effect.vx) {
+      effect.x += effect.vx * dt;
+      effect.y += effect.vy * dt;
+      effect.vx *= Math.pow(0.4, dt);
+      effect.vy *= Math.pow(0.4, dt);
+    }
+  }
+  broadsideFx = broadsideFx.filter((effect) => effect.age < effect.life);
+  broadsideShake = Math.max(0, broadsideShake - dt * 2.4);
+  const readout = broadsideReadout(broadside);
+  const midX = ship.x + wrappedDelta(broadside.enemy.x, ship.x, WORLD.w) / 2;
+  const midY = (ship.y + broadside.enemy.y) / 2;
+  const baseZoom = clamp(viewportZoom * userZoom, MIN_ZOOM, MAX_ZOOM);
+  const fitZoom =
+    (Math.min(vw, vh) * 0.36) / Math.max(120, readout.distance / 2 + 70);
+  const targetZoom = clamp(Math.min(baseZoom, fitZoom), MIN_ZOOM, MAX_ZOOM);
+  const follow = Math.min(1, dt * 3.5);
+  camera.x += (midX - camera.x) * follow;
+  camera.y += (midY - camera.y) * follow;
+  camera.zoom += (targetZoom - camera.zoom) * follow;
+  visibility.revealCooldown -= dt;
+  if (visibility.revealCooldown <= 0) {
+    revealCurrentView();
+    visibility.revealCooldown = 0.12;
+  }
+  ship.trail.unshift({
+    x: ship.x - Math.cos(ship.angle) * 20,
+    y: ship.y - Math.sin(ship.angle) * 20,
+  });
+  if (ship.trail.length > 28) ship.trail.pop();
+  if (messageTimer > 0) {
+    messageTimer -= dt;
+    if (messageTimer <= 0) ui.message.classList.remove("show");
+  }
+  updateBroadsideHud(readout);
+  if (broadside.outcome) finishBroadside();
+}
+
+function broadsideMeters(id, values) {
+  const list = document.getElementById(id);
+  const rows = [
+    ["Hull", values.hull],
+    ["Rigging", values.rigging],
+    ["Crew", values.crew],
+  ];
+  if (list.children.length !== rows.length) {
+    list.replaceChildren(
+      ...rows.map(([label]) => {
+        const item = document.createElement("div");
+        const term = document.createElement("dt");
+        const value = document.createElement("dd");
+        const bar = document.createElement("span");
+        const fill = document.createElement("span");
+        const text = document.createElement("span");
+        bar.className = "broadside-bar";
+        bar.setAttribute("aria-hidden", "true");
+        text.className = "broadside-value";
+        term.textContent = label;
+        bar.append(fill);
+        value.append(bar, text);
+        item.append(term, value);
+        return item;
+      }),
+    );
+  }
+  rows.forEach(([, share], index) => {
+    const item = list.children[index];
+    const percent = Math.round(clamp(share, 0, 1) * 100);
+    const fill = item.querySelector(".broadside-bar > span");
+    const width = `${percent}%`;
+    if (fill.style.width !== width) fill.style.width = width;
+    fill.dataset.level = percent < 30 ? "low" : percent < 60 ? "mid" : "high";
+    updateElementProperty(
+      item.querySelector(".broadside-value"),
+      "textContent",
+      `${percent}%`,
+    );
+  });
+}
+
+function updateBroadsideHud(
+  readout = broadside && broadsideReadout(broadside),
+) {
+  if (!readout) return;
+  broadsideMeters("broadsidePlayerMeters", readout.player);
+  broadsideMeters("broadsideEnemyMeters", readout.enemy);
+  const ammo = AMMUNITION[broadside.player.ammo];
+  const distanceText = `Range ${Math.round(readout.distance)} · ${ammo.short} reaches ${Math.round(ammo.range * (readout.weatherGauge ? 1.15 : 1))}`;
+  updateElementProperty(
+    document.getElementById("broadsideRange"),
+    "textContent",
+    distanceText,
+  );
+  updateElementProperty(
+    document.getElementById("broadsideGauge"),
+    "textContent",
+    readout.weatherGauge
+      ? "You hold the weather gauge"
+      : readout.enemyGauge
+        ? "Raider holds the weather gauge"
+        : `Point of sail ${Math.round(readout.sailFactor * 100)}%`,
+  );
+  const intents = {
+    engage: "Raider maneuvers for a broadside",
+    board: "Raider closes to board — load grape!",
+    flee: "Raider is breaking off",
+  };
+  updateElementProperty(
+    document.getElementById("broadsideIntent"),
+    "textContent",
+    readout.boarding > 0
+      ? `Grappled · boarding ${Math.round(readout.boarding * 100)}%`
+      : intents[readout.enemyIntent],
+  );
+  for (const side of ["port", "starboard"]) {
+    const button = broadsideHud.querySelector(
+      `[data-broadside-fire="${side}"]`,
+    );
+    const ready = readout.player.ready[side];
+    button.classList.toggle("ready", ready);
+    button.classList.toggle(
+      "bears",
+      readout.bearingSide === side && readout.inRange,
+    );
+    const fill = button.querySelector(".broadside-reload > span");
+    const width = `${Math.round(clamp(readout.player.reload[side], 0, 1) * 100)}%`;
+    if (fill.style.width !== width) fill.style.width = width;
+    updateElementProperty(
+      button.querySelector(".broadside-fire-label"),
+      "textContent",
+      ready ? `Fire ${side}` : `Reloading ${side}`,
+    );
+  }
+  broadsideHud.querySelectorAll("[data-broadside-ammo]").forEach((button) => {
+    const pressed = String(
+      button.dataset.broadsideAmmo === broadside.player.ammo,
+    );
+    if (button.getAttribute("aria-pressed") !== pressed)
+      button.setAttribute("aria-pressed", pressed);
+  });
+}
+
+function finishBroadside() {
+  const state = broadside;
+  const result = broadsideResult(state, {
+    coins: game.coins,
+    cargoValue: combatCargoValue(),
+    components: game.operations.components,
+  });
+  const action = state.outcome === "surrendered" ? "surrender" : "fight";
+  broadside = null;
+  broadsideFx = [];
+  broadsideShake = 0;
+  broadsideHud.hidden = true;
+  document.body.classList.remove("broadside-active");
+  applyCombatResult(action, result);
+  const accuracy = Math.round(result.accuracy * 100);
+  const tally = state.tally.playerShotsFired
+    ? ` ${accuracy}% of your shot struck home.`
+    : "";
+  showMessage(`BROADSIDE · ${result.description}${tally}`, 6);
+  closeCombatEncounter();
+}
+
+broadsideHud.addEventListener("click", (event) => {
+  const fire = event.target.closest("[data-broadside-fire]");
+  if (fire) queueBroadsideFire(fire.dataset.broadsideFire);
+  const ammo = event.target.closest("[data-broadside-ammo]");
+  if (ammo) selectBroadsideAmmo(ammo.dataset.broadsideAmmo);
+  if (event.target.closest("#broadsideStrike")) {
+    if (broadside) broadsideQueue.strike = true;
+  }
+  // Return focus to the region so helm keys keep steering after a tap.
+  if (fire || ammo) broadsideHud.focus({ preventScroll: true });
+});
+
+addEventListener("keydown", (event) => {
+  if (!broadside || event.defaultPrevented || event.repeat) return;
+  if (event.target.closest?.("input, textarea, select")) return;
+  const key = event.key.toLowerCase();
+  const onButton = event.target.closest?.("button");
+  if (key === "q") queueBroadsideFire("port");
+  else if (key === "e") queueBroadsideFire("starboard");
+  else if (key === " " && !onButton) queueBroadsideFire("bearing");
+  else if (key === "1") selectBroadsideAmmo("round");
+  else if (key === "2") selectBroadsideAmmo("chain");
+  else if (key === "3") selectBroadsideAmmo("grape");
+  else return;
+  event.preventDefault();
+});
+
+function broadsideShakeOffset(time) {
+  if (!broadside || reducedMotion.matches || broadsideShake <= 0)
+    return { x: 0, y: 0 };
+  const strength = broadsideShake * broadsideShake * 7;
+  return {
+    x: Math.sin(time * 0.071) * strength,
+    y: Math.cos(time * 0.093) * strength,
+  };
+}
+
+function drawBroadsideArcs(c, z) {
+  const player = broadside.player;
+  const readout = broadsideReadout(broadside);
+  const reach =
+    AMMUNITION[player.ammo].range * (readout.weatherGauge ? 1.15 : 1);
+  const x = nearestWrappedX(player.x, camera.x);
+  for (const [side, color] of [
+    ["port", BROADSIDE_PORT_COLOR],
+    ["starboard", BROADSIDE_STARBOARD_COLOR],
+  ]) {
+    const center = sideAngle(player.angle, side);
+    const ready = readout.player.ready[side];
+    c.beginPath();
+    c.moveTo(x, player.y);
+    c.arc(x, player.y, reach, center - 0.42, center + 0.42);
+    c.closePath();
+    c.fillStyle = color.replace("0.6)", ready ? "0.1)" : "0.04)");
+    c.fill();
+    c.setLineDash(ready ? [] : [6 / z, 6 / z]);
+    c.strokeStyle = color;
+    c.lineWidth = (ready ? 1.6 : 1) / z;
+    c.stroke();
+    c.setLineDash([]);
+  }
+}
+
+function drawBroadsideLayer(c, z) {
+  if (!broadside) return;
+  drawBroadsideArcs(c, z);
+  for (const effect of broadsideFx) {
+    const t = effect.age / effect.life;
+    const x = nearestWrappedX(effect.x, camera.x);
+    if (effect.type === "smoke") {
+      c.beginPath();
+      c.arc(x, effect.y, effect.size * (1 + t * 2.2), 0, Math.PI * 2);
+      c.fillStyle = `rgba(226, 216, 196, ${0.5 * (1 - t)})`;
+      c.fill();
+    } else if (effect.type === "flash") {
+      c.beginPath();
+      c.arc(
+        x + Math.cos(effect.angle) * 6,
+        effect.y + Math.sin(effect.angle) * 6,
+        6 * (1 - t) + 2,
+        0,
+        Math.PI * 2,
+      );
+      c.fillStyle = `rgba(255, 214, 120, ${1 - t})`;
+      c.fill();
+    } else if (effect.type === "splash") {
+      c.beginPath();
+      c.ellipse(x, effect.y, 3 + t * 11, 2 + t * 7, 0, 0, Math.PI * 2);
+      c.strokeStyle = `rgba(240, 248, 250, ${0.85 * (1 - t)})`;
+      c.lineWidth = 1.5 / z;
+      c.stroke();
+    } else if (effect.type === "hit") {
+      for (let shard = 0; shard < 5; shard++) {
+        const angle = shard * 1.256 + effect.x * 0.01;
+        const reach = 4 + t * 14;
+        c.fillStyle = `rgba(92, 54, 28, ${1 - t})`;
+        c.fillRect(
+          x + Math.cos(angle) * reach,
+          effect.y + Math.sin(angle) * reach,
+          2.4 / z + 1,
+          2.4 / z + 1,
+        );
+      }
+      c.beginPath();
+      c.arc(x, effect.y, 4 + t * 8, 0, Math.PI * 2);
+      c.fillStyle = `rgba(255, 170, 80, ${0.6 * (1 - t)})`;
+      c.fill();
+    }
+  }
+  for (const shot of broadside.shots) {
+    const x = nearestWrappedX(shot.x, camera.x);
+    const speed = Math.hypot(shot.vx, shot.vy) || 1;
+    c.beginPath();
+    c.moveTo(x, shot.y);
+    c.lineTo(x - (shot.vx / speed) * 9, shot.y - (shot.vy / speed) * 9);
+    c.strokeStyle = "rgba(40, 30, 22, 0.45)";
+    c.lineWidth = 1.6;
+    c.stroke();
+    c.beginPath();
+    c.arc(x, shot.y, shot.ammo === "grape" ? 1.6 : 2.4, 0, Math.PI * 2);
+    c.fillStyle = "#1f1914";
+    c.fill();
+  }
+  const enemy = broadside.enemy;
+  const ex = nearestWrappedX(enemy.x, camera.x);
+  const share = enemy.hull / enemy.maxHull;
+  const width = 46 / z;
+  c.fillStyle = "rgba(31, 18, 10, 0.75)";
+  c.fillRect(ex - width / 2, enemy.y - 34 / z, width, 5 / z);
+  c.fillStyle = share < 0.3 ? "#c0392b" : share < 0.6 ? "#d9a441" : "#7fae5a";
+  c.fillRect(ex - width / 2, enemy.y - 34 / z, width * share, 5 / z);
+  c.fillStyle = "#8c261b";
+  c.font = `bold ${11 / z}px Georgia`;
+  c.textAlign = "center";
+  c.fillText(pendingCombat?.profile.label || "Raider", ex, enemy.y - 38 / z);
 }
 
 function activeRumorLeads() {
@@ -9235,8 +9897,30 @@ debugMenu.addEventListener("click", (event) => {
     );
 });
 
+let territoryCache = null;
+function chartTerritories() {
+  const claims = warClaims(game.factionWars, portsByName, WORLD.w);
+  const key = JSON.stringify(
+    Object.entries(claims).map(([name, claim]) => [name, Math.round(claim)]),
+  );
+  if (territoryCache?.key !== key)
+    territoryCache = {
+      key,
+      grid: buildTerritoryGrid({
+        lands,
+        ports,
+        claims,
+        width: WORLD.w,
+        height: WORLD.h,
+        cell: 24,
+      }),
+    };
+  return territoryCache.grid;
+}
 function renderChart() {
   renderChartPanel({
+    territories: chartTerritories(),
+    warFronts: warFronts(game.factionWars, portsByName, WORLD.w),
     activeRumorLeads,
     buildVisibilityPolygon,
     chartedCities,
@@ -9298,7 +9982,7 @@ minimap.addEventListener("pointerup", (e) => {
     return;
   }
   const port = nearestKnownPort(x, y, 72);
-  if (port) openTownDetails(port, true);
+  if (port) openTownDetails(port);
 });
 document
   .getElementById("closeMap")
@@ -9356,7 +10040,7 @@ addEventListener(
 const restoredSavedGame = loadGameState();
 if (!restoredSavedGame) {
   applyShipUpgrades();
-  setWeatherForDay(game.day);
+  setWeatherForDay();
   processWorldEventsForDay();
 }
 buildVisibilityPolygon(true);

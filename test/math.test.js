@@ -3,8 +3,13 @@ import test from "node:test";
 
 import {
   clamp,
+  clamp01,
+  hashString,
+  lcgRandom,
+  mulberry32,
   nearestWrapped,
   normalizeAngle,
+  smoothstep,
   wrap,
   wrappedDelta,
   wrappedDistance,
@@ -38,4 +43,43 @@ test("normalizeAngle produces an equivalent angle in the signed pi range", () =>
   assert.ok(Math.abs(normalizeAngle(Math.PI * 3) - Math.PI) < 1e-12);
   assert.ok(Math.abs(normalizeAngle(-Math.PI * 3) + Math.PI) < 1e-12);
   assert.equal(normalizeAngle(0.5), 0.5);
+});
+
+test("clamp01 limits to the unit interval and zeroes non-finite input", () => {
+  assert.equal(clamp01(-0.5), 0);
+  assert.equal(clamp01(0.25), 0.25);
+  assert.equal(clamp01(3), 1);
+  assert.equal(clamp01(Number.NaN), 0);
+  assert.equal(clamp01(Infinity), 0);
+});
+
+test("smoothstep eases between edges and holds outside them", () => {
+  assert.equal(smoothstep(0, 1, -1), 0);
+  assert.equal(smoothstep(0, 1, 0.5), 0.5);
+  assert.equal(smoothstep(0, 1, 2), 1);
+  assert.equal(smoothstep(2, 4, 3), 0.5);
+  assert.ok(smoothstep(0, 1, 0.25) < 0.25);
+});
+
+test("hashString is a stable FNV-1a hash", () => {
+  assert.equal(hashString(""), 2166136261);
+  assert.equal(hashString("a"), 0xe40c292c);
+  assert.equal(hashString("harbor"), hashString("harbor"));
+  assert.notEqual(hashString("harbor"), hashString("harbour"));
+});
+
+test("seeded generators are deterministic and stay in [0, 1)", () => {
+  for (const make of [lcgRandom, mulberry32]) {
+    const first = make(42);
+    const second = make(42);
+    const other = make(43);
+    const values = Array.from({ length: 200 }, () => first());
+    assert.deepEqual(
+      values,
+      Array.from({ length: 200 }, () => second()),
+    );
+    assert.notEqual(values[0], other());
+    assert.ok(values.every((value) => value >= 0 && value < 1));
+  }
+  assert.equal(lcgRandom(0)(), 1013904223 / 4294967296);
 });

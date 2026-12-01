@@ -1,18 +1,11 @@
 import { mapOpeningFrame } from "./core/map-opening.js";
+import { lcgRandom } from "./core/math.js";
 
 function makeCanvas(width, height) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   return canvas;
-}
-
-function seededRandom(initialSeed) {
-  let seed = initialSeed;
-  return () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
 }
 
 const TEXTURE_URLS = {
@@ -65,7 +58,7 @@ function createPaperTexture(texture) {
 }
 
 function createTatteredEdges() {
-  const random = seededRandom(5719);
+  const random = lcgRandom(5719);
   return Array.from({ length: 2 }, () => {
     const points = [{ u: 0, depth: 36 }];
     let u = 0.006;

@@ -425,14 +425,26 @@ const BATTLE_TITLES = Object.freeze({
   boarded: "Boarded by raiders",
   caught: "Overhauled by raiders",
   surrendered: "Struck colors to raiders",
+  sunk: "Sank a raider",
+  struck: "A raider struck her colors",
+  captured: "Captured a raider",
+  drivenOff: "Drove off a raider",
 });
 
 export function recordBattle(
   identity,
-  { day, outcome, description = "", hullBefore = 100, hullAfter = 100 },
+  {
+    day,
+    outcome,
+    victory = false,
+    description = "",
+    hullBefore = 100,
+    hullAfter = 100,
+  },
 ) {
   identity.record.battlesFought += 1;
-  if (outcome === "repelled") identity.record.battlesWon += 1;
+  // Instant actions report "repelled"; broadside duels flag their victories.
+  if (outcome === "repelled" || victory) identity.record.battlesWon += 1;
   const before = Number(hullBefore);
   const after = Number(hullAfter);
   const loss =

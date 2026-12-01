@@ -1,4 +1,4 @@
-import { clamp } from "./math.js";
+import { clamp01, smoothstep } from "./math.js";
 
 // The storm narrative arc. Weather fronts already interpolate continuously
 // between patterns (see sampleWeatherFront); the arc turns those channels
@@ -34,15 +34,6 @@ export const SKY_GRADE_INK = [0, 0.075, 0.15, 0.24, 0.34];
 // Lower build bound of sky grades 1..4.
 const SKY_GRADE_BUILD = [0.14, 0.36, 0.58, 0.8];
 
-function clamp01(value) {
-  return clamp(Number.isFinite(value) ? value : 0, 0, 1);
-}
-
-function smooth(start, end, value) {
-  const t = clamp01((value - start) / (end - start));
-  return t * t * (3 - 2 * t);
-}
-
 export function stormArc({ front, roughness = 0 } = {}) {
   const f = front ?? EMPTY_FRONT;
   const storm = clamp01(f.storm);
@@ -67,17 +58,19 @@ export function stormArc({ front, roughness = 0 } = {}) {
   // Long swells run ahead of the wind — the navigator's classic telegraph.
   const swell = clamp01(cloud * 1.05 + storm * 0.4);
   // Seabirds shelter before the front arrives and return as it dissolves.
-  const birds = clamp01(1 - smooth(0.34, 0.62, build));
-  const crew = smooth(0.6, 0.85, build);
+  const birds = clamp01(1 - smoothstep(0.34, 0.62, build));
+  const crew = smoothstep(0.6, 0.85, build);
   // Distant sheet lightning while the cell is brewing; real strikes take
   // over as the storm matures, and the cadence between them tightens.
-  const flicker = smooth(0.36, 0.55, build) * (1 - lightning);
+  const flicker = smoothstep(0.36, 0.55, build) * (1 - lightning);
   const strikeIntensity = clamp01(Math.max(lightning, (build - 0.55) / 0.45));
   const cadence = Number((2.3 + (1 - strikeIntensity) * 6.4).toFixed(2));
   // The break: gold floods through first, then the rainbow arches over the
   // wake once the rain has thinned and the storm is clearly dying.
   const rainbow = clamp01(
-    sunbreak * 1.5 * (1 - smooth(0.3, 0.55, storm)) - rain * 1.8 - fog * 1.2,
+    sunbreak * 1.5 * (1 - smoothstep(0.3, 0.55, storm)) -
+      rain * 1.8 -
+      fog * 1.2,
   );
   const gold = clamp01(sunbreak * 1.45 * (1 - rainbow * 0.55) - rain * 0.35);
   const stage =

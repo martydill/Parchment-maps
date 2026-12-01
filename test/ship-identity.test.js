@@ -441,3 +441,28 @@ test("the shareable log summarizes the ship, honors, and entries", () => {
   recordMilestone(terse, { day: 3, title: "Plain" });
   assert.match(formatLogbook(terse), /Day 3 — Plain\n/);
 });
+
+test("broadside duel victories count toward honors with their own titles", () => {
+  const identity = createShipIdentity();
+  const awarded = recordBattle(identity, {
+    day: 3,
+    outcome: "sunk",
+    victory: true,
+  });
+  assert.deepEqual(
+    awarded.map((honor) => honor.id),
+    ["battle-pennant"],
+  );
+  assert.equal(identity.logbook[1].title, "Sank a raider");
+  for (const [outcome, title] of [
+    ["struck", "A raider struck her colors"],
+    ["captured", "Captured a raider"],
+    ["drivenOff", "Drove off a raider"],
+  ]) {
+    recordBattle(identity, { day: 4, outcome, victory: true });
+    assert.equal(identity.logbook[0].title, title);
+  }
+  recordBattle(identity, { day: 5, outcome: "boarded", victory: false });
+  assert.equal(identity.record.battlesWon, 4);
+  assert.equal(identity.record.battlesFought, 5);
+});

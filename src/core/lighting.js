@@ -1,15 +1,8 @@
+import { clamp01, smoothstep } from "./math.js";
+
 // Reference noon light for static chart engraving and older lighting callers.
 export const LIGHT_DIRECTION = Object.freeze({ x: -0.55, y: -0.45, z: 0.7 });
 export const LIGHTING_SECONDS_PER_CYCLE = 72;
-
-function clamp01(value) {
-  return Math.max(0, Math.min(1, value));
-}
-
-function smoothstep(start, end, value) {
-  const t = clamp01((value - start) / (end - start));
-  return t * t * (3 - 2 * t);
-}
 
 export function normalizeTimeOfDay(value) {
   return Number.isFinite(value) ? ((value % 1) + 1) % 1 : 0.5;
@@ -143,11 +136,4 @@ export function lightingHierarchy(zoom = 1, lighting = sceneLighting()) {
     pigmentOpacity: 0.16 + lighting.storm * 0.08,
     amber: lighting.night * (1 - lighting.storm * 0.25),
   };
-}
-
-export function timeOfDayLabel(lighting) {
-  if (lighting.sunrise > 0.42) return "Sunrise";
-  if (lighting.sunset > 0.42) return "Sunset";
-  if (lighting.daylight > 0.72) return "Daylight";
-  return "Night";
 }

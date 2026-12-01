@@ -4,17 +4,9 @@
 // parchment (foxing, tidelines, wax drips, fold creases, tattered edges).
 // Everything here is pure math so the canvas work in rendering.js stays thin.
 
-const TAU = Math.PI * 2;
+import { mulberry32 } from "./math.js";
 
-function seeded(initialSeed) {
-  let t = initialSeed + 0x6d2b79f5;
-  return () => {
-    t += 0x6d2b79f5;
-    let r = Math.imul(t ^ (t >>> 15), 1 | t);
-    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
-    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const TAU = Math.PI * 2;
 
 // The classical Mediterranean winds, clockwise from north, as inked around
 // the great compass roses of Catalan charts.
@@ -75,7 +67,7 @@ export function createRhumbWeb(
     margin * 2 >= height
   )
     return [];
-  const rng = seeded(seed);
+  const rng = mulberry32(seed);
   const centers = anchors.map(([x, y]) => ({
     x,
     y,
@@ -106,7 +98,7 @@ export function createRhumbWeb(
 // Torn, deckled north and south sheet edges. Points sweep the edge left to
 // right; rare deep "bites" suggest where the skin failed outright.
 export function tatteredEdge(seed, { maxDepth = 16, biteDepth = 26 } = {}) {
-  const rng = seeded(seed);
+  const rng = mulberry32(seed);
   const points = [{ u: 0, depth: maxDepth * 0.55 }];
   let u = 0.008;
   while (u < 0.99) {
@@ -143,7 +135,7 @@ export function edgeDepthAt(points, u) {
 // Foxing: rusty fungal speckle clusters that bloom on old skin, densest in
 // the damp margins.
 export function foxingClusters(seed, anchors) {
-  const rng = seeded(seed);
+  const rng = mulberry32(seed);
   return anchors.map(({ x, y, spread }) => {
     const speckles = [];
     const count = 7 + Math.floor(rng() * 12);
@@ -171,7 +163,7 @@ export function tidelines({ width, height }, seed, count) {
     height <= 0
   )
     return [];
-  const rng = seeded(seed);
+  const rng = mulberry32(seed);
   return Array.from({ length: count }, () => {
     const base = 60 + rng() * 150;
     return {
@@ -215,7 +207,7 @@ export function waxDrops({ width, height }, seed, count) {
     height <= 0
   )
     return [];
-  const rng = seeded(seed);
+  const rng = mulberry32(seed);
   return Array.from({ length: count }, () => ({
     x: width * (0.08 + rng() * 0.84),
     y: height * (0.08 + rng() * 0.84),
@@ -234,7 +226,7 @@ export function foldCreases(width, height, seed) {
     height <= 0
   )
     return [];
-  const rng = seeded(seed);
+  const rng = mulberry32(seed);
   return [
     {
       x0: width * (0.31 + rng() * 0.08),
@@ -274,7 +266,7 @@ export function islandTint(name, index) {
 
 // The chartmaker's signature line beneath the title.
 export function cartoucheInscription(homePort, seed = 7) {
-  const rng = seeded(seed);
+  const rng = mulberry32(seed);
   const phrases = [
     `set down at ${homePort} for the Guild of the Open Sea`,
     `drawn at ${homePort} and corrected from many voyages`,

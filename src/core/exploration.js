@@ -1,4 +1,5 @@
 import { FACTION_NAMES } from "../names.js";
+import { hashString as hash } from "./math.js";
 const APPROACHES = Object.freeze({
   recon: {
     label: "Reconnoiter",
@@ -51,15 +52,6 @@ export function normalizeExplorationState(value) {
       ? value.aftermath.slice(0, 40)
       : fresh.aftermath,
   };
-}
-
-function hash(text) {
-  let value = 2166136261;
-  for (let index = 0; index < text.length; index++) {
-    value ^= text.charCodeAt(index);
-    value = Math.imul(value, 16777619);
-  }
-  return value >>> 0;
 }
 
 export function explorationHazardProfile(site) {

@@ -1,4 +1,4 @@
-import { hash } from "./cargo.js";
+import { hashString as hash } from "./math.js";
 import { normalizeRumorLeads } from "./rumors.js";
 
 export const DISCOVERY_DISPOSITIONS = {
