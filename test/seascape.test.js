@@ -89,34 +89,89 @@ test("beacons have stable individual sweep speeds and ranges", () => {
 });
 
 test("lighthouse profiles mix open fire, fixed lamps and distinct rotating optics", () => {
-  const profiles = Array.from({ length: 32 }, (_, index) =>
+  const profiles = Array.from({ length: 40 }, (_, index) =>
     sampleLighthouse(0, index),
   );
   assert.equal(profiles.filter(({ kind }) => kind === "flame").length, 8);
-  assert.equal(new Set(profiles.map(({ color }) => color)).size, 8);
+  // Every port's glass is tinted slightly differently, even within a family.
+  assert.ok(new Set(profiles.map(({ color }) => color)).size > 30);
+  assert.notEqual(profiles[0].color, profiles[10].color);
   assert.ok(profiles.some(({ reach }) => reach < 50));
   assert.ok(profiles.some(({ reach }) => reach > 270));
-  assert.ok(profiles.some(({ beamWidth }) => beamWidth > 0.3));
+  assert.ok(profiles.some(({ beamWidth }) => beamWidth > 0.35));
   assert.ok(
-    profiles.some(({ beamWidth, beams }) => beams > 0 && beamWidth < 0.07),
+    profiles.some(({ beamWidth, beams }) => beams > 0 && beamWidth < 0.05),
   );
-  assert.ok(profiles.some(({ beams }) => beams === 2));
+  for (const count of [1, 2, 3, 4])
+    assert.ok(profiles.some(({ beams }) => beams === count));
+  for (const { beams, beamSpacing } of profiles)
+    assert.equal(beamSpacing, beams ? (Math.PI * 2) / beams : 0);
+  assert.deepEqual(
+    new Set(profiles.map(({ pattern }) => pattern)),
+    new Set(["sweep", "steady", "flash", "swing"]),
+  );
+  assert.deepEqual(
+    new Set(profiles.map(({ edge }) => edge)),
+    new Set(["even", "soft", "crisp"]),
+  );
+  assert.ok(profiles.some(({ core }) => core > 0.8));
+  assert.ok(profiles.some(({ beams, core }) => beams > 0 && core === 0));
+  // Hues span green, red and blue-leaning lights, not only warm whites.
+  const channels = profiles.map(({ color }) => color.split(",").map(Number));
+  assert.ok(channels.some(([r, g]) => g > r + 60));
+  assert.ok(channels.some(([r, g, b]) => r > g + 100 && r > b + 100));
+  assert.ok(channels.some(([r, , b]) => b > r + 40));
   const rotating = profiles.filter(({ rotationSpeed }) => rotationSpeed !== 0);
   assert.ok(rotating.some(({ rotationSpeed }) => rotationSpeed < 0));
   const speeds = rotating.map(({ rotationSpeed }) => Math.abs(rotationSpeed));
   assert.ok(Math.max(...speeds) > Math.min(...speeds) * 6);
   // Even the same optical family has different proportions at another port.
-  assert.notEqual(profiles[0].reach, profiles[8].reach);
-  assert.notEqual(profiles[0].beamWidth, profiles[8].beamWidth);
+  assert.notEqual(profiles[0].reach, profiles[10].reach);
+  assert.notEqual(profiles[0].beamWidth, profiles[10].beamWidth);
+});
+
+test("flashing optics burst in groups and sector lights swing within an arc", () => {
+  const flashing = sampleLighthouse(0, 3);
+  assert.equal(flashing.pattern, "flash");
+  assert.ok(flashing.pulse > 0.99);
+  const pulses = Array.from(
+    { length: 600 },
+    (_, step) => sampleLighthouse(step * 10, 3).pulse,
+  );
+  assert.ok(Math.min(...pulses) >= 0.22 && Math.max(...pulses) <= 1);
+  assert.ok(pulses.filter((pulse) => pulse < 0.25).length > 300);
+  // Two separate bursts in the first cycle: peak, trough, peak.
+  const bursts = pulses.filter(
+    (pulse, step) => step > 0 && pulse > 0.9 && pulses[step - 1] <= 0.9,
+  ).length;
+  assert.ok(bursts >= 2);
+  assert.ok(sampleLighthouse(1000, 3).angle !== flashing.angle);
+  for (const index of [0, 2, 4, 7])
+    assert.equal(sampleLighthouse(1234, index).pulse, 1);
+
+  const swing = sampleLighthouse(0, 8);
+  assert.equal(swing.pattern, "swing");
+  assert.equal(swing.rotationSpeed, 0);
+  const bearings = Array.from(
+    { length: 400 },
+    (_, step) => sampleLighthouse(step * 250, 8).angle - swing.angle,
+  );
+  assert.ok(Math.max(...bearings) > 0.6 && Math.max(...bearings) <= 0.85);
+  assert.ok(Math.min(...bearings) < -0.6 && Math.min(...bearings) >= -0.85);
 });
 
 test("flames flicker in place and fixed lanterns keep their bearing", () => {
-  for (const index of [1, 5, 6, 9, 13, 14]) {
+  const fixed = Array.from({ length: 30 }, (_, index) => index).filter(
+    (index) => sampleLighthouse(0, index).pattern === "steady",
+  );
+  assert.deepEqual(fixed, [1, 5, 6, 11, 15, 16, 21, 25, 26]);
+  for (const index of fixed) {
     const still = sampleLighthouse(0, index);
     const later = sampleLighthouse(1234, index);
     assert.equal(later.angle, still.angle);
     assert.equal(later.rotationSpeed, 0);
     assert.equal(later.reach, still.reach);
+    assert.equal(later.pulse, 1);
     assert.notEqual(later.intensity, still.intensity);
     if (still.kind === "flame") {
       assert.equal(still.beams, 0);
@@ -147,6 +202,9 @@ test("lighthouse sampling normalizes invalid inputs and bounds all effects", () 
       assert.ok(sample.flameHeight > 6 && sample.flameHeight < 14);
       assert.ok(Math.abs(sample.sway) <= 1.5);
       assert.ok(sample.ember >= 0 && sample.ember < 1);
+      assert.ok(sample.pulse >= 0.22 && sample.pulse <= 1);
+      assert.ok(/^\d+,\d+,\d+$/.test(sample.color));
+      assert.ok(sample.beamWidth * 1.3 < Math.PI / 4);
     }
   }
 });

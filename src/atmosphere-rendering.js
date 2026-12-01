@@ -82,21 +82,50 @@ function lightBloom(c, x, y, radius, color, strength, aspect = 1) {
 
 // Nested, low-opacity cones feather the angular edge as well as the range.
 // The outer arc has no visible rim because the radial falloff reaches zero.
-const BEAM_FEATHER = [
-  [1, 0.08],
-  [0.82, 0.13],
-  [0.64, 0.18],
-  [0.46, 0.25],
-  [0.28, 0.36],
-];
+// Soft fans bleed past their nominal width; crisp pencils keep a firm edge.
+const BEAM_FEATHER = {
+  even: [
+    [1, 0.08],
+    [0.82, 0.13],
+    [0.64, 0.18],
+    [0.46, 0.25],
+    [0.28, 0.36],
+  ],
+  soft: [
+    [1.3, 0.07],
+    [1, 0.11],
+    [0.72, 0.16],
+    [0.46, 0.22],
+    [0.22, 0.28],
+  ],
+  crisp: [
+    [1, 0.3],
+    [0.8, 0.22],
+    [0.5, 0.26],
+  ],
+};
+
+function beamCone(c, light, angle, halfAngle, reach) {
+  c.beginPath();
+  c.moveTo(light.x, light.y);
+  c.lineTo(
+    light.x + Math.cos(angle - halfAngle) * reach,
+    light.y + Math.sin(angle - halfAngle) * reach,
+  );
+  c.arc(light.x, light.y, reach, angle - halfAngle, angle + halfAngle);
+  c.closePath();
+  c.fill();
+}
 
 function drawLighthouseBeam(c, light, sample, angle, strength, width, height) {
-  const { reach, beamWidth, color } = sample;
-  const ax = light.x + Math.cos(angle - beamWidth) * reach;
-  const ay = light.y + Math.sin(angle - beamWidth) * reach;
-  const bx = light.x + Math.cos(angle + beamWidth) * reach;
-  const by = light.y + Math.sin(angle + beamWidth) * reach;
-  const bulge = reach * (1 - Math.cos(beamWidth));
+  const { reach, beamWidth, color, core } = sample;
+  const feather = BEAM_FEATHER[sample.edge] ?? BEAM_FEATHER.even;
+  const spread = beamWidth * feather[0][0];
+  const ax = light.x + Math.cos(angle - spread) * reach;
+  const ay = light.y + Math.sin(angle - spread) * reach;
+  const bx = light.x + Math.cos(angle + spread) * reach;
+  const by = light.y + Math.sin(angle + spread) * reach;
+  const bulge = reach * (1 - Math.cos(spread));
   if (
     !intersectsScreen(
       Math.min(light.x, ax, bx) - bulge,
@@ -123,18 +152,26 @@ function drawLighthouseBeam(c, light, sample, angle, strength, width, height) {
   beam.addColorStop(1, `rgba(${color},0)`);
   c.save();
   c.fillStyle = beam;
-  for (const [spread, alpha] of BEAM_FEATHER) {
-    const halfAngle = beamWidth * spread;
+  for (const [layer, alpha] of feather) {
     c.globalAlpha = alpha;
-    c.beginPath();
-    c.moveTo(light.x, light.y);
-    c.lineTo(
-      light.x + Math.cos(angle - halfAngle) * reach,
-      light.y + Math.sin(angle - halfAngle) * reach,
+    beamCone(c, light, angle, beamWidth * layer, reach);
+  }
+  if (core > 0) {
+    // A pale shaft down the optic's axis, fading sooner than the cone.
+    const shaft = c.createRadialGradient(
+      light.x,
+      light.y,
+      0,
+      light.x,
+      light.y,
+      reach * 0.85,
     );
-    c.arc(light.x, light.y, reach, angle - halfAngle, angle + halfAngle);
-    c.closePath();
-    c.fill();
+    shaft.addColorStop(0, `rgba(255,250,236,${strength * 0.5})`);
+    shaft.addColorStop(0.4, `rgba(${color},${strength * 0.22})`);
+    shaft.addColorStop(1, `rgba(${color},0)`);
+    c.fillStyle = shaft;
+    c.globalAlpha = core;
+    beamCone(c, light, angle, Math.max(0.006, beamWidth * 0.16), reach * 0.85);
   }
   c.restore();
 }
@@ -350,13 +387,14 @@ export function drawNightAtmosphere(
     const sample = sampleLighthouse(reducedMotion ? 0 : time, light.index);
     const strength =
       lighting.night * sample.intensity * (1 - lighting.storm * 0.3);
+    // Secondary arms of a multi-armed optic burn a little dimmer.
     for (let beam = 0; beam < sample.beams; beam++)
       drawLighthouseBeam(
         c,
         light,
         sample,
-        sample.angle + beam * Math.PI,
-        strength * (beam === 0 ? 1 : 0.7),
+        sample.angle + beam * sample.beamSpacing,
+        strength * sample.pulse * (beam === 0 ? 1 : 0.7),
         width,
         height,
       );
