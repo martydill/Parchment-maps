@@ -192,7 +192,19 @@ import {
   crisisAtPort,
   crisisEconomyModifiers,
   normalizeCrisisState,
+  portAftermath,
 } from "./core/crises.js";
+import {
+  advanceFactionWars,
+  buildTerritoryGrid,
+  FACTION_WARS,
+  normalizeFactionWarState,
+  warClaims,
+  warEconomyModifiers,
+  warFronts,
+  warsAtPort,
+  warSettlementInfluence,
+} from "./core/faction-wars.js";
 import {
   applyComponentDamage,
   adjustedIntelCost,
@@ -1854,6 +1866,7 @@ function dynamicEventModifiers(port, key) {
   }
   const crisis = crisisEconomyModifiers(game.regionalCrises, port.name, key);
   price *= crisis.price;
+  price *= warEconomyModifiers(game.factionWars, port.name, key).price;
   production += crisis.production;
   consumption += crisis.consumption;
   return { price, production, consumption };
@@ -1883,6 +1896,70 @@ function processRegionalCrisesForDay() {
     addNews(template.title + ": lasting aftermath", template.ignored);
     arc.outcome = transition.outcome;
   }
+}
+const portsByName = Object.fromEntries(ports.map((port) => [port.name, port]));
+// A victorious faction installs a garrison council in the defeated harbor.
+// Port politics are rebuilt from world data on load, so this is idempotent and
+// re-applied from the saved war outcome.
+function applyWarOccupation(template, victor) {
+  const occupation = warSettlementInfluence(template, victor);
+  const port = occupation && getPortByName(occupation.port);
+  if (!port || port.factions.some((f) => f.name === occupation.faction))
+    return null;
+  port.factions.push({
+    name: occupation.faction,
+    influence: 5,
+    note: `Garrison council installed after ${template.title}.`,
+  });
+  shiftFactionInfluence(port, occupation.faction, occupation.amount);
+  return occupation;
+}
+function processFactionWarsForDay() {
+  const result = advanceFactionWars(game.factionWars, game.day, {
+    standings: game.factionStanding,
+    seed: game.mapSeed ?? "",
+  });
+  game.factionWars = result.state;
+  for (const transition of result.transitions) {
+    const template = FACTION_WARS[transition.id];
+    const [left, right] = template.ports;
+    if (transition.phase === "brewing") {
+      addNews(`${template.title}: war clouds`, template.cause);
+    } else if (transition.phase === "active") {
+      addNews(
+        template.title,
+        `Fighting has begun between ${left} and ${right}. The border on your chart will move as the war turns. Iron, timber, provisions and medicine are dear in both harbors.`,
+      );
+      showMessage(`WAR · ${template.title} · ${left} against ${right}`, 5);
+    } else if (transition.phase === "front") {
+      const loser = transition.leader === left ? right : left;
+      addNews(
+        `${template.title}: the front moves`,
+        `${transition.leader} has pushed its border deeper into the hinterland of ${loser}.`,
+      );
+    } else if (transition.phase === "settled") {
+      if (!transition.victor) {
+        addNews(
+          `${template.title}: an armed truce`,
+          `Neither ${left} nor ${right} could break the other. The new border is fixed where the armies halted.`,
+        );
+        continue;
+      }
+      const loser = transition.victor === left ? right : left;
+      const occupation = applyWarOccupation(template, transition.victor);
+      addNews(
+        `${template.title}: ${transition.victor} triumphant`,
+        `${loser} has ceded its borderlands. ${occupation ? `${occupation.faction} now sits on the harbor council of ${loser}, and its imports carry a war indemnity.` : ""}`.trim(),
+      );
+      showMessage(`WAR ENDS · ${transition.victor} redraws the border`, 5);
+    }
+  }
+}
+function harborEvolution(port) {
+  return {
+    ...portEvolution(game.regionalEconomy[port.name]),
+    scar: portAftermath(game.regionalCrises, port.name).scar,
+  };
 }
 function initializeEconomy() {
   configurePortIndustries();
@@ -2210,6 +2287,7 @@ function advanceDays(days) {
     processOfficerAmbitions();
     processWorldEventsForDay();
     processRegionalCrisesForDay();
+    processFactionWarsForDay();
     runEconomyDay();
     runFleetDay(game);
     runRivalDay();
@@ -3751,6 +3829,16 @@ function loadGameState() {
   );
   game.exploration = normalizeExplorationState(game.exploration);
   game.regionalCrises = normalizeCrisisState(game.regionalCrises);
+  game.factionWars = normalizeFactionWarState(game.factionWars);
+  // Saves from before border wars catch up silently to the campaign day.
+  if (!saved.game.factionWars)
+    game.factionWars = advanceFactionWars(game.factionWars, game.day, {
+      standings: game.factionStanding,
+      seed: game.mapSeed ?? "",
+    }).state;
+  for (const arc of Object.values(game.factionWars.wars))
+    if (arc.phase === "settled" && arc.victor)
+      applyWarOccupation(FACTION_WARS[arc.id], arc.victor);
   game.operations = normalizeOperationsState(game.operations);
   game.operations.crew = normalizeCrewState(game.operations.crew);
   game.specialists = normalizeSpecialistState(game.specialists);
@@ -4986,7 +5074,7 @@ function drawMenuPort(surface, port, time) {
     time,
     lighting,
     season: portSeason(port),
-    evolution: portEvolution(game.regionalEconomy[port.name]),
+    evolution: harborEvolution(port),
     windAngle: game.windAngle,
     pointer,
     reducedMotion: reducedMotion.matches,
@@ -5073,6 +5161,30 @@ function openTownDetails(port, _fromChart = false) {
   document.getElementById("townSecurity").textContent = port.security;
   document.getElementById("townDominantFaction").textContent =
     dominantFaction(port).name + " (" + dominantFaction(port).influence + "%)";
+  const aftermath = portAftermath(game.regionalCrises, port.name);
+  document.getElementById("townBeacon").textContent = aftermath.beacon.label;
+  const consequences = [
+    ...aftermath.scars.map(
+      (scar) =>
+        `${scar.label}: ${scar.description} Harbor prices +${Math.round((scar.portPrice - 1) * 100)}%.`,
+    ),
+    ...warsAtPort(game.factionWars, port.name).map((arc) => {
+      const [left, right] = arc.template.ports;
+      const enemy = port.name === left ? right : left;
+      if (arc.phase === "brewing")
+        return `${arc.template.title}: war with ${enemy} is imminent.`;
+      if (arc.phase === "active")
+        return `${arc.template.title}: at war with ${enemy}; materials of war are dear.`;
+      if (!arc.victor)
+        return `${arc.template.title}: an armed truce holds with ${enemy}.`;
+      return arc.victor === port.name
+        ? `${arc.template.title}: won borderlands from ${enemy}.`
+        : `${arc.template.title}: ceded borderlands to ${enemy}; imports carry a war indemnity.`;
+    }),
+  ];
+  const consequenceText = document.getElementById("townConsequences");
+  consequenceText.textContent = consequences.join(" ");
+  consequenceText.hidden = consequences.length === 0;
   const factions = document.getElementById("townFactions");
   factions.innerHTML = "";
   port.factions.forEach((faction) => {
@@ -5452,7 +5564,7 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
   for (const port of ports) {
     const placement = portMiniaturePlacements.get(port.name);
     if (!placement) continue;
-    const evolution = portEvolution(game.regionalEconomy[port.name]);
+    const evolution = harborEvolution(port);
     if (
       isWorldCircleInViewport(placement.x, placement.y, 52, z) &&
       isWorldPointExplored(placement.x, placement.y)
@@ -6220,10 +6332,19 @@ function render() {
       const port = ports[index];
       const y = vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS;
       if (y < -MAX_LIGHTHOUSE_REACH || y > vh + MAX_LIGHTHOUSE_REACH) continue;
+      // An unresolved crisis leaves the beacon guttering or dark.
+      const { beacon } = portAftermath(game.regionalCrises, port.name);
+      if (beacon.strength <= 0) continue;
       for (const copy of beaconCopies) {
         const x = vw / 2 + (port.x + copy - camera.x) * z;
         if (x > -MAX_LIGHTHOUSE_REACH && x < vw + MAX_LIGHTHOUSE_REACH)
-          activeLighthouses.push({ x, y, index });
+          activeLighthouses.push({
+            x,
+            y,
+            index,
+            strength: beacon.strength,
+            beams: beacon.beams,
+          });
       }
     }
   }
@@ -9110,8 +9231,30 @@ debugMenu.addEventListener("click", (event) => {
     );
 });
 
+let territoryCache = null;
+function chartTerritories() {
+  const claims = warClaims(game.factionWars, portsByName, WORLD.w);
+  const key = JSON.stringify(
+    Object.entries(claims).map(([name, claim]) => [name, Math.round(claim)]),
+  );
+  if (territoryCache?.key !== key)
+    territoryCache = {
+      key,
+      grid: buildTerritoryGrid({
+        lands,
+        ports,
+        claims,
+        width: WORLD.w,
+        height: WORLD.h,
+        cell: 24,
+      }),
+    };
+  return territoryCache.grid;
+}
 function renderChart() {
   renderChartPanel({
+    territories: chartTerritories(),
+    warFronts: warFronts(game.factionWars, portsByName, WORLD.w),
     activeRumorLeads,
     buildVisibilityPolygon,
     chartedCities,

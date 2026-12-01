@@ -1530,6 +1530,14 @@ button.parchment {
   height: 100%;
   background: linear-gradient(90deg, #6b3d20, #b38143);
 }
+.town-consequences {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid #8a3a2a;
+  background: rgba(138, 58, 42, 0.08);
+  font-size: 13px;
+  line-height: 1.4;
+}
 .faction-note,
 .route-meta {
   font-size: 12px;

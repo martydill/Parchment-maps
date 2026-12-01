@@ -4,6 +4,7 @@ import { createOperationsState } from "./operations.js";
 import { applyStandingChange } from "./factions.js";
 import { createExplorationState } from "./exploration.js";
 import { createCrisisState } from "./crises.js";
+import { createFactionWarState } from "./faction-wars.js";
 import { createLegalState } from "./jurisdictions.js";
 import { createWarehouseState } from "./warehouses.js";
 import { createSpecialistState } from "./specialists.js";
@@ -55,6 +56,7 @@ export function createGameState() {
     activeWorldEvents: [],
     worldEventSerial: 1,
     regionalCrises: createCrisisState(),
+    factionWars: createFactionWarState(),
     merchantSightings: {},
     voyageDistance: 0,
     timeOfDay: 0.5,
