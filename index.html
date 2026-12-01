@@ -1553,6 +1553,87 @@
       </div>
     </div>
 
+    <section
+      id="broadsideHud"
+      class="broadside-hud"
+      aria-label="Broadside duel"
+      tabindex="-1"
+      hidden
+    >
+      <div class="broadside-status">
+        <div class="broadside-vessel broadside-vessel-player">
+          <h3 id="broadsidePlayerName">Your vessel</h3>
+          <dl class="broadside-meters" id="broadsidePlayerMeters"></dl>
+        </div>
+        <div class="broadside-center">
+          <div class="broadside-kicker">Broadside duel</div>
+          <div id="broadsideRange" class="broadside-range"></div>
+          <div id="broadsideGauge" class="broadside-gauge"></div>
+          <div id="broadsideIntent" class="broadside-intent"></div>
+        </div>
+        <div class="broadside-vessel broadside-vessel-enemy">
+          <h3 id="broadsideEnemyName">Hostile vessel</h3>
+          <dl class="broadside-meters" id="broadsideEnemyMeters"></dl>
+        </div>
+      </div>
+      <div class="broadside-controls">
+        <button
+          type="button"
+          class="broadside-fire broadside-fire-port"
+          data-broadside-fire="port"
+          aria-keyshortcuts="Q"
+        >
+          <span class="broadside-fire-label">Fire port</span>
+          <kbd>Q</kbd>
+          <span class="broadside-reload" aria-hidden="true"><span></span></span>
+        </button>
+        <div class="broadside-ammo" role="group" aria-label="Shot to load">
+          <button
+            type="button"
+            data-broadside-ammo="round"
+            aria-pressed="true"
+            aria-keyshortcuts="1"
+          >
+            Round <kbd>1</kbd>
+          </button>
+          <button
+            type="button"
+            data-broadside-ammo="chain"
+            aria-pressed="false"
+            aria-keyshortcuts="2"
+          >
+            Chain <kbd>2</kbd>
+          </button>
+          <button
+            type="button"
+            data-broadside-ammo="grape"
+            aria-pressed="false"
+            aria-keyshortcuts="3"
+          >
+            Grape <kbd>3</kbd>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="broadside-fire broadside-fire-starboard"
+          data-broadside-fire="starboard"
+          aria-keyshortcuts="E"
+        >
+          <span class="broadside-fire-label">Fire starboard</span>
+          <kbd>E</kbd>
+          <span class="broadside-reload" aria-hidden="true"><span></span></span>
+        </button>
+        <button type="button" class="broadside-strike" id="broadsideStrike">
+          Strike colors
+        </button>
+      </div>
+      <p class="broadside-help" id="broadsideHelp">
+        Steer to bring a battery to bear. Space fires whichever side bears. Hold
+        the weather gauge for longer reach.
+      </p>
+      <div id="broadsideLive" class="broadside-live" aria-live="polite"></div>
+    </section>
+
     <div
       id="combatPanel"
       role="dialog"
@@ -1657,15 +1738,15 @@
                       d="m4 3 4 1 10 13-2 2L4 7 4 3Zm16 0-4 1-4 5m-3 4-3 4 2 2 3-4M3 16l5 5m8 0 5-5M3 22l3-3m12 0 3 3"
                     />
                   </svg>
-                  <span class="combat-action-label">Fight</span>
+                  <span class="combat-action-label">Engage</span>
                   <span class="combat-action-hint" id="combatHint-fight"
-                    >Repel the raiders</span
+                    >Take the helm in a broadside duel</span
                   >
                 </button>
                 <button
                   type="button"
                   class="combat-info"
-                  aria-label="Fight outcome details"
+                  aria-label="Engage outcome details"
                   aria-describedby="combatTooltip-fight"
                   aria-expanded="false"
                   aria-controls="combatTooltip-fight"
@@ -1678,7 +1759,7 @@
                   role="tooltip"
                   hidden
                 >
-                  <strong>Fight</strong>
+                  <strong>Engage</strong>
                   <span class="combat-tooltip-description"></span>
                   <span class="combat-tooltip-consequence"></span>
                 </span>
