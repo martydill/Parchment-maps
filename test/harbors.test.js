@@ -28,6 +28,7 @@ test("harbor development defaults safely for older evolution callers", () => {
   const expected = {
     level: 1,
     crisis: false,
+    scar: null,
     docks: 1,
     cargo: 4,
     workers: 5,
@@ -72,4 +73,15 @@ test("investment remains visible during crises but harbor activity contracts", (
   for (const channel of ["warehouses", "cranes", "foundries", "fortifications"])
     assert.equal(development[channel], true);
   assert.equal(input.level, 0);
+});
+
+test("an unresolved crisis scar marks the harbor and contracts activity", () => {
+  for (const scar of ["strike", "quarantine", "collapse"]) {
+    const development = harborDevelopment({ level: 2, scar });
+    assert.equal(development.scar, scar);
+    assert.equal(development.crisis, true);
+    assert.equal(development.workers, 2);
+  }
+  assert.equal(harborDevelopment({ scar: "flood" }).scar, null);
+  assert.equal(harborDevelopment({ scar: "flood" }).crisis, false);
 });

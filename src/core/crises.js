@@ -30,6 +30,14 @@ export const CRISIS_TEMPLATES = Object.freeze({
     ignoredModifiers: { price: 1.16, production: -0.3, consumption: 0 },
     resolvedRegional: { unrest: -18, labor: 0.08 },
     ignoredRegional: { unrest: 14, labor: -0.08 },
+    scar: {
+      kind: "strike",
+      label: "Shuttered looms",
+      description:
+        "Boarded weaving halls and torn strike banners line the quays. The harbor beacon burns low on rationed oil.",
+      portPrice: 1.06,
+      lighthouse: "guttering",
+    },
   }),
   fenFever: crisis({
     title: `The ${PORT_NAMES.mirelune} Fever`,
@@ -58,6 +66,14 @@ export const CRISIS_TEMPLATES = Object.freeze({
     ignoredModifiers: { price: 1.12, production: -0.15, consumption: 0.2 },
     resolvedRegional: { unrest: -12, labor: 0.05 },
     ignoredRegional: { unrest: 18, labor: -0.12, populationRate: -0.025 },
+    scar: {
+      kind: "quarantine",
+      label: "Quarantine harbor",
+      description:
+        "Yellow fever flags fly over emptied canals. Pilots keep the beacon only as a warning lamp.",
+      portPrice: 1.08,
+      lighthouse: "guttering",
+    },
   }),
   delversCollapse: crisis({
     title: "The Delvers’ Reckoning",
@@ -87,6 +103,14 @@ export const CRISIS_TEMPLATES = Object.freeze({
     ignoredModifiers: { price: 1.2, production: -0.4, consumption: 0 },
     resolvedRegional: { unrest: -16, infrastructure: 1 },
     ignoredRegional: { unrest: 20, labor: -0.1 },
+    scar: {
+      kind: "collapse",
+      label: "Collapsed galleries",
+      description:
+        "Spoil heaps and soot bury the minehead. The beacon keepers left with the delvers, and the tower is dark.",
+      portPrice: 1.1,
+      lighthouse: "dark",
+    },
   }),
 });
 
@@ -107,6 +131,7 @@ function crisis(data) {
     ignoredModifiers: Object.freeze(data.ignoredModifiers),
     resolvedRegional: Object.freeze(data.resolvedRegional),
     ignoredRegional: Object.freeze(data.ignoredRegional),
+    scar: Object.freeze(data.scar),
   });
 }
 
@@ -300,6 +325,10 @@ export function crisisAtPort(state, portName) {
 export function crisisEconomyModifiers(state, portName, good) {
   const modifiers = { price: 1, production: 0, consumption: 0 };
   for (const arc of crisisAtPort(state, portName)) {
+    // An unresolved crisis leaves the whole harbor poorer: every good costs
+    // more, not only the commodity at the heart of the crisis.
+    if (arc.phase === "aftermath" && arc.outcome === "ignored")
+      modifiers.price *= arc.template.scar.portPrice;
     if (arc.template.good !== good || arc.phase === "warning") continue;
     const effect =
       arc.phase === "active"
@@ -335,4 +364,55 @@ export function applyCrisisAftermath(regionalState, template, outcome) {
     Math.round(regionalState.population * (1 + (effects.populationRate || 0))),
   );
   return regionalState;
+}
+
+export const LIGHTHOUSE_CONDITIONS = Object.freeze({
+  renewed: Object.freeze({
+    label: "Relit and renewed",
+    strength: 1.15,
+    beams: true,
+  }),
+  lit: Object.freeze({ label: "Burning", strength: 1, beams: true }),
+  guttering: Object.freeze({
+    label: "Guttering on rationed oil",
+    strength: 0.4,
+    beams: false,
+  }),
+  dark: Object.freeze({ label: "Dark", strength: 0, beams: false }),
+});
+
+const LIGHTHOUSE_SEVERITY = ["renewed", "lit", "guttering", "dark"];
+
+// Summarizes the visible, lasting marks crises leave on a harbor: the scar
+// painted into its illustration, the harbor-wide price surcharge, and the
+// condition of its beacon. Derived from crisis state so saves need no field.
+export function portAftermath(state, portName) {
+  const arcs = crisisAtPort(state, portName).filter(
+    (arc) => arc.phase === "aftermath",
+  );
+  const ignored = arcs.filter((arc) => arc.outcome === "ignored");
+  const resolved = arcs.filter((arc) => arc.outcome === "resolved");
+  let lighthouse = resolved.length ? "renewed" : "lit";
+  for (const arc of ignored) {
+    const condition = arc.template.scar.lighthouse;
+    if (
+      LIGHTHOUSE_SEVERITY.indexOf(condition) >
+      LIGHTHOUSE_SEVERITY.indexOf(lighthouse)
+    )
+      lighthouse = condition;
+  }
+  const scar = ignored.length
+    ? ignored[ignored.length - 1].template.scar
+    : null;
+  return {
+    scar: scar?.kind ?? null,
+    scars: ignored.map((arc) => ({ id: arc.id, ...arc.template.scar })),
+    renewed: resolved.map((arc) => arc.id),
+    priceMultiplier: ignored.reduce(
+      (product, arc) => product * arc.template.scar.portPrice,
+      1,
+    ),
+    lighthouse,
+    beacon: LIGHTHOUSE_CONDITIONS[lighthouse],
+  };
 }

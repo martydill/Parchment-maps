@@ -1050,7 +1050,11 @@
                     <b>Dominant faction</b
                     ><span id="townDominantFaction"></span>
                   </div>
+                  <div class="summary-item">
+                    <b>Harbor beacon</b><span id="townBeacon"></span>
+                  </div>
                 </div>
+                <p id="townConsequences" class="town-consequences" hidden></p>
               </details>
             </section>
             <section class="port-panel" data-tab="politics" role="tabpanel">
@@ -1155,6 +1159,9 @@
             <button type="button" class="port-tab" data-tab="intel" role="tab">
               Intel
             </button>
+            <button type="button" class="port-tab" data-tab="rivals" role="tab">
+              Rivals
+            </button>
             <button
               type="button"
               class="port-tab"
@@ -1253,6 +1260,19 @@
               <div class="detail-card">
                 <h3>Intelligence reports</h3>
                 <div id="intelLedger"></div>
+              </div>
+            </section>
+            <section class="port-panel" data-tab="rivals" role="tabpanel">
+              <div class="detail-card">
+                <h3>Rival houses</h3>
+                <p class="small">
+                  Every captain keeps a story with you. Rivals you crowd will
+                  shadow your routes, undercut the markets you rely on and
+                  spread rumors in your favorite harbors. Push a rivalry far
+                  enough and it ends in a duel; earn real trust and it may end
+                  in a merger — unless the captain was only ever using you.
+                </p>
+                <div id="rivalLedger" class="rival-ledger"></div>
               </div>
             </section>
             <section class="port-panel" data-tab="traffic" role="tabpanel">
@@ -1485,6 +1505,9 @@
             </div>
             <div class="summary-item">
               <b>Merchant house</b><span id="vesselHouse"></span>
+            </div>
+            <div class="summary-item vessel-arc">
+              <b>Their story</b><span id="vesselArc"></span>
             </div>
           </div>
           <div class="detail-card">
@@ -1762,6 +1785,11 @@
         <div id="minimapCard">
           <canvas id="minimap" width="1200" height="800"></canvas>
           <div id="chartedCities" aria-label="Discovered cities"></div>
+          <ol
+            id="rivalSightings"
+            class="rival-sightings"
+            aria-label="Rival sightings"
+          ></ol>
           <button id="closeMap" aria-label="Close chart">
             <svg class="main-icon" viewBox="0 0 24 24" aria-hidden="true">
               <use href="#ui-close" />
@@ -1773,6 +1801,7 @@
           <span><i class="legend-objective"></i>Current course</span>
           <span><i class="legend-plotted"></i>Plotted course</span>
           <span><i class="legend-event"></i>Known event</span>
+          <span><i class="legend-rival"></i>Rival sighting</span>
           <span
             ><svg
               class="legend-exploration"
@@ -1804,6 +1833,6 @@
       </div>
     </div>
 
-    <script type="module" src="./src/app.js?v=73"></script>
+    <script type="module" src="./src/app.js?v=74"></script>
   </body>
 </html>

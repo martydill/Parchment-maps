@@ -32,7 +32,11 @@ export function renderChartPanel({
   onOpenTown,
   ports,
   punchCurrentVisibility,
+  rivalSightings = [],
+  rivalSightingList = null,
   ship,
+  territories,
+  warFronts = [],
   world,
   wrapX,
 }) {
@@ -60,6 +64,7 @@ export function renderChartPanel({
   c.scale(sx, sy);
   mapTypography.draw(c, { overview: true, copies: [-world.w, 0, world.w] });
   c.restore();
+  if (territories) drawTerritories(c, territories, w, h);
   const f = minimapFogCtx;
   f.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   f.clearRect(0, 0, w, h);
@@ -104,7 +109,10 @@ export function renderChartPanel({
     isWorldPointExplored,
   });
   drawScheduledEventMarkers(c, sx, sy, { eventTemplates, game, getPortByName });
+  drawWarFronts(c, sx, sy, warFronts, isWorldPointExplored);
   drawMerchantMarkers(c, sx, sy, { merchantShips, merchantVisible, wrapX });
+  drawRivalSightings(c, sx, sy, rivalSightings, wrapX);
+  renderRivalSightingList(rivalSightingList, rivalSightings);
   drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX });
   renderChartedCities({
     chartedCities,
@@ -317,6 +325,64 @@ function drawMerchantMarkers(
   }
 }
 
+// A small house pennant where each rival captain was last seen, fading with
+// age, labelled with the captain's surname and how many days ago.
+export function drawRivalSightings(c, sx, sy, sightings, wrapX) {
+  c.save();
+  c.font = "italic 700 11px Georgia";
+  c.textBaseline = "middle";
+  const placed = [];
+  for (const sighting of sightings) {
+    const x = wrapX(sighting.x) * sx;
+    const y = sighting.y * sy;
+    // Stack labels for captains seen at the same spot instead of overprinting.
+    const crowd = placed.filter(
+      (point) => Math.abs(point.x - x) < 70 && Math.abs(point.y - y) < 18,
+    ).length;
+    placed.push({ x, y });
+    const labelY = y - 7.5 + crowd * 16;
+    c.globalAlpha = Math.max(0.45, 1 - sighting.age * 0.06);
+    c.strokeStyle = "#3a2414";
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(x, y + 7);
+    c.lineTo(x, y - 11);
+    c.stroke();
+    c.fillStyle = "#9c2f22";
+    c.beginPath();
+    c.moveTo(x, y - 11);
+    c.lineTo(x + 11, y - 7.5);
+    c.lineTo(x, y - 4);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    const label = `${rivalSurname(sighting.rival.captain)} · ${sighting.age === 0 ? "today" : `${sighting.age}d`}`;
+    const width = c.measureText(label).width + 8;
+    c.fillStyle = "rgba(250,236,201,.88)";
+    c.fillRect(x + 13, labelY - 7.5, width, 15);
+    c.fillStyle = "#5b1d14";
+    c.fillText(label, x + 17, labelY);
+  }
+  c.restore();
+}
+
+export function rivalSurname(captain) {
+  return String(captain).trim().split(/\s+/).at(-1);
+}
+
+function renderRivalSightingList(list, sightings) {
+  if (!list) return;
+  list.replaceChildren();
+  list.hidden = sightings.length === 0;
+  for (const sighting of sightings.slice(0, 4)) {
+    const item = document.createElement("li");
+    const name = document.createElement("b");
+    name.textContent = `${sighting.rival.captain}${sighting.age === 0 ? "" : ` · ${sighting.age}d ago`}`;
+    item.append(name, document.createTextNode(` ${sighting.line}`));
+    list.append(item);
+  }
+}
+
 function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }) {
   c.save();
   c.translate(wrapX(ship.x) * sx, ship.y * sy);
@@ -360,4 +426,89 @@ function renderChartedCities({
     });
     chartedCities.append(marker);
   }
+}
+
+// Muted inks so neighboring realms read apart without hiding the terrain.
+const TERRITORY_INKS = [
+  "158,62,48",
+  "54,92,128",
+  "78,110,58",
+  "128,86,140",
+  "176,122,44",
+  "52,118,112",
+  "140,70,96",
+  "96,88,60",
+];
+const territoryCanvas =
+  typeof document === "undefined" ? null : document.createElement("canvas");
+
+function drawTerritories(c, { cols, rows, owners }, w, h) {
+  if (!territoryCanvas) return;
+  if (territoryCanvas.width !== cols) territoryCanvas.width = cols;
+  if (territoryCanvas.height !== rows) territoryCanvas.height = rows;
+  const t = territoryCanvas.getContext("2d");
+  const image = t.createImageData(cols, rows);
+  for (let index = 0; index < owners.length; index++) {
+    const owner = owners[index];
+    if (owner < 0) continue;
+    const [r, g, b] = TERRITORY_INKS[owner % TERRITORY_INKS.length]
+      .split(",")
+      .map(Number);
+    image.data.set([r, g, b, 34], index * 4);
+  }
+  t.putImageData(image, 0, 0);
+  c.save();
+  c.imageSmoothingEnabled = true;
+  c.drawImage(territoryCanvas, 0, 0, w, h);
+  // Hand-inked dotted borders wherever two harbors' claims meet on land.
+  const cw = w / cols;
+  const ch = h / rows;
+  c.fillStyle = "rgba(92,40,30,.72)";
+  c.beginPath();
+  for (let row = 0; row < rows; row++)
+    for (let col = 0; col < cols; col++) {
+      const owner = owners[row * cols + col];
+      if (owner < 0) continue;
+      const right = owners[row * cols + ((col + 1) % cols)];
+      if (right >= 0 && right !== owner) {
+        c.moveTo((col + 1) * cw + 1, (row + 0.5) * ch);
+        c.arc((col + 1) * cw, (row + 0.5) * ch, 1, 0, Math.PI * 2);
+      }
+      const below = row + 1 < rows ? owners[(row + 1) * cols + col] : -1;
+      if (below >= 0 && below !== owner) {
+        c.moveTo((col + 0.5) * cw + 1, (row + 1) * ch);
+        c.arc((col + 0.5) * cw, (row + 1) * ch, 1, 0, Math.PI * 2);
+      }
+    }
+  c.fill();
+  c.restore();
+}
+
+function drawWarFronts(c, sx, sy, fronts, isWorldPointExplored) {
+  c.save();
+  c.font = "italic 700 12px Georgia";
+  c.textAlign = "center";
+  c.textBaseline = "top";
+  for (const front of fronts) {
+    if (front.phase !== "active") continue;
+    const { x, y } = front.point;
+    if (!isWorldPointExplored(x, y)) continue;
+    const px = x * sx;
+    const py = y * sy;
+    c.strokeStyle = "rgba(120,30,24,.9)";
+    c.lineWidth = 2.4;
+    c.lineCap = "round";
+    c.beginPath();
+    c.moveTo(px - 7, py - 7);
+    c.lineTo(px + 7, py + 7);
+    c.moveTo(px + 7, py - 7);
+    c.lineTo(px - 7, py + 7);
+    c.stroke();
+    c.fillStyle = "rgba(250,236,201,.9)";
+    const width = c.measureText(front.template.title).width + 10;
+    c.fillRect(px - width / 2, py + 10, width, 16);
+    c.fillStyle = "#6e1f18";
+    c.fillText(front.template.title, px, py + 12);
+  }
+  c.restore();
 }

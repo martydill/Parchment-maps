@@ -4,6 +4,7 @@ import {
   getShipModelProfile,
   SHIP_MODEL_IDS,
   SHIP_MODEL_PROFILES,
+  timberShades,
 } from "../src/core/ship-models.js";
 
 test("every ship class has a distinct, immutable 3D rig and hull profile", () => {
@@ -48,4 +49,51 @@ test("unknown ship classes choose a stable seeded profile with safe fallback", (
     getShipModelProfile("unknown", Infinity),
     SHIP_MODEL_PROFILES.cutter,
   );
+});
+
+test("each ship class has its own frozen timber, canvas, and bulwark livery", () => {
+  const keys = ["bottom", "topside", "sheer", "deck", "bulwark", "cap", "sail"];
+  for (const id of SHIP_MODEL_IDS) {
+    const { livery, bulwark } = SHIP_MODEL_PROFILES[id];
+    assert.ok(Object.isFrozen(livery), id);
+    assert.ok(Object.isFrozen(livery.cabin), id);
+    for (const key of keys) assert.match(livery[key], /^#[0-9a-f]{6}$/, id);
+    assert.match(livery.cabin.top, /^#[0-9a-f]{6}$/, id);
+    assert.match(livery.cabin.side, /^#[0-9a-f]{6}$/, id);
+    assert.ok(bulwark > 0.4 && bulwark < 1.5, id);
+  }
+  // No two classes share a topside-deck-sail combination.
+  const signatures = SHIP_MODEL_IDS.map((id) => {
+    const { livery } = SHIP_MODEL_PROFILES[id];
+    return `${livery.topside}${livery.deck}${livery.sail}`;
+  });
+  assert.equal(new Set(signatures).size, SHIP_MODEL_IDS.length);
+  for (const key of ["topside", "deck", "sail"])
+    assert.ok(
+      new Set(SHIP_MODEL_IDS.map((id) => SHIP_MODEL_PROFILES[id].livery[key]))
+        .size >= 5,
+      key,
+    );
+  assert.equal(SHIP_MODEL_PROFILES.carrack.forecastle, true);
+  assert.ok(
+    SHIP_MODEL_PROFILES.carrack.bulwark > SHIP_MODEL_PROFILES.sloop.bulwark,
+  );
+});
+
+test("timber shades vary around one pigment and clamp each channel", () => {
+  const shades = timberShades("#806040");
+  assert.equal(shades.length, 5);
+  assert.equal(shades[0], "#806040");
+  assert.equal(new Set(shades).size, 5);
+  assert.ok(Object.isFrozen(shades));
+  for (const shade of shades) assert.match(shade, /^#[0-9a-f]{6}$/);
+  // A narrower spread keeps every plank closer to the base pigment.
+  const channel = (hex) => Number.parseInt(hex.slice(1, 3), 16);
+  const range = (list) =>
+    Math.max(...list.map(channel)) - Math.min(...list.map(channel));
+  assert.ok(range(timberShades("#806040", 0.4)) < range(shades));
+  assert.deepEqual(timberShades("#806040", 0), Array(5).fill("#806040"));
+  assert.ok(timberShades("#ffffff").every((shade) => shade.length === 7));
+  assert.equal(timberShades("#ffffff")[3], "#ffffff");
+  assert.deepEqual(timberShades("rgb(1,2,3)"), ["rgb(1,2,3)"]);
 });
