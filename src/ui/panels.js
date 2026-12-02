@@ -5,6 +5,7 @@ import { planMarketOrder } from "../core/market-order.js";
 import { surveyContractBrief } from "../core/contracts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
+import { compassBearingDegrees } from "../core/navigation.js";
 import { renderVoyageLedger, renderMarketNotes } from "./voyage-receipt.js";
 import { updateElementProperty } from "./dom.js";
 import { openExpeditionPanel } from "./expedition-panel.js?v=2";
@@ -367,7 +368,7 @@ export function updateHud() {
       ui.plottedCourseDetail,
       "textContent",
       `${Math.round(bearing.distance)} leagues remaining · ` +
-        `bearing ${Math.round(((bearing.angle * 180) / Math.PI + 360) % 360)}°`,
+        `bearing ${compassBearingDegrees(bearing.angle)}°`,
     );
   }
 }

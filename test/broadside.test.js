@@ -139,6 +139,26 @@ test("ship condition, morale, and strength shape the opening state", () => {
   assert.ok(officer.player.accuracy > duel({ morale: 60 }).player.accuracy);
 });
 
+test("the readout reports player condition against a fully repaired ship", () => {
+  const worn = duel({ components: { hull: 77, rigging: 64 } });
+  const opening = broadsideReadout(worn);
+  assert.equal(opening.player.hull, 0.77);
+  assert.equal(opening.player.rigging, 0.64);
+  worn.player.hull -= 30;
+  assert.equal(broadsideReadout(worn).player.hull, 0.47);
+  // Hull below the duel's 20-point floor still reads as the clamped value.
+  assert.equal(
+    broadsideReadout(duel({ components: { hull: 5 } })).player.hull,
+    0.2,
+  );
+  // The enemy keeps reporting against its own starting strength.
+  assert.equal(opening.enemy.hull, 1);
+  // A sound ship still opens the duel at full bars.
+  const sound = broadsideReadout(duel()).player;
+  assert.equal(sound.hull, 1);
+  assert.equal(sound.rigging, 1);
+});
+
 test("a broadside fires one ball per gun and must reload", () => {
   const state = duel();
   state.player.reload.starboard = 0;
