@@ -5365,6 +5365,10 @@ body.port-open {
 #portPanel .departure-metrics > span {
   font-size: 11px;
 }
+.departure-metrics > span:empty,
+.departure-status:empty {
+  display: none;
+}
 #portPanel .departure-status {
   grid-column: 3;
   grid-row: 2;

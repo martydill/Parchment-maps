@@ -41,5 +41,5 @@ export function vesselInspectionArtwork(id = "cutter") {
         `<g class="ship-section" data-part="${key}"><path class="inspection-hit" d="${area}"/><g class="inspection-pin" transform="translate(${x} ${y})"><circle class="inspection-pin-halo" r="60"/><circle class="inspection-pin-face" r="42"/><text text-anchor="middle" dominant-baseline="central">${i + 1}</text></g></g>`,
     )
     .join("");
-  return `<div class="inspection-vessel-plate"><svg class="inspection-diagram" viewBox="0 0 1536 1024" aria-hidden="true" focusable="false"><image href="${vesselArtworkUrl(id)}" width="1536" height="1024"/>${targets}</svg><span class="inspection-plate-caption">Select a ship system to inspect</span></div>`;
+  return `<div class="inspection-vessel-plate"><svg class="inspection-diagram" viewBox="0 0 1536 1024" aria-hidden="true" focusable="false"><image href="${vesselArtworkUrl(id)}" width="1536" height="1024"/>${targets}</svg></div>`;
 }

@@ -1,6 +1,6 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
-import { goodsIllustration } from "./port-art.js?v=4";
-import { paginateMarket } from "./port-workspace.js?v=5";
+import { goodsIllustration } from "./port-art.js?v=5";
+import { paginateMarket } from "./port-workspace.js?v=6";
 import { planMarketOrder } from "../core/market-order.js";
 import { surveyContractBrief } from "../core/contracts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
@@ -20,7 +20,7 @@ import {
   renderShipyard,
   renderWarehouse,
   upgradeEffects,
-} from "./port-panels.js?v=11";
+} from "./port-panels.js?v=12";
 import {
   assignCaptain,
   clearFleetRoute,
@@ -907,7 +907,7 @@ function updateOrderPreview() {
   confirm.disabled = !plan.ok;
   confirm.textContent = `${direction === "buy" ? "Buy" : "Sell"} ${Number.isInteger(quantity) ? quantity : ""} · ${plan.total === undefined ? "—" : plan.total} crowns`;
   document.getElementById("orderReason").textContent = plan.ok
-    ? "Ready to confirm"
+    ? ""
     : plan.reason;
   document.getElementById("orderReason").classList.toggle("blocked", !plan.ok);
 }
@@ -1628,9 +1628,11 @@ export function renderShipPanel() {
       '<span class="fitted-gear-name">' +
       (upgrade ? upgrade.name : "—") +
       "</span>" +
-      '<span class="fitted-gear-stats">' +
-      (upgrade ? upgradeEffects(upgrade) : "Nothing fitted") +
-      "</span>";
+      (!upgrade || upgradeEffects(upgrade)
+        ? '<span class="fitted-gear-stats">' +
+          (upgrade ? upgradeEffects(upgrade) : "Nothing fitted") +
+          "</span>"
+        : "");
     gearList.append(row);
   }
   fittings.append(gearList);

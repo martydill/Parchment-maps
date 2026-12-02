@@ -8,7 +8,7 @@
     />
     <meta name="theme-color" content="#201b15" />
     <title>Parchment Maps</title>
-    <link rel="stylesheet" href="./styles.css?v=41" />
+    <link rel="stylesheet" href="./styles.css?v=42" />
   </head>
   <body class="map-opening">
     <svg class="resource-icon-sprite" aria-hidden="true">
@@ -505,10 +505,7 @@
           <div class="port-body">
             <section class="port-panel" data-tab="city" role="tabpanel">
               <div class="port-section-heading">
-                <div>
-                  <div class="town-kicker">Beyond the waterfront</div>
-                  <h3>The city</h3>
-                </div>
+                <h3>The city</h3>
                 <span id="portCityStatus" class="small"></span>
               </div>
               <div class="port-city-layout">
@@ -520,8 +517,7 @@
                     aria-label="Illustrated city"
                   ></canvas>
                   <div class="city-scene-heading">
-                    <span class="town-kicker">A merchant’s guide</span
-                    ><span id="portCityName"></span>
+                    <span id="portCityName"></span>
                   </div>
                   <nav class="city-locations" aria-label="City destinations">
                     <button
@@ -589,13 +585,9 @@
                       >
                     </button>
                   </nav>
-                  <div class="city-map-note">
-                    Select a destination to conduct business
-                  </div>
                 </div>
                 <aside class="city-inspector">
                   <div class="city-topic" data-topic="brief">
-                    <div class="town-kicker">Captain’s priorities</div>
                     <h3>Make this visit count</h3>
                     <div id="portOpportunities"></div>
                   </div>
@@ -1402,10 +1394,6 @@
         <div class="scroll menu-scroll">
           <h2>Game Menu</h2>
           <div class="ornament" aria-hidden="true"></div>
-          <p>
-            Your progress is saved automatically at each port, but you can also
-            manage your voyage here.
-          </p>
           <div class="menu-options">
             <button class="parchment" id="newGameButton">New Game</button>
             <button class="parchment" id="saveGameButton">Save Game</button>
@@ -1416,24 +1404,20 @@
             <div class="graphics-row">
               <label for="graphicsQuality">Quality</label>
               <select id="graphicsQuality">
-                <option value="auto">Auto (recommended)</option>
+                <option value="auto">Auto</option>
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
               </select>
             </div>
-            <label class="graphics-toggle" for="adaptiveResolution">
-              <input
-                id="adaptiveResolution"
-                type="checkbox"
-                aria-describedby="adaptiveResolutionHelp"
-              />
+            <label
+              class="graphics-toggle"
+              for="adaptiveResolution"
+              title="Lower resolution when performance drops"
+            >
+              <input id="adaptiveResolution" type="checkbox" />
               Adaptive resolution
             </label>
-            <p id="adaptiveResolutionHelp" class="graphics-help">
-              Lower resolution when performance drops. Off keeps resolution
-              fixed; Auto quality can still adjust visual effects.
-            </p>
             <label class="graphics-toggle" for="webglEffects">
               <input id="webglEffects" type="checkbox" />
               WebGL effects
@@ -1475,7 +1459,7 @@
               />
             </div>
           </fieldset>
-          <button class="parchment" id="closeMenu">Close Menu</button>
+          <button class="parchment" id="closeMenu">Close</button>
         </div>
       </div>
     </div>
@@ -1914,6 +1898,6 @@
       </div>
     </div>
 
-    <script type="module" src="./src/app.js?v=74"></script>
+    <script type="module" src="./src/app.js?v=75"></script>
   </body>
 </html>
