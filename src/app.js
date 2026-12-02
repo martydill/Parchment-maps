@@ -1,5 +1,18 @@
 import { automationOptions } from "./core/automation.js";
 import {
+  applyLivery,
+  liveryColors,
+  normalizeShipIdentity,
+  recordBattle,
+  recordDiscoveryLog,
+  recordMilestone,
+  recordPortCall,
+  recordRaiderEvaded,
+  recordStormWeathered,
+  renameShip,
+  shipHonorVisuals,
+} from "./core/ship-identity.js";
+import {
   AMMUNITION,
   broadsideGunCount,
   broadsideReadout,
@@ -1782,6 +1795,58 @@ function worldCopiesNear(reference = camera.x) {
 const clampNumber = clamp;
 function addNews(title, body) {
   recordNews(game, title, body);
+}
+
+// The player's livery and earned honors, as the ship renderer expects them.
+// A preview livery lets the register show a refit before it is paid for.
+function playerShipLook(livery = game.flagship.livery) {
+  return {
+    livery: liveryColors(livery),
+    honors: shipHonorVisuals(game.flagship),
+  };
+}
+
+function announceHonors(honors) {
+  for (const honor of honors) {
+    addNews(`Battle honor: ${honor.name}`, honor.description);
+    showMessage(`HONOR AWARDED · ${honor.name}`, 4.5);
+  }
+}
+
+function renameFlagship(name) {
+  const result = renameShip(game.flagship, name, game.day);
+  showMessage(result.ok ? `She sails now as ${result.name}.` : result.reason);
+  if (!result.ok) return false;
+  renderShipPanel();
+  saveGameState();
+  return true;
+}
+
+function refitFlagship(changes) {
+  if (!currentPort) {
+    showMessage("Dock at a port to have a shipwright paint and carve her.");
+    return false;
+  }
+  const result = applyLivery(game.flagship, changes, {
+    day: game.day,
+    coins: game.coins,
+  });
+  if (!result.ok) {
+    showMessage(result.reason);
+    return false;
+  }
+  game.coins -= result.cost;
+  recordVoyageEntry(
+    game.voyageLedger,
+    "repairs",
+    result.cost,
+    currentPort.name,
+  );
+  showMessage(`REFIT COMPLETE · ${game.flagship.name} wears her new colors.`);
+  renderShipPanel();
+  updateHud();
+  saveGameState();
+  return true;
 }
 function changeStanding(faction, amount) {
   return adjustStanding(game, faction, amount);
@@ -3967,6 +4032,11 @@ function loadGameState() {
     Math.floor(Number(game.legacyProgress.fleetDeliveries) || 0),
   );
   game.fleet = normalizeFleetState(game.fleet);
+  game.flagship = normalizeShipIdentity(saved.game.flagship, {
+    day: game.day,
+    piratesRepelled: game.legacyProgress.piratesRepelled,
+    name: SHIP_CLASSES[game.shipUpgrades?.activeClass]?.vesselName,
+  });
   game.navigation = normalizeNavigationState(
     game.navigation,
     ports.map((port) => port.name),
@@ -4318,6 +4388,9 @@ const ui = {
   plottedCourseClear: document.getElementById("plottedCourseClear"),
 };
 const panelContext = {
+  playerShipLook,
+  renameFlagship,
+  refitFlagship,
   recordRivalSale(port, key, units) {
     game.rivals = recordPlayerTrade(game.rivals, {
       port: port.name,
@@ -5218,6 +5291,7 @@ function drawMenuPort(surface, port, time) {
           anchored: pose.speed === 0,
           reducedMotion: reducedMotion.matches,
           lighting: light,
+          ...playerShipLook(),
         },
       );
       c.restore();
@@ -6744,6 +6818,7 @@ function render() {
       worldWidth: WORLD.w,
       damage: playerDamage,
       damageKey: game,
+      ...playerShipLook(),
       bioluminescence: vesselBioluminescence(
         ship,
         bioluminescentSeas,
@@ -7117,6 +7192,7 @@ function updateSeaRaid(dt) {
       "Raider evaded",
       "Your course and seamanship shook a hostile ship at sea.",
     );
+    announceHonors(recordRaiderEvaded(game.flagship, { day: game.day }));
   } else if (result.raider?.mode === "chase" && !encounters.active) {
     startEncounterIntro(raiderEncounter(result.raider));
   }
@@ -7157,6 +7233,15 @@ function resolveUnderwayDanger(type, exposure, speed, label) {
     .join(", ");
   addNews(result.outcome, `${label}: ${damage}.${cargoText}`);
   showMessage(`${result.outcome.toUpperCase()} · ${damage}`, 4);
+  if (type === "storm")
+    announceHonors(
+      recordStormWeathered(game.flagship, {
+        day: game.day,
+        label,
+        detail: `${damage}.${cargoText}`,
+        hullAfter: game.operations.components.hull,
+      }),
+    );
   updateHud();
   return true;
 }
@@ -7441,6 +7526,13 @@ function update(dt) {
 
     if (oldCycle !== newCycle && !game.firstMeridianCrossed) {
       game.firstMeridianCrossed = true;
+      announceHonors(
+        recordMilestone(game.flagship, {
+          day: game.day,
+          title: "Crossed the first meridian",
+          detail: "The chart wraps on around the globe.",
+        }),
+      );
       showMessage(
         "FIRST MERIDIAN CROSSED · the world continues around the globe.",
         3.8,
@@ -8137,6 +8229,14 @@ function openPort() {
       currentPort.name,
       game.day,
     );
+    announceHonors(
+      recordPortCall(game.flagship, {
+        day: game.day,
+        port: currentPort.name,
+        origin: game.departedFromPort,
+        days,
+      }),
+    );
     game.voyageDistance = 0;
     resetVoyageTimeState();
     game.departedFromPort = null;
@@ -8264,8 +8364,7 @@ function openCombatEncounter(encounter, stats) {
   const playerClass = SHIP_CLASSES[game.shipUpgrades.activeClass];
   document.getElementById("combatDescription").textContent =
     profile.description;
-  document.getElementById("combatPlayerName").textContent =
-    playerClass.vesselName;
+  document.getElementById("combatPlayerName").textContent = game.flagship.name;
   document.getElementById("combatPlayerClass").textContent = playerClass.name;
   document.getElementById("combatEnemyName").textContent = profile.label;
   document.getElementById("combatEnemyClass").textContent =
@@ -8285,10 +8384,7 @@ function openCombatEncounter(encounter, stats) {
   ]);
   document
     .getElementById("combatPlayerShip")
-    .setAttribute(
-      "aria-label",
-      `${playerClass.vesselName}, ${playerClass.name}`,
-    );
+    .setAttribute("aria-label", `${game.flagship.name}, ${playerClass.name}`);
   document
     .getElementById("combatEnemyShip")
     .setAttribute(
@@ -8358,7 +8454,12 @@ function renderCombatShips() {
         game.windStrength,
         game.shipUpgrades.activeClass,
         scale,
-        { ...environment, damage: shipDamageState(), sailKey: portrait },
+        {
+          ...environment,
+          damage: shipDamageState(),
+          sailKey: portrait,
+          ...playerShipLook(),
+        },
       );
     } else {
       const raider = game.seaRaid.raider;
@@ -8513,6 +8614,7 @@ function chooseCombatAction(action) {
 }
 
 function applyCombatResult(action, result) {
+  const hullBefore = game.operations.components.hull;
   game.operations = applyComponentDamage(
     game.operations,
     result.componentDamage,
@@ -8541,6 +8643,16 @@ function applyCombatResult(action, result) {
   game.coins -= result.coinsLost;
   recordVoyageEntry(game.voyageLedger, "salvage", result.prizeValue);
   recordVoyageEntry(game.voyageLedger, "encounters", result.coinsLost);
+  announceHonors(
+    recordBattle(game.flagship, {
+      day: game.day,
+      outcome: result.outcome,
+      victory: Boolean(result.victory),
+      description: `${result.description}${cargoText}`,
+      hullBefore,
+      hullAfter: game.operations.components.hull,
+    }),
+  );
   addNews(
     `Sea encounter: ${result.outcome}`,
     `${result.description}${cargoText}${result.prizeValue ? ` Prize salvage yielded ${result.prizeValue} crowns.` : ""}`,
@@ -9210,6 +9322,13 @@ function handleDiscoveryDisposition(id, disposition) {
 function claimDiscovery(site) {
   if (!site || game.discoveries.found[site.id]) return;
   const record = recordDiscovery(game.discoveries, site.id, game.day);
+  announceHonors(
+    recordDiscoveryLog(game.flagship, {
+      day: game.day,
+      name: site.name,
+      detail: site.description,
+    }),
+  );
   let recovery = "";
   const sample = discoverySample(site);
   if (sample) {
@@ -9355,6 +9474,13 @@ function undertakeExpedition(site, approach) {
   let recovery = "";
   if (discovery && !game.discoveries.found[discovery.id]) {
     const record = recordDiscovery(game.discoveries, discovery.id, game.day);
+    announceHonors(
+      recordDiscoveryLog(game.flagship, {
+        day: game.day,
+        name: discovery.name,
+        detail: "Charted by an expedition ashore.",
+      }),
+    );
     if (result.record.success) {
       const sample = discoverySample(discovery);
       if (sample) {

@@ -15,6 +15,7 @@ import { createSeaRaidState } from "./sea-raiders.js";
 import { createLegacyState } from "./legacies.js";
 import { createQuestState } from "./quests.js";
 import { createVoyageLedger } from "./voyage-ledger.js";
+import { createShipIdentity } from "./ship-identity.js";
 
 export function createGameState() {
   return {
@@ -81,6 +82,7 @@ export function createGameState() {
     legacy: createLegacyState(),
     quests: createQuestState(),
     legacyProgress: { piratesRepelled: 0 },
+    flagship: createShipIdentity(),
   };
 }
 

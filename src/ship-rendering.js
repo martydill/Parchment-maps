@@ -24,6 +24,7 @@ import {
   updateSmokeTrail,
 } from "./core/ship-damage.js";
 import { clamp, wrappedDelta } from "./core/math.js";
+import { isHonorPatchCell } from "./core/ship-identity.js";
 import {
   BIOLUMINESCENT_RGB,
   bioluminescentTwinkle,
@@ -136,6 +137,18 @@ function liveryOf(profile) {
   return profile.livery ?? DEFAULT_LIVERY;
 }
 
+// The player's hull paint covers the topsides and bulwarks; the bottom keeps
+// more tar so the class's timber still reads through the chosen color.
+function paintedLivery(livery, paint) {
+  return {
+    ...livery,
+    bottom: mixHex(livery.bottom, paint, 0.45),
+    topside: mixHex(livery.topside, paint, 0.78),
+    sheer: mixHex(livery.sheer, paint, 0.72),
+    bulwark: mixHex(livery.bulwark, paint, 0.7),
+  };
+}
+
 // Box pigments for a cabin or castle, shaded from the class's cabin colors.
 function cabinColors(livery) {
   const [side, , shade, light] = timberShades(livery.cabin.side);
@@ -204,13 +217,33 @@ function hullWidth(profile, along) {
   return profile.beam * (startWidth + (endWidth - startWidth) * ratio);
 }
 
+// Blend two #rrggbb pigments; the result stays hex so scene light applies.
+function mixHex(from, to, amount) {
+  const channel = (hex, offset) => parseInt(hex.slice(offset, offset + 2), 16);
+  return (
+    "#" +
+    [1, 3, 5]
+      .map((offset) =>
+        Math.round(
+          channel(from, offset) +
+            (channel(to, offset) - channel(from, offset)) * amount,
+        )
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  );
+}
+
 function smoothHullWidth(profile, index) {
   return profile.beam * SMOOTH_HULL_STATIONS[index][1];
 }
 
-function buildHullFaces(profile, seed = 0) {
+function buildHullFaces(profile, seed = 0, paint = null) {
   const length = profile.length;
-  const livery = liveryOf(profile);
+  const livery = paint
+    ? paintedLivery(liveryOf(profile), paint)
+    : liveryOf(profile);
   const strakeTimber = [livery.bottom, livery.topside, livery.sheer].map(
     timberShades,
   );
@@ -381,21 +414,23 @@ function drawHullContact(c, profile, motion, lighting) {
   c.restore();
 }
 
-function hullFaces(profile, seed = 0) {
-  // Only model dimensions and the timber seed affect this geometry. Keep
-  // transformed faces separate so damage, heading, and light remain live.
-  if (!Object.isFrozen(profile)) return buildHullFaces(profile, seed);
+function hullFaces(profile, seed = 0, paint = null) {
+  // Only model dimensions, the timber seed, and hull paint affect this
+  // geometry. Keep transformed faces separate so damage, heading, and light
+  // remain live.
+  if (!Object.isFrozen(profile)) return buildHullFaces(profile, seed, paint);
   let variants = hullFaceCache.get(profile);
   if (!variants) {
     variants = new Map();
     hullFaceCache.set(profile, variants);
   }
-  if (!variants.has(seed)) {
+  const key = paint ? `${seed}|${paint}` : seed;
+  if (!variants.has(key)) {
     // Bound memory even when a long voyage introduces many merchant seeds.
     if (variants.size >= 32) variants.delete(variants.keys().next().value);
-    variants.set(seed, buildHullFaces(profile, seed));
+    variants.set(key, buildHullFaces(profile, seed, paint));
   }
-  return variants.get(seed);
+  return variants.get(key);
 }
 
 // The caller centers/scales this pass and clips it to water. Mirror height
@@ -730,7 +765,10 @@ function sailFaces(
   tear = 0,
   seed = 0,
   grid = 3,
+  cloth = null,
 ) {
+  const sailColor = cloth?.color || liveryOf(profile).sail;
+  const patchColor = mixHex(sailColor, "#b99a68", 0.5);
   const faces = [];
   const fringes = [];
   const seams = [];
@@ -771,9 +809,17 @@ function sailFaces(
           a[0] + (b[0] - a[0]) * (u / size) + (center[0] - a[0]) * (v / size),
           ...corner(u / size, v / size),
         ]);
+        const patched =
+          cloth?.patches > 0 &&
+          isHonorPatchCell(
+            cloth.patches,
+            mastIndex,
+            panel * 5 + index,
+            cellIndex,
+          );
         faces.push({
           vertices: material.map((point) => point.slice(1)),
-          fill: liveryOf(profile).sail,
+          fill: patched ? patchColor : sailColor,
           cloth: true,
           hem:
             cell.points.filter(([, v]) => v === 0).length === 2
@@ -1592,8 +1638,13 @@ function drawShipModel(
   crew = 0,
   bioluminescence = null,
   sailResponse = { x: windX, y: windY },
+  identity = null,
 ) {
   const profile = getShipModelProfile(vesselClass, seed);
+  // The player's livery and earned honors; merchant hulls pass neither.
+  const livery = identity?.livery || null;
+  const honors = identity?.honors || null;
+  if (livery?.trim) color = livery.trim;
   // A holed hull lists to one side and settles lower into the water.
   if (damage)
     motion = {
@@ -1619,7 +1670,7 @@ function drawShipModel(
   if (damage?.splinters > 0)
     drawSplinterFlecks(c, profile, heading, z, motion, damage, time, seed);
 
-  const hull = hullFaces(profile, seed);
+  const hull = hullFaces(profile, seed, livery?.hull || null);
   const cabinStart = profile.length * 0.17;
   const cabinEnd = profile.length * 0.43;
   const cabinWidth = profile.beam * (profile.cabin === "high" ? 0.62 : 0.48);
@@ -1666,6 +1717,9 @@ function drawShipModel(
       damage?.tear ?? 0,
       seed,
       z < 0.55 ? 2 : 3,
+      livery || honors
+        ? { color: livery?.sails, patches: honors?.patches || 0 }
+        : null,
     ),
   );
   const spars = profile.masts.flatMap((mast, index) => {
@@ -1719,7 +1773,9 @@ function drawShipModel(
   {
     for (const sail of sails) {
       for (const [a, b] of sail.seams)
-        drawLine3d(c, a, b, heading, "rgba(70,49,29,.75)", 0.3, z, motion);
+        if (livery?.bordered)
+          drawLine3d(c, a, b, heading, color, 0.95, z, motion, 0.92);
+        else drawLine3d(c, a, b, heading, "rgba(70,49,29,.75)", 0.3, z, motion);
       for (const [a, b] of sail.fringes)
         drawLine3d(
           c,
@@ -1735,6 +1791,7 @@ function drawShipModel(
     }
   }
 
+  if (honors) drawHonorMarks(c, profile, heading, z, motion, honors);
   if (damage?.patch > 0 && damageKey)
     drawRepairPatches(
       c,
@@ -1782,7 +1839,7 @@ function drawShipModel(
       [side * cabinWidth, railY - 0.6, railZ + 0.12],
       [side * cabinWidth, railY + 0.6, railZ + 0.12],
       heading,
-      litPigment("#c39b55", [0, 0, 1], lighting),
+      litPigment(honors?.gilded ? "#e2b54a" : "#c39b55", [0, 0, 1], lighting),
       0.8,
       z,
       motion,
@@ -1793,6 +1850,12 @@ function drawShipModel(
   if (isPlayer && crew > 0.02)
     drawDeckCrew(c, profile, heading, z, motion, crew);
   drawHullDetails(c, profile, heading, z, motion, lighting);
+  if ((livery?.figurehead && livery.figurehead !== "none") || honors?.gilded)
+    drawFigurehead(c, profile, heading, z, motion, lighting, {
+      kind: livery?.figurehead || "none",
+      gilded: Boolean(honors?.gilded),
+      trim: color,
+    });
 
   // Standing rigging and bowsprit give the model a readable three dimensional
   // silhouette. Cloth and its seams share a curved, wind-driven surface.
@@ -1886,16 +1949,278 @@ function drawShipModel(
   c.lineTo(...pennantTip);
   c.lineTo(...pennantBase);
   c.closePath();
-  c.fillStyle = parchmentGrade(color, {
-    desaturate: 0.2,
-    sepia: 0.12,
-    paper: 0.06,
-  });
+  c.fillStyle = parchmentGrade(color, FLAG_GRADE);
   c.fill();
   c.strokeStyle = isPlayer ? "#f3d58f" : "#3d2618";
   c.lineWidth = (isPlayer ? 0.9 : 0.55) / z;
   c.stroke();
+  // Honor flags fly from the fore and aft masts, below the house pennant
+  // when a single mast has to carry them all.
+  if (honors?.pennant) {
+    const mast = profile.masts[0];
+    drawHonorFlag(c, mast, heading, z, motion, pennantX, pennantY, {
+      drop: mast === leadMast ? 3.4 : 0.4,
+      length: 11,
+      width: 2.6,
+      color: "#a3241c",
+      swallowtail: true,
+    });
+  }
+  if (honors?.streamer) {
+    const mast = profile.masts.at(-1);
+    drawHonorFlag(c, mast, heading, z, motion, pennantX, pennantY, {
+      drop: mast === leadMast ? (honors.pennant ? 6.6 : 3.4) : 0.4,
+      length: 19,
+      width: 1.3,
+      color: "#7fb7df",
+      swallowtail: false,
+    });
+  }
   c.restore();
+}
+
+// Flags and painted honors keep more color than timber, but still sit in
+// the chart's ink-on-parchment grade.
+const FLAG_GRADE = Object.freeze({ desaturate: 0.2, sepia: 0.12, paper: 0.06 });
+
+// A cloth honor flag streaming downwind from one masthead.
+function drawHonorFlag(c, mast, heading, z, motion, windX, windY, flag) {
+  const top = mast.height - flag.drop;
+  const wave = motion.flutter;
+  const along = (distance, lift = 0, sway = 0) =>
+    projectedPoint(
+      [
+        windX * distance - windY * sway,
+        mast.y + windY * distance + windX * sway,
+        top - lift,
+      ],
+      heading,
+      motion,
+    );
+  // The cloth's lower edge hangs and swings out sideways, so the flag keeps
+  // a readable width under the chart's steep overhead tilt.
+  const lower = (distance, share, sway) =>
+    along(distance, flag.width * share, sway + flag.width * share * 0.9);
+  const points = [
+    along(0, 0),
+    along(flag.length * 0.5, 0.2, wave * 0.8),
+    along(flag.length, 0.3, wave * 1.4),
+  ];
+  if (flag.swallowtail)
+    points.push(
+      lower(flag.length * 0.72, 0.5, wave * 1.1),
+      lower(flag.length, 1, wave * 1.4),
+    );
+  else points.push(lower(flag.length, 0.45, wave * 1.4));
+  points.push(lower(flag.length * 0.5, 1, wave * 0.8));
+  points.push(lower(0, 1, 0));
+  c.beginPath();
+  points.forEach(([x, y], index) => (index ? c.lineTo(x, y) : c.moveTo(x, y)));
+  c.closePath();
+  c.fillStyle = parchmentGrade(flag.color, FLAG_GRADE);
+  c.fill();
+  c.strokeStyle = "rgba(61,38,24,.7)";
+  c.lineWidth = 0.35 / z;
+  c.stroke();
+}
+
+// Permanent battle honors on the hull: healed scars, a smoke-blackened
+// gunwale, and gilded victory stars along the quarter.
+function drawHonorMarks(c, profile, heading, z, motion, honors) {
+  const side = Math.sin(heading) >= 0 ? 1 : -1;
+  const sideX = (along, inset = 0.95) =>
+    side * hullWidth(profile, along) * inset;
+  if (honors.scorch) {
+    for (let index = 0; index < 5; index++) {
+      const from = -0.12 + index * 0.07;
+      const to = from + 0.06;
+      drawLine3d(
+        c,
+        [sideX(from, 0.99), from * profile.length, deckHeight(profile, from)],
+        [sideX(to, 0.99), to * profile.length, deckHeight(profile, to) - 0.4],
+        heading,
+        "rgba(28,20,15,.62)",
+        1.5 - (index % 2) * 0.4,
+        z,
+        motion,
+      );
+    }
+  }
+  for (const scar of honors.scars || []) {
+    const along = scar.along;
+    const y = along * profile.length;
+    const height = deckHeight(profile, along) * scar.height;
+    const half = scar.length / 2;
+    const start = [sideX(along), y - half, height - scar.tilt];
+    const end = [sideX(along), y + half, height + scar.tilt];
+    drawLine3d(c, start, end, heading, "#c9a878", 0.75, z, motion, 0.9);
+    for (const t of [0.3, 0.7]) {
+      const mid = start.map((value, axis) => value + (end[axis] - value) * t);
+      drawLine3d(
+        c,
+        [mid[0], mid[1], mid[2] - 0.45],
+        [mid[0], mid[1], mid[2] + 0.45],
+        heading,
+        "#3a2616",
+        0.35,
+        z,
+        motion,
+      );
+    }
+  }
+  if (honors.stars > 0) {
+    const first = 0.12;
+    const last = 0.44;
+    for (let index = 0; index < honors.stars; index++) {
+      const along =
+        first + ((last - first) * (index + 0.5)) / Math.max(1, honors.stars);
+      const [x, y] = projectedPoint(
+        [
+          sideX(along, 1.01),
+          along * profile.length,
+          deckHeight(profile, along) * 0.78,
+        ],
+        heading,
+        motion,
+      );
+      const r = 0.75;
+      c.beginPath();
+      for (let point = 0; point < 8; point++) {
+        const angle = (point * Math.PI) / 4 - Math.PI / 2;
+        const radius = point % 2 ? r * 0.42 : r;
+        const px = x + Math.cos(angle) * radius;
+        const py = y + Math.sin(angle) * radius;
+        if (point) c.lineTo(px, py);
+        else c.moveTo(px, py);
+      }
+      c.closePath();
+      c.fillStyle = parchmentGrade("#e7bf55", FLAG_GRADE);
+      c.fill();
+    }
+  }
+}
+
+// Figurehead silhouettes in (forward, up) units, from the stem outward.
+const FIGUREHEAD_SHAPES = Object.freeze({
+  maiden: {
+    body: [
+      [0, -1.2],
+      [1.2, -0.4],
+      [1.9, 0.6],
+      [2.1, 1.4],
+      [1.6, 1.6],
+      [1.1, 0.8],
+      [0.2, 0.4],
+    ],
+    head: [2.15, 1.95, 0.55],
+  },
+  lion: {
+    body: [
+      [0, -1],
+      [1.4, -0.6],
+      [2.2, 0.2],
+      [2.6, 1],
+      [2, 1.7],
+      [1.2, 1.5],
+      [0.3, 0.6],
+    ],
+    head: [2, 1.05, 0.9],
+  },
+  eagle: {
+    body: [
+      [0, -0.6],
+      [1.5, -0.2],
+      [2.4, 0.5],
+      [1.6, 0.6],
+      [2.2, 1.8],
+      [1, 1],
+      [0.2, 0.7],
+    ],
+    head: [2.5, 0.85, 0.42],
+  },
+  serpent: {
+    body: [
+      [0, -0.8],
+      [1.2, -0.6],
+      [1.8, 0.2],
+      [1.4, 0.9],
+      [2, 1.6],
+      [2.8, 1.7],
+      [2.4, 2.1],
+      [1.5, 1.9],
+      [0.9, 1],
+      [0.2, 0.3],
+    ],
+    head: null,
+  },
+  dolphin: {
+    body: [
+      [0, -0.7],
+      [1.6, -0.3],
+      [2.6, 0.4],
+      [3, 0.4],
+      [2.5, 0.9],
+      [1.6, 1.2],
+      [1.8, 1.8],
+      [1.2, 1.2],
+      [0.2, 0.5],
+    ],
+    head: null,
+  },
+  // A gilded bow with no carving still shows a gold scroll on the stem.
+  none: {
+    body: [
+      [0, -0.4],
+      [0.9, 0],
+      [1.2, 0.7],
+      [0.6, 0.9],
+      [0.1, 0.5],
+    ],
+    head: null,
+  },
+});
+
+export const FIGUREHEAD_KINDS = Object.freeze(Object.keys(FIGUREHEAD_SHAPES));
+
+function drawFigurehead(c, profile, heading, z, motion, lighting, options) {
+  const shape = FIGUREHEAD_SHAPES[options.kind] || FIGUREHEAD_SHAPES.none;
+  const scale = Math.max(0.7, profile.beam / 8);
+  const stem = -profile.length * 0.5;
+  const base = deckHeight(profile, -0.5) - 0.8;
+  const point = ([forward, up]) =>
+    projectedPoint(
+      [0, stem - forward * scale, base + up * scale],
+      heading,
+      motion,
+    );
+  const pigment = parchmentGrade(
+    litPigment(
+      options.gilded ? "#d9a93a" : "#cdb084",
+      [0, -0.7, 0.7],
+      lighting,
+    ),
+  );
+  c.beginPath();
+  shape.body.forEach((vertex, index) => {
+    const [x, y] = point(vertex);
+    if (index) c.lineTo(x, y);
+    else c.moveTo(x, y);
+  });
+  c.closePath();
+  c.fillStyle = pigment;
+  c.fill();
+  c.strokeStyle = parchmentGrade(options.gilded ? "#7a5418" : options.trim);
+  c.lineWidth = 0.5 / z;
+  c.lineJoin = "round";
+  c.stroke();
+  if (shape.head) {
+    const [x, y] = point(shape.head);
+    c.beginPath();
+    c.arc(x, y, shape.head[2] * scale, 0, Math.PI * 2);
+    c.fillStyle = pigment;
+    c.fill();
+    c.stroke();
+  }
 }
 
 // The hull eddy glow is presentation-only state: strength 0..1 from the
@@ -2031,6 +2356,12 @@ export function drawShip(
     environment.crew || 0,
     hullBioluminescence(environment),
     response,
+    environment.livery || environment.honors
+      ? {
+          livery: environment.livery || null,
+          honors: environment.honors || null,
+        }
+      : null,
   );
   c.restore();
   // Smoke climbs from the deck and drifts astern, drawn in the caller's
