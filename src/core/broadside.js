@@ -252,7 +252,11 @@ function steerShip(ship, desiredAngle, power, dt, windAngle, isOpen) {
   ship.speed += (target - ship.speed) * Math.min(1, rate * dt);
   const nx = ship.x + Math.cos(ship.angle) * ship.speed * dt;
   const ny = ship.y + Math.sin(ship.angle) * ship.speed * dt;
-  if (isOpen(nx, ny)) {
+  // A ship that starts a duel inside the shallows (a spawn on the coast) may
+  // always move, so it can work back out to open water instead of sitting
+  // pinned for the whole engagement.
+  const stranded = !isOpen(ship.x, ship.y);
+  if (stranded || isOpen(nx, ny)) {
     ship.x = nx;
     ship.y = ny;
     return false;

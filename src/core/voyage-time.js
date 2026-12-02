@@ -24,3 +24,21 @@ export function estimateVoyageDays(
     ),
   );
 }
+
+// Physics stays stable at steps up to MAX_SIMULATION_STEP seconds. A slow
+// frame is split into equal steps rather than clamped, so a game running at
+// 8 FPS keeps real-time pace instead of slowing down; very long pauses (a
+// backgrounded tab) advance at most MAX_FRAME_SECONDS.
+export const MAX_SIMULATION_STEP = 0.05;
+export const MAX_FRAME_SECONDS = 0.25;
+
+export function frameSubsteps(
+  seconds,
+  maxStep = MAX_SIMULATION_STEP,
+  maxFrame = MAX_FRAME_SECONDS,
+) {
+  const total = Math.min(maxFrame, Math.max(0, Number(seconds) || 0));
+  if (total === 0) return [0];
+  const count = Math.ceil(total / maxStep - 1e-9);
+  return Array.from({ length: count }, () => total / count);
+}

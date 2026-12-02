@@ -379,6 +379,9 @@ body.encounter-active #hud {
 .map-opening #hud {
   opacity: 0;
 }
+.map-opening #message {
+  visibility: hidden;
+}
 @media (max-width: 600px) {
   #skipMapOpening {
     right: max(16px, env(safe-area-inset-right));
@@ -663,7 +666,10 @@ body.encounter-active #hud {
   overflow-wrap: anywhere;
 }
 #message {
-  position: absolute;
+  position: fixed;
+  /* Above harbor, town, report and combat panels so feedback stays visible. */
+  z-index: 55;
+  pointer-events: none;
   left: 50%;
   bottom: calc(132px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
@@ -7054,5 +7060,40 @@ body.broadside-active #debugMenu {
 @media (max-width: 620px) {
   .rival-sightings li:nth-child(n + 3) {
     display: none;
+  }
+}
+
+/* Phones: show every harbor section at once instead of scrolling the trailing
+   tabs (Shipyard, Council) out of sight, and keep touch targets at least
+   44px tall. */
+@media (max-width: 600px) {
+  #portPanel .port-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    padding: 0 8px;
+    overflow: visible;
+  }
+  #portPanel .port-tab {
+    justify-content: center;
+    min-height: 44px;
+  }
+}
+@media (pointer: coarse) {
+  #portPanel
+    :is(
+      .port-tab,
+      [role="tab"],
+      .market-filters button,
+      .order-directions button,
+      .reading-pager button,
+      nav button,
+      .port-header button
+    ) {
+    min-height: 44px;
+  }
+  #portPanel .reading-pager button,
+  #portPanel nav button {
+    min-width: 44px;
   }
 }

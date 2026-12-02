@@ -34,6 +34,7 @@ export function createGameState() {
     productionReports: {},
     contractOffers: {},
     activeContracts: [],
+    dockedPortName: null,
     completedContracts: 0,
     failedContracts: 0,
     contractSerial: 1,

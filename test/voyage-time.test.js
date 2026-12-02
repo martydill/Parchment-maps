@@ -4,6 +4,9 @@ import test from "node:test";
 import {
   estimateVoyageDays,
   SAILING_SECONDS_PER_DAY,
+  frameSubsteps,
+  MAX_FRAME_SECONDS,
+  MAX_SIMULATION_STEP,
 } from "../src/core/voyage-time.js";
 
 test("voyage day estimates use the active sailing clock", () => {
@@ -64,4 +67,25 @@ test("voyage day estimates normalize malformed tuning values", () => {
     }),
     2084,
   );
+});
+
+test("slow frames are split into stable steps instead of slowing the game", () => {
+  assert.deepEqual(frameSubsteps(0.016), [0.016]);
+  // An 8 FPS frame keeps its full real time across three equal steps.
+  const steps = frameSubsteps(0.125);
+  assert.equal(steps.length, 3);
+  assert.ok(Math.abs(steps.reduce((a, b) => a + b, 0) - 0.125) < 1e-12);
+  for (const step of steps) assert.ok(step <= MAX_SIMULATION_STEP);
+  assert.deepEqual(frameSubsteps(MAX_SIMULATION_STEP), [MAX_SIMULATION_STEP]);
+});
+
+test("frame substeps cap long pauses and ignore invalid time", () => {
+  const capped = frameSubsteps(30);
+  assert.ok(
+    Math.abs(capped.reduce((a, b) => a + b, 0) - MAX_FRAME_SECONDS) < 1e-12,
+  );
+  assert.deepEqual(frameSubsteps(0), [0]);
+  assert.deepEqual(frameSubsteps(-1), [0]);
+  assert.deepEqual(frameSubsteps(Number.NaN), [0]);
+  assert.deepEqual(frameSubsteps(0.3, 0.1, 1), [0.3 / 3, 0.3 / 3, 0.3 / 3]);
 });

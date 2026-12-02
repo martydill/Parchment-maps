@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { drawCourseLine } from "../src/course-rendering.js";
+import {
+  COURSE_HALO_STYLE,
+  COURSE_HALO_WIDTH,
+  COURSE_LINE_STYLE,
+  COURSE_LINE_WIDTH,
+  drawCourseLine,
+} from "../src/course-rendering.js";
 import { drawPlottedCourse } from "../src/ui/chart-panel.js";
 import { createCoursePlanner } from "../src/core/navigation.js";
 import { buildSeaField } from "../src/core/navfield.js";
@@ -56,11 +62,15 @@ test("course drawing follows every waypoint in each wrapped copy at constant scr
       [1020, 400],
     ],
   ]);
-  assert.equal(c.strokes[0].width * 2, 1.5);
-  assert.equal(c.strokes.length, 1);
+  // A pale halo under a heavier dash keeps the route distinct from the
+  // chart's rhumb lines at every zoom.
+  assert.deepEqual(c.strokes, [
+    { width: COURSE_HALO_WIDTH / 2, color: COURSE_HALO_STYLE },
+    { width: COURSE_LINE_WIDTH / 2, color: COURSE_LINE_STYLE },
+  ]);
   drawCourseLine(c, []);
   drawCourseLine(c, [[0, 0]]);
-  assert.equal(c.strokes.length, 1);
+  assert.equal(c.strokes.length, 2);
 });
 
 test("the chart draws the sailing route at canonical coordinates after multiple world wraps", () => {

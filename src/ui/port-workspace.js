@@ -1,4 +1,5 @@
 import { illustrationMarkup, menuGlyph, heraldry } from "./port-art.js?v=4";
+import { distinctBlocks, sentenceChunks } from "../core/reading-text.js";
 // Presentation state belongs to the port visit, never to the persisted voyage.
 const collections = new Map();
 const collectionSelections = new WeakMap();
@@ -110,14 +111,11 @@ export function readingPages(root, blocks) {
   const label = element("span");
   pager.append(previous, label, next);
   root.append(body, pager);
-  const nodes = blocks.flatMap((block) => {
-    if (typeof block !== "string") return [block];
-    const words = block.trim().split(/\s+/);
-    const chunks = [];
-    for (let i = 0; i < words.length; i += 35)
-      chunks.push(element("p", "", words.slice(i, i + 35).join(" ")));
-    return chunks;
-  });
+  const nodes = distinctBlocks(blocks).flatMap((block) =>
+    typeof block === "string"
+      ? sentenceChunks(block).map((chunk) => element("p", "", chunk))
+      : [block],
+  );
   let pages = [nodes];
   let page = 0;
   let dimensions = "";

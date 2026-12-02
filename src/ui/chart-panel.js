@@ -1,5 +1,5 @@
 import { chartedCityIndicators } from "../core/chart.js";
-import { layoutMapLabels } from "../core/label-layout.js";
+import { layoutMapLabels, placeCallout } from "../core/label-layout.js";
 import { drawShip } from "../rendering.js?v=5";
 import { drawExplorationSite } from "../exploration-rendering.js";
 import { drawCourseLine } from "../course-rendering.js";
@@ -84,7 +84,6 @@ export function renderChartPanel({
   f.restore();
   f.globalCompositeOperation = "source-over";
   c.drawImage(minimapFog, 0, 0, w, h);
-  drawChartPortLabels(c, ports, isWorldPointExplored, sx, sy, w, h);
   drawAmberConvoyRoute(c, sx, sy, game);
   drawActiveContracts(c, sx, sy, game, getPortByName);
   drawObjective(c, sx, sy, {
@@ -111,7 +110,30 @@ export function renderChartPanel({
   drawScheduledEventMarkers(c, sx, sy, { eventTemplates, game, getPortByName });
   drawWarFronts(c, sx, sy, warFronts, isWorldPointExplored);
   drawMerchantMarkers(c, sx, sy, { merchantShips, merchantVisible, wrapX });
-  drawRivalSightings(c, sx, sy, rivalSightings, wrapX);
+  // Port names sit above passing merchant markers so they stay legible.
+  const portLabelBoxes = drawChartPortLabels(
+    c,
+    ports,
+    isWorldPointExplored,
+    sx,
+    sy,
+    w,
+    h,
+  );
+  // Port markers are HTML buttons layered above this canvas, so rival labels
+  // are routed around them (and the port names) rather than drawn beneath.
+  const portMarkerBoxes = ports
+    .filter((port) => isWorldPointExplored(port.x, port.y))
+    .map((port) => ({
+      x: port.x * sx - 18,
+      y: port.y * sy - 18,
+      width: 36,
+      height: 36,
+    }));
+  drawRivalSightings(c, sx, sy, rivalSightings, wrapX, [
+    ...portMarkerBoxes,
+    ...portLabelBoxes,
+  ]);
   renderRivalSightingList(rivalSightingList, rivalSightings);
   drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX });
   renderChartedCities({
@@ -139,7 +161,8 @@ function drawChartPortLabels(c, ports, isWorldPointExplored, sx, sy, w, h) {
     }));
   c.textAlign = "center";
   c.textBaseline = "middle";
-  for (const label of layoutMapLabels(labels, [], w, h)) {
+  const placed = layoutMapLabels(labels, [], w, h);
+  for (const label of placed) {
     c.fillStyle = "rgba(250,236,201,.96)";
     c.strokeStyle = "rgba(88,61,34,.7)";
     c.lineWidth = 1;
@@ -151,6 +174,7 @@ function drawChartPortLabels(c, ports, isWorldPointExplored, sx, sy, w, h) {
     c.fillText(label.id, label.x + label.width / 2, label.y + label.height / 2);
   }
   c.restore();
+  return placed;
 }
 
 function drawAmberConvoyRoute(c, sx, sy, game) {
@@ -327,20 +351,16 @@ function drawMerchantMarkers(
 
 // A small house pennant where each rival captain was last seen, fading with
 // age, labelled with the captain's surname and how many days ago.
-export function drawRivalSightings(c, sx, sy, sightings, wrapX) {
+export function drawRivalSightings(c, sx, sy, sightings, wrapX, blockers = []) {
   c.save();
   c.font = "italic 700 11px Georgia";
   c.textBaseline = "middle";
-  const placed = [];
+  // Labels already placed block later ones, so captains seen at the same spot
+  // stack instead of overprinting.
+  const occupied = [...blockers];
   for (const sighting of sightings) {
     const x = wrapX(sighting.x) * sx;
     const y = sighting.y * sy;
-    // Stack labels for captains seen at the same spot instead of overprinting.
-    const crowd = placed.filter(
-      (point) => Math.abs(point.x - x) < 70 && Math.abs(point.y - y) < 18,
-    ).length;
-    placed.push({ x, y });
-    const labelY = y - 7.5 + crowd * 16;
     c.globalAlpha = Math.max(0.45, 1 - sighting.age * 0.06);
     c.strokeStyle = "#3a2414";
     c.lineWidth = 1.5;
@@ -358,10 +378,12 @@ export function drawRivalSightings(c, sx, sy, sightings, wrapX) {
     c.stroke();
     const label = `${rivalSurname(sighting.rival.captain)} · ${sighting.age === 0 ? "today" : `${sighting.age}d`}`;
     const width = c.measureText(label).width + 8;
+    const box = placeCallout({ x, y }, { width, height: 15 }, occupied);
+    occupied.push(box);
     c.fillStyle = "rgba(250,236,201,.88)";
-    c.fillRect(x + 13, labelY - 7.5, width, 15);
+    c.fillRect(box.x, box.y, width, 15);
     c.fillStyle = "#5b1d14";
-    c.fillText(label, x + 17, labelY);
+    c.fillText(label, box.x + 4, box.y + 7.5);
   }
   c.restore();
 }

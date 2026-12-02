@@ -67,7 +67,9 @@ import {
   normalizeGraphicsSetting,
 } from "./core/graphics-quality.js";
 import {
+  DEBUG_TOOLS_KEY,
   parseDebugSettings,
+  resolveDebugToolsAccess,
   setDebugShipClass,
 } from "./core/debug-settings.js";
 import { createMistRendering } from "./mist-rendering.js";
@@ -116,6 +118,7 @@ import {
   readSailingInput,
   recoverFromShallows,
   shipSpeedKnots,
+  worldDistanceToLeagues,
 } from "./core/sailing.js";
 import {
   advanceEconomyState,
@@ -143,6 +146,8 @@ import {
 } from "./core/persistence.js";
 import {
   estimateVoyageDays,
+  frameSubsteps,
+  MAX_FRAME_SECONDS,
   SAILING_SECONDS_PER_DAY,
 } from "./core/voyage-time.js";
 import { beginAtHomePort, recoverNavigablePosition } from "./core/startup.js";
@@ -263,8 +268,10 @@ import {
 } from "./core/jurisdictions.js";
 import {
   contractCargoCount as countContractCargo,
+  contractDeadline,
   contractOffersForPort,
   createContractOffer,
+  isContractLapsed,
   createSurveyContractOffer,
   surveyContractProgress,
 } from "./core/contracts.js";
@@ -295,6 +302,9 @@ import {
   createCoursePlanner,
   normalizeNavigationState,
   plotCourse,
+  routeGuidance,
+  selectNearPort,
+  shouldMoorOffPort,
 } from "./core/navigation.js";
 import { drawCourseLine } from "./course-rendering.js";
 import {
@@ -644,6 +654,10 @@ let nearPort = null;
 let nearExplorationSite = null;
 let nearDiscovery = null;
 let currentPort = null;
+// A ship within this many world units of a harbor can dock; once in range it
+// stays in range until it passes the wider release radius.
+const DOCK_RADIUS = 78;
+const DOCK_RELEASE_RADIUS = 104;
 let selectedTown = null;
 let messageTimer = 0;
 let edgeRecoveryActive = false;
@@ -2345,7 +2359,7 @@ function advanceDays(days) {
   }
   const retained = [];
   for (const contract of game.activeContracts) {
-    if (game.day > contract.deadline + 2) {
+    if (isContractLapsed(contract, game.day, currentPort?.name)) {
       game.failedContracts++;
       changeStanding(contract.faction, -3);
       addNews(
@@ -2485,7 +2499,7 @@ function acceptContract(id) {
   if (cargoCount() + contract.cargoUnits > game.holdMax)
     return showMessage("Not enough hold space for the sealed contract cargo.");
   contract.acceptedDay = game.day;
-  contract.deadline = game.day + contract.estimatedDays + 3;
+  contract.deadline = contractDeadline(contract, game.day);
   game.activeContracts.push(contract);
   offers.splice(index, 1);
   let coursePlotted = false;
@@ -2547,7 +2561,7 @@ function completeSurveyContracts(event) {
   }
   game.activeContracts = remaining;
 }
-function resolveContractsAtPort(port) {
+function resolveContractsAtPort(port, arrivalDay = game.day) {
   const remaining = [];
   const resolved = [];
   for (const contract of game.activeContracts) {
@@ -2565,7 +2579,7 @@ function resolveContractsAtPort(port) {
 
   for (const contract of resolved) {
     const standing = game.factionStanding[contract.faction] || 0;
-    const outcome = contractOutcome(contract, game.day, standing);
+    const outcome = contractOutcome(contract, arrivalDay, standing);
     outcome.reward = Math.round(
       outcome.reward * specialistRewardMultiplier(game.specialists),
     );
@@ -4287,6 +4301,9 @@ const panelContext = {
   },
   clearCourse,
   courseBearing,
+  routeGuidanceTo: (destination) =>
+    routeGuidance(planCourse(ship, destination), WORLD.w),
+  worldDistanceToLeagues,
   bestCargoCompartment,
   syncCargoCounts,
   RIVAL_CAPTAINS,
@@ -4455,6 +4472,11 @@ function resumeSavedVoyage() {
   revealStartedGame({
     message: "Voyage restored from this browser.",
   });
+  // A voyage saved while tied up resumes in that harbor rather than at sea.
+  if (game.dockedPortName && nearPort?.name === game.dockedPortName) {
+    ship.anchored = true;
+    openPort();
+  }
 }
 
 function cargoCount() {
@@ -4970,7 +4992,7 @@ function renderTownOverview(port) {
     ...port.factions.map((f) => game.factionStanding[f.name] || 0),
   );
   const privilege = factionPrivilege(standing);
-  root.innerHTML = `<div class="atlas-overview-grid"><article class="atlas-opportunity"><div class="town-kicker">A reason to call here</div><h3>${reason}</h3><p>${detail}</p><button class="parchment" type="button" data-town-section="market">Inspect prices →</button></article><article class="atlas-passage"><div class="town-kicker">Captain’s passage</div><h3>${atPort ? "You are in this harbor" : estimate ? `~${estimate.days} days at sea` : "Chart your approach"}</h3><p>${estimate ? `From ${origin.name} · ${estimate.distance} leagues · ${estimate.provisionsNeeded} provisions${estimate.direct ? ". Direct estimate; actual sailing may take longer." : ". Estimated along a navigable sea route; weather and steering may change arrival."}` : atPort ? "Dock to trade, commission a vessel, or prepare the next voyage." : `${Math.round(wrappedDistance(ship.x, ship.y, port.x, port.y))} leagues from your ship. Inspect the chart before departing.`}</p><span class="atlas-note">${estimate ? `${game.operations.provisions >= estimate.provisionsNeeded ? "Stores cover this passage" : `Load ${estimate.provisionsNeeded - game.operations.provisions} more provisions`}` : "Your course is shown on the world chart"}</span></article></div><div class="atlas-section-heading"><div><div class="town-kicker">Local exchange</div><h3>Demand & supply</h3></div><span class="small">Live estimates · Day ${game.day}</span></div><div id="townDemand" class="town-demand"></div><div class="atlas-overview-grid"><article class="atlas-conditions"><div class="town-kicker">Before you arrive</div><h3>Law & local standing</h3><p>${currentLawText(port)}</p><span class="atlas-note">${privilege.label} · ${standing} standing · ${privilege.privilege}</span><button class="parchment" type="button" data-town-section="politics">Inspect factions →</button></article><article class="atlas-connections"><div class="town-kicker">Charted connections</div><h3>Where next?</h3><div id="townConnections"></div></article></div>`;
+  root.innerHTML = `<div class="atlas-overview-grid"><article class="atlas-opportunity"><div class="town-kicker">A reason to call here</div><h3>${reason}</h3><p>${detail}</p><button class="parchment" type="button" data-town-section="market">Inspect prices →</button></article><article class="atlas-passage"><div class="town-kicker">Captain’s passage</div><h3>${atPort ? "You are in this harbor" : estimate ? `~${estimate.days} days at sea` : "Chart your approach"}</h3><p>${estimate ? `From ${origin.name} · ${worldDistanceToLeagues(estimate.distance)} leagues · ${estimate.provisionsNeeded} provisions${estimate.direct ? ". Direct estimate; actual sailing may take longer." : ". Estimated along a navigable sea route; weather and steering may change arrival."}` : atPort ? "Dock to trade, commission a vessel, or prepare the next voyage." : `${worldDistanceToLeagues(wrappedDistance(ship.x, ship.y, port.x, port.y))} leagues from your ship. Inspect the chart before departing.`}</p><span class="atlas-note">${estimate ? `${game.operations.provisions >= estimate.provisionsNeeded ? "Stores cover this passage" : `Load ${estimate.provisionsNeeded - game.operations.provisions} more provisions`}` : "Your course is shown on the world chart"}</span></article></div><div class="atlas-section-heading"><div><div class="town-kicker">Local exchange</div><h3>Demand & supply</h3></div><span class="small">Live estimates · Day ${game.day}</span></div><div id="townDemand" class="town-demand"></div><div class="atlas-overview-grid"><article class="atlas-conditions"><div class="town-kicker">Before you arrive</div><h3>Law & local standing</h3><p>${currentLawText(port)}</p><span class="atlas-note">${privilege.label} · ${standing} standing · ${privilege.privilege}</span><button class="parchment" type="button" data-town-section="politics">Inspect factions →</button></article><article class="atlas-connections"><div class="town-kicker">Charted connections</div><h3>Where next?</h3><div id="townConnections"></div></article></div>`;
   const available = availableMarketGoods(
     game.regionalEconomy[port.name],
     productionChains,
@@ -6642,7 +6664,7 @@ function startEncounterIntro(encounter) {
   if (encounter.preview) {
     debugPreviewPanels = [
       ...document.querySelectorAll(
-        "body > div:not(#hud):not(#mapOpening):not(#encounterIntro):not(#debugMenu)",
+        "body > div:not(#hud):not(#mapOpening):not(#encounterIntro):not(#debugMenu):not(#message)",
       ),
     ]
       .filter((panel) => panel.getClientRects().length > 0)
@@ -7007,7 +7029,9 @@ function update(dt) {
       }
       ship.anchored = false;
       showMessage(
-        "Casting off — keep dragging toward where you want to sail.",
+        inp.keyboardActive
+          ? "Weighing anchor — hold a heading key to keep sailing."
+          : "Weighing anchor — keep dragging toward where you want to sail.",
         2.8,
       );
     }
@@ -7215,14 +7239,27 @@ function update(dt) {
   if (!ship.anchored) updateSeaRaid(dt);
   checkRumorLeads();
   const previousNearPort = nearPort;
-  nearPort = null;
-  let best = 78;
-  for (const p of ports) {
-    const d = wrappedDistance(ship.x, ship.y, p.x, p.y);
-    if (d < best) {
-      best = d;
-      nearPort = p;
-    }
+  nearPort = selectNearPort(ports, ship, {
+    radius: DOCK_RADIUS,
+    releaseRadius: DOCK_RELEASE_RADIUS,
+    previous: previousNearPort,
+    distance: (a, b) => wrappedDistance(a.x, a.y, b.x, b.y),
+  });
+  if (
+    shouldMoorOffPort({
+      nearPort,
+      anchored: ship.anchored,
+      steering: inp.active,
+      speed: ship.speed,
+      voyageDistance: game.voyageDistance,
+    })
+  ) {
+    ship.anchored = true;
+    ship.speed = 0;
+    showMessage(
+      `Moored off ${nearPort.name} · Dock when ready, or steer away to weigh anchor.`,
+      3.2,
+    );
   }
   if (
     nearPort &&
@@ -7285,7 +7322,7 @@ function advanceGameFrame(dt, encounterDt, now) {
     reducedMotion.matches,
   );
   if (hadEncounter && !encounters.active) finishEncounterIntro(activeEncounter);
-  update(dt * frame.timeScale);
+  for (const step of frameSubsteps(dt)) update(step * frame.timeScale);
   if (encounters.active) {
     if (
       encounters.active.kind === "raider" &&
@@ -7379,7 +7416,9 @@ function loop(now) {
     fpsFrameCount = 0;
   }
   const frameMs = now - last;
-  const dt = Math.min(0.05, frameMs / 1000);
+  // Simulation time for this frame; advanceGameFrame splits it into stable
+  // substeps so low frame rates do not slow the voyage down.
+  const dt = Math.min(MAX_FRAME_SECONDS, Math.max(0, frameMs / 1000));
   last = now;
   if (automation) {
     try {
@@ -7712,6 +7751,7 @@ function openPort() {
   selectedTown = null;
   minimapWrap.style.display = "none";
   currentPort = nearPort;
+  game.dockedPortName = currentPort.name;
   recordQuestPort(game, currentPort.name);
   document.body.classList.add("port-open");
   game.seaRaid.raider = null;
@@ -7719,6 +7759,9 @@ function openPort() {
   ship.speed = 0;
   ship.anchored = true;
   const arrivedFrom = game.departedFromPort;
+  // Commissions are judged on the day the ship actually tied up, before the
+  // voyage clock settles any partial day.
+  const arrivalDay = game.day;
   if (game.departedFromPort !== null && game.voyageDistance > 35) {
     const fee = dockingFee(game.regionalEconomy[currentPort.name]);
     const paid = Math.min(game.coins, fee);
@@ -7877,7 +7920,7 @@ function openPort() {
       `Your call at ${currentPort.name} satisfied ${obligation.faction}.`,
     );
   }
-  resolveContractsAtPort(currentPort);
+  resolveContractsAtPort(currentPort, arrivalDay);
   rivalsAtDocking(currentPort, arrivedFrom);
   rememberLocalMarket();
   const officerAtPort = game.specialists.officers.find(
@@ -7899,6 +7942,7 @@ function openPort() {
   document.getElementById("portPanel").style.display = "grid";
   document.querySelector("#portPanel .port-tab.active").focus();
   updateHud();
+  saveGameState();
 }
 
 function encounterRollLike(seed) {
@@ -7997,7 +8041,8 @@ function openCombatEncounter(encounter, stats) {
       "Speed",
       `${shipSpeedKnots(stats.maxSpeed, stats.waterlineLengthFt).toFixed(1)} kn`,
     ],
-    ["Defense", stats.defense.toFixed(1)],
+    // Fitted armament and crew bonuses on top of the ship's standard guns.
+    ["Defense bonus", `+${stats.defense.toFixed(1)}`],
     ["Morale", `${Math.round(game.operations.morale)}%`],
   ]);
   renderCombatStats("combatEnemy", [
@@ -9262,6 +9307,7 @@ function departPort() {
   document.body.classList.remove("port-open");
   document.getElementById("portPanel").style.display = "none";
   currentPort = null;
+  game.dockedPortName = null;
   ship.anchored = true;
   game.departedFromPort = leaving ? leaving.name : null;
   game.seaRaid = createSeaRaidState();
@@ -9270,9 +9316,10 @@ function departPort() {
   resetVoyageTimeState();
   revealCurrentView(true);
   showMessage(
-    "At anchor. Drag the wheel toward open water when you are ready to cast off.",
+    "At anchor. Steer toward open water — drag the wheel or use WASD / arrow keys — to cast off.",
     3,
   );
+  saveGameState();
 }
 document.getElementById("closePort").addEventListener("click", departPort);
 
@@ -9579,11 +9626,26 @@ function applyDebugSettings() {
   debugDamagePreset = DEBUG_DAMAGE_PRESETS[settings.damage] ?? null;
   debugPaused = settings.paused;
 }
+let debugToolsEnabled = false;
+try {
+  const access = resolveDebugToolsAccess(
+    location.search,
+    localStorage.getItem(DEBUG_TOOLS_KEY),
+  );
+  debugToolsEnabled = access.enabled;
+  if (access.store) localStorage.setItem(DEBUG_TOOLS_KEY, access.store);
+} catch {
+  debugToolsEnabled = new URLSearchParams(location.search).has("debug");
+}
+// Players never see the developer menu, and its scene overrides (weather,
+// time, pause, damage) only apply while the tools are switched on.
+debugButton.hidden = !debugToolsEnabled;
 let storedDebugSettings = null;
 try {
-  storedDebugSettings = automationConfig
-    ? null
-    : localStorage.getItem(DEBUG_SETTINGS_KEY);
+  storedDebugSettings =
+    automationConfig || !debugToolsEnabled
+      ? null
+      : localStorage.getItem(DEBUG_SETTINGS_KEY);
 } catch {
   // Fall back to defaults when preference storage cannot be read.
 }

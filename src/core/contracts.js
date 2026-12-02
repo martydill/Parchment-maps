@@ -35,8 +35,9 @@ export function createContractOffer({
       title: `${courier ? "Urgent dispatch" : "Cargo commission"} to ${destinationName}`,
       cargoName,
       cargoUnits,
+      urgent: courier,
       reward: Math.round(
-        45 + distance * 0.07 + cargoUnits * 9 + (courier ? 20 : 0),
+        45 + distance * 0.07 + cargoUnits * 9 + (courier ? 40 : 0),
       ),
       influence: origin.name === PORT_NAMES.orvessaQuay ? 8 : 5 + index,
       faction: sponsor,
@@ -48,6 +49,37 @@ export function createContractOffer({
     },
     nextSerial: serial + 1,
   };
+}
+
+// Days of slack beyond the voyage estimate. Urgent dispatches pay a premium
+// for a tighter window; older saved offers without the flag keep the
+// original three days.
+export const STANDARD_DEADLINE_SLACK = 3;
+export const URGENT_DEADLINE_SLACK = 2;
+// Late deliveries are still paid for this many days past the deadline.
+export const LATE_DELIVERY_GRACE_DAYS = 2;
+
+export function contractDeadlineSlack(contract) {
+  return contract?.urgent ? URGENT_DEADLINE_SLACK : STANDARD_DEADLINE_SLACK;
+}
+
+export function contractDeadline(contract, day) {
+  const estimate = Math.max(0, Number(contract?.estimatedDays) || 0);
+  return day + estimate + contractDeadlineSlack(contract);
+}
+
+// A commission lapses once its grace period has passed. A cargo commission
+// bound for the port the ship is docking at is never lapsed by the docking
+// itself: it is graded on the arrival day instead.
+export function isContractLapsed(contract, day, dockingPortName = null) {
+  if (!Number.isFinite(contract?.deadline)) return false;
+  if (
+    dockingPortName &&
+    contract.kind !== "survey" &&
+    contract.destination === dockingPortName
+  )
+    return false;
+  return day > contract.deadline + LATE_DELIVERY_GRACE_DAYS;
 }
 
 export function contractOffersForPort({
