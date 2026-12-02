@@ -115,6 +115,34 @@ test("frame pacing below the 60 Hz budget triggers adjustment even around 50 FPS
   assert.equal(controller.quality, 0.85);
 });
 
+test("drifting inputs wait for the interval while the clock runs", () => {
+  const cadence = createRenderCadence();
+  const frame = { x: 0, y: 0, width: 800, height: 600, key: "view", drift: 1 };
+  assert.equal(cadence.shouldRender(1000, frame), true);
+  assert.equal(cadence.shouldRender(1016, { ...frame, drift: 2 }), false);
+  assert.equal(cadence.shouldRender(1033, { ...frame, drift: 3 }), false);
+  assert.equal(cadence.shouldRender(1034, { ...frame, drift: 3 }), true);
+  // A key change still redraws immediately, whatever the drift.
+  assert.equal(
+    cadence.shouldRender(1040, { ...frame, drift: 3, key: "zoom" }),
+    true,
+  );
+});
+
+test("drifting inputs redraw at once on a frozen clock", () => {
+  const cadence = createRenderCadence();
+  const frame = { x: 0, y: 0, width: 800, height: 600, key: "view", drift: 1 };
+  assert.equal(cadence.shouldRender(0, frame), true);
+  assert.equal(cadence.shouldRender(0, frame), false);
+  assert.equal(cadence.shouldRender(0, { ...frame, drift: 2 }), true);
+  assert.equal(cadence.shouldRender(0, { ...frame, drift: 2 }), false);
+  // Frames that omit drift keep the earlier behavior.
+  const plain = createRenderCadence();
+  const bare = { x: 0, y: 0, width: 800, height: 600, key: "view" };
+  assert.equal(plain.shouldRender(0, bare), true);
+  assert.equal(plain.shouldRender(0, bare), false);
+});
+
 test("soft-layer cadence reuses nearby frames and refreshes on time or state changes", () => {
   const cadence = createRenderCadence();
   const frame = { x: 10, y: 20, width: 800, height: 600, key: "view" };

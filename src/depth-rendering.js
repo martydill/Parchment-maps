@@ -90,7 +90,8 @@ export function createDepthRendering() {
           height,
           x: camera.x * zoom,
           y: camera.y * zoom * MAP_TILT_COS,
-          key: `${zoom}:${maskScale}:${lighting.night}:${lighting.storm}`,
+          key: `${zoom}:${maskScale}`,
+          drift: `${lighting.night}:${lighting.storm}`,
         })
       ) {
         paint(c, options);

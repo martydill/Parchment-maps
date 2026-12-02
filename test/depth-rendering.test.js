@@ -99,7 +99,7 @@ test("the distance wash preserves a transparent, projected focus and reuses its 
   }
 });
 
-test("the distance wash limits scene copies while refreshing view and lighting changes", (t) => {
+test("the distance wash limits scene copies while refreshing view changes", (t) => {
   const originalDocument = globalThis.document;
   let copies = 0;
   let blits = 0;
@@ -160,8 +160,6 @@ test("the distance wash limits scene copies while refreshing view and lighting c
     () => (frame.maskScale = 0.2),
     () => (frame.ship.x += 2.1),
     () => (frame.ship.y += 2.1),
-    () => (frame.lighting = sceneLighting(0.73)),
-    () => (frame.lighting = sceneLighting(0.73, 1)),
     () => (frame.time = 0),
   ]) {
     const before = copies;
@@ -170,4 +168,17 @@ test("the distance wash limits scene copies while refreshing view and lighting c
     renderer.draw(target, frame);
     assert.equal(copies, before + 1, "changed scenes update immediately");
   }
+  // Twilight changes the light a little on every frame; it waits for the
+  // 30 Hz refresh instead of recopying the scene on each one.
+  frame.lighting = sceneLighting(0.73);
+  frame.time += 16;
+  renderer.draw(target, frame);
+  const settled = copies;
+  frame.lighting = sceneLighting(0.74, 1);
+  frame.time += 16;
+  renderer.draw(target, frame);
+  assert.equal(copies, settled, "drifting light waits for the interval");
+  frame.time += 18;
+  renderer.draw(target, frame);
+  assert.equal(copies, settled + 1, "the interval picks up the new light");
 });

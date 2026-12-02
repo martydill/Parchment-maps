@@ -5754,7 +5754,8 @@ function renderFog(time, lighting) {
       y: camera.y * camera.zoom * MAP_TILT_COS,
       width: vw,
       height: vh,
-      key: `${camera.zoom}:${visibility.revision}:${revealedVisibilityRevision}:${Math.round(lighting.daylight * 100)}:${season.key}`,
+      key: `${camera.zoom}:${visibility.revision}:${revealedVisibilityRevision}:${season.key}`,
+      drift: Math.round(lighting.daylight * 100),
     })
   ) {
     ctx.drawImage(fogCanvas, 0, 0, vw, vh);
