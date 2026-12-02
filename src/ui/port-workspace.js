@@ -660,8 +660,17 @@ export function refreshPortWorkspaces({
   readingPages(reading, [
     readiness.querySelector("#shoreLeavePreview").textContent,
     status,
-    ...[...readiness.querySelectorAll(".standing-row")].map(
-      (node) => node.textContent,
+    // Join each part of a route estimate explicitly; the parts are laid out
+    // as blocks in the source row, so plain textContent runs them together.
+    ...[...readiness.querySelectorAll(".standing-row")].map((node) =>
+      [
+        ...node.querySelectorAll(
+          "b, .small, .readiness-warning, .readiness-ready",
+        ),
+      ]
+        .map((part) => part.textContent.trim())
+        .filter(Boolean)
+        .join(" · "),
     ),
   ]);
   const actions = element("div", "workspace-actions");

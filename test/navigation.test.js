@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   clearCourse,
+  compassBearingDegrees,
   compassDirection,
   courseBearing,
   createNavigationState,
@@ -197,4 +198,20 @@ test("compass directions cover cardinal, diagonal, and wrapped angles", () => {
   assert.equal(compassDirection(Math.PI / 2), "S");
   assert.equal(compassDirection(Math.PI), "W");
   assert.equal(compassDirection(-Math.PI / 2), "N");
+});
+
+test("compass bearings read clockwise from north and agree with the direction", () => {
+  assert.equal(compassBearingDegrees(-Math.PI / 2), 0);
+  assert.equal(compassBearingDegrees(0), 90);
+  assert.equal(compassBearingDegrees(Math.PI / 2), 180);
+  assert.equal(compassBearingDegrees(Math.PI), 270);
+  assert.equal(compassBearingDegrees(-Math.PI), 270);
+  assert.equal(compassBearingDegrees((3 * Math.PI) / 4), 225);
+  // Just short of north rounds to 0, never 360.
+  assert.equal(compassBearingDegrees(-Math.PI / 2 - 0.001), 0);
+  assert.equal(compassBearingDegrees(-Math.PI / 2 + Math.PI * 4), 0);
+  // The heading that used to read "W · 179°" now reads as west.
+  const westward = (179 * Math.PI) / 180;
+  assert.equal(compassDirection(westward), "W");
+  assert.equal(compassBearingDegrees(westward), 269);
 });

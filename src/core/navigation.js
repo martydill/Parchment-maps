@@ -74,6 +74,13 @@ export function courseBearing(origin, destination, worldWidth) {
   };
 }
 
+// Convert a screen-space heading (0 = east, clockwise with y pointing down)
+// into a nautical compass bearing in whole degrees (0 = north, 90 = east).
+export function compassBearingDegrees(angle) {
+  const degrees = Math.round((angle * 180) / Math.PI + 90);
+  return ((degrees % 360) + 360) % 360;
+}
+
 export function compassDirection(angle) {
   const directions = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"];
   const normalized = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
