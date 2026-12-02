@@ -8234,7 +8234,7 @@ function openPort() {
         day: game.day,
         port: currentPort.name,
         origin: game.departedFromPort,
-        days,
+        days: Math.ceil(watches / WATCHES_PER_DAY),
       }),
     );
     game.voyageDistance = 0;
