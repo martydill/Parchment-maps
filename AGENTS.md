@@ -65,3 +65,14 @@ npm run lint
 npm test
 npm run test:coverage
 ```
+
+When a change touches `src/app.js`, `src/automation.js`, `index.html`, or
+`styles.css`, also run the browser checks. They drive the real game in
+Chromium and catch runtime errors that the Node.js tests cannot reach, such
+as a crash while docking. They need the `playwright` package installed.
+
+```sh
+npm run test:gameplay
+npm run test:ui
+npm run test:automation
+```

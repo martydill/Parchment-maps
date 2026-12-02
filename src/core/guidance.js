@@ -65,35 +65,37 @@ export function currentObjective({
   const trackedQuest = questObjective(game);
   if (trackedQuest) return trackedQuest;
 
+  // Every harbor posts Guild commissions, so the first jobs are offered
+  // wherever the captain is: docked, lying off a port, or (at sea) home.
   if (game.completedContracts < 3) {
-    if (currentPortName === homePortName) {
+    if (currentPortName) {
       return {
         id: "accept-contract",
         title: game.completedContracts
           ? "Accept another commission"
           : "Accept your first commission",
-        detail: `Open Guildhall → Contracts and choose a commission at ${homePortName}. Delivery cargo loads automatically and its destination appears on the chart.`,
+        detail: `Open Guildhall → Contracts and choose a commission at ${currentPortName}. Delivery cargo loads automatically and its destination appears on the chart.`,
         action: "trade",
-        destination: homePortName,
+        destination: currentPortName,
         urgency: "ready",
       };
     }
-    if (nearPortName === homePortName) {
+    if (nearPortName) {
       return {
         id: "dock-home",
-        title: `Dock at ${PORT_NAMES.orvessaQuay}`,
+        title: `Dock at ${nearPortName}`,
         detail:
           "The Guild contract board is waiting. Dock, open Guildhall → Contracts, and accept a commission.",
         action: "dock",
-        destination: homePortName,
+        destination: nearPortName,
         urgency: "ready",
       };
     }
     return {
       id: "return-home",
-      title: `Return to ${PORT_NAMES.orvessaQuay}`,
+      title: `Return to ${homePortName}`,
       detail:
-        "Dock at your home port and open Guildhall → Contracts to take a Guild commission.",
+        "Dock at your home port, or any harbor, and open Guildhall → Contracts to take a Guild commission.",
       action: "map",
       destination: homePortName,
       urgency: "normal",

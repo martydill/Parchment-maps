@@ -112,7 +112,69 @@ export const RIVAL_SHIP_NAMES = Object.freeze([
   "Pearl Cormorant",
   "Ashen Star",
   "Reed Swan",
+  // Generated maps add trade lanes, and each lane carries a merchant. The
+  // longer roster keeps every one of them distinct. No first word here is a
+  // fleet prefix, so the player's own fleet names can never collide.
+  "Gilded Oar",
+  "Brine Sparrow",
+  "Hollow Bell",
+  "Lucky Tern",
+  "Night Heron",
+  "Morning Tide",
+  "Quiet Ferry",
+  "Old Barnacle",
+  "Kelp Runner",
+  "Wandering Shoal",
+  "Patient Anchor",
+  "Lark's Promise",
+  "Harbor Wren",
+  "Tallow Moon",
+  "Brass Cricket",
+  "Hazel Skiff",
+  "Bright Mullet",
+  "Second Chance",
+  "Widow's Lamp",
+  "Thistle Sail",
+  "Mended Net",
+  "Cinder Finch",
+  "Rosin Dove",
+  "Fennel Rose",
+  "Gray Abbess",
+  "Bittern's Rest",
+  "Sea Holly",
+  "Hearth Lantern",
+  "Faithful Oyster",
+  "North Gannet",
+  "Laughing Gull",
 ]);
+
+// The original roster had nine names and numbered every repeat
+// ("Amber Heron 2"). Saves keep those names, so restoring a save maps them to
+// the current roster.
+const LEGACY_RIVAL_ROSTER_SIZE = 9;
+
+function numberedRosterName(index, rosterSize) {
+  const lap = Math.floor(index / rosterSize);
+  return RIVAL_SHIP_NAMES[index % rosterSize] + (lap ? ` ${lap + 1}` : "");
+}
+
+// Name of the merchant on trade lane `index` (zero-based). Only a map with
+// more lanes than the roster falls back to numbered repeats.
+export function merchantShipName(index) {
+  const lane = Math.max(0, Math.trunc(Number(index) || 0));
+  return numberedRosterName(lane, RIVAL_SHIP_NAMES.length);
+}
+
+// The current name for a merchant restored from a save. A name the old
+// nine-name roster generated for this lane becomes the current lane name;
+// anything else is kept.
+export function restoredMerchantShipName(name, index) {
+  const lane = Math.max(0, Math.trunc(Number(index) || 0));
+  if (typeof name !== "string" || !name) return merchantShipName(lane);
+  return name === numberedRosterName(lane, LEGACY_RIVAL_ROSTER_SIZE)
+    ? merchantShipName(lane)
+    : name;
+}
 
 // Fleet vessels receive generated "Adjective Noun" registry names so each one
 // is distinct instead of reading as its bare hull class (e.g. "Merchant Cutter").

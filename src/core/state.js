@@ -86,6 +86,25 @@ export function createGameState() {
   };
 }
 
+function wholeNumber(value, fallback, minimum) {
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? Math.max(minimum, Math.floor(number))
+    : fallback;
+}
+
+// Repair the campaign counters of a restored save. A damaged or hand-edited
+// value falls back to a new game's default instead of reaching the HUD or
+// the calendar (a day before Day 1 has no season or weather).
+export function normalizeCampaignCounters(game) {
+  const defaults = createGameState();
+  game.coins = wholeNumber(game.coins, defaults.coins, 0);
+  game.day = wholeNumber(game.day, defaults.day, 1);
+  game.completedContracts = wholeNumber(game.completedContracts, 0, 0);
+  game.failedContracts = wholeNumber(game.failedContracts, 0, 0);
+  return game;
+}
+
 export function cargoCount(game, contractCargo = 0) {
   return (
     Object.values(game.cargo).reduce((total, units) => total + units, 0) +

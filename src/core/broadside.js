@@ -159,6 +159,40 @@ function vessel({
   };
 }
 
+// Where the enemy opens a duel. A raider that caught us at the rail is moved
+// out to gunnery range so the first exchange is not an instant boarding. The
+// search starts on the raider's own bearing and sweeps outward around the
+// ship, so a narrow channel still finds sea room on some side.
+export function openingEnemyStation({
+  player,
+  enemy,
+  worldWidth = Infinity,
+  isOpen = () => true,
+  minDistance = 200,
+  reaches = [240, 200, 160, 120],
+  bearingSteps = 12,
+}) {
+  const dx = Number.isFinite(worldWidth)
+    ? wrappedDelta(enemy.x, player.x, worldWidth)
+    : enemy.x - player.x;
+  const dy = enemy.y - player.y;
+  const distance = Math.hypot(dx, dy);
+  if (distance >= minDistance) return { ...enemy };
+  const base = distance > 1 ? Math.atan2(dy, dx) : player.angle + 1;
+  const step = (Math.PI * 2) / Math.max(1, bearingSteps);
+  for (const reach of reaches) {
+    for (let index = 0; index < bearingSteps; index++) {
+      // 0, +1, -1, +2, -2, ... steps away from the original bearing.
+      const offset = Math.ceil(index / 2) * (index % 2 ? 1 : -1) * step;
+      const bearing = base + offset;
+      const x = player.x + Math.cos(bearing) * reach;
+      const y = player.y + Math.sin(bearing) * reach;
+      if (isOpen(x, y)) return { x, y, angle: bearing + Math.PI / 2 };
+    }
+  }
+  return { ...enemy };
+}
+
 export function createBroadsideState({
   seed = 0,
   windAngle = 0,

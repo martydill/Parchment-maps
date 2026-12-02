@@ -30,6 +30,23 @@ export function worldDistanceToLeagues(distance) {
   return Math.round(value);
 }
 
+const HELM_KEYS = new Set([
+  "arrowleft",
+  "arrowright",
+  "arrowup",
+  "arrowdown",
+  "a",
+  "d",
+  "w",
+  "s",
+]);
+
+// Keys that steer the ship. Buttons and links ignore them, so they can still
+// reach the helm while a HUD button holds focus (e.g. after a panel closes).
+export function isHelmKey(key) {
+  return typeof key === "string" && HELM_KEYS.has(key.toLowerCase());
+}
+
 export function readSailingInput(keys, input, currentAngle) {
   let dx = input.x;
   let dy = input.y;

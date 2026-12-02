@@ -119,3 +119,20 @@ test("blocked restored positions fall back when no nearby water is open", () => 
     { x: 10, y: 20 },
   );
 });
+
+test("recoverNavigablePosition falls back when a saved position is not a number", () => {
+  for (const position of [
+    { x: null, y: 4 },
+    { x: 3, y: "x" },
+    { x: NaN, y: 1 },
+    null,
+  ])
+    assert.deepEqual(
+      recoverNavigablePosition({
+        position,
+        fallback: { x: 10, y: 20 },
+        isBlocked: () => false,
+      }),
+      { x: 10, y: 20 },
+    );
+});
