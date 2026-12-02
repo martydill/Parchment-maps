@@ -27,6 +27,12 @@ import {
 } from "./core/seasons.js";
 import { terrainBiome } from "./core/terrain.js";
 import { drawHarborPlate } from "./harbor-plate.js?v=5";
+import { generateCityPlan, layoutCityLabels } from "./core/city-plan.js";
+import {
+  cityAnchorPoints,
+  cityScreenBounds,
+  drawCityPlate,
+} from "./city-plan-rendering.js";
 import { getHarborLayout } from "./harbor-layouts.js";
 import {
   openPortWorkspace,
@@ -4375,9 +4381,9 @@ function renderPortCity() {
   const surface = document.getElementById("portCityIllustration");
   surface.setAttribute(
     "aria-label",
-    `${seasonAtDay(game.day).label} illustrated guide to ${port.name}`,
+    `Town plan of ${port.name}, with numbered destinations`,
   );
-  drawMenuPort(surface, port, 0);
+  drawPortCityPlan(surface, port, 0);
   const root = document.getElementById("portCityDetails");
   root.innerHTML = `<article class="detail-card"><div class="town-kicker">The local exchange</div><h3>Goods & industry</h3><p><b>Exports:</b> ${port.exports.join(", ")}</p><p><b>Imports:</b> ${port.imports.join(", ")}</p><div class="resource-list"></div><button type="button" class="parchment" data-service="market" data-target="productionChains">Visit the workshops →</button></article><article class="detail-card"><div class="town-kicker">The civic register</div><h3>People & power</h3><p>${formatPopulation(port.population)} people · ${port.government}</p><div class="city-factions"></div><button type="button" class="parchment" data-service="politics" data-target="localLaw">Visit council chambers →</button></article><article class="detail-card"><div class="town-kicker">Beyond this harbor</div><h3>Connected ports</h3><div class="city-connections"></div></article>`;
   for (const resource of port.resources) {
@@ -4739,6 +4745,159 @@ function drawMenuPort(surface, port, time) {
   drawHarborPlate(surface, port, { ...options, art: menuPortArt });
 }
 
+// The dock's city tab is a bird's-eye town plan rather than the chart's
+// harbor miniature; its destination callouts follow the drawn landmarks.
+const cityPlans = new Map();
+let cityPlanHighlight = null;
+const cityPlanLabels = new WeakMap();
+const cityCallouts = new WeakMap();
+const cityPlateResize = new WeakMap();
+function cityPlanFor(port) {
+  const evolution = portEvolution(game.regionalEconomy[port.name]);
+  const key = `${port.population}|${port.prosperity}|${JSON.stringify(evolution)}`;
+  const cached = cityPlans.get(port.name);
+  if (cached?.key === key) return cached.plan;
+  const plan = generateCityPlan(port, { evolution });
+  cityPlans.set(port.name, { key, plan });
+  return plan;
+}
+
+function drawPortCityPlan(surface, port, time) {
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  const width = Math.round(surface.clientWidth * ratio);
+  const height = Math.round(surface.clientHeight * ratio);
+  if (!width || !height) return;
+  if (surface.width !== width || surface.height !== height) {
+    // Re-engraving the plate takes a few hundred milliseconds, so wait for
+    // a resize to settle; CSS stretches the old plate meanwhile.
+    const pending = cityPlateResize.get(surface);
+    const size = `${width}x${height}`;
+    if (pending?.size !== size) {
+      cityPlateResize.set(surface, { size, since: performance.now() });
+      if (surface.width > 1) return;
+    } else if (performance.now() - pending.since < 180 && surface.width > 1)
+      return;
+    surface.width = width;
+    surface.height = height;
+  }
+  const plan = cityPlanFor(port);
+  drawCityPlate(surface, plan, {
+    time,
+    reducedMotion: reducedMotion.matches,
+    highlight: cityPlanHighlight,
+    callouts: cityCallouts.get(surface) ?? [],
+  });
+  placeCityLabels(surface, plan, ratio);
+}
+
+function placeCityLabels(surface, plan, ratio) {
+  const key = `${plan.name}|${plan.seed}|${surface.width}x${surface.height}`;
+  if (cityPlanLabels.get(surface) === key) return;
+  const scene = surface.parentElement;
+  const buttons = [...scene.querySelectorAll(".city-location[data-landmark]")];
+  const sizes = {};
+  for (const button of buttons)
+    sizes[button.dataset.landmark] = {
+      width: button.offsetWidth,
+      height: button.offsetHeight,
+    };
+  if (buttons.some((button) => !button.offsetWidth)) return;
+  const width = surface.clientWidth;
+  const height = surface.clientHeight;
+  const anchors = cityAnchorPoints(plan, surface.width, surface.height).map(
+    (anchor) => ({ ...anchor, x: anchor.x / ratio, y: anchor.y / ratio }),
+  );
+  const heading = scene.querySelector(".city-scene-heading");
+  const note = scene.querySelector(".city-map-note");
+  const reserved = [heading, note].filter(Boolean).map((element) => ({
+    left: element.offsetLeft - 6,
+    top: element.offsetTop - 6,
+    width: element.offsetWidth + 12,
+    height: element.offsetHeight + 12,
+  }));
+  reserved.push(
+    { left: width - 125, top: 0, width: 125, height: 130 },
+    { left: width - 235, top: height - 70, width: 235, height: 70 },
+  );
+  const city = cityScreenBounds(plan, surface.width, surface.height);
+  const avoid = [
+    {
+      left: city.left / ratio,
+      top: city.top / ratio,
+      width: city.width / ratio,
+      height: city.height / ratio,
+    },
+  ];
+  const layout = layoutCityLabels(anchors, {
+    width,
+    height,
+    sizes,
+    reserved,
+    avoid,
+  });
+  const callouts = [];
+  for (const button of buttons) {
+    const spot = layout[button.dataset.landmark];
+    if (!spot) continue;
+    button.style.left = `${spot.left}px`;
+    button.style.top = `${spot.top}px`;
+    callouts.push({
+      id: button.dataset.landmark,
+      anchor: { x: spot.anchor.x * ratio, y: spot.anchor.y * ratio },
+      end: { x: spot.end.x * ratio, y: spot.end.y * ratio },
+    });
+  }
+  cityCallouts.set(surface, callouts);
+  cityPlanLabels.set(surface, key);
+}
+
+{
+  const surface = document.getElementById("portCityIllustration");
+  const scene = surface.parentElement;
+  for (const button of scene.querySelectorAll(".city-location")) {
+    const show = () => (cityPlanHighlight = button.dataset.landmark);
+    const hide = () => {
+      if (cityPlanHighlight === button.dataset.landmark)
+        cityPlanHighlight = null;
+    };
+    button.addEventListener("pointerenter", show);
+    button.addEventListener("focus", show);
+    button.addEventListener("pointerleave", hide);
+    button.addEventListener("blur", hide);
+  }
+  const nearestLandmark = (event) => {
+    if (!currentPort) return null;
+    const rect = surface.getBoundingClientRect();
+    const ratio = surface.width / rect.width;
+    const x = (event.clientX - rect.left) * ratio;
+    const y = (event.clientY - rect.top) * ratio;
+    let best = null;
+    for (const anchor of cityAnchorPoints(
+      cityPlanFor(currentPort),
+      surface.width,
+      surface.height,
+    )) {
+      const distance = Math.hypot(anchor.x - x, anchor.y - y) / ratio;
+      if (distance < 28 && (!best || distance < best.distance))
+        best = { id: anchor.id, distance };
+    }
+    return best?.id ?? null;
+  };
+  surface.addEventListener("pointermove", (event) => {
+    const id = nearestLandmark(event);
+    surface.style.cursor = id ? "pointer" : "";
+    cityPlanHighlight = id;
+  });
+  surface.addEventListener("pointerleave", () => {
+    cityPlanHighlight = null;
+  });
+  surface.addEventListener("click", (event) => {
+    const id = nearestLandmark(event);
+    if (id)
+      scene.querySelector(`.city-location[data-landmark="${id}"]`).click();
+  });
+}
+
 let lastPortPanelFrame = 0;
 function animatePortPanels(now) {
   if (now - lastPortPanelFrame < (reducedMotion.matches ? 250 : 33)) return;
@@ -4755,6 +4914,10 @@ function animatePortPanels(now) {
       !surface.getClientRects().length
     )
       continue;
+    if (id === "portCityIllustration") {
+      drawPortCityPlan(surface, port, now);
+      continue;
+    }
     const pointer = portScenePointers.get(surface);
     const mix = 1 - Math.exp(-elapsed / 110);
     pointer.x += (pointer.targetX - pointer.x) * mix;
