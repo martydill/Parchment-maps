@@ -1,4 +1,4 @@
-import { illustrationMarkup, menuGlyph, heraldry } from "./port-art.js?v=4";
+import { illustrationMarkup, menuGlyph, heraldry } from "./port-art.js?v=5";
 // Presentation state belongs to the port visit, never to the persisted voyage.
 const collections = new Map();
 const collectionSelections = new WeakMap();
@@ -112,10 +112,17 @@ export function readingPages(root, blocks) {
   root.append(body, pager);
   const nodes = blocks.flatMap((block) => {
     if (typeof block !== "string") return [block];
-    const words = block.trim().split(/\s+/);
     const chunks = [];
-    for (let i = 0; i < words.length; i += 35)
-      chunks.push(element("p", "", words.slice(i, i + 35).join(" ")));
+    let current = [];
+    for (const sentence of block.trim().split(/(?<=[.!?])\s+/)) {
+      const words = sentence.split(/\s+/);
+      if (current.length && current.length + words.length > 35) {
+        chunks.push(element("p", "", current.join(" ")));
+        current = [];
+      }
+      current.push(...words);
+    }
+    if (current.length) chunks.push(element("p", "", current.join(" ")));
     return chunks;
   });
   let pages = [nodes];
@@ -315,7 +322,7 @@ export function pagedCollection(
       card.querySelector(
         ".small,small,.intel-meta,.contract-meta,.upgrade-effects",
       )?.textContent ||
-      "View details and available actions",
+      "",
   }));
   const selectedIndex = records.findIndex(
     (record) => record.id === state.selected,
@@ -337,7 +344,11 @@ export function pagedCollection(
   const detail = element("section", "collection-detail");
   detail.setAttribute("aria-label", "Selected entry details");
   detail.tabIndex = -1;
-  const count = element("span", "", `${records.length} entries`);
+  const count = element(
+    "span",
+    "",
+    `${records.length} ${records.length === 1 ? "entry" : "entries"}`,
+  );
   const controls = element("div");
   const previous = button("←", () => changePage(-1));
   previous.setAttribute("aria-label", "Previous collection page");
@@ -370,17 +381,17 @@ export function pagedCollection(
       const visual = element("span", "row-illustration");
       visual.innerHTML = illustrationMarkup(record.art.kind, record.art.key);
       row.dataset.artKind = record.art.kind;
-      row.append(
-        visual,
-        element("b", "", record.name),
-        element(
-          "small",
-          "",
-          record.meta.length > 80
-            ? record.meta.slice(0, 77).replace(/\s+\S*$/, "") + "…"
-            : record.meta,
-        ),
-      );
+      row.append(visual, element("b", "", record.name));
+      if (record.meta)
+        row.append(
+          element(
+            "small",
+            "",
+            record.meta.length > 80
+              ? record.meta.slice(0, 77).replace(/\s+\S*$/, "") + "…"
+              : record.meta,
+          ),
+        );
       if (record.art.kind === "vessel") {
         row.append(vesselMetrics(record.art));
         row.append(
@@ -405,11 +416,7 @@ export function pagedCollection(
       cardDetail(detail, selected.card, selected.name, selected.art);
     else {
       list.append(element("p", "empty-note", empty));
-      detail.replaceChildren(
-        element("div", "town-kicker", "Captain’s register"),
-        element("h3", "", "Nothing to select"),
-        element("p", "small", empty),
-      );
+      detail.replaceChildren();
     }
   }
   function changePage(delta) {
@@ -578,12 +585,11 @@ export function refreshPortWorkspaces({
   compartments.textContent = [
     ...cargo.querySelectorAll(".cargo-compartment-head"),
   ]
-    .map((node) => node.textContent)
+    .map((node) => [...node.children].map((part) => part.textContent).join(" "))
     .join(" · ");
   pagedCollection(cargo, [...cargo.querySelectorAll(".cargo-lot-row")], {
     toolbar: compartments,
-    empty:
-      "No trade cargo aboard. Sealed commissions are recorded in the captain’s ledger.",
+    empty: "No trade cargo aboard.",
   });
 
   const warehouse = byId("warehouse");
@@ -689,9 +695,12 @@ export function refreshPortWorkspaces({
     element("h3", "", "Arrival arrangements"),
   );
   const customsReading = element("div", "workspace-reading");
-  readingPages(customsReading, [
-    customs.querySelector(".politics-box").textContent,
-  ]);
+  readingPages(
+    customsReading,
+    [...customs.querySelector(".politics-box").children].map((node) =>
+      [...node.childNodes].map((part) => part.textContent).join(" · "),
+    ),
+  );
   const customsActions = customs.querySelector(".customs-actions");
   customsActions.classList.add("workspace-actions");
   customsDetail.append(customsReading, customsActions);
@@ -706,14 +715,6 @@ export function refreshPortWorkspaces({
   pagedCollection(production, workshops);
   const yard = byId("shipyard");
   const sections = [...yard.querySelectorAll(".ship-class-section")];
-  const activeStats = [...byId("shipStats").children]
-    .map((node) => node.textContent)
-    .join(" · ");
-  sections[0]
-    .querySelectorAll(".ship-class-option")
-    .forEach((card) =>
-      card.append(element("p", "small", `Current vessel: ${activeStats}`)),
-    );
   pagedCollection(
     byId("vesselCatalog"),
     [...sections[0].querySelectorAll(".ship-class-option")],
@@ -810,7 +811,7 @@ export function refreshPortWorkspaces({
     readingPages(law, [
       lawText,
       rows[factionIndex].querySelector(".small").textContent,
-      faction.note,
+      ...(lore.backstory.includes(faction.note) ? [] : [faction.note]),
       lore.backstory,
       lore.history,
       lore.motivations,
