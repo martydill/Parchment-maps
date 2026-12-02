@@ -122,6 +122,8 @@ export function broadsideGunCount(defense = 0, weapons = 100) {
   return clamp(Math.round(3 + armament + condition / 50), 2, 9);
 }
 
+const FULL_CONDITION = 100;
+
 function vessel({
   x,
   y,
@@ -538,9 +540,12 @@ export function broadsideReadout(state) {
     sailFactor: pointOfSailFactor(player.angle, state.windAngle),
     boarding: state.boarding,
     enemyIntent: state.enemyIntent,
+    // The player's hull and rigging enter the duel at their current ship
+    // condition, so report them against a fully repaired ship. This keeps the
+    // duel bars in step with the ship condition shown everywhere else.
     player: {
-      hull: player.hull / player.maxHull,
-      rigging: player.rigging / player.maxRigging,
+      hull: player.hull / FULL_CONDITION,
+      rigging: player.rigging / FULL_CONDITION,
       crew: player.crew / player.maxCrew,
       reload: {
         port: 1 - player.reload.port / player.reloadFull.port,

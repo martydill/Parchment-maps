@@ -3356,6 +3356,9 @@ button.parchment {
 .port-opportunity span {
   display: block;
 }
+.readiness-estimate {
+  display: block;
+}
 .readiness-warning,
 .readiness-ready {
   display: block;
@@ -5338,6 +5341,8 @@ body.port-open {
   position: absolute;
   bottom: 62px;
   left: 26px;
+  /* Override the full-height rule for .port-activity > div. */
+  height: auto;
   max-width: calc(100% - 52px);
   padding: 8px 14px;
   margin: 0;

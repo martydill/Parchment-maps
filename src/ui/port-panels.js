@@ -703,9 +703,16 @@ export function renderReadiness() {
   const root = document.getElementById("voyageReadiness");
   const ops = game.operations;
   const routePlan = routePlanEffects(ops.routePlan);
-  const nearbyRoutes = routesFrom(currentPort.name);
-  const estimates = nearbyRoutes.map((route) => {
-    const destination = route.a === currentPort.name ? route.b : route.a;
+  const nearbyDestinations = routesFrom(currentPort.name).map((route) =>
+    route.a === currentPort.name ? route.b : route.a,
+  );
+  // Lead with the passage the captain has plotted, then nearby routes.
+  const plotted = getPortByName(game.navigation?.destination);
+  const destinations = [
+    ...(plotted && plotted !== currentPort ? [plotted.name] : []),
+    ...nearbyDestinations,
+  ].filter((name, index, names) => names.indexOf(name) === index);
+  const estimates = destinations.map((destination) => {
     const estimate = portVoyageEstimate(
       currentPort,
       getPortByName(destination),
@@ -728,7 +735,7 @@ export function renderReadiness() {
       .slice(0, 3)
       .map((estimate) => {
         const warnings = voyageWarnings(ops, estimate);
-        return `<div class="standing-row"><span><b>${estimate.destination}</b><span class="small">${estimate.days}d · arrive Day ${estimate.arrivalDay} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
+        return `<div class="standing-row"><span><b>${estimate.destination}</b> <span class="small readiness-estimate">${estimate.days}d · arrive Day ${estimate.arrivalDay} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
       })
       .join("");
   renderVesselInspection(document.getElementById("vesselInspection"), {
