@@ -1,5 +1,5 @@
 import { SHIP_COMPONENTS, repairShipComponent } from "../core/operations.js";
-import { vesselInspectionArtwork } from "./vessel-art.js?v=2";
+import { vesselInspectionArtwork } from "./vessel-art.js?v=3";
 
 const formatValue = (value) => Number(value.toFixed(2)).toString();
 
@@ -59,11 +59,9 @@ export function renderVesselInspection(
     });
     const detail = root.querySelector(".inspection-detail");
     const repairNote =
-      condition >= 100
-        ? "This system is fully repaired."
-        : !preview.repaired
-          ? `Need at least ${definition.repairCost} crowns to begin repairs.`
-          : "";
+      condition < 100 && !preview.repaired
+        ? `Need at least ${definition.repairCost} crowns to begin repairs.`
+        : "";
     detail.innerHTML = `<div class="town-kicker">${condition < 40 ? "Needs urgent attention" : condition < 100 ? "Maintenance available" : "Shipwright’s clearance"}</div><h4>${definition.label}</h4><strong class="inspection-percent">${formatValue(condition)}<small>% condition</small></strong><div class="inspection-repair-preview" aria-live="polite"><span>Condition after repair <b>${formatValue(preview.operations.components[key])}%</b></span><span>Repair cost <b>${formatValue(cost)} crowns</b></span></div><button type="button" class="parchment" id="repairSelectedComponent">${condition >= 100 ? "Fully repaired" : preview.repaired ? `Repair ${formatValue(preview.repaired)} points · ${formatValue(cost)} crowns` : "Repairs unavailable"}</button>${repairNote ? `<span class="inspection-repair-note">${repairNote}</span>` : ""}<button type="button" class="inspection-refit">Browse vessels & fittings →</button>`;
     const repair = detail.querySelector("#repairSelectedComponent");
     repair.disabled = !preview.repaired;

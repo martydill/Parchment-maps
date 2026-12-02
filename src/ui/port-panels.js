@@ -1,4 +1,4 @@
-import { renderVesselInspection } from "./vessel-inspection.js?v=5";
+import { renderVesselInspection } from "./vessel-inspection.js?v=6";
 import { productionPreview } from "../core/production-preview.js";
 import {
   CARGO_COMPARTMENTS,
@@ -146,10 +146,9 @@ export function upgradeEffects(item) {
   const effects = Object.entries(item.modifiers).map(
     ([key, value]) => signed(value) + " " + labels[key],
   );
-  return effects.length ? effects.join(" · ") : "Balanced baseline";
+  return effects.join(" · ");
 }
 function upgradeAffinities(item) {
-  if (!item.affinities.length) return "No specialist alignment";
   return item.affinities.map((id) => SHIP_IDENTITIES[id].name).join(" · ");
 }
 
@@ -393,7 +392,7 @@ export function renderPortOpportunities() {
   const rows = [
     {
       title: `${offers.length} contract${offers.length === 1 ? "" : "s"} available`,
-      detail: "Review contracts for pay, deadlines, and faction consequences.",
+      detail: "Pay, deadlines and sponsors at the guildhall.",
       tab: "trade",
     },
     {
@@ -405,15 +404,15 @@ export function renderPortOpportunities() {
             : "Review today’s market",
       detail:
         opportunity.buy === currentPort.name
-          ? `Known destination: ${opportunity.sell}, about ${opportunity.margin} crowns margin per unit.`
+          ? `Sell in ${opportunity.sell} · ~${opportunity.margin} crowns/unit`
           : opportunity.sell === currentPort.name
-            ? `Best known source: ${opportunity.buy}, about ${opportunity.margin} crowns margin per unit.`
-            : "Buy local surpluses and compare known prices before sailing.",
+            ? `Bought in ${opportunity.buy} · ~${opportunity.margin} crowns/unit`
+            : "Buy local surpluses to sell elsewhere.",
       tab: "market",
     },
     {
       title: "Buy a rumor lead",
-      detail: `${RUMOR_COST} crowns for a broad chart circle pointing to a hidden discovery or expedition site.`,
+      detail: `${RUMOR_COST} crowns · marks a hidden site on your chart`,
       action: buyRumorLead,
     },
     {
@@ -421,8 +420,8 @@ export function renderPortOpportunities() {
         ? "Your vessel needs attention"
         : "Prepare the next voyage",
       detail: damaged
-        ? `${Math.round(game.operations.condition)}% condition. Inspect and repair damaged systems at the dock.`
-        : `${game.operations.provisions}/30 provisions aboard; inspect route estimates before casting off.`,
+        ? `${Math.round(game.operations.condition)}% condition · repair at the dock`
+        : `${game.operations.provisions}/30 provisions aboard`,
       tab: "harbor",
     },
   ];
@@ -1051,7 +1050,9 @@ export function renderShipyard() {
     details.innerHTML =
       `<b>${item.name}</b><span class="ship-name">${item.vesselName}</span>` +
       `<span class="small">${item.description}</span>` +
-      `<span class="upgrade-effects">${upgradeEffects(item)}</span>`;
+      (upgradeEffects(item)
+        ? `<span class="upgrade-effects">${upgradeEffects(item)}</span>`
+        : "");
     const button = document.createElement("button");
     button.textContent = active
       ? "Active"
@@ -1144,11 +1145,15 @@ export function renderShipyard() {
         item.name +
         '</b><span class="small">' +
         item.description +
-        '</span><span class="upgrade-effects">' +
-        upgradeEffects(item) +
-        '</span><span class="upgrade-affinities">Identity: ' +
-        upgradeAffinities(item) +
-        "</span>";
+        "</span>" +
+        (upgradeEffects(item)
+          ? '<span class="upgrade-effects">' + upgradeEffects(item) + "</span>"
+          : "") +
+        (item.affinities.length
+          ? '<span class="upgrade-affinities">Identity: ' +
+            upgradeAffinities(item) +
+            "</span>"
+          : "");
       const button = document.createElement("button");
       button.textContent = equipped
         ? "Fitted"
