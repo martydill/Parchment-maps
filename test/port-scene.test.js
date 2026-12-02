@@ -1,3 +1,4 @@
+// Season days follow the 48-day year: summer 13, autumn 25, winter 37.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sceneLighting } from "../src/core/lighting.js";
@@ -55,11 +56,11 @@ test("lighting cache buckets are stable, bounded, and change across the cycle", 
 });
 
 test("seasonal harbor pigments retain night and storm lighting through every season", () => {
-  const daylight = [1, 25, 49, 73].map((day) =>
+  const daylight = [1, 13, 25, 37].map((day) =>
     portScenePalette(sceneLighting(0.5), seasonalAppearance(day)),
   );
   assert.equal(new Set(daylight.map((palette) => palette.sky)).size, 4);
-  for (const day of [1, 25, 49, 73]) {
+  for (const day of [1, 13, 25, 37]) {
     const season = seasonalAppearance(day);
     assert.deepEqual(
       portScenePalette(sceneLighting(0), season),

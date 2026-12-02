@@ -2,6 +2,7 @@ import { createWrappedPolygonLookup } from "./core/geometry.js";
 import { nearestWrapped } from "./core/math.js";
 import { terrainBiome } from "./core/terrain.js";
 import {
+  DEEP_WINTER_DAY,
   planSeaIce,
   seaIceAtPosition,
   seaIceFloe,
@@ -76,7 +77,9 @@ export function createSeaIceRendering({ world, lands, ports, biomeAt }) {
   const stamps = [];
   // Coast geometry is static; frost strokes are painted once into local plates.
   const rims = lands
-    .filter((land) => seaIceStrength(83, terrainBiome(land.name)) > 0)
+    .filter(
+      (land) => seaIceStrength(DEEP_WINTER_DAY, terrainBiome(land.name)) > 0,
+    )
     .map((land) => {
       const left = Math.min(...land.poly.map((p) => p[0])) - 12;
       const top = Math.min(...land.poly.map((p) => p[1])) - 12;

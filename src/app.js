@@ -145,10 +145,15 @@ import {
   serializeSave,
 } from "./core/persistence.js";
 import {
+  advanceClock,
+  clockTimeOfDay,
   estimateVoyageDays,
   frameSubsteps,
   MAX_FRAME_SECONDS,
-  SAILING_SECONDS_PER_DAY,
+  normalizeClock,
+  watchesToDays,
+  WATCH_SECONDS,
+  WATCHES_PER_DAY,
 } from "./core/voyage-time.js";
 import { beginAtHomePort, recoverNavigablePosition } from "./core/startup.js";
 import {
@@ -434,7 +439,6 @@ import {
   wrappedCircleIntersectsViewport,
 } from "./rendering.js?v=11";
 import {
-  advanceTimeOfDay,
   nightSightLimit,
   normalizeTimeOfDay,
   sceneLighting,
@@ -1795,6 +1799,8 @@ function shiftFactionInfluence(port, factionName, amount) {
   );
 }
 function initializeWorldSchedule() {
+  // Event timings are written in one-watch days; watchesToDays keeps their
+  // spacing and length in play time on the two-watch calendar.
   const plan = [
     ["spiceAuction", 4],
     ["marchMobilization", 7],
@@ -1803,15 +1809,18 @@ function initializeWorldSchedule() {
     ["tunnelCollapse", 18],
     ["fenEmbargo", 22],
   ];
-  game.scheduledEvents = plan.map(([templateId, startDay]) => ({
-    id: "E" + game.worldEventSerial++,
-    templateId,
-    startDay,
-    endDay: startDay + eventTemplates[templateId].duration - 1,
-    known: false,
-    started: false,
-    ended: false,
-  }));
+  game.scheduledEvents = plan.map(([templateId, watchDay]) => {
+    const startDay = watchesToDays(watchDay);
+    return {
+      id: "E" + game.worldEventSerial++,
+      templateId,
+      startDay,
+      endDay: startDay + watchesToDays(eventTemplates[templateId].duration) - 1,
+      known: false,
+      started: false,
+      ended: false,
+    };
+  });
 }
 function ensureFutureEvents() {
   const future = game.scheduledEvents.filter(
@@ -1825,12 +1834,13 @@ function ensureFutureEvents() {
   );
   for (let i = future.length; i < 3; i++) {
     const templateId = keys[(game.worldEventSerial + i) % keys.length];
-    const startDay = last + 4 + i * 4;
+    const spacing = watchesToDays(4);
+    const startDay = last + spacing + i * spacing;
     game.scheduledEvents.push({
       id: "E" + game.worldEventSerial++,
       templateId,
       startDay,
-      endDay: startDay + eventTemplates[templateId].duration - 1,
+      endDay: startDay + watchesToDays(eventTemplates[templateId].duration) - 1,
       known: false,
       started: false,
       ended: false,
@@ -2265,9 +2275,38 @@ function plotOfficerCourse(officerId) {
     .focus();
 }
 
+// Rate processes (spoilage, markets, industry) run once per watch, at the
+// pace they were tuned for; a calendar day holds two watches.
+function runWatchProcesses() {
+  ageCargo(game.cargoLots, 1);
+  ageWarehouseCargo(game.warehouses, 1);
+  runEconomyDay();
+}
+// Pass whole calendar days (rest, expeditions, waiting in port). The time of
+// day is unchanged, so the sun stays where the calendar left it.
 function advanceDays(days) {
   days = Math.max(0, Math.floor(days));
   for (let i = 0; i < days; i++) {
+    runWatchProcesses();
+    runCalendarDay();
+  }
+  settleElapsedTime(days, days * WATCHES_PER_DAY);
+}
+// Apply the dusk and dawn boundaries the clock crossed while underway.
+function passClockBoundaries(boundaries) {
+  let days = 0;
+  for (const boundary of boundaries) {
+    if (boundary === "dawn") {
+      runCalendarDay();
+      days++;
+    } else runWatchProcesses();
+  }
+  settleElapsedTime(days, boundaries.length);
+}
+// A new calendar day at dawn: the daily simulation, with this watch's rate
+// processes.
+function runCalendarDay() {
+  {
     game.day++;
     ageCargo(game.cargoLots, 1);
     ageWarehouseCargo(game.warehouses, 1);
@@ -2340,6 +2379,8 @@ function advanceDays(days) {
       );
     }
   }
+}
+function settleElapsedTime(days, watches) {
   const obligations = processObligations(game.operations, game.day);
   game.operations = obligations.operations;
   for (const obligation of obligations.failed) {
@@ -2349,9 +2390,11 @@ function advanceDays(days) {
       `You failed to call on ${obligation.faction} before Day ${obligation.dueDay}.`,
     );
   }
-  if (days) {
-    game.windAngle += 1.42 * days;
-    game.windStrength = 0.1 + ((game.day * 41) % 10) / 100;
+  if (watches) {
+    // The wind veers each watch, as it once did each (shorter) day.
+    game.windAngle += 1.42 * watches;
+    game.windStrength =
+      0.1 + (((game.day * WATCHES_PER_DAY + game.clock.watch) * 41) % 10) / 100;
     const weather = getInterpolatedWeather();
     game.weatherName = weather.name;
     game.weatherVisibilityKm = weather.visibilityKm;
@@ -2398,20 +2441,35 @@ function resetVoyageTimeState() {
   game.voyageDayProgress = 0;
   game.voyageDaysElapsed = 0;
 }
-function settledVoyageDays() {
+// Watches charged for the passage just completed.
+function settledVoyageWatches() {
   return Math.max(
     1,
     game.voyageDaysElapsed + (game.voyageDayProgress > 0.0001 ? 1 : 0),
   );
 }
+// Time passes while the ship is underway. The voyage tally (in watches)
+// prices the passage; the calendar clock moves the sun and the day.
 function advanceUnderwayTime(dt) {
   if (game.departedFromPort === null || ship.anchored) return;
-  game.voyageDayProgress += Math.max(0, dt) / SAILING_SECONDS_PER_DAY;
-  const fullDays = Math.floor(game.voyageDayProgress);
-  if (!fullDays) return;
-  game.voyageDayProgress -= fullDays;
-  game.voyageDaysElapsed += fullDays;
-  advanceDays(fullDays);
+  game.voyageDayProgress += Math.max(0, dt) / WATCH_SECONDS;
+  const fullWatches = Math.floor(game.voyageDayProgress);
+  game.voyageDayProgress -= fullWatches;
+  game.voyageDaysElapsed += fullWatches;
+  const clock = advanceClock(game.clock, dt);
+  game.clock = { watch: clock.watch, progress: clock.progress };
+  if (clock.boundaries.length) passClockBoundaries(clock.boundaries);
+}
+// Docking finishes the watch in progress, as a passage is reckoned in whole
+// watches; the sun moves on to the following dusk or dawn.
+function settleClockAtDocking() {
+  if (game.clock.progress <= 0) return;
+  const clock = advanceClock(
+    game.clock,
+    (1 - game.clock.progress) * WATCH_SECONDS,
+  );
+  game.clock = { watch: clock.watch, progress: 0 };
+  if (clock.boundaries.length) passClockBoundaries(clock.boundaries);
 }
 function revealContractDestination(port) {
   exploredCtx.save();
@@ -2444,6 +2502,8 @@ function makeContractOffer(origin, index) {
       wrappedDistance(destination.x, destination.y, source.x, source.y),
     estimateDays: (_distance, { origin: source, destination }) =>
       portVoyageEstimate(source, destination).days,
+    estimateWatches: (_distance, { origin: source, destination }) =>
+      portVoyageEstimate(source, destination).watches,
   });
   game.contractSerial = result.nextSerial;
   return result.offer;
@@ -2471,11 +2531,10 @@ function ensureContractOffers(port) {
   // Refresh unaccepted legacy offers and quotes after ship or route-plan changes.
   // Existing commissions retain their agreed deadlines.
   for (const offer of cache.offers) {
-    if (offer.destination)
-      offer.estimatedDays = portVoyageEstimate(
-        port,
-        getPortByName(offer.destination),
-      ).days;
+    if (!offer.destination) continue;
+    const estimate = portVoyageEstimate(port, getPortByName(offer.destination));
+    offer.estimatedDays = estimate.days;
+    offer.estimatedWatches = estimate.watches;
   }
   return cache.offers;
 }
@@ -2959,7 +3018,7 @@ function applyRivalEvents(events = []) {
       if (port)
         changeStanding(dominantFaction(port).name, -event.standingPenalty);
     } else if (event.type === "scheme" && event.kind === "shadow") {
-      trackRivalShips(event.rivalId, game.day + 3);
+      trackRivalShips(event.rivalId, game.day + watchesToDays(3));
     } else if (event.type === "betrayal") {
       const port = event.port && getPortByName(event.port);
       const state = port && game.economy[port.name]?.[event.goodKey];
@@ -2969,7 +3028,7 @@ function applyRivalEvents(events = []) {
         changeStanding(dominantFaction(rumorPort).name, -event.standingPenalty);
       showMessage(`BETRAYAL · ${event.title}`, 5);
     } else if (event.type === "arc" && event.path === "duel") {
-      trackRivalShips(event.rivalId, game.day + 10);
+      trackRivalShips(event.rivalId, game.day + watchesToDays(10));
       showMessage(
         `CHALLENGE · ${event.title}. Their ship is marked on your chart.`,
         5,
@@ -3305,11 +3364,14 @@ function openVesselDetails(merchant) {
       if (!result.ok) return showMessage(result.reason);
       game.rivals = result.state;
       game.coins = result.coins;
-      merchant.trackedUntil = Math.max(merchant.trackedUntil, game.day + 5);
+      merchant.trackedUntil = Math.max(
+        merchant.trackedUntil,
+        game.day + watchesToDays(5),
+      );
       applyRivalEvents(result.events);
       addNews(
         `Terms exchanged with ${rival.captain}`,
-        `${rival.house} shared its current route and will remain marked on your chart through Day ${game.day + 5}.`,
+        `${rival.house} shared its current route and will remain marked on your chart through Day ${game.day + watchesToDays(5)}.`,
       );
       showMessage("RIVAL INTELLIGENCE · Route tracking extended.", 4);
       openVesselDetails(merchant);
@@ -3320,7 +3382,8 @@ function openVesselDetails(merchant) {
     aid.textContent = "Send spare provisions · 9 crowns";
     aid.disabled =
       game.coins < 9 ||
-      (rivalState.lastAidDay > 0 && game.day - rivalState.lastAidDay < 7);
+      (rivalState.lastAidDay > 0 &&
+        game.day - rivalState.lastAidDay < watchesToDays(7));
     aid.onclick = () => {
       const result = aidRival(game.rivals, rival.id, game.day, game.coins);
       if (!result.ok) return showMessage(result.reason);
@@ -3430,7 +3493,7 @@ function makeIntelOffers(port) {
     buyQuote,
     sellQuote,
     margin: sellQuote - buyQuote,
-    expiresDay: game.day + 3,
+    expiresDay: game.day + watchesToDays(3),
     body:
       "Buy " +
       goods[opportunity.key].name +
@@ -3453,7 +3516,7 @@ function makeIntelOffers(port) {
     cost: 8,
     confidence: 96,
     merchantId: merchant.id,
-    expiresDay: game.day + 5,
+    expiresDay: game.day + watchesToDays(5),
     body:
       merchant.name +
       " is carrying " +
@@ -3465,14 +3528,14 @@ function makeIntelOffers(port) {
       " to " +
       merchant.destination +
       ". The vessel will be tracked on your chart through Day " +
-      (game.day + 5) +
+      (game.day + watchesToDays(5)) +
       ".",
   });
   return offers;
 }
 function ensureIntelOffers(port) {
   let cache = game.intelOffers[port.name];
-  if (!cache || game.day - cache.refreshedDay >= 3) {
+  if (!cache || game.day - cache.refreshedDay >= watchesToDays(3)) {
     cache = { refreshedDay: game.day, offers: makeIntelOffers(port) };
     game.intelOffers[port.name] = cache;
   }
@@ -3555,7 +3618,10 @@ function buyIntel(id) {
   if (offer.merchantId) {
     const merchant = merchantShips.find((m) => m.id === offer.merchantId);
     if (merchant) {
-      merchant.trackedUntil = Math.max(merchant.trackedUntil, game.day + 5);
+      merchant.trackedUntil = Math.max(
+        merchant.trackedUntil,
+        game.day + watchesToDays(5),
+      );
       recordMerchantSighting(merchant);
     }
   }
@@ -3845,7 +3911,11 @@ function loadGameState() {
     Object.keys(goods),
   );
   game.mapSeed = mapSeed;
-  game.timeOfDay = normalizeTimeOfDay(game.timeOfDay);
+  game.clock = normalizeClock({
+    ...game.clock,
+    timeOfDay: normalizeTimeOfDay(game.timeOfDay),
+  });
+  game.timeOfDay = clockTimeOfDay(game.clock.watch, game.clock.progress);
   game.firstMeridianCrossed = Boolean(game.firstMeridianCrossed);
   normalizeVoyageTimeState();
   game.windStrength = clamp(
@@ -6998,7 +7068,8 @@ function update(dt) {
   // to do nothing. Rivals (updateMerchantShips) stay paused at port as ambient
   // traffic, unchanged.
   if (gameStarted) {
-    game.timeOfDay = advanceTimeOfDay(game.timeOfDay, dt);
+    // The sun is read from the calendar clock, which only runs underway.
+    game.timeOfDay = clockTimeOfDay(game.clock.watch, game.clock.progress);
     updateFleetShips(dt);
   }
   if (broadside && gameStarted) {
@@ -7778,10 +7849,9 @@ function openPort() {
       `${paid} crown${paid === 1 ? "" : "s"} paid in harbor dues.${paid < fee ? " The unpaid balance angered local officials." : ""}`,
     );
     const routePlan = routePlanEffects(game.operations.routePlan);
-    const days = settledVoyageDays();
-    const remainingDays = Math.max(0, days - game.voyageDaysElapsed);
+    const watches = settledVoyageWatches();
     const distance = game.voyageDistance;
-    advanceDays(remainingDays);
+    settleClockAtDocking();
     const stats = operationalShipStats();
     const crewModifiers = crewVoyageModifiers(game.operations.crew);
     stats.stormResistance *= crewModifiers.stormResistance;
@@ -7790,7 +7860,7 @@ function openPort() {
     const specialistModifiers = specialistVoyageModifiers(game.specialists);
     const operations = resolveVoyageOperations(game.operations, {
       distance: distance * specialistModifiers.distanceMultiplier,
-      days,
+      watches,
       roughness,
       routePlan: routePlan.id,
       stats: {
@@ -7887,7 +7957,8 @@ function openPort() {
     const crewProgress = resolveCrewVoyageEvent(game.operations.crew, {
       origin: game.departedFromPort,
       destination: currentPort.name,
-      days,
+      // Crew workload thresholds are tuned in watches.
+      days: watches,
       distance,
       roughness,
       shortage: operations.shortage,

@@ -51,13 +51,14 @@ test("selling a discovery pays and schedules a public route consequence", () => 
   const result = resolveDiscovery(state, catalog, "reef-cut", "sell", 4);
   assert.equal(result.ok, true);
   assert.equal(result.consequence.coins, 80);
-  assert.equal(result.consequence.route.maturesDay, 7);
+  // Route delays are written in one-watch days.
+  assert.equal(result.consequence.route.maturesDay, 6);
   assert.equal(
     resolveDiscovery(state, catalog, "reef-cut", "secret", 5).ok,
     false,
   );
-  assert.deepEqual(advanceDiscoveryConsequences(state, 6), []);
-  assert.equal(advanceDiscoveryConsequences(state, 7).length, 1);
+  assert.deepEqual(advanceDiscoveryConsequences(state, 5), []);
+  assert.equal(advanceDiscoveryConsequences(state, 6).length, 1);
   assert.equal(activeDiscoveryTrade(state).length, 1);
 });
 
@@ -129,12 +130,15 @@ test("normalization and seasonal windows handle old saves and cycle boundaries",
     normalizeDiscoveryState({ found: null, routeConsequences: {} }),
     createDiscoveryState(),
   );
+  // Season windows count watches: day d begins at watch 2(d - 1).
   const seasonal = { season: { cycle: 12, start: 3, end: 5 } };
   assert.equal(seasonalSiteActive({}, 99), true);
+  assert.equal(seasonalSiteActive(seasonal, 1), false);
+  assert.equal(seasonalSiteActive(seasonal, 2), true);
   assert.equal(seasonalSiteActive(seasonal, 3), true);
-  assert.equal(seasonalSiteActive(seasonal, 5), true);
-  assert.equal(seasonalSiteActive(seasonal, 6), false);
-  assert.equal(seasonalSiteActive(seasonal, 15), true);
+  assert.equal(seasonalSiteActive(seasonal, 4), false);
+  assert.equal(seasonalSiteActive(seasonal, 8), true);
+  assert.equal(seasonalSiteActive(seasonal, "x"), false);
 });
 
 test("discovery samples recover goods only from resource finds, deterministically", () => {

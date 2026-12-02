@@ -1,4 +1,5 @@
 import { PORT_NAMES } from "../names.js";
+import { watchesToDays, WATCHES_PER_DAY } from "./voyage-time.js";
 import { clamp, wrappedDistance } from "./math.js";
 import { pointInWrappedPolygon } from "./geometry.js";
 
@@ -59,18 +60,24 @@ export const FACTION_WARS = Object.freeze({
   }),
 });
 
-export const WAR_BREWING_DAYS = 4;
+export const WAR_BREWING_DAYS = watchesToDays(4);
 // A settled border may slide at most this fraction of the distance between
 // the two ports, so neither harbor is ever swallowed by its neighbor.
 export const WAR_REACH = 0.4;
 const STALEMATE = 0.15;
-const DAILY_NOISE = 0.09;
-const SUPPORT_RATE = 0.025;
+const DAILY_NOISE = 0.09 * Math.sqrt(WATCHES_PER_DAY);
+const SUPPORT_RATE = 0.025 * WATCHES_PER_DAY;
 const VICTOR_INFLUENCE = 12;
 
+// Wars were written for one-watch days. On the two-watch calendar each war
+// runs half as many days, so its daily drift doubles (and its noise grows
+// by the square root, keeping the spread of outcomes).
 function war(data) {
   return Object.freeze({
     ...data,
+    startDay: watchesToDays(data.startDay),
+    days: watchesToDays(data.days),
+    bias: data.bias * WATCHES_PER_DAY,
     ports: Object.freeze([...data.ports]),
     factions: Object.freeze([...data.factions]),
   });

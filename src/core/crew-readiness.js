@@ -19,7 +19,8 @@ export function previewShoreLeave(operations, coins, day, contracts = []) {
   const afterLeave = {
     ...operations,
     crew: leave.crew,
-    morale: Math.min(100, operations.morale + 8),
+    // Each watch ashore lifts morale as one old day of leave did.
+    morale: Math.min(100, operations.morale + 8 * leave.watches),
   };
   const wages = processWages(
     afterLeave,

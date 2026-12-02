@@ -1,3 +1,4 @@
+// Season days follow the 48-day year: summer 13, autumn 25, winter 37.
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -96,7 +97,7 @@ test("northern silver fades continuously into temperate water", () => {
   const south = regionalWaveProfile(open);
   assert.ok(north.density < south.density * 0.5);
   assert.ok(north.amplitude < south.amplitude);
-  assert.ok(regionalWaveProfile(sampler(500, 0), 73).density < north.density);
+  assert.ok(regionalWaveProfile(sampler(500, 0), 37).density < north.density);
 });
 
 test("seasonal rhythms preserve regional identities and repeat with the calendar", () => {
@@ -108,18 +109,18 @@ test("seasonal rhythms preserve regional identities and repeat with the calendar
     contrast: 1,
     crestThreshold: 0.65,
   });
-  assert.ok(regionalWaveProfile(open, 25).speed < 1);
-  assert.ok(regionalWaveProfile(open, 49).length > 1);
+  assert.ok(regionalWaveProfile(open, 13).speed < 1);
+  assert.ok(regionalWaveProfile(open, 25).length > 1);
   const quiet = sample(bay)(500, 1000);
   const exposed = sample(channel)(500, 1000);
-  for (const day of [1, 21, 25, 49, 69, 73, 95]) {
+  for (const day of [1, 11, 13, 25, 35, 37, 48]) {
     assert.ok(
       regionalWaveProfile(quiet, day).speed <
         regionalWaveProfile(exposed, day).speed,
     );
     assert.deepEqual(
       regionalWaveProfile(quiet, day),
-      regionalWaveProfile(quiet, day + 96),
+      regionalWaveProfile(quiet, day + 48),
     );
     for (const region of [
       quiet,
@@ -144,10 +145,10 @@ test("seasonal ink retains warm spring pigments and gives the north its own silv
     glint: "247,237,197",
     silver: "220,233,239",
   });
-  assert.notDeepEqual(regionalWaterInk(49), regionalWaterInk(1));
-  assert.notDeepEqual(regionalWaterInk(73), regionalWaterInk(1));
-  for (const day of [1, 25, 49, 73, 21, 69, 95]) {
-    assert.deepEqual(regionalWaterInk(day), regionalWaterInk(day + 96));
+  assert.notDeepEqual(regionalWaterInk(25), regionalWaterInk(1));
+  assert.notDeepEqual(regionalWaterInk(37), regionalWaterInk(1));
+  for (const day of [1, 13, 25, 37, 11, 35, 48]) {
+    assert.deepEqual(regionalWaterInk(day), regionalWaterInk(day + 48));
     for (const color of Object.values(regionalWaterInk(day))) {
       assert.match(color, /^\d+,\d+,\d+$/);
       assert.ok(

@@ -1,3 +1,4 @@
+// Season days follow the 48-day year: summer 13, autumn 25, winter 37.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createChartSprayRendering } from "../src/chart-spray-rendering.js";
@@ -65,7 +66,7 @@ const options = {
   camera: { x: 400, y: 300, zoom: 1 },
   vw: 800,
   vh: 600,
-  day: 83,
+  day: 42,
   time: 1000,
 };
 
@@ -118,22 +119,22 @@ test("winter rim and floe plates are cached, cull offscreen, and repeat across t
     assert.equal(wrapped.length, images.length);
     assert.equal(wrapped[0].args[1], images[0].args[1] + world.w);
     const earlyWinter = recorder();
-    renderer.draw(earlyWinter.c, { ...options, day: 73 });
+    renderer.draw(earlyWinter.c, { ...options, day: 37 });
     assert.equal(
       earlyWinter.calls.filter((call) => call.key === "drawImage").length,
       1,
       "frost precedes the pack ice",
     );
     const summer = recorder();
-    renderer.draw(summer.c, { ...options, day: 25 });
+    renderer.draw(summer.c, { ...options, day: 13 });
     assert.equal(summer.calls.length, 0);
-    assert.equal(renderer.at({ x: 100, y: 100 }, 25, 1000).exposure, 0);
+    assert.equal(renderer.at({ x: 100, y: 100 }, 13, 1000).exposure, 0);
     const floeDraw = winter.calls.find((call) => call.key === "translate");
     const position = { x: floeDraw.args[0], y: floeDraw.args[1] };
-    assert.equal(renderer.at(position, 83, 1000).exposure, 1);
+    assert.equal(renderer.at(position, 42, 1000).exposure, 1);
     assert.deepEqual(
-      renderer.at({ ...position, x: position.x + world.w }, 83, 1000),
-      renderer.at(position, 83, 1000),
+      renderer.at({ ...position, x: position.x + world.w }, 42, 1000),
+      renderer.at(position, 42, 1000),
     );
   }));
 

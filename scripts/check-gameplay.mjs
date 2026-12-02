@@ -88,7 +88,8 @@ try {
     const preview = await page
       .locator("#passageWorkspace .reading-body")
       .innerText();
-    assert.match(preview, /28 morale · 57 fatigue/);
+    // A day ashore is two watches of rest: +16 morale, −56 fatigue.
+    assert.match(preview, /36 morale · 29 fatigue/);
     assert.match(preview, /Deadline warning: Urgent pouch/);
     const prefix = mobile ? "phone" : "desktop";
     await page.screenshot({
@@ -99,10 +100,11 @@ try {
       JSON.parse(localStorage.getItem("parchment-maps-save")),
     );
     assert.equal(saved.game.day, 2);
-    assert.equal(saved.game.coins, 489);
-    assert.equal(saved.game.operations.morale, 28);
-    assert.equal(saved.game.operations.crew.groups.deck.fatigue, 57);
-    assert.equal(saved.game.voyageLedger.pending.leave, 11);
+    // One day ashore: two watches of leave at 11 crowns each.
+    assert.equal(saved.game.coins, 478);
+    assert.equal(saved.game.operations.morale, 36);
+    assert.equal(saved.game.operations.crew.groups.deck.fatigue, 29);
+    assert.equal(saved.game.voyageLedger.pending.leave, 22);
     assert.ok(
       saved.game.contractOffers["Orvessa Quay"].offers[0].estimatedDays >= 1,
     );

@@ -31,22 +31,24 @@ test("shore leave previews recovery, wages, affordability, and imminent deadline
     { title: "Urgent", deadline: 8 },
     { title: "Later", deadline: 10 },
   ]);
+  // One day of leave is two watches ashore: twice the old day's cost and
+  // recovery, and a week's wages now cover fourteen watches.
   assert.equal(preview.ok, true);
-  assert.equal(preview.cost, 11);
+  assert.equal(preview.cost, 22);
   assert.equal(preview.days, 1);
-  assert.equal(preview.wages, 18);
-  assert.equal(preview.coinsAfter, 71);
-  assert.equal(preview.moraleAfter, 37);
-  assert.equal(preview.fatigueAfter, 52);
+  assert.equal(preview.wages, 36);
+  assert.equal(preview.coinsAfter, 42);
+  assert.equal(preview.moraleAfter, 49);
+  assert.equal(preview.fatigueAfter, 24);
   assert.deepEqual(preview.urgentContracts, ["Urgent"]);
   assert.deepEqual(ops, before);
   assert.deepEqual(
-    processWages(preview.operations, 8, 89).operations.morale,
+    processWages(preview.operations, 8, 78).operations.morale,
     preview.moraleAfter,
   );
   const poor = previewShoreLeave(ops, 10, 7);
   assert.equal(poor.ok, false);
-  assert.equal(poor.unpaidWages, 18);
+  assert.equal(poor.unpaidWages, 36);
   assert.equal(
     previewShoreLeave({ ...ops, morale: 99 }, 100, 1).moraleAfter,
     100,
@@ -58,8 +60,8 @@ test("automation rests only with a reserve and room for the next commission", ()
   assert.equal(shouldAutomationRest(ops, 100, 1, [], {}), false);
   ops.morale = 20;
   assert.equal(shouldAutomationRest(ops, 10, 1, [], {}), false);
-  assert.equal(shouldAutomationRest(ops, 50, 1, [], {}), false);
-  assert.equal(shouldAutomationRest(ops, 51, 1, [], {}), true);
+  assert.equal(shouldAutomationRest(ops, 61, 1, [], {}), false);
+  assert.equal(shouldAutomationRest(ops, 62, 1, [], {}), true);
   const contract = { destination: "B", deadline: 4 };
   assert.equal(shouldAutomationRest(ops, 100, 1, [contract], { B: 2 }), true);
   assert.equal(shouldAutomationRest(ops, 100, 2, [contract], { B: 2 }), false);

@@ -84,9 +84,10 @@ test("permits and official relationships cost money and unlock legal trade", () 
     reason: "Not enough crowns.",
   });
   const permit = buyPermit(state, PORT_NAMES.narthkel, "iron", 5, 50);
-  assert.deepEqual(permit, { ok: true, coins: 15, expiresDay: 35 });
-  assert.equal(hasPermit(state, PORT_NAMES.narthkel, "iron", 35), true);
-  assert.equal(hasPermit(state, PORT_NAMES.narthkel, "iron", 36), false);
+  assert.deepEqual(permit, { ok: true, coins: 15, expiresDay: 20 });
+  // Permits run fifteen days.
+  assert.equal(hasPermit(state, PORT_NAMES.narthkel, "iron", 20), true);
+  assert.equal(hasPermit(state, PORT_NAMES.narthkel, "iron", 21), false);
 
   assert.deepEqual(cultivateOfficial(state, PORT_NAMES.narthkel, 20), {
     ok: false,
@@ -280,7 +281,7 @@ test("customs detects prohibited and excess rationed cargo with escalating conse
     if (offense === 1) assert.equal(result.remoteFee, 8);
   }
   assert.equal(state.offenses[PORT_NAMES.drazhOvek], 3);
-  assert.equal(state.portBans[PORT_NAMES.drazhOvek], 23);
+  assert.equal(state.portBans[PORT_NAMES.drazhOvek], 13);
   const banned = resolveCustoms({
     state,
     portName: PORT_NAMES.drazhOvek,
@@ -288,7 +289,7 @@ test("customs detects prohibited and excess rationed cargo with escalating conse
     day: 4,
   });
   assert.equal(banned.admitted, false);
-  assert.match(banned.reason, /Day 23/);
+  assert.match(banned.reason, /Day 13/);
 });
 
 test("concealed cargo can survive inspection and licenses prevent violations", () => {

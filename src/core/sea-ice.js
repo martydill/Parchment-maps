@@ -1,16 +1,17 @@
 import { clamp, nearestWrapped, wrap, wrappedDistance } from "./math.js";
-import { seasonAtDay } from "./seasons.js";
+import { seasonAtDay, SEASON_LENGTH } from "./seasons.js";
+
+// Midwinter of the first year: the day floe fields are planned against.
+export const DEEP_WINTER_DAY = 3 * SEASON_LENGTH + SEASON_LENGTH / 2;
 
 export function seaIceStrength(day, biome = "temperate") {
   if (["tropical", "arid", "volcanic"].includes(biome)) return 0;
   const { id, dayOfSeason } = seasonAtDay(day);
   if (id !== "winter") return 0;
-  // Freeze in the first week, pack ice in the middle fortnight, then thaw.
-  const cold = clamp(
-    Math.min((dayOfSeason - 2) / 5, (24 - dayOfSeason) / 7),
-    0,
-    1,
-  );
+  // Freeze over the first fifth of winter, pack ice through the middle, then
+  // thaw over the final quarter (written on a 24-step winter).
+  const step = (dayOfSeason * 24) / SEASON_LENGTH;
+  const cold = clamp(Math.min((step - 2) / 5, (24 - step) / 7), 0, 1);
   return cold * (biome === "alpine" ? 1 : biome === "marsh" ? 0.65 : 0.8);
 }
 
@@ -57,7 +58,7 @@ export function planSeaIce({
         (row + 0.5) * (world.h / Math.ceil(world.h / 550)) +
         Math.sin(patch * 1.7) * 70;
       const biome = biomeAt(centerX, centerY);
-      if (!seaIceStrength(83, biome)) continue;
+      if (!seaIceStrength(DEEP_WINTER_DAY, biome)) continue;
       const selection =
         (((Math.sin(patch * 12.9898) * 43758.5453) % 1) + 1) % 1;
       if (selection >= (biome === "alpine" ? 0.4 : 0.16)) continue;

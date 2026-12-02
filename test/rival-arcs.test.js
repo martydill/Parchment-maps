@@ -235,7 +235,8 @@ test("hostile captains scheme against the player's routes, markets and harbors",
     assert.match(event.body, /iron-goods/);
     assert.equal(event.port, "Alder");
   }
-  const tooSoon = advanceRivalDay(result.state, { day: day + 1 });
+  // At most one scheme a day (the old two-day gap in play time).
+  const tooSoon = advanceRivalDay(result.state, { day });
   assert.equal(
     tooSoon.events.filter((entry) => entry.type === "scheme").length,
     0,
@@ -526,7 +527,8 @@ test("treacherous friends betray the player at the reckoning", () => {
   assert.equal(serein.arc.outcome, "betrayed");
   assert.equal(serein.relationship, -70);
   assert.equal(serein.scheme.kind, "undercut");
-  assert.equal(serein.scheme.untilDay, 46);
+  // A betrayal undercut lasts four days (eight one-watch days).
+  assert.equal(serein.scheme.untilDay, 42);
   assert.match(rivalArcSummary(state, "serein").line, /betrayed/);
 
   // Without any market history the betrayal still lands, just without an undercut.

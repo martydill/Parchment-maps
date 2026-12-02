@@ -16,21 +16,23 @@ import {
   portAftermath,
 } from "../src/core/crises.js";
 
+// Template days are converted to the two-watch calendar: loom unrest warns on
+// day 6, turns active on day 8 and ends on day 11.
 test("crises progress from warning through active crisis to ignored aftermath", () => {
   let state = createCrisisState();
-  let result = advanceCrises(state, 12);
+  let result = advanceCrises(state, 6);
   state = result.state;
   assert.deepEqual(result.transitions, [
     { id: "loomUnrest", phase: "warning" },
   ]);
-  assert.equal(state.arcs.loomUnrest.activeDay, 15);
+  assert.equal(state.arcs.loomUnrest.activeDay, 8);
 
-  result = advanceCrises(state, 15);
+  result = advanceCrises(state, 8);
   state = result.state;
   assert.equal(result.transitions[0].phase, "active");
-  assert.equal(state.arcs.loomUnrest.endDay, 21);
+  assert.equal(state.arcs.loomUnrest.endDay, 11);
 
-  result = advanceCrises(state, 22);
+  result = advanceCrises(state, 12);
   assert.deepEqual(result.transitions, [
     { id: "loomUnrest", phase: "aftermath", outcome: "ignored" },
   ]);
@@ -38,7 +40,7 @@ test("crises progress from warning through active crisis to ignored aftermath", 
 });
 
 test("advancing across several thresholds reports every transition", () => {
-  const result = advanceCrises(createCrisisState(), 51);
+  const result = advanceCrises(createCrisisState(), 30);
   assert.equal(result.transitions.length, 9);
   assert.equal(
     Object.values(result.state.arcs).every(
@@ -49,17 +51,17 @@ test("advancing across several thresholds reports every transition", () => {
 });
 
 test("a funded intervention resolves only an active crisis", () => {
-  const active = advanceCrises(createCrisisState(), 15).state;
-  const poor = interveneInCrisis(active, "loomUnrest", 20, 15);
+  const active = advanceCrises(createCrisisState(), 8).state;
+  const poor = interveneInCrisis(active, "loomUnrest", 20, 8);
   assert.equal(poor.ok, false);
   assert.match(poor.reason, /Not enough/);
 
-  const result = interveneInCrisis(active, "loomUnrest", 100, 16);
+  const result = interveneInCrisis(active, "loomUnrest", 100, 9);
   assert.equal(result.ok, true);
   assert.equal(result.coins, 10);
   assert.equal(result.state.arcs.loomUnrest.phase, "aftermath");
   assert.equal(result.state.arcs.loomUnrest.outcome, "resolved");
-  assert.equal(result.state.arcs.loomUnrest.endDay, 16);
+  assert.equal(result.state.arcs.loomUnrest.endDay, 9);
 
   assert.equal(
     interveneInCrisis(result.state, "loomUnrest", 500, 17).ok,
@@ -72,7 +74,7 @@ test("a funded intervention resolves only an active crisis", () => {
 });
 
 test("cargo interventions require relief goods and consume matching lots", () => {
-  const active = advanceCrises(createCrisisState(), 28).state;
+  const active = advanceCrises(createCrisisState(), 15).state;
   const partialCargo = [
     { id: "medicine-1", key: "medicine" },
     { id: "herbs-1", key: "herbs" },
@@ -99,7 +101,7 @@ test("cargo interventions require relief goods and consume matching lots", () =>
   assert.equal(status.ready, true);
   assert.deepEqual(status.missing, {});
 
-  const result = interveneInCrisisWithCargo(active, "fenFever", cargoLots, 27);
+  const result = interveneInCrisisWithCargo(active, "fenFever", cargoLots, 16);
   assert.equal(result.ok, true);
   assert.equal(result.state.arcs.fenFever.phase, "aftermath");
   assert.equal(result.state.arcs.fenFever.outcome, "resolved");
@@ -113,7 +115,7 @@ test("cargo interventions require relief goods and consume matching lots", () =>
 });
 
 test("cargo interventions reject inactive, unknown, and unsupplied crises", () => {
-  const warning = advanceCrises(createCrisisState(), 12).state;
+  const warning = advanceCrises(createCrisisState(), 6).state;
   assert.equal(
     interveneInCrisisWithCargo(warning, "loomUnrest", [], 12).reason,
     "This crisis cannot be supplied at present.",
@@ -127,12 +129,12 @@ test("cargo interventions reject inactive, unknown, and unsupplied crises", () =
     cargoInterventionStatus(CRISIS_TEMPLATES.loomUnrest, [null, {}]).missing,
     { grain: 3, tea: 1 },
   );
-  const invalidCargo = interveneInCrisisWithCargo(warning, "missing", null, 12);
+  const invalidCargo = interveneInCrisisWithCargo(warning, "missing", null, 6);
   assert.deepEqual(invalidCargo.cargoLots, []);
 });
 
 test("crisis modifiers distinguish warning, emergency, and both aftermaths", () => {
-  let state = advanceCrises(createCrisisState(), 12).state;
+  let state = advanceCrises(createCrisisState(), 6).state;
   assert.deepEqual(
     crisisEconomyModifiers(state, PORT_NAMES.velquorin, "silk"),
     {
@@ -141,7 +143,7 @@ test("crisis modifiers distinguish warning, emergency, and both aftermaths", () 
       consumption: 0,
     },
   );
-  state = advanceCrises(state, 15).state;
+  state = advanceCrises(state, 8).state;
   assert.equal(
     crisisEconomyModifiers(state, PORT_NAMES.velquorin, "silk").price,
     CRISIS_TEMPLATES.loomUnrest.activeModifiers.price,
@@ -160,7 +162,7 @@ test("crisis modifiers distinguish warning, emergency, and both aftermaths", () 
     crisisEconomyModifiers(resolved, PORT_NAMES.velquorin, "silk").production,
     0.35,
   );
-  const ignored = advanceCrises(state, 22).state;
+  const ignored = advanceCrises(state, 12).state;
   assert.equal(
     crisisEconomyModifiers(ignored, PORT_NAMES.velquorin, "silk").production,
     -0.3,
@@ -250,7 +252,7 @@ test("an ignored crisis raises every harbor price and darkens the beacon", () =>
 });
 
 test("a resolved crisis renews the beacon without scarring prices", () => {
-  const active = advanceCrises(createCrisisState(), 15).state;
+  const active = advanceCrises(createCrisisState(), 8).state;
   const resolved = interveneInCrisis(active, "loomUnrest", 100, 16).state;
   const aftermath = portAftermath(resolved, PORT_NAMES.velquorin);
   assert.equal(aftermath.lighthouse, "renewed");

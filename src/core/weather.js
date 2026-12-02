@@ -1,3 +1,4 @@
+import { WATCHES_PER_DAY } from "./voyage-time.js";
 import { clamp, smoothstep } from "./math.js";
 
 function angularDifference(a, b) {
@@ -112,7 +113,8 @@ export function sampleWeatherFront(patterns, progress = 0) {
 function weatherPatch(position, angle, day = 1, voyageDistance = 0) {
   const x = position?.x || 0;
   const y = position?.y || 0;
-  const phase = day * 0.37 + voyageDistance * 0.0011;
+  // Weather patches drift each watch as they once did each day.
+  const phase = day * 0.37 * WATCHES_PER_DAY + voyageDistance * 0.0011;
   const drift = x * 0.0027 - y * 0.0034 + phase;
   const bandA = Math.sin(drift + Math.cos(angle * 1.7 + phase) * 1.2);
   const bandB = Math.cos(x * 0.0015 + y * 0.0021 - angle * 2.4 + phase * 1.6);

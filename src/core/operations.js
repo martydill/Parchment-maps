@@ -6,7 +6,8 @@ import {
   crewWeeklyWage,
   normalizeCrewState,
 } from "./crew.js";
-import { estimateVoyageDays } from "./voyage-time.js";
+import { estimateVoyageWatches, watchesToDays } from "./voyage-time.js";
+import { LATE_DELIVERY_GRACE_DAYS } from "./contracts.js";
 
 export const FACTION_PRIVILEGES = Object.freeze([
   {
@@ -304,10 +305,12 @@ export function routePlanEffects(planId) {
   return ROUTE_PLANS[normalizeRoutePlan(planId)];
 }
 
+// Provisions, wear and crew workload are charged per watch (half a day).
+// `days` in the result is the calendar estimate shown to the player.
 function voyageRequirements(
   distance,
   stats,
-  days = estimateVoyageDays(distance, {
+  watches = estimateVoyageWatches(distance, {
     maxSpeed: stats.maxSpeed,
     ...routePlanEffects(stats.routePlan),
   }),
@@ -316,13 +319,13 @@ function voyageRequirements(
   const provisionsNeeded = Math.max(
     1,
     Math.ceil(
-      ((days * 2) / Math.max(0.7, stats.crewComfort)) *
+      ((watches * 2) / Math.max(0.7, stats.crewComfort)) *
         (stats.crewProvisionMultiplier ?? 1) *
         (stats.provisionMultiplier ?? 1) *
         plan.provisionMultiplier,
     ),
   );
-  return { days, provisionsNeeded };
+  return { days: watchesToDays(watches), watches, provisionsNeeded };
 }
 
 export function estimateVoyageReadiness(distance, stats, routePlan) {
@@ -519,19 +522,21 @@ function combatResult(outcome, description, effects) {
   );
 }
 
+// `watches` is the passage length in watches; `days` is accepted from older
+// callers as the same unit.
 export function resolveVoyageOperations(
   operations,
-  { distance, days, roughness, stats, routePlan },
+  { distance, watches, days, roughness, stats, routePlan },
 ) {
   const next = normalizeOperationsState(operations);
   const plan = routePlanEffects(routePlan ?? next.routePlan);
   const crewModifiers = crewVoyageModifiers(next.crew);
-  const { days: plannedDays, provisionsNeeded } = voyageRequirements(
+  const { watches: plannedWatches, provisionsNeeded } = voyageRequirements(
     distance,
     { ...stats, routePlan: plan.id },
-    days,
+    watches ?? days,
   );
-  days = plannedDays;
+  days = plannedWatches;
   const provisionsUsed = Math.min(next.provisions, provisionsNeeded);
   const shortage = provisionsNeeded - provisionsUsed;
   next.provisions -= provisionsUsed;
@@ -607,6 +612,12 @@ export function resolveVoyageOperations(
   };
 }
 
+// A faction favor must be repaid with a call at one of its ports within this
+// many days.
+export const OBLIGATION_DAYS = 4;
+
+// Wages fall due every seven days. A day spans two watches, so a week's pay
+// (and the morale and loyalty it buys or costs) covers fourteen watches.
 export function processWages(operations, day, coins, wage) {
   const next = normalizeOperationsState(operations);
   wage ??= crewWeeklyWage(next.crew);
@@ -616,15 +627,15 @@ export function processWages(operations, day, coins, wage) {
     if (coins >= wage) {
       coins -= wage;
       paid += wage;
-      next.morale = clamp(next.morale + 4, 0, 100);
+      next.morale = clamp(next.morale + 8, 0, 100);
       for (const group of Object.values(next.crew.groups))
-        group.loyalty = clamp(group.loyalty + 3, 0, 100);
+        group.loyalty = clamp(group.loyalty + 6, 0, 100);
     } else {
       next.wageArrears += wage;
       missed += wage;
-      next.morale = clamp(next.morale - 14, 0, 100);
+      next.morale = clamp(next.morale - 28, 0, 100);
       for (const group of Object.values(next.crew.groups))
-        group.loyalty = clamp(group.loyalty - 9, 0, 100);
+        group.loyalty = clamp(group.loyalty - 18, 0, 100);
     }
     next.wagesDueDay += 7;
   }
@@ -690,7 +701,7 @@ export function contractOutcome(contract, day, standing = 0) {
       standing: contract.influence,
       completed: true,
     };
-  if (lateness <= 2)
+  if (lateness <= LATE_DELIVERY_GRACE_DAYS)
     return {
       grade: "Late",
       reward: Math.round(fullReward * 0.55),
@@ -715,7 +726,7 @@ export function maybeCreateObligation(operations, faction, standing, day) {
   const obligation = {
     id: `O${next.nextObligationId++}`,
     faction,
-    dueDay: day + 8,
+    dueDay: day + OBLIGATION_DAYS,
     fulfilled: false,
   };
   next.obligations.push(obligation);

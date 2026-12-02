@@ -2,7 +2,9 @@ import { wrap, wrappedDistance } from "./math.js";
 
 // A short sailing year makes return visits change within a campaign. Derive
 // everything from the saved day, so older voyages need no calendar migration.
-export const SEASON_LENGTH = 24;
+// Seasons last twelve two-watch days (the same play time as the original
+// twenty-four one-watch days).
+export const SEASON_LENGTH = 12;
 export const YEAR_LENGTH = SEASON_LENGTH * 4;
 const SEASONS = ["spring", "summer", "autumn", "winter"];
 
@@ -14,9 +16,12 @@ export function seasonAtDay(day = 1) {
   );
   const index = Math.floor((elapsed % YEAR_LENGTH) / SEASON_LENGTH);
   const dayOfSeason = (elapsed % SEASON_LENGTH) + 1;
-  // Ease toward the next season over eight days. Four pigment steps keep
-  // expensive terrain and architecture plates cached between changes.
-  const t = Math.max(0, (dayOfSeason - 16) / 8);
+  // Ease toward the next season over its final third. Four pigment steps
+  // keep expensive terrain and architecture plates cached between changes.
+  const t = Math.max(
+    0,
+    (dayOfSeason - (SEASON_LENGTH * 2) / 3) / (SEASON_LENGTH / 3),
+  );
   const blend = Math.round(t * t * (3 - 2 * t) * 4) / 4;
   const weights = [0, 0, 0, 0];
   weights[index] = 1 - blend;

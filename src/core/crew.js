@@ -1,4 +1,5 @@
 import { clamp } from "./math.js";
+import { WATCHES_PER_DAY } from "./voyage-time.js";
 
 export const CREW_TRAITS = Object.freeze({
   deck: Object.freeze({
@@ -170,13 +171,15 @@ export function normalizeCrewState(value) {
   return fresh;
 }
 
+// A week is seven days of two watches each; role wages are quoted per
+// seven watches.
 export function crewWeeklyWage(crew) {
   const state = normalizeCrewState(crew);
   return Math.round(
     Object.entries(state.groups).reduce(
       (sum, [role, group]) => sum + group.count * CREW_ROLES[role].wage,
       0,
-    ),
+    ) * WATCHES_PER_DAY,
   );
 }
 
@@ -243,13 +246,16 @@ export function crewMutinyPressure(crew, arrearsPressure = 0) {
   );
 }
 
+// A discontented crew can act up every other day.
+export const INCIDENT_INTERVAL_DAYS = 2;
+
 export function resolveCrewIncident(crew, { day, arrears = 0, coins = 0 }) {
   const next = normalizeCrewState(crew);
   next.mutinyPressure = crewMutinyPressure(next, arrears * 0.9);
   if (
     next.mutinyPressure < 35 ||
-    day - next.lastIncidentDay < 4 ||
-    day % 4 !== 0
+    day - next.lastIncidentDay < INCIDENT_INTERVAL_DAYS ||
+    day % INCIDENT_INTERVAL_DAYS !== 0
   )
     return { crew: next, incident: null };
   next.lastIncidentDay = day;
@@ -327,13 +333,15 @@ export function recruitCrew(crew, offer, coins) {
   return { ok: true, crew: next, coins: coins - offer.cost };
 }
 
+// Shore leave lasts whole days; each watch ashore rests the crew once.
 export function takeShoreLeave(crew, coins, days = 1) {
   const next = normalizeCrewState(crew);
   const count = Object.values(next.groups).reduce(
     (sum, group) => sum + group.count,
     0,
   );
-  const cost = Math.max(8, Math.ceil(count * 0.75));
+  const watches = Math.max(1, Math.floor(days)) * WATCHES_PER_DAY;
+  const cost = Math.max(8, Math.ceil(count * 0.75)) * watches;
   if (coins < cost)
     return {
       ok: false,
@@ -343,12 +351,12 @@ export function takeShoreLeave(crew, coins, days = 1) {
       days: 0,
     };
   for (const group of Object.values(next.groups)) {
-    group.fatigue = clamp(group.fatigue - 28, 0, 100);
-    group.loyalty = clamp(group.loyalty + 10, 0, 100);
-    group.injuries = Math.max(0, group.injuries - 1);
+    group.fatigue = clamp(group.fatigue - 28 * watches, 0, 100);
+    group.loyalty = clamp(group.loyalty + 10 * watches, 0, 100);
+    group.injuries = Math.max(0, group.injuries - watches);
   }
   next.mutinyPressure = crewMutinyPressure(next);
-  return { ok: true, crew: next, coins: coins - cost, cost, days };
+  return { ok: true, crew: next, coins: coins - cost, cost, days, watches };
 }
 
 export function applyCrewTrait(

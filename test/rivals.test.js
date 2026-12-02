@@ -164,7 +164,9 @@ test("rival meetings exchange money for relationship and respect cooldowns", () 
   assert.equal(aided.ok, true);
   assert.equal(aided.coins, 11);
   assert.equal(aided.state.captains.vale.relationship, 10);
-  assert.equal(aidRival(aided.state, "vale", 12, 20).ok, false);
+  // Aid can be offered again after four days (two watches each).
+  assert.equal(aidRival(aided.state, "vale", 10, 20).ok, false);
+  assert.equal(aidRival(aided.state, "vale", 11, 20).ok, true);
 
   const noIntel = tradeRivalIntelligence(createRivalState(), "vale", 2, 3);
   assert.equal(noIntel.ok, false);

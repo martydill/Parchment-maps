@@ -1,3 +1,4 @@
+import { WATCHES_PER_DAY } from "./voyage-time.js";
 import { clamp } from "./math.js";
 
 export const MARKET_HALF_SPREAD = 0.06;
@@ -47,7 +48,11 @@ export function marketReferenceValue({
     2.05,
   );
   const dayWave =
-    1 + Math.sin(day * 0.47 + good.key.charCodeAt(0) + portName.length) * 0.025;
+    1 +
+    Math.sin(
+      day * 0.47 * WATCHES_PER_DAY + good.key.charCodeAt(0) + portName.length,
+    ) *
+      0.025;
   return (
     good.base * bias * scarcity * eventMultiplier * lawMultiplier * dayWave
   );

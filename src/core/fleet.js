@@ -38,7 +38,8 @@ export const FLEET_TRIANGLE_SUGGEST_LIMIT = 4;
 export const FLEET_STORM_CHANCE = 0.18;
 export const FLEET_PIRATE_RISK = 0.5;
 export const FLEET_REPAIR_CONDITION = 45;
-export const FLEET_REPAIR_DAYS = 2;
+// A day in the yard (two watches) mends a fleet vessel.
+export const FLEET_REPAIR_DAYS = 1;
 export const FLEET_REPAIR_COST_PER_POINT = 2;
 export const FLEET_LAYUP_WAGE_MULTIPLIER = 0.5;
 export const FLEET_PROVISION_COST = 3;

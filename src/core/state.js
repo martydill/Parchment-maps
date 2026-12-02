@@ -61,6 +61,8 @@ export function createGameState() {
     merchantSightings: {},
     voyageDistance: 0,
     timeOfDay: 0.5,
+    // The calendar clock: watch 0 runs dawn to dusk, watch 1 dusk to dawn.
+    clock: { watch: 0, progress: 0.5 },
     voyageDayProgress: 0,
     voyageDaysElapsed: 0,
     firstMeridianCrossed: false,

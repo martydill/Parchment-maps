@@ -1,3 +1,5 @@
+import { WATCHES_PER_DAY } from "./voyage-time.js";
+
 export function normalizeMarketNotes(value, portNames, goodKeys) {
   const notes = {};
   for (const port of portNames) {
@@ -31,7 +33,9 @@ export function rememberedSellPrice(notes, reports, port, key, day) {
       observedDay = report.boughtDay;
     }
   }
-  const age = day - observedDay;
+  // Quotes age per watch, as they were tuned to: a week-old (fourteen-watch)
+  // quote is too stale to trust.
+  const age = (day - observedDay) * WATCHES_PER_DAY;
   if (!Number.isFinite(quote) || quote <= 0 || age < 0 || age > 7) return null;
   return quote * (1 - age * 0.025);
 }

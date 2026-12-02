@@ -1,3 +1,4 @@
+// Season days follow the 48-day year: summer 13, autumn 25, winter 37.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { planTerrainIllustration } from "../src/core/terrain.js";
@@ -113,7 +114,7 @@ test("detail plates cull distant islands, reuse art through zoom and world seams
   };
   try {
     const terrain = planTerrainIllustration(poly, 42, { mountainous: true });
-    let day = 25;
+    let day = 13;
     const renderer = createTerrainDetailRendering({
       world: { w: 4800, h: 3200 },
       islands: [{ poly, terrain, depth: 20 }],
@@ -165,7 +166,7 @@ test("detail plates cull distant islands, reuse art through zoom and world seams
       2,
       "world copies share their original detail plate",
     );
-    day = 73;
+    day = 37;
     renderer.invalidate();
     renderer.draw(c, options);
     assert.equal(

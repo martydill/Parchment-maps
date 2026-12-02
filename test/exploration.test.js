@@ -609,7 +609,8 @@ test("aftermath resolver covers fallback text and alternate branch conditions", 
     (event) => event.type === "crew-treatment",
   );
   assert.match(treatment.summary, /hand needs treatment/);
-  assert.equal(treatment.dueDay, 5);
+  // Treatment is due within three days (five one-watch days).
+  assert.equal(treatment.dueDay, 3);
   assert.equal(
     injuryEvents.find((event) => event.type === "stranded-party").provisions,
     1,

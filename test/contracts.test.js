@@ -7,6 +7,7 @@ import {
   contractDeadline,
   contractDeadlineSlack,
   contractOffersForPort,
+  CONTRACT_REFRESH_DAYS,
   isContractLapsed,
   LATE_DELIVERY_GRACE_DAYS,
   STANDARD_DEADLINE_SLACK,
@@ -108,6 +109,7 @@ test("createContractOffer builds cargo commissions and advances the serial", () 
       influence: 5,
       faction: "First",
       estimatedDays: 1,
+      estimatedWatches: 1,
       acceptedDay: null,
       deadline: null,
     },
@@ -140,9 +142,20 @@ test("createContractOffer builds courier work and selects local or guild sponsor
 
 test("contractOffersForPort reuses fresh caches and refreshes expired ones", () => {
   const cache = { refreshedDay: 5, offers: [{ id: "old" }] };
+  // Boards refresh every CONTRACT_REFRESH_DAYS (two days of two watches).
+  assert.equal(CONTRACT_REFRESH_DAYS, 2);
   assert.equal(
-    contractOffersForPort({ cache, day: 8, createOffer: () => null }),
+    contractOffersForPort({ cache, day: 6, createOffer: () => null }),
     cache,
+  );
+  assert.deepEqual(
+    contractOffersForPort({
+      cache,
+      day: 7,
+      offerCount: 1,
+      createOffer: (index) => ({ id: index }),
+    }),
+    { refreshedDay: 7, offers: [{ id: 0 }] },
   );
 
   assert.deepEqual(
@@ -511,17 +524,25 @@ test("urgent dispatches trade a premium for a tighter deadline", () => {
   assert.equal(contractDeadlineSlack(urgent), URGENT_DEADLINE_SLACK);
   assert.equal(contractDeadlineSlack(cargo), STANDARD_DEADLINE_SLACK);
   assert.ok(URGENT_DEADLINE_SLACK < STANDARD_DEADLINE_SLACK);
+  // Deadlines count watches (estimate plus slack) and round up to a day.
+  assert.equal(contractDeadline({ estimatedWatches: 4, urgent: true }, 10), 13);
+  assert.equal(contractDeadline({ estimatedWatches: 4 }, 10), 14);
+  assert.equal(contractDeadline({ estimatedWatches: 5 }, 10), 14);
   assert.equal(
-    contractDeadline({ estimatedDays: 4, urgent: true }, 10),
-    10 + 4 + URGENT_DEADLINE_SLACK,
+    contractDeadline({ estimatedWatches: 4, estimatedDays: 9 }, 10),
+    14,
+    "watch estimates take precedence",
   );
+  assert.equal(contractDeadline({ estimatedWatches: -2 }, 10), 12);
+  const watched = offer({ index: 0, day: 0, estimateWatches: () => 6 }).offer;
+  assert.equal(watched.estimatedWatches, 6);
 });
 
 test("contract deadlines tolerate legacy and malformed offers", () => {
-  // Saved offers from before the urgent flag keep the original slack.
-  assert.equal(contractDeadline({ estimatedDays: 2 }, 1), 6);
-  assert.equal(contractDeadline({ estimatedDays: "x" }, 1), 4);
-  assert.equal(contractDeadline({ estimatedDays: -3 }, 1), 4);
+  // Saved offers from before the urgent flag take the standard slack.
+  assert.equal(contractDeadline({ estimatedDays: 2 }, 1), 5);
+  assert.equal(contractDeadline({ estimatedDays: "x" }, 1), 3);
+  assert.equal(contractDeadline({ estimatedDays: -3 }, 1), 3);
   assert.equal(contractDeadlineSlack(null), STANDARD_DEADLINE_SLACK);
 });
 
