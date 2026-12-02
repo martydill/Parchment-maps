@@ -1,5 +1,9 @@
 import { PORT_NAMES } from "../names.js";
+import { watchesToDays } from "./voyage-time.js";
 import { clamp } from "./math.js";
+
+// Days of warning before a crisis turns active.
+export const CRISIS_WARNING_DAYS = watchesToDays(3);
 
 export const CRISIS_TEMPLATES = Object.freeze({
   loomUnrest: crisis({
@@ -121,9 +125,13 @@ function freezeCargoIntervention(intervention) {
   });
 }
 
+// Template timings were written for one-watch days; convert them to the
+// two-watch calendar so each crisis keeps its length in play time.
 function crisis(data) {
   return Object.freeze({
     ...data,
+    startDay: watchesToDays(data.startDay),
+    activeDays: watchesToDays(data.activeDays),
     intervention: Object.freeze(data.intervention),
     cargoIntervention: freezeCargoIntervention(data.cargoIntervention),
     activeModifiers: Object.freeze(data.activeModifiers),
@@ -192,7 +200,7 @@ export function advanceCrises(state, day) {
     const template = CRISIS_TEMPLATES[id];
     if (arc.phase === "dormant" && day >= arc.startDay) {
       arc.phase = "warning";
-      arc.activeDay = arc.startDay + 3;
+      arc.activeDay = arc.startDay + CRISIS_WARNING_DAYS;
       transitions.push({ id, phase: "warning" });
     }
     if (arc.phase === "warning" && day >= arc.activeDay) {

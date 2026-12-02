@@ -70,3 +70,50 @@ A future benchmark can pursue one upgrade and one story milestone to measure
 whether those investments improve capability and whether milestone guidance is
 useful while carrying commissions. The implemented harbor suggestions provide the
 player-facing path; the merchant policy still focuses on trading and deliveries.
+
+## One calendar day is one day and night
+
+The sun and the calendar share a single clock. A day lasts 24 simulated seconds
+and holds two 12-second watches: the day watch runs from dawn to dusk and the
+night watch from dusk to dawn, so the day number turns over at sunrise. The sun
+only moves while the ship is underway, exactly as the calendar does; docking
+finishes the current watch, so ships tie up at dusk or dawn.
+
+Every system was tuned when a day lasted one 12-second watch. To keep the pace
+of play per minute unchanged:
+
+- Voyage wages, provisions, wear, morale and crew workload are charged per
+  watch, with the original formulas. Markets, industry, spoilage, warehouse
+  aging and the wind advance once per watch.
+- Weekly wages fall due every seven days and cover fourteen watches, so a
+  week's pay (and the morale it buys or costs) doubles. A day of shore leave is
+  two watches ashore: twice the cost and twice the recovery.
+- Durations counted in days were halved, rounding up (`watchesToDays`):
+  seasons (12 days), crises, faction wars, world events, rival schemes, officer
+  requests and specialist events, obligations, rumors, permits (15 days), port
+  bans (10), expeditions and their aftermaths, intelligence reports, offer
+  refreshes, and storm cooldowns. Faction-war fronts drift twice as far per
+  day, with noise scaled by √2 to keep the spread of outcomes.
+- Commission deadlines are reckoned in watches (the passage estimate plus three
+  watches of slack, two for urgent dispatches) and rounded up to a whole day.
+  Late deliveries are paid for one day past the deadline.
+
+Eight seeded 600-second `step` runs compared the previous and joined calendars
+(remembered prices, rest on):
+
+| Metric (mean of 8 seeds) | 12-second days | 24-second days |
+| ------------------------ | -------------: | -------------: |
+| Final day                |           73.6 |           37.5 |
+| Crowns                   |         13,076 |         12,549 |
+| Commissions completed    |           39.1 |           38.0 |
+| Failed commissions       |              0 |              0 |
+| Voyages                  |           50.5 |           48.6 |
+| Combats                  |            4.6 |            4.4 |
+| Rest days                |            7.9 |            4.5 |
+| Final crew fatigue       |             47 |             33 |
+
+The calendar runs at exactly half its former pace. Earnings, deliveries,
+voyages and combats stay within the spread between seeds (individual seeds
+moved between +17% and −15% in crowns). Shore leave is the deliberate change:
+each day ashore is twice as long and restores twice as much, so the merchant
+rests about half as often.

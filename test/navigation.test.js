@@ -11,6 +11,10 @@ import {
   createCoursePlanner,
   normalizeNavigationState,
   plotCourse,
+  routeGuidance,
+  MIN_MOORING_VOYAGE_DISTANCE,
+  selectNearPort,
+  shouldMoorOffPort,
 } from "../src/core/navigation.js";
 import { buildSeaField, segmentClear } from "../src/core/navfield.js";
 
@@ -214,4 +218,100 @@ test("compass bearings read clockwise from north and agree with the direction", 
   const westward = (179 * Math.PI) / 180;
   assert.equal(compassDirection(westward), "W");
   assert.equal(compassBearingDegrees(westward), 269);
+});
+
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const harbors = [
+  { name: "A", x: 0, y: 0 },
+  { name: "B", x: 300, y: 0 },
+];
+
+test("selectNearPort picks the nearest harbor inside the docking radius", () => {
+  const options = { radius: 78, releaseRadius: 104, distance: dist };
+  assert.equal(selectNearPort(harbors, { x: 10, y: 0 }, options).name, "A");
+  assert.equal(selectNearPort(harbors, { x: 260, y: 0 }, options).name, "B");
+  assert.equal(selectNearPort(harbors, { x: 150, y: 0 }, options), null);
+  assert.equal(selectNearPort([], { x: 0, y: 0 }, options), null);
+});
+
+test("selectNearPort keeps a harbor until the release radius is passed", () => {
+  const options = {
+    radius: 78,
+    releaseRadius: 104,
+    distance: dist,
+    previous: harbors[0],
+  };
+  assert.equal(selectNearPort(harbors, { x: 90, y: 0 }, options).name, "A");
+  assert.equal(selectNearPort(harbors, { x: 104, y: 0 }, options), null);
+  // Without a previous harbor the boundary is the plain docking radius.
+  assert.equal(
+    selectNearPort(harbors, { x: 90, y: 0 }, { ...options, previous: null }),
+    null,
+  );
+  // The release radius defaults to the docking radius.
+  assert.equal(
+    selectNearPort(
+      harbors,
+      { x: 90, y: 0 },
+      { radius: 78, distance: dist, previous: harbors[0] },
+    ),
+    null,
+  );
+});
+
+test("shouldMoorOffPort anchors only an idle, slow ship off a harbor", () => {
+  const idle = { nearPort: harbors[0], anchored: false, steering: false };
+  assert.equal(shouldMoorOffPort({ ...idle, speed: 3 }), true);
+  assert.equal(shouldMoorOffPort({ ...idle, speed: 12 }), false);
+  assert.equal(shouldMoorOffPort({ ...idle, steering: true, speed: 0 }), false);
+  assert.equal(shouldMoorOffPort({ ...idle, anchored: true, speed: 0 }), false);
+  assert.equal(shouldMoorOffPort({ ...idle, nearPort: null, speed: 0 }), false);
+});
+
+test("a ship that has only just cast off is not moored again", () => {
+  const idle = { nearPort: harbors[0], anchored: false, steering: false };
+  assert.equal(
+    shouldMoorOffPort({
+      ...idle,
+      speed: 0,
+      voyageDistance: MIN_MOORING_VOYAGE_DISTANCE,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldMoorOffPort({
+      ...idle,
+      speed: 0,
+      voyageDistance: MIN_MOORING_VOYAGE_DISTANCE + 1,
+    }),
+    true,
+  );
+});
+
+test("routeGuidance steers for the next waypoint and sums the route", () => {
+  const guidance = routeGuidance(
+    [
+      [0, 0],
+      [30, 40],
+      [30, 100],
+    ],
+    1000,
+  );
+  assert.equal(guidance.distance, 110);
+  assert.equal(guidance.waypointsRemaining, 2);
+  assert.ok(Math.abs(guidance.angle - Math.atan2(40, 30)) < 1e-9);
+  assert.equal(routeGuidance([[0, 0]], 1000), null);
+  assert.equal(routeGuidance(null, 1000), null);
+});
+
+test("routeGuidance measures across the world seam", () => {
+  const guidance = routeGuidance(
+    [
+      [990, 0],
+      [10, 0],
+    ],
+    1000,
+  );
+  assert.equal(guidance.distance, 20);
+  assert.equal(guidance.angle, 0);
 });

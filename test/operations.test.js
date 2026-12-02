@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  OBLIGATION_DAYS,
   applyComponentDamage,
   adjustedContractReward,
   adjustedIntelCost,
@@ -157,11 +158,18 @@ test("voyages consume supplies and convert comfort and weather into consequences
       crewComfort: 1,
       stormResistance: 1,
     }),
-    { days: 1, provisionsNeeded: 2, conditionRisk: 3 },
+    { days: 1, watches: 1, provisionsNeeded: 2, conditionRisk: 3 },
   );
+  // Readiness reports calendar days; costs are charged per watch.
+  const long = estimateVoyageReadiness(2500, {
+    crewComfort: 1,
+    stormResistance: 1,
+  });
+  assert.equal(long.watches, 3);
+  assert.equal(long.days, 2);
   const result = resolveVoyageOperations(createOperationsState(), {
     distance: 2500,
-    days: 2,
+    watches: 2,
     roughness: 0.8,
     stats: { crewComfort: 1, stormResistance: 1 },
   });
@@ -209,9 +217,9 @@ test("route plans change readiness estimates and voyage consequences", () => {
   const cautious = estimateVoyageReadiness(2500, stats, "cautious");
   const rationing = estimateVoyageReadiness(2500, stats, "rationing");
 
-  assert.ok(fast.days < balanced.days);
+  assert.ok(fast.watches < balanced.watches);
   assert.ok(fast.conditionRisk > balanced.conditionRisk);
-  assert.ok(cautious.days > balanced.days);
+  assert.ok(cautious.watches > balanced.watches);
   assert.ok(cautious.conditionRisk < balanced.conditionRisk);
   assert.ok(rationing.provisionsNeeded < balanced.provisionsNeeded);
 
@@ -453,14 +461,17 @@ test("combat profiles change ransom, chase, and prize stakes", () => {
 });
 
 test("weekly wages, provisions, and repairs create predictable operating costs", () => {
-  const wages = processWages(createOperationsState(), 8, 20);
-  assert.equal(wages.paid, 18);
-  assert.equal(wages.coins, 2);
+  // A week's pay covers fourteen watches (seven days of two watches).
+  const wages = processWages(createOperationsState(), 8, 40);
+  assert.equal(wages.paid, 36);
+  assert.equal(wages.coins, 4);
+  assert.equal(wages.operations.morale, 83);
   const missed = processWages(createOperationsState(), 8, 5);
-  assert.equal(missed.missed, 18);
-  assert.equal(missed.operations.wageArrears, 18);
-  const multiple = processWages(createOperationsState(), 22, 100);
-  assert.equal(multiple.paid, 54);
+  assert.equal(missed.missed, 36);
+  assert.equal(missed.operations.wageArrears, 36);
+  assert.equal(missed.operations.morale, 47);
+  const multiple = processWages(createOperationsState(), 22, 200);
+  assert.equal(multiple.paid, 108);
   assert.equal(multiple.operations.wagesDueDay, 29);
 
   const provisioned = buyProvisions(
@@ -523,13 +534,14 @@ test("contracts resolve to on-time, late, and defaulted outcomes", () => {
     standing: 8,
     completed: true,
   });
-  assert.equal(contractOutcome(contract, 7).reward, 55);
-  assert.equal(contractOutcome(contract, 8).grade, "Defaulted");
+  assert.equal(contractOutcome(contract, 6).reward, 55);
+  assert.equal(contractOutcome(contract, 7).grade, "Defaulted");
 });
 
 test("favored factions create obligations that can be fulfilled or failed", () => {
   let result = maybeCreateObligation(createOperationsState(), "Guild", 25, 3);
-  assert.equal(result.obligation.dueDay, 11);
+  assert.equal(result.obligation.dueDay, 3 + OBLIGATION_DAYS);
+  assert.equal(OBLIGATION_DAYS, 4);
   assert.equal(
     maybeCreateObligation(result.operations, "Guild", 50, 4).obligation,
     null,

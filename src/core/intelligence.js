@@ -1,4 +1,6 @@
-export function upcomingEvents(events, day, days = 9) {
+import { watchesToDays } from "./voyage-time.js";
+
+export function upcomingEvents(events, day, days = watchesToDays(9)) {
   return events
     .filter(
       (event) =>

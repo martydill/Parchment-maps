@@ -448,9 +448,9 @@ test("graphics tiers thin the star field while keeping the layout stable", () =>
   assert.equal(styles(scaled), Math.round(95 * 0.45));
   const arcs = (context) =>
     context.calls.filter(([name]) => name === "arc").map(([, x]) => x);
-  // The moon disc draws first, then stars in their fixed order: the scaled
-  // sky's moon-and-stars window matches the full sky's, never a reshuffle.
-  const window = 1 + Math.round(95 * 0.45);
+  // Stars draw in their fixed order: the scaled sky's window matches the
+  // full sky's, never a reshuffle. The moon is a glow, not a drawn disc.
+  const window = Math.round(95 * 0.45);
   assert.deepEqual(arcs(scaled).slice(0, window), arcs(full).slice(0, window));
 });
 

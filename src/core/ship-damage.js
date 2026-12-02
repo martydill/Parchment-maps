@@ -16,7 +16,8 @@ export const DAMAGE_MAX_HEEL = 0.18;
 export const DAMAGE_MAX_SETTLE = 2.2;
 
 // Fresh canvas patches fade out over this many days after a repair.
-export const REPAIR_PATCH_DAYS = 8;
+// Fresh patches weather in over four days (eight one-watch days).
+export const REPAIR_PATCH_DAYS = 4;
 
 // Thin critical smoke. Times are seconds of rendered animation time.
 export const SMOKE_PUFF_LIFE = 3.4;

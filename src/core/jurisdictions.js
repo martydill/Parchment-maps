@@ -109,14 +109,19 @@ export function lawDetails(status) {
   return LEGAL_STATUSES[status] || LEGAL_STATUSES.legal;
 }
 
+// Trade permits and smuggling bans last fifteen and ten days.
+export const PERMIT_DAYS = 15;
+export const PORT_BAN_DAYS = 10;
+
 export function hasPermit(state, portName, good, day) {
   return (state.permits[`${portName}:${good}`] || 0) >= day;
 }
 
 export function buyPermit(state, portName, good, day, coins, cost = 35) {
   if (coins < cost) return { ok: false, reason: "Not enough crowns." };
-  state.permits[`${portName}:${good}`] = day + 30;
-  return { ok: true, coins: coins - cost, expiresDay: day + 30 };
+  const expiresDay = day + PERMIT_DAYS;
+  state.permits[`${portName}:${good}`] = expiresDay;
+  return { ok: true, coins: coins - cost, expiresDay };
 }
 
 export function cultivateOfficial(state, portName, coins, cost = 55) {
@@ -230,7 +235,7 @@ export function resolveCustoms({
   if (offense) state.offenses[portName] = (state.offenses[portName] || 0) + 1;
   const offenseCount = state.offenses[portName] || 0;
   const fine = offense ? 12 + confiscated.length * 18 + offenseCount * 8 : 0;
-  if (offenseCount >= 3) state.portBans[portName] = day + 20;
+  if (offenseCount >= 3) state.portBans[portName] = day + PORT_BAN_DAYS;
   state.recentBehavior = clamp(
     state.recentBehavior + (offense ? 4 : inspected ? -1 : 0),
     -20,

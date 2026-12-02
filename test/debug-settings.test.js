@@ -4,6 +4,8 @@ import {
   DEFAULT_DEBUG_SETTINGS,
   parseDebugSettings,
   setDebugShipClass,
+  DEBUG_TOOLS_KEY,
+  resolveDebugToolsAccess,
 } from "../src/core/debug-settings.js";
 
 import { createGameState } from "../src/core/state.js";
@@ -145,4 +147,30 @@ test("debug ship swaps reject unknown classes and normalize older upgrade state"
   assert.ok(game.shipUpgrades.ownedClasses.includes("brig"));
   assert.ok(game.shipUpgrades.equipped.sails);
   assert.equal(game.coins, 12);
+});
+
+test("developer tools stay hidden unless the debug query enables them", () => {
+  assert.equal(DEBUG_TOOLS_KEY, "parchment-maps-debug-tools");
+  assert.deepEqual(resolveDebugToolsAccess("", null), {
+    enabled: false,
+    store: null,
+  });
+  assert.deepEqual(resolveDebugToolsAccess(undefined, "on"), {
+    enabled: true,
+    store: null,
+  });
+  assert.deepEqual(resolveDebugToolsAccess("?seed=a", "off"), {
+    enabled: false,
+    store: null,
+  });
+  for (const search of ["?debug", "?debug=1", "?debug=on"])
+    assert.deepEqual(resolveDebugToolsAccess(search, null), {
+      enabled: true,
+      store: "on",
+    });
+  for (const search of ["?debug=0", "?debug=off", "?debug=false"])
+    assert.deepEqual(resolveDebugToolsAccess(search, "on"), {
+      enabled: false,
+      store: "off",
+    });
 });

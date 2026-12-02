@@ -11,18 +11,19 @@ import {
 import { hazardAhead } from "../src/core/maritime-hazards.js";
 
 test("sea ice freezes in the coldest weeks and thaws at the year boundary", () => {
+  // Winter is days 37–48 of the 48-day year; deep winter is day 42.
   assert.equal(seaIceStrength(1), 0);
-  assert.equal(seaIceStrength(73), 0);
-  assert.equal(seaIceStrength(75, "alpine"), 0.2);
-  assert.equal(seaIceStrength(83, "alpine"), 1);
-  assert.equal(seaIceStrength(83), 0.8);
-  assert.equal(seaIceStrength(83, "marsh"), 0.65);
-  assert.ok(seaIceStrength(93, "alpine") < seaIceStrength(83, "alpine"));
-  assert.equal(seaIceStrength(96), 0);
-  assert.equal(seaIceStrength(97), 0);
-  assert.equal(seaIceStrength(179), seaIceStrength(83));
+  assert.equal(seaIceStrength(37), 0);
+  assert.equal(seaIceStrength(38, "alpine"), 0.4);
+  assert.equal(seaIceStrength(42, "alpine"), 1);
+  assert.equal(seaIceStrength(42), 0.8);
+  assert.equal(seaIceStrength(42, "marsh"), 0.65);
+  assert.ok(seaIceStrength(47, "alpine") < seaIceStrength(42, "alpine"));
+  assert.equal(seaIceStrength(48), 0);
+  assert.equal(seaIceStrength(49), 0);
+  assert.equal(seaIceStrength(90), seaIceStrength(42));
   for (const biome of ["tropical", "arid", "volcanic"])
-    assert.equal(seaIceStrength(83, biome), 0);
+    assert.equal(seaIceStrength(42, biome), 0);
 });
 
 test("floe fields are deterministic and omit warm waters, land, coast buffers, and berths", () => {
@@ -78,16 +79,16 @@ test("deep winter leaves broad open water with sparse patches of smaller floes",
 
 test("visual floes and slow hazards share bounded drift and wrapped longitude", () => {
   const floe = { x: 995, y: 100, radius: 30, biome: "alpine", seed: 1 };
-  const sample = seaIceFloe(floe, 83, 1000, 1000);
+  const sample = seaIceFloe(floe, 42, 1000, 1000);
   assert.ok(sample.x < 20);
   assert.ok(Math.abs(sample.y - floe.y) <= 12);
   assert.equal(sample.radius, 30);
-  assert.notEqual(seaIceFloe(floe, 83, 20000, 1000).x, sample.x);
-  const hit = seaIceAtPosition(sample, [floe], 83, 1000, 1000);
+  assert.notEqual(seaIceFloe(floe, 42, 20000, 1000).x, sample.x);
+  const hit = seaIceAtPosition(sample, [floe], 42, 1000, 1000);
   assert.equal(hit.exposure, 1);
   assert.ok(Math.abs(hit.speedMultiplier - 0.28) < 1e-9);
   assert.deepEqual(
-    seaIceAtPosition({ ...sample, x: sample.x + 1000 }, [floe], 83, 1000, 1000),
+    seaIceAtPosition({ ...sample, x: sample.x + 1000 }, [floe], 42, 1000, 1000),
     hit,
   );
   assert.deepEqual(seaIceAtPosition(sample, [floe], 1, 1000, 1000), {
@@ -95,12 +96,12 @@ test("visual floes and slow hazards share bounded drift and wrapped longitude", 
     speedMultiplier: 1,
   });
   assert.equal(
-    seaIceAtPosition(sample, [{ ...floe, biome: "tropical" }], 83, 1000, 1000)
+    seaIceAtPosition(sample, [{ ...floe, biome: "tropical" }], 42, 1000, 1000)
       .exposure,
     0,
   );
   assert.equal(
-    seaIceAtPosition({ x: 400, y: 100 }, [floe], 83, 1000, 1000)
+    seaIceAtPosition({ x: 400, y: 100 }, [floe], 42, 1000, 1000)
       .speedMultiplier,
     1,
   );
@@ -108,7 +109,7 @@ test("visual floes and slow hazards share bounded drift and wrapped longitude", 
     seaIceAtPosition(
       { x: sample.x + 20, y: sample.y },
       [floe, floe],
-      83,
+      42,
       1000,
       1000,
     ).exposure,
@@ -126,7 +127,7 @@ test("lookouts warn of ice on the current heading and ice disappears after thaw"
     shoals: [],
     roughSeas: [],
   };
-  const iceAt = (point) => seaIceAtPosition(point, floes, 83, 0, 1000);
+  const iceAt = (point) => seaIceAtPosition(point, floes, 42, 0, 1000);
   const warning = hazardAhead({ ...options, iceAt });
   assert.equal(warning.type, "ice");
   assert.ok(warning.distance > 0);
@@ -134,7 +135,7 @@ test("lookouts warn of ice on the current heading and ice disappears after thaw"
   assert.equal(
     hazardAhead({
       ...options,
-      iceAt: (point) => seaIceAtPosition(point, floes, 97, 0, 1000),
+      iceAt: (point) => seaIceAtPosition(point, floes, 49, 0, 1000),
     }),
     null,
   );

@@ -1,3 +1,4 @@
+// Season days follow the 48-day year: summer 13, autumn 25, winter 37.
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -261,7 +262,7 @@ test("harbor architecture plates reuse artwork and refresh when development or h
       { level: 3 },
       Math.PI,
       undefined,
-      seasonalAppearance(73),
+      seasonalAppearance(37),
     );
     assert.ok(
       canvases[0].fills.length > spring,
@@ -274,7 +275,7 @@ test("harbor architecture plates reuse artwork and refresh when development or h
       { level: 3 },
       Math.PI,
       sceneLighting(0),
-      seasonalAppearance(73),
+      seasonalAppearance(37),
     );
     assert.ok(canvases[0].fills.length > winterDay);
     assert.ok(canvases[0].fills.includes("rgba(12,24,48,0.48)"));
@@ -285,7 +286,7 @@ test("harbor architecture plates reuse artwork and refresh when development or h
       { level: 3 },
       Math.PI,
       sceneLighting(0),
-      seasonalAppearance(74),
+      seasonalAppearance(38),
     );
     assert.equal(canvases[0].fills.length, winterNight);
     assert.equal(canvases.length, 2);
@@ -340,7 +341,7 @@ test("seasonal harbor skylines and drifting foliage render in every climate and 
     {},
     -0.34,
     undefined,
-    seasonalAppearance(73),
+    seasonalAppearance(37),
   );
   assert.notDeepEqual(spring.fills, winter.fills);
   assert.ok(
@@ -351,7 +352,7 @@ test("seasonal harbor skylines and drifting foliage render in every climate and 
 
 test("fishing fleets grow for the autumn run and shelter in winter without moving their harbor anchors", () => {
   const counts = [];
-  for (const day of [73, 25, 49]) {
+  for (const day of [37, 13, 25]) {
     const { context, coordinates } = canvasContext();
     drawHarborBoats(
       context,
@@ -459,7 +460,7 @@ test("painting boat limits bound busy fleets without changing the chart populati
       undefined,
       { level: 3 },
       undefined,
-      seasonalAppearance(49),
+      seasonalAppearance(25),
       limit,
     );
     return coordinates.length;

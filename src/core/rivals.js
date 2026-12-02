@@ -1,3 +1,4 @@
+import { watchesToDays } from "./voyage-time.js";
 import {
   SHIP_NAMES,
   FACTION_NAMES,
@@ -218,7 +219,13 @@ export const RIVAL_ARC_STAGES = Object.freeze([
 ]);
 const ARC_STAGE_BEATS = [0, 2, 5, 8];
 const SCHEME_KINDS = ["undercut", "shadow", "rumor"];
-const SCHEME_DAYS = Object.freeze({ shadow: 6, undercut: 4, rumor: 6 });
+// Day counts below were tuned when a day was one watch; watchesToDays keeps
+// their length in play time now that a day is two watches.
+const SCHEME_DAYS = Object.freeze({
+  shadow: watchesToDays(6),
+  undercut: watchesToDays(4),
+  rumor: watchesToDays(6),
+});
 const ARC_OUTCOMES = ["duel-won", "duel-lost", "merged", "betrayed"];
 const ARC_PATHS = ["duel", "merger", "betrayal"];
 export const UNDERCUT_MULTIPLIER = 0.86;
@@ -227,7 +234,7 @@ export const RUMOR_STANDING_PENALTY = 3;
 export const BETRAYAL_STANDING_PENALTY = 6;
 export const RUMOR_ANSWER_COST = 6;
 export const MERGER_DIVIDEND_SHARE = 0.2;
-const RELIANCE_WINDOW = 24;
+const RELIANCE_WINDOW = watchesToDays(24);
 const PATH_THRESHOLD = 20;
 
 function rivalById(rivalId) {
@@ -508,7 +515,7 @@ function choosePath(state, rival, day, events) {
         port: reliance.market.port,
         goodKey: reliance.market.goodKey,
         day,
-        untilDay: day + 8,
+        untilDay: day + watchesToDays(8),
       }
     : null;
   events.push({
@@ -614,7 +621,7 @@ export function aidRival(state, rivalId, day, coins, cost = 9) {
   const captain = next.captains[rivalId];
   if (!captain)
     return { ok: false, reason: "Unknown rival captain.", state: next, coins };
-  if (captain.lastAidDay > 0 && day - captain.lastAidDay < 7)
+  if (captain.lastAidDay > 0 && day - captain.lastAidDay < watchesToDays(7))
     return {
       ok: false,
       reason: "This house has already received aid recently.",
@@ -713,7 +720,8 @@ export function advanceRivalDay(state, { day, goodName = (key) => key } = {}) {
     if (captain.scheme && captain.scheme.untilDay < day) captain.scheme = null;
     choosePath(next, rival, day, events);
   }
-  if (day - next.lastSchemeDay < 2) return { state: next, events };
+  if (day - next.lastSchemeDay < watchesToDays(2))
+    return { state: next, events };
   const reliance = playerReliance(next, day);
   let chosen = null;
   for (const rival of RIVAL_CAPTAINS) {

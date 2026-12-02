@@ -1,6 +1,10 @@
 import { clamp, normalizeAngle } from "./math.js";
+import { SAILING_SECONDS_PER_DAY } from "./voyage-time.js";
 
 const BASE_WORLD_SPEED = 175;
+// The baseline cutter's waterline: BASE_WORLD_SPEED is its hull speed.
+const BASELINE_WATERLINE_FT = 45;
+const NAUTICAL_MILES_PER_LEAGUE = 3;
 
 export function hullSpeedKnots(waterlineLengthFt) {
   return 1.34 * Math.sqrt(Math.max(0, waterlineLengthFt));
@@ -11,6 +15,19 @@ export function shipSpeedKnots(worldSpeed, waterlineLengthFt) {
     (Math.abs(worldSpeed) / BASE_WORLD_SPEED) *
     hullSpeedKnots(waterlineLengthFt)
   );
+}
+
+// Distances shown to the player use the same scale as the knots readout and
+// the voyage calendar: one sailing day of SAILING_SECONDS_PER_DAY simulated
+// seconds is 24 hours, so a ship at BASE_WORLD_SPEED covers its hull speed in
+// nautical miles every hour.
+export const WORLD_UNITS_PER_LEAGUE =
+  (BASE_WORLD_SPEED * NAUTICAL_MILES_PER_LEAGUE * SAILING_SECONDS_PER_DAY) /
+  (24 * hullSpeedKnots(BASELINE_WATERLINE_FT));
+
+export function worldDistanceToLeagues(distance) {
+  const value = Math.max(0, Number(distance) || 0) / WORLD_UNITS_PER_LEAGUE;
+  return Math.round(value);
 }
 
 export function readSailingInput(keys, input, currentAngle) {

@@ -186,7 +186,8 @@ test("storms trigger once per sufficiently rough weather cycle", () => {
     shouldTriggerStorm(
       { lastStormCycle: -1, lastStormDay: 1 },
       {
-        day: 3,
+        // Within the two-day cooldown.
+        day: 2,
         voyageDistance: 0,
         roughness: 0.6,
       },

@@ -250,11 +250,8 @@ function drawCelestialLight(
       Math.min(width, height) * 0.26,
       `rgba(255,205,116,${warmth * 0.38})`,
     );
-    c.globalAlpha = warmth * 0.48;
-    c.fillStyle = "#fff2bf";
-    c.beginPath();
-    c.arc(x, y, 15 + twilight * 9, 0, Math.PI * 2);
-    c.fill();
+    // The chart is seen from overhead, so the sun is felt as warm light
+    // across the sheet rather than drawn as a disc floating over the land.
     c.restore();
   }
   if (lighting.stars < 0.04) return;
@@ -272,10 +269,6 @@ function drawCelestialLight(
     Math.min(width, height) * 0.28,
     `rgba(141,186,235,${moonStrength * 0.18})`,
   );
-  c.fillStyle = `rgba(232,240,255,${moonStrength * 0.7})`;
-  c.beginPath();
-  c.arc(moonX, moonY, 10 + lighting.moon * 5, 0, Math.PI * 2);
-  c.fill();
   for (let index = 0; index < starCount; index++) {
     const x = stars[index].x * width;
     const y = stars[index].y * height * 0.68;

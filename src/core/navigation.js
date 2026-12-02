@@ -89,3 +89,68 @@ export function compassDirection(angle) {
       directions.length
   ];
 }
+
+// Pick the harbor the ship is lying off. A port already in range stays
+// selected until the ship leaves a wider release radius, so a ship idling
+// at the boundary does not flicker between docking and other actions.
+export function selectNearPort(
+  ports,
+  position,
+  { radius, releaseRadius = radius, previous = null, distance },
+) {
+  let nearest = null;
+  let best = radius;
+  for (const port of ports) {
+    const d = distance(position, port);
+    if (d < best) {
+      best = d;
+      nearest = port;
+    }
+  }
+  if (nearest) return nearest;
+  if (previous && distance(position, previous) < releaseRadius) return previous;
+  return null;
+}
+
+// Distance a voyage must cover before an idle ship moors on arrival, so a
+// ship that has only just cast off is not re-anchored in its own harbor.
+export const MIN_MOORING_VOYAGE_DISTANCE = 35;
+
+// Should an idle ship drop anchor off a harbor? Only at the end of a real
+// passage, with no helm input and almost no way on, so wind and current
+// cannot carry it back out of docking range.
+export function shouldMoorOffPort({
+  nearPort,
+  anchored,
+  steering,
+  speed,
+  voyageDistance = Infinity,
+}) {
+  return (
+    Boolean(nearPort) &&
+    !anchored &&
+    !steering &&
+    speed < 12 &&
+    voyageDistance > MIN_MOORING_VOYAGE_DISTANCE
+  );
+}
+
+// Steering guidance along a planned route: the heading to the next waypoint
+// (not the straight line to the destination, which may cross land) and the
+// distance still to sail along the route.
+export function routeGuidance(points, worldWidth) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  let distance = 0;
+  for (let index = 1; index < points.length; index++) {
+    const [ax, ay] = points[index - 1];
+    const [bx, by] = points[index];
+    distance += Math.hypot(wrappedDelta(bx, ax, worldWidth), by - ay);
+  }
+  const [ox, oy] = points[0];
+  const [nx, ny] = points[1];
+  return {
+    angle: Math.atan2(ny - oy, wrappedDelta(nx, ox, worldWidth)),
+    distance,
+    waypointsRemaining: points.length - 1,
+  };
+}

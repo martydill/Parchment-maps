@@ -1,3 +1,4 @@
+// Season days follow the 48-day year: summer 13, autumn 25, winter 37.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMapRendering } from "../src/rendering.js";
@@ -69,7 +70,7 @@ test("forests blossom and gather snow without altering their terrain plan", () =
   );
   const original = structuredClone(terrain);
   const plates = [];
-  for (const day of [1, 25, 49, 73]) {
+  for (const day of [1, 13, 25, 37]) {
     const recorder = canvasRecorder();
     drawTerrainIllustration(recorder.context, terrain, seasonalAppearance(day));
     assert.ok(recorder.coordinates.every(Number.isFinite));
@@ -81,13 +82,13 @@ test("forests blossom and gather snow without altering their terrain plan", () =
   assert.ok(plates[3].includes("#edf3ef"));
   assert.notDeepEqual(plates[1], plates[2]);
   assert.deepEqual(terrain, original);
-  const summer = terrainPalette("temperate", seasonalAppearance(25));
+  const summer = terrainPalette("temperate", seasonalAppearance(13));
   assert.notEqual(
     summer.paper,
-    terrainPalette("temperate", seasonalAppearance(73)).paper,
+    terrainPalette("temperate", seasonalAppearance(37)).paper,
   );
   assert.equal(
-    terrainPalette("tropical", seasonalAppearance(73, "tropical")).paper,
+    terrainPalette("tropical", seasonalAppearance(37, "tropical")).paper,
     terrainPalette("tropical").paper,
   );
 });
@@ -102,11 +103,11 @@ test("seasonal ground cover changes entire islands, bare hills, plains, and rive
     "marsh",
   ]) {
     const spring = terrainPalette(biome, seasonalAppearance(1, biome));
-    const summer = terrainPalette(biome, seasonalAppearance(25, biome));
+    const summer = terrainPalette(biome, seasonalAppearance(13, biome));
     assert.notEqual(spring.paper, summer.paper, biome);
     assert.notEqual(spring.wash, summer.wash, biome);
   }
-  assert.equal(seasonalLandColor("#443322", seasonalAppearance(73)), "#d6dbd4");
+  assert.equal(seasonalLandColor("#443322", seasonalAppearance(37)), "#d6dbd4");
   const terrain = {
     biome: "temperate",
     ridges: [],
@@ -125,7 +126,7 @@ test("seasonal ground cover changes entire islands, bare hills, plains, and rive
   const spring = canvasRecorder();
   const winter = canvasRecorder();
   drawTerrainIllustration(spring.context, terrain, seasonalAppearance(1));
-  drawTerrainIllustration(winter.context, terrain, seasonalAppearance(73));
+  drawTerrainIllustration(winter.context, terrain, seasonalAppearance(37));
   assert.ok(
     spring.colors.includes("#f2d0ce"),
     "meadows bloom without a forest or port",
@@ -167,12 +168,12 @@ test("seasonal weather renders over wilderness and open sea without any harbor d
   renderer.draw(spring.context, options);
   assert.ok(spring.fillCount() > 0);
   const summer = canvasRecorder();
-  renderer.draw(summer.context, { ...options, day: 25 });
+  renderer.draw(summer.context, { ...options, day: 13 });
   assert.equal(summer.fillCount(), 0);
   const winter = canvasRecorder();
   renderer.draw(winter.context, {
     ...options,
-    day: 73,
+    day: 37,
     camera: { ...options.camera, x: 900 },
   });
   assert.ok(
@@ -183,10 +184,10 @@ test("seasonal weather renders over wilderness and open sea without any harbor d
   assert.equal(renderer.biomeAt(900, 350), "temperate");
   const still = canvasRecorder();
   const later = canvasRecorder();
-  renderer.draw(still.context, { ...options, day: 73, reducedMotion: true });
+  renderer.draw(still.context, { ...options, day: 37, reducedMotion: true });
   renderer.draw(later.context, {
     ...options,
-    day: 73,
+    day: 37,
     reducedMotion: true,
     time: 20000,
   });
@@ -194,7 +195,7 @@ test("seasonal weather renders over wilderness and open sea without any harbor d
   const seam = canvasRecorder();
   renderer.draw(seam.context, {
     ...options,
-    day: 73,
+    day: 37,
     reducedMotion: true,
     camera: { ...options.camera, x: 1400 },
   });

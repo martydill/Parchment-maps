@@ -63,7 +63,8 @@ test("crew state normalizes legacy and malformed saves", () => {
 
 test("crew roles produce distinct wages and voyage capabilities", () => {
   const crew = createCrewState();
-  assert.equal(crewWeeklyWage(crew), 18);
+  // A week is fourteen watches; role wages are quoted per seven.
+  assert.equal(crewWeeklyWage(crew), 36);
   const modifiers = crewVoyageModifiers(crew);
   assert.ok(modifiers.stormResistance > 1);
   assert.ok(modifiers.defense > 0);
@@ -178,13 +179,23 @@ test("shore leave costs time and money while restoring readiness", () => {
   const denied = takeShoreLeave(crew, 0);
   assert.equal(denied.ok, false);
   assert.equal(denied.days, 0);
+  // A day ashore is two watches of rest.
+  const day = takeShoreLeave(crew, 100);
+  assert.equal(day.ok, true);
+  assert.equal(day.days, 1);
+  assert.equal(day.watches, 2);
+  assert.equal(day.cost, 22);
+  assert.equal(day.coins, 78);
+  assert.equal(day.crew.groups.deck.fatigue, 4);
+  assert.equal(day.crew.groups.deck.loyalty, 60);
+  assert.equal(day.crew.groups.deck.injuries, 0);
   const leave = takeShoreLeave(crew, 100, 2);
   assert.equal(leave.ok, true);
   assert.equal(leave.days, 2);
-  assert.ok(leave.coins < 100);
-  assert.equal(leave.crew.groups.deck.fatigue, 32);
-  assert.equal(leave.crew.groups.deck.loyalty, 50);
-  assert.equal(leave.crew.groups.deck.injuries, 0);
+  assert.equal(leave.watches, 4);
+  assert.equal(leave.cost, 44);
+  assert.equal(leave.crew.groups.deck.fatigue, 0);
+  assert.equal(leave.crew.groups.deck.loyalty, 80);
   assert.equal(takeShoreLeave(createCrewState(), 100).days, 1);
 });
 

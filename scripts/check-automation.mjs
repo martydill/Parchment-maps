@@ -101,9 +101,11 @@ try {
   );
 
   // This world used to send the pilot around a continent for two passages
-  // quoted as one day, missing both deadlines before 180 seconds.
+  // quoted as one day, missing both deadlines before 180 seconds. Commission
+  // destinations rotate with the calendar day, so allow 300 seconds for the
+  // narrow-strait run to Mirravel to come up.
   await boot("coastal-stress");
-  for (let tick = 0; tick < 6000; tick += 300)
+  for (let tick = 0; tick < 9000; tick += 300)
     await page.evaluate(() => window.parchmentAutomation.step(300));
   const coastal = await page.evaluate(() =>
     window.parchmentAutomation.snapshot(),

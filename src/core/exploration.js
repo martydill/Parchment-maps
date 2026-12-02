@@ -1,4 +1,5 @@
 import { FACTION_NAMES } from "../names.js";
+import { watchesToDays } from "./voyage-time.js";
 import { hashString as hash } from "./math.js";
 const APPROACHES = Object.freeze({
   recon: {
@@ -10,14 +11,14 @@ const APPROACHES = Object.freeze({
   },
   standard: {
     label: "Standard expedition",
-    days: 3,
+    days: watchesToDays(3),
     provisions: 5,
     difficulty: 8,
     rewardScale: 1,
   },
   deep: {
     label: "Deep expedition",
-    days: 6,
+    days: watchesToDays(6),
     provisions: 9,
     difficulty: 18,
     rewardScale: 1.45,
@@ -231,7 +232,7 @@ export function resolveExpeditionAftermath({ site, approach, record }) {
       role,
       injuries: record.injuries,
       treatmentCost: 6 + record.injuries * 4,
-      dueDay: completedDay + 5,
+      dueDay: completedDay + watchesToDays(5),
     });
   }
 
@@ -268,7 +269,7 @@ export function resolveExpeditionAftermath({ site, approach, record }) {
       summary: `${faction} petitions for first claim on ${site.name}.`,
       faction,
       standing: -4,
-      expiresDay: completedDay + 12,
+      expiresDay: completedDay + watchesToDays(12),
     });
   }
 
@@ -295,7 +296,7 @@ export function resolveExpeditionAftermath({ site, approach, record }) {
       title: "Restless artifact",
       summary: `An artifact from ${site.name} is quiet for now, but the crew expects consequences.`,
       discoveryId: record.discoveryId,
-      triggerDay: completedDay + 7 + (roll("artifact-day") % 5),
+      triggerDay: completedDay + watchesToDays(7 + (roll("artifact-day") % 5)),
     });
   }
 

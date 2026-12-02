@@ -132,60 +132,62 @@ test("older and malformed specialist saves normalize without unlocking rewards",
   );
 });
 
-test("requests start on day three, stay singular, and use the original offer deadline", () => {
+// On the two-watch calendar requests begin on day two, allow at least four
+// days, and arrive at most every four days.
+test("requests start on day two, stay singular, and use the original offer deadline", () => {
   const original = createSpecialistState();
-  const early = advanceOfficerAmbitions(original, 2);
+  const early = advanceOfficerAmbitions(original, 1);
   assert.deepEqual(early.state, original);
   assert.deepEqual(early.events, []);
-  const first = advanceOfficerAmbitions(original, 3);
+  const first = advanceOfficerAmbitions(original, 2);
   assert.equal(first.events.length, 1);
   assert.match(first.events[0].title, /Eira Voss asks a favor/);
   assert.deepEqual(first.state.officers[0].ambition, {
     status: "offered",
-    offeredDay: 3,
-    deadline: 11,
+    offeredDay: 2,
+    deadline: 6,
   });
   assert.equal(
     original.officers[0].ambition.status,
     "unoffered",
     "transitions do not mutate inputs",
   );
-  assert.equal(advanceOfficerAmbitions(first.state, 10).events.length, 0);
-  const accepted = choose(first.state, "accept", { day: 10 });
-  assert.equal(accepted.state.officers[0].ambition.deadline, 11);
+  assert.equal(advanceOfficerAmbitions(first.state, 5).events.length, 0);
+  const accepted = choose(first.state, "accept", { day: 5 });
+  assert.equal(accepted.state.officers[0].ambition.deadline, 6);
   assert.equal(
     accepted.coins,
     120,
     "promising does not spend the completion fee",
   );
-  assert.equal(advanceOfficerAmbitions(accepted.state, 11).events.length, 0);
+  assert.equal(advanceOfficerAmbitions(accepted.state, 6).events.length, 0);
 });
 
 test("long passages get travel allowance, including across the wrapping meridian", () => {
-  const far = advanceOfficerAmbitions(undefined, 3, 12);
-  assert.equal(far.state.officers[0].ambition.deadline, 19);
-  const wrapped = advanceOfficerAmbitions(undefined, 3, (destination) => {
+  const far = advanceOfficerAmbitions(undefined, 2, 12);
+  assert.equal(far.state.officers[0].ambition.deadline, 16);
+  const wrapped = advanceOfficerAmbitions(undefined, 2, (destination) => {
     assert.equal(destination, PORT_NAMES.narthkel);
     return estimateVoyageDays(wrappedDistance(10, 0, 5990, 0, 6000));
   });
-  assert.equal(wrapped.state.officers[0].ambition.deadline, 11);
+  assert.equal(wrapped.state.officers[0].ambition.deadline, 6);
   assert.equal(
-    advanceOfficerAmbitions(undefined, 3, NaN).state.officers[0].ambition
+    advanceOfficerAmbitions(undefined, 2, NaN).state.officers[0].ambition
       .deadline,
-    11,
+    6,
   );
 });
 
-test("refusal costs loyalty and the next officer waits for the seven-day cadence", () => {
-  const offered = advanceOfficerAmbitions(undefined, 3).state;
+test("refusal costs loyalty and the next officer waits for the four-day cadence", () => {
+  const offered = advanceOfficerAmbitions(undefined, 2).state;
   const refused = choose(offered, "refuse");
   assert.equal(refused.ok, true);
   assert.equal(refused.state.officers[0].loyalty, 52);
   assert.equal(refused.state.officers[0].ambition.status, "refused");
   assert.equal(refused.coins, 120);
   assert.equal(offered.officers[0].loyalty, 60);
-  assert.equal(advanceOfficerAmbitions(refused.state, 9).events.length, 0);
-  const next = advanceOfficerAmbitions(refused.state, 10);
+  assert.equal(advanceOfficerAmbitions(refused.state, 5).events.length, 0);
+  const next = advanceOfficerAmbitions(refused.state, 6);
   assert.equal(next.events[0].officerId, "purser");
   assert.equal(next.state.officers[0].ambition.status, "refused");
   const low = offeredState();

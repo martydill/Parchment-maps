@@ -12,18 +12,23 @@ import {
   seasonalRegionAt,
 } from "../src/core/seasons.js";
 
+// Day number of a given day within a season (0 spring … 3 winter), year one.
+const seasonDay = (season, dayOfSeason = 1) =>
+  season * SEASON_LENGTH + dayOfSeason;
+
 test("the sailing calendar starts in spring and repeats without persisted fields", () => {
-  assert.equal(SEASON_LENGTH, 24);
-  assert.equal(YEAR_LENGTH, 96);
+  // Seasons last twelve two-watch days: the original 24 one-watch days.
+  assert.equal(SEASON_LENGTH, 12);
+  assert.equal(YEAR_LENGTH, 48);
   for (const [day, id, year, dayOfSeason] of [
     [1, "spring", 1, 1],
-    [24, "spring", 1, 24],
-    [25, "summer", 1, 1],
-    [49, "autumn", 1, 1],
-    [73, "winter", 1, 1],
-    [96, "winter", 1, 24],
-    [97, "spring", 2, 1],
-    [100000, "autumn", 1042, 16],
+    [SEASON_LENGTH, "spring", 1, SEASON_LENGTH],
+    [seasonDay(1), "summer", 1, 1],
+    [seasonDay(2), "autumn", 1, 1],
+    [seasonDay(3), "winter", 1, 1],
+    [YEAR_LENGTH, "winter", 1, SEASON_LENGTH],
+    [YEAR_LENGTH + 1, "spring", 2, 1],
+    [1041 * YEAR_LENGTH + seasonDay(2, 4), "autumn", 1042, 4],
   ]) {
     const season = seasonAtDay(day);
     assert.equal(season.id, id);
@@ -46,16 +51,19 @@ test("missing and invalid legacy days normalize safely; fractional days are whol
     "invalid",
   ])
     assert.deepEqual(seasonAtDay(day), seasonAtDay(1));
-  assert.deepEqual(seasonAtDay(25.9), seasonAtDay(25));
-  assert.deepEqual(seasonAtDay("49"), seasonAtDay(49));
+  assert.deepEqual(seasonAtDay(seasonDay(1) + 0.9), seasonAtDay(seasonDay(1)));
+  assert.deepEqual(
+    seasonAtDay(String(seasonDay(2))),
+    seasonAtDay(seasonDay(2)),
+  );
 });
 
 test("pigments ease between seasons without a jump at year or season boundaries", () => {
   for (let index = 0; index < 4; index++) {
     let previous = 0;
     const keys = new Set();
-    for (let day = 1; day <= 24; day++) {
-      const calendar = seasonAtDay(index * 24 + day);
+    for (let day = 1; day <= SEASON_LENGTH; day++) {
+      const calendar = seasonAtDay(index * SEASON_LENGTH + day);
       assert.equal(
         calendar.weights.reduce((sum, weight) => sum + weight),
         1,
@@ -63,7 +71,8 @@ test("pigments ease between seasons without a jump at year or season boundaries"
       assert.ok(calendar.weights.every((weight) => weight >= 0 && weight <= 1));
       const next = calendar.weights[(index + 1) % 4];
       assert.ok(next >= previous);
-      if (day <= 16) assert.equal(next, 0);
+      // The next season eases in over the final third.
+      if (day <= (SEASON_LENGTH * 2) / 3) assert.equal(next, 0);
       previous = next;
       keys.add(calendar.key);
     }
@@ -73,21 +82,21 @@ test("pigments ease between seasons without a jump at year or season boundaries"
       "bounded pigment steps preserve rendering caches",
     );
     assert.deepEqual(
-      seasonAtDay(index * 24 + 24).weights,
-      seasonAtDay(index * 24 + 25).weights,
+      seasonAtDay(index * SEASON_LENGTH + SEASON_LENGTH).weights,
+      seasonAtDay(index * SEASON_LENGTH + SEASON_LENGTH + 1).weights,
     );
     assert.equal(
-      seasonAtDay(index * 24 + 24).key,
-      seasonAtDay(index * 24 + 25).key,
+      seasonAtDay(index * SEASON_LENGTH + SEASON_LENGTH).key,
+      seasonAtDay(index * SEASON_LENGTH + SEASON_LENGTH + 1).key,
     );
   }
 });
 
 test("temperate scenery blooms, turns copper, and accumulates snow with seasonal fleets", () => {
   const spring = seasonalAppearance(1);
-  const summer = seasonalAppearance(25);
-  const autumn = seasonalAppearance(49);
-  const winter = seasonalAppearance(73);
+  const summer = seasonalAppearance(seasonDay(1));
+  const autumn = seasonalAppearance(seasonDay(2));
+  const winter = seasonalAppearance(seasonDay(3));
   assert.equal(spring.blossoms, 1);
   assert.equal(summer.blossoms, 0);
   assert.equal(autumn.autumn, 1);
@@ -100,7 +109,10 @@ test("temperate scenery blooms, turns copper, and accumulates snow with seasonal
       summer.fishing < spring.fishing &&
       spring.fishing < autumn.fishing,
   );
-  assert.deepEqual(seasonalAppearance(49), seasonalAppearance(145));
+  assert.deepEqual(
+    seasonalAppearance(seasonDay(2)),
+    seasonalAppearance(seasonDay(2) + YEAR_LENGTH),
+  );
 });
 
 test("regional climates retain their identity and every transition has finite bounded effects", () => {
@@ -113,7 +125,7 @@ test("regional climates retain their identity and every transition has finite bo
     "volcanic",
     "unknown",
   ]) {
-    for (let day = 1; day <= 96; day++) {
+    for (let day = 1; day <= YEAR_LENGTH; day++) {
       const appearance = seasonalAppearance(day, biome);
       for (const field of ["snow", "blossoms", "autumn"])
         assert.ok(
@@ -132,12 +144,12 @@ test("regional climates retain their identity and every transition has finite bo
       }
     }
   }
-  assert.equal(seasonalAppearance(73, "marsh").snow, 0.65);
+  assert.equal(seasonalAppearance(seasonDay(3), "marsh").snow, 0.65);
   assert.equal(seasonalAppearance(1, "alpine").blossoms, 0);
-  assert.equal(seasonalAppearance(49, "alpine").autumn, 0);
+  assert.equal(seasonalAppearance(seasonDay(2), "alpine").autumn, 0);
   assert.notEqual(
-    seasonalAppearance(73).key,
-    seasonalAppearance(73, "tropical").key,
+    seasonalAppearance(seasonDay(3)).key,
+    seasonalAppearance(seasonDay(3), "tropical").key,
   );
 });
 
@@ -148,11 +160,16 @@ test("seasonal pigment mixing preserves endpoints and rounds valid RGB channels"
 });
 
 test("ocean pigments and vegetation respond in every region throughout the year", () => {
-  const sea = [1, 25, 49, 73].map((day) => seasonalSeaPalette(day));
+  const sea = [1, seasonDay(1), seasonDay(2), seasonDay(3)].map((day) =>
+    seasonalSeaPalette(day),
+  );
   assert.equal(new Set(sea.map((value) => value.join(":"))).size, 4);
   assert.deepEqual(seasonalSeaPalette(), sea[0]);
-  assert.deepEqual(seasonalSeaPalette(73), seasonalSeaPalette(169));
-  for (let day = 1; day <= 96; day++) {
+  assert.deepEqual(
+    seasonalSeaPalette(seasonDay(3)),
+    seasonalSeaPalette(seasonDay(3) + YEAR_LENGTH),
+  );
+  for (let day = 1; day <= YEAR_LENGTH; day++) {
     for (const color of seasonalSeaPalette(day))
       assert.match(color, /^#[0-9a-f]{6}$/);
     for (const biome of [
@@ -201,13 +218,17 @@ test("world particles animate deterministically and remain continuous across the
 
 test("offshore fishing boats stay within their grounds, wrap at the seam, and respond to climate", () => {
   const site = { x: 995, y: 300, radius: 52 };
-  const winter = seasonalFishingBoats(site, 73, 1000);
-  const autumn = seasonalFishingBoats(site, 49, 1000);
+  const winter = seasonalFishingBoats(site, seasonDay(3), 1000);
+  const autumn = seasonalFishingBoats(site, seasonDay(2), 1000);
   assert.ok(winter.length < autumn.length);
   assert.ok(
-    seasonalFishingBoats(site, 73, 1000, "tropical").length > winter.length,
+    seasonalFishingBoats(site, seasonDay(3), 1000, "tropical").length >
+      winter.length,
   );
-  assert.deepEqual(autumn, seasonalFishingBoats({ ...site, x: -5 }, 49, 1000));
+  assert.deepEqual(
+    autumn,
+    seasonalFishingBoats({ ...site, x: -5 }, seasonDay(2), 1000),
+  );
   assert.ok(autumn.some((boat) => boat.x < 30));
   for (const boat of autumn) {
     assert.ok(Object.values(boat).every(Number.isFinite));

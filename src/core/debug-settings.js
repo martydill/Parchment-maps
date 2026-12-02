@@ -49,3 +49,17 @@ export function setDebugShipClass(game, classId, cargoAboard = 0) {
   game.shipUpgrades = candidate;
   return { ok: true, shipClass: SHIP_CLASSES[classId] };
 }
+
+export const DEBUG_TOOLS_KEY = "parchment-maps-debug-tools";
+
+// Developer tools stay hidden from ordinary play. `?debug` (or `?debug=1`)
+// turns them on and remembers the choice; `?debug=0` turns them off again.
+export function resolveDebugToolsAccess(search, stored) {
+  const params = new URLSearchParams(search || "");
+  if (params.has("debug")) {
+    const value = params.get("debug");
+    const enabled = !["0", "off", "false"].includes(value);
+    return { enabled, store: enabled ? "on" : "off" };
+  }
+  return { enabled: stored === "on", store: null };
+}

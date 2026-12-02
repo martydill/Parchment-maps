@@ -1,5 +1,9 @@
 import { PORT_NAMES, FACTION_NAMES } from "../names.js";
-import { estimateVoyageDays } from "./voyage-time.js";
+import {
+  estimateVoyageDays,
+  estimateVoyageWatches,
+  WATCHES_PER_DAY,
+} from "./voyage-time.js";
 import { DISCOVERY_DISPOSITIONS } from "./discoveries.js";
 
 export function createContractOffer({
@@ -12,6 +16,7 @@ export function createContractOffer({
   getPort,
   distanceBetween,
   estimateDays,
+  estimateWatches,
 }) {
   const destinationName =
     destinations[(index + day + origin.name.length) % destinations.length];
@@ -35,14 +40,18 @@ export function createContractOffer({
       title: `${courier ? "Urgent dispatch" : "Cargo commission"} to ${destinationName}`,
       cargoName,
       cargoUnits,
+      urgent: courier,
       reward: Math.round(
-        45 + distance * 0.07 + cargoUnits * 9 + (courier ? 20 : 0),
+        45 + distance * 0.07 + cargoUnits * 9 + (courier ? 40 : 0),
       ),
       influence: origin.name === PORT_NAMES.orvessaQuay ? 8 : 5 + index,
       faction: sponsor,
       estimatedDays: estimateDays
         ? estimateDays(distance, { origin, destination })
         : estimateVoyageDays(distance),
+      estimatedWatches: estimateWatches
+        ? estimateWatches(distance, { origin, destination })
+        : estimateVoyageWatches(distance),
       acceptedDay: null,
       deadline: null,
     },
@@ -50,12 +59,55 @@ export function createContractOffer({
   };
 }
 
+// Watches of slack beyond the voyage estimate (a day is two watches).
+// Urgent dispatches pay a premium for a tighter window; older saved offers
+// without the flag take the standard slack.
+export const STANDARD_DEADLINE_SLACK = 3;
+export const URGENT_DEADLINE_SLACK = 2;
+// Late deliveries are still paid for this many days past the deadline.
+export const LATE_DELIVERY_GRACE_DAYS = 1;
+// Guild boards post fresh commissions after this many days.
+export const CONTRACT_REFRESH_DAYS = 2;
+
+export function contractDeadlineSlack(contract) {
+  return contract?.urgent ? URGENT_DEADLINE_SLACK : STANDARD_DEADLINE_SLACK;
+}
+
+// Deadlines are reckoned in watches (the passage estimate plus slack) and
+// rounded up to the end of a calendar day, so a commission's window keeps
+// its length in play time. Offers saved before watch estimates use their
+// day estimate.
+export function contractDeadline(contract, day) {
+  const watches = Number(contract?.estimatedWatches);
+  const estimate = Number.isFinite(watches)
+    ? Math.max(0, watches)
+    : Math.max(0, Number(contract?.estimatedDays) || 0) * WATCHES_PER_DAY;
+  return (
+    day +
+    Math.ceil((estimate + contractDeadlineSlack(contract)) / WATCHES_PER_DAY)
+  );
+}
+
+// A commission lapses once its grace period has passed. A cargo commission
+// bound for the port the ship is docking at is never lapsed by the docking
+// itself: it is graded on the arrival day instead.
+export function isContractLapsed(contract, day, dockingPortName = null) {
+  if (!Number.isFinite(contract?.deadline)) return false;
+  if (
+    dockingPortName &&
+    contract.kind !== "survey" &&
+    contract.destination === dockingPortName
+  )
+    return false;
+  return day > contract.deadline + LATE_DELIVERY_GRACE_DAYS;
+}
+
 export function contractOffersForPort({
   cache,
   day,
   createOffer,
   offerCount = 3,
-  refreshDays = 4,
+  refreshDays = CONTRACT_REFRESH_DAYS,
 }) {
   if (cache && day - cache.refreshedDay < refreshDays) return cache;
 
@@ -361,7 +413,9 @@ export function createSurveyContractOffer({ origin, index, day, serial }) {
       reward: theme.rewards.coins,
       influence: theme.rewards.standing,
       faction: sponsor,
-      estimatedDays: theme.required * 2,
+      // Two watches per survey target: one day each.
+      estimatedDays: theme.required,
+      estimatedWatches: theme.required * WATCHES_PER_DAY,
       acceptedDay: null,
       deadline: null,
       survey: {

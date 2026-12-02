@@ -379,6 +379,16 @@ test("land blocks movement and reports grounding", () => {
   assert.ok(state.player.speed < 80);
 });
 
+test("a raider that starts the duel in the shallows works out to open water", () => {
+  // Land everywhere east of x = 100; the raider spawns ashore at x = 160.
+  const isOpen = (x) => x < 100;
+  const state = duel({ enemy: { x: 160, y: 0, angle: 0 } });
+  for (let frame = 0; frame < 60 * 8; frame++)
+    stepBroadside(state, { power: 0 }, STEP, { isOpen });
+  assert.ok(isOpen(state.enemy.x, state.enemy.y));
+  assert.ok(state.enemy.x < 100);
+});
+
 test("ammo selection ignores unknown shot and invalid frame times", () => {
   const state = duel();
   stepBroadside(state, { ammo: "chain" }, STEP);

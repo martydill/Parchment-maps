@@ -9,7 +9,10 @@ import {
   readSailingInput,
   recoverFromShallows,
   shipSpeedKnots,
+  WORLD_UNITS_PER_LEAGUE,
+  worldDistanceToLeagues,
 } from "../src/core/sailing.js";
+import { SAILING_SECONDS_PER_DAY } from "../src/core/voyage-time.js";
 
 test("hull speed follows waterline length and scales world speed to knots", () => {
   const cutterHullSpeed = 1.34 * Math.sqrt(45);
@@ -344,4 +347,16 @@ test("recoverFromShallows holds the open cell and points seaward when fully boxe
     isOpen: () => false,
   });
   assert.deepEqual(recovered, { x: 100, y: 100, heading: Math.PI });
+});
+
+test("leagues agree with the knots readout and the voyage calendar", () => {
+  // A ship at the baseline world speed (175 units/s) makes its hull speed;
+  // one simulated second is 24 / SAILING_SECONDS_PER_DAY hours.
+  const hoursPerSecond = 24 / SAILING_SECONDS_PER_DAY;
+  const leaguesPerSecond = (shipSpeedKnots(175, 45) * hoursPerSecond) / 3;
+  assert.ok(Math.abs(175 / WORLD_UNITS_PER_LEAGUE - leaguesPerSecond) < 1e-9);
+  assert.equal(worldDistanceToLeagues(WORLD_UNITS_PER_LEAGUE * 10), 10);
+  assert.equal(worldDistanceToLeagues(0), 0);
+  assert.equal(worldDistanceToLeagues(-50), 0);
+  assert.equal(worldDistanceToLeagues("x"), 0);
 });

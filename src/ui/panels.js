@@ -2,7 +2,7 @@ import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
 import { goodsIllustration } from "./port-art.js?v=5";
 import { paginateMarket } from "./port-workspace.js?v=6";
 import { planMarketOrder } from "../core/market-order.js";
-import { surveyContractBrief } from "../core/contracts.js";
+import { contractDeadline, surveyContractBrief } from "../core/contracts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { compassBearingDegrees } from "../core/navigation.js";
@@ -116,7 +116,9 @@ let acceptContract,
   nearPort,
   startFleetRoute,
   fleetRouteSuggestions,
-  ports;
+  ports,
+  routeGuidanceTo,
+  worldDistanceToLeagues;
 
 export function configureUiPanels(context) {
   panelContext = context;
@@ -128,6 +130,8 @@ function syncPanelContext() {
     acceptContract,
     clearCourse,
     courseBearing,
+    routeGuidanceTo,
+    worldDistanceToLeagues,
     bestCargoCompartment,
     syncCargoCounts,
     RIVAL_CAPTAINS,
@@ -357,7 +361,10 @@ export function updateHud() {
   }
   updateElementProperty(ui.plottedCourse, "hidden", !destination);
   if (destination) {
-    const bearing = courseBearing(ship, destination, WORLD.w);
+    // Steer for the next waypoint of the drawn route; the straight line to
+    // the harbor can run across headlands.
+    const bearing =
+      routeGuidanceTo(destination) || courseBearing(ship, destination, WORLD.w);
     const direction = compassDirection(bearing.angle);
     updateElementProperty(
       ui.plottedCourseTitle,
@@ -367,8 +374,8 @@ export function updateHud() {
     updateElementProperty(
       ui.plottedCourseDetail,
       "textContent",
-      `${Math.round(bearing.distance)} leagues remaining · ` +
-        `bearing ${compassBearingDegrees(bearing.angle)}°`,
+      `${worldDistanceToLeagues(bearing.distance)} leagues by route · ` +
+        `steer ${compassBearingDegrees(bearing.angle)}°`,
     );
   }
 }
@@ -576,6 +583,10 @@ export function renderContractList(root, contracts, active = false) {
         "<span>Est. " +
         contract.estimatedDays +
         " days</span><span>" +
+        (contract.urgent ? "Urgent · " : "") +
+        "Due Day " +
+        contractDeadline(contract, game.day) +
+        " if accepted today</span><span>" +
         contract.reward +
         " crowns</span><span>+" +
         contract.influence +
@@ -704,19 +715,23 @@ export function renderMarket() {
         .focus();
     };
   });
-  let visible = 0;
-  for (const key of keys) {
+  const visibleKeys = keys.filter((key) => {
+    if (marketSelection.filter === "aboard") return game.cargo[key] > 0;
+    if (marketSelection.filter === "demand")
+      return ["Shortage", "Tight"].includes(economyCondition(currentPort, key));
+    if (marketSelection.filter === "restricted")
+      return legalStatusAt(currentPort, key) !== "legal";
+    return true;
+  });
+  // The transaction preview always follows a listed good, so a filter that
+  // hides the selection cannot leave an off-list purchase ready to confirm.
+  if (!visibleKeys.includes(marketSelection.key))
+    marketSelection.key = visibleKeys[0] ?? null;
+  const visible = visibleKeys.length;
+  for (const key of visibleKeys) {
     const state = economyState(currentPort, key);
     const status = legalStatusAt(currentPort, key);
     const condition = economyCondition(currentPort, key);
-    if (marketSelection.filter === "aboard" && !game.cargo[key]) continue;
-    if (
-      marketSelection.filter === "demand" &&
-      !["Shortage", "Tight"].includes(condition)
-    )
-      continue;
-    if (marketSelection.filter === "restricted" && status === "legal") continue;
-    visible++;
     const row = document.createElement("div");
     row.dataset.good = key;
     row.className =
@@ -813,7 +828,9 @@ function renderMarketOrder() {
   const { key, direction, quantity } = marketSelection;
   if (!key) {
     root.innerHTML =
-      '<p class="empty-note">No goods are available at this exchange.</p>';
+      marketSelection.filter === "all"
+        ? '<p class="empty-note">No goods are available at this exchange.</p>'
+        : '<p class="empty-note">Nothing is listed under this filter. Choose All goods to trade.</p>';
     return;
   }
   const status = legalStatusAt(currentPort, key);
@@ -1800,7 +1817,7 @@ export function renderDiscoveries() {
     card.innerHTML =
       `<div class="intel-head"><h4>🗺 ${lead.title || "Rumor lead"}</h4><span class="contract-tag">${status}</span></div>` +
       `<div class="town-kicker">${lead.source} · ${lead.origin}${lead.interpreted ? " · interpreted" : ""}</div>` +
-      `<p class="small">“${lead.clue}”</p><p><b>Search zone:</b> broad circle on the chart, radius ${Math.round(lead.radius)} leagues.</p>`;
+      `<p class="small">“${lead.clue}”</p><p><b>Search zone:</b> broad circle on the chart, radius ${worldDistanceToLeagues(lead.radius)} leagues.</p>`;
     root.append(card);
   }
   for (const record of records) {

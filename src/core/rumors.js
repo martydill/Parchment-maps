@@ -1,3 +1,4 @@
+import { watchesToDays } from "./voyage-time.js";
 import { hashString as hash } from "./math.js";
 
 export const RUMOR_COST = 14;
@@ -192,7 +193,7 @@ export function createRumorLead({
     source: source || type.source,
     origin: port.name,
     boughtDay: day,
-    expiresDay: day + type.duration,
+    expiresDay: day + watchesToDays(type.duration),
     falseLead: unreliable,
     interpreted:
       specialistBonus || type.specialistOnly || radius < BASE_RUMOR_RADIUS,

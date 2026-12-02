@@ -76,23 +76,24 @@ test("loyalty scales all specialist mechanical benefits", () => {
   );
 });
 
-test("weekly personal events reflect loyalty and rotate through officers", () => {
-  const early = resolveSpecialistEvent(createSpecialistState(), 6);
+// Officers act every four days (the old seven-day cadence in play time).
+test("regular personal events reflect loyalty and rotate through officers", () => {
+  const early = resolveSpecialistEvent(createSpecialistState(), 3);
   assert.equal(early.event, null);
-  const positive = resolveSpecialistEvent(early.state, 7);
+  const positive = resolveSpecialistEvent(early.state, 4);
   assert.match(positive.event.title, /Eira Voss/);
   assert.equal(positive.event.morale, 1);
-  assert.equal(resolveSpecialistEvent(positive.state, 8).event, null);
+  assert.equal(resolveSpecialistEvent(positive.state, 5).event, null);
 
   let low = adjustSpecialistLoyalty(createSpecialistState(), "purser", -30);
-  low.lastEventDay = 7;
-  const negative = resolveSpecialistEvent(low, 14);
+  low.lastEventDay = 4;
+  const negative = resolveSpecialistEvent(low, 8);
   assert.match(negative.event.title, /Silas Quill/);
   assert.equal(negative.event.coins, -3);
   assert.equal(negative.state.officers[1].events, 1);
 
   let favored = adjustSpecialistLoyalty(createSpecialistState(), "factor", 20);
-  favored.lastEventDay = 35;
-  const factor = resolveSpecialistEvent(favored, 42);
+  favored.lastEventDay = 20;
+  const factor = resolveSpecialistEvent(favored, 24);
   assert.equal(factor.event.coins, 3);
 });

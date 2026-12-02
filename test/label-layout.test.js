@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { layoutMapLabels } from "../src/core/label-layout.js";
+import {
+  CALLOUT_OFFSETS,
+  layoutMapLabels,
+  placeCallout,
+} from "../src/core/label-layout.js";
 
 test("important labels claim space first and avoid the ship", () => {
   const labels = [
@@ -44,4 +48,34 @@ test("a nearby ship can push a port label farther without hiding it", () => {
   assert.deepEqual(layoutMapLabels([port], [ship], 220, 220), [
     { ...port, x: 45, y: 154 },
   ]);
+});
+
+test("callouts sit beside their pennant when the space is clear", () => {
+  const box = placeCallout({ x: 100, y: 100 }, { width: 60, height: 15 }, []);
+  assert.deepEqual(box, { x: 113, y: 85, width: 60, height: 15 });
+});
+
+test("callouts move clear of port markers and earlier callouts", () => {
+  const marker = { x: 100, y: 80, width: 60, height: 22 };
+  const box = placeCallout({ x: 100, y: 100 }, { width: 60, height: 15 }, [
+    marker,
+  ]);
+  assert.deepEqual(box, { x: 113, y: 104, width: 60, height: 15 });
+  // A leftward offset places the box's right edge beside the anchor.
+  const left = placeCallout(
+    { x: 100, y: 100 },
+    { width: 60, height: 15 },
+    [],
+    [[-13, -15]],
+  );
+  assert.deepEqual(left, { x: 27, y: 85, width: 60, height: 15 });
+});
+
+test("a crowded neighborhood falls back to the first callout position", () => {
+  const everything = { x: -1000, y: -1000, width: 3000, height: 3000 };
+  assert.equal(CALLOUT_OFFSETS.length, 6);
+  assert.deepEqual(
+    placeCallout({ x: 0, y: 0 }, { width: 10, height: 10 }, [everything]),
+    { x: 13, y: -15, width: 10, height: 10 },
+  );
 });

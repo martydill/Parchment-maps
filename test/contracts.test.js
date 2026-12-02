@@ -4,7 +4,14 @@ import test from "node:test";
 
 import {
   contractCargoCount,
+  contractDeadline,
+  contractDeadlineSlack,
   contractOffersForPort,
+  CONTRACT_REFRESH_DAYS,
+  isContractLapsed,
+  LATE_DELIVERY_GRACE_DAYS,
+  STANDARD_DEADLINE_SLACK,
+  URGENT_DEADLINE_SLACK,
   createContractOffer,
   createSurveyContractOffer,
   surveyContractProgress,
@@ -97,10 +104,12 @@ test("createContractOffer builds cargo commissions and advances the serial", () 
       title: "Cargo commission to Near",
       cargoName: "tea",
       cargoUnits: 4,
+      urgent: false,
       reward: 88,
       influence: 5,
       faction: "First",
       estimatedDays: 1,
+      estimatedWatches: 1,
       acceptedDay: null,
       deadline: null,
     },
@@ -113,7 +122,8 @@ test("createContractOffer builds courier work and selects local or guild sponsor
   assert.equal(courier.title, "Urgent dispatch to Far");
   assert.equal(courier.cargoName, "sealed diplomatic pouch");
   assert.equal(courier.cargoUnits, 1);
-  assert.equal(courier.reward, 144);
+  assert.equal(courier.reward, 164);
+  assert.equal(courier.urgent, true);
   assert.equal(courier.faction, "Second");
 
   const guild = offer({
@@ -132,9 +142,20 @@ test("createContractOffer builds courier work and selects local or guild sponsor
 
 test("contractOffersForPort reuses fresh caches and refreshes expired ones", () => {
   const cache = { refreshedDay: 5, offers: [{ id: "old" }] };
+  // Boards refresh every CONTRACT_REFRESH_DAYS (two days of two watches).
+  assert.equal(CONTRACT_REFRESH_DAYS, 2);
   assert.equal(
-    contractOffersForPort({ cache, day: 8, createOffer: () => null }),
+    contractOffersForPort({ cache, day: 6, createOffer: () => null }),
     cache,
+  );
+  assert.deepEqual(
+    contractOffersForPort({
+      cache,
+      day: 7,
+      offerCount: 1,
+      createOffer: (index) => ({ id: index }),
+    }),
+    { refreshedDay: 7, offers: [{ id: 0 }] },
   );
 
   assert.deepEqual(
@@ -494,4 +515,49 @@ test("survey contracts cover sponsor and nonmatching progress branches", () => {
     ),
     null,
   );
+});
+
+test("urgent dispatches trade a premium for a tighter deadline", () => {
+  const urgent = offer({ index: 1, day: 0 }).offer;
+  const cargo = offer({ index: 0, day: 0 }).offer;
+  assert.equal(cargo.urgent, false);
+  assert.equal(contractDeadlineSlack(urgent), URGENT_DEADLINE_SLACK);
+  assert.equal(contractDeadlineSlack(cargo), STANDARD_DEADLINE_SLACK);
+  assert.ok(URGENT_DEADLINE_SLACK < STANDARD_DEADLINE_SLACK);
+  // Deadlines count watches (estimate plus slack) and round up to a day.
+  assert.equal(contractDeadline({ estimatedWatches: 4, urgent: true }, 10), 13);
+  assert.equal(contractDeadline({ estimatedWatches: 4 }, 10), 14);
+  assert.equal(contractDeadline({ estimatedWatches: 5 }, 10), 14);
+  assert.equal(
+    contractDeadline({ estimatedWatches: 4, estimatedDays: 9 }, 10),
+    14,
+    "watch estimates take precedence",
+  );
+  assert.equal(contractDeadline({ estimatedWatches: -2 }, 10), 12);
+  const watched = offer({ index: 0, day: 0, estimateWatches: () => 6 }).offer;
+  assert.equal(watched.estimatedWatches, 6);
+});
+
+test("contract deadlines tolerate legacy and malformed offers", () => {
+  // Saved offers from before the urgent flag take the standard slack.
+  assert.equal(contractDeadline({ estimatedDays: 2 }, 1), 5);
+  assert.equal(contractDeadline({ estimatedDays: "x" }, 1), 3);
+  assert.equal(contractDeadline({ estimatedDays: -3 }, 1), 3);
+  assert.equal(contractDeadlineSlack(null), STANDARD_DEADLINE_SLACK);
+});
+
+test("contracts lapse only after the late-delivery grace period", () => {
+  const contract = { destination: "Far", deadline: 6 };
+  assert.equal(isContractLapsed(contract, 6 + LATE_DELIVERY_GRACE_DAYS), false);
+  assert.equal(isContractLapsed(contract, 7 + LATE_DELIVERY_GRACE_DAYS), true);
+  assert.equal(isContractLapsed({ destination: "Far" }, 99), false);
+  assert.equal(isContractLapsed(null, 99), false);
+});
+
+test("docking at a contract's destination never lapses it", () => {
+  const contract = { destination: "Far", deadline: 6 };
+  assert.equal(isContractLapsed(contract, 20, "Far"), false);
+  assert.equal(isContractLapsed(contract, 20, "Near"), true);
+  const survey = { kind: "survey", destination: "Far", deadline: 6 };
+  assert.equal(isContractLapsed(survey, 20, "Far"), true);
 });

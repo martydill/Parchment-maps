@@ -1,3 +1,4 @@
+import { watchesToDays, WATCHES_PER_DAY } from "./voyage-time.js";
 import { hashString as hash } from "./math.js";
 import { normalizeRumorLeads } from "./rumors.js";
 
@@ -95,7 +96,7 @@ export function resolveDiscovery(state, catalog, id, disposition, day) {
       destination: site.route.destination,
       good: site.route.good,
       units: site.route.units,
-      maturesDay: day + site.route.delay,
+      maturesDay: day + watchesToDays(site.route.delay),
       active: false,
     };
     state.routeConsequences.push(route);
@@ -119,8 +120,11 @@ export function activeDiscoveryTrade(state) {
   return state.routeConsequences.filter((route) => route.active);
 }
 
+// Seasonal cycles are written in one-watch days; count the calendar's
+// watches so a site keeps its season in play time.
 export function seasonalSiteActive(site, day) {
   if (!site.season) return true;
-  const cycleDay = ((day - 1) % site.season.cycle) + 1;
+  const watch = Math.max(0, Math.floor(Number(day) || 1) - 1) * WATCHES_PER_DAY;
+  const cycleDay = (watch % site.season.cycle) + 1;
   return cycleDay >= site.season.start && cycleDay <= site.season.end;
 }

@@ -1,4 +1,5 @@
 import { PORT_NAMES, FACTION_NAMES } from "../names.js";
+import { watchesToDays } from "./voyage-time.js";
 import { clamp } from "./math.js";
 
 export const SPECIALIST_ROSTER = Object.freeze(
@@ -286,7 +287,11 @@ export function officerAbilityUnlocked(state, id) {
 
 // One request at a time leaves room for commissions and other obligations.
 // Deadlines run from the offer, so postponing a decision does not buy time.
-export function advanceOfficerAmbitions(state, day, estimatedDays = 4) {
+export function advanceOfficerAmbitions(
+  state,
+  day,
+  estimatedDays = watchesToDays(4),
+) {
   const next = normalizeSpecialistState(state);
   const events = [];
   for (const officer of next.officers) {
@@ -318,8 +323,8 @@ export function advanceOfficerAmbitions(state, day, estimatedDays = 4) {
   if (
     !waiting &&
     officer &&
-    day >= 3 &&
-    (!next.lastAmbitionDay || day - next.lastAmbitionDay >= 7)
+    day >= watchesToDays(3) &&
+    (!next.lastAmbitionDay || day - next.lastAmbitionDay >= watchesToDays(7))
   ) {
     const days =
       typeof estimatedDays === "function"
@@ -328,7 +333,12 @@ export function advanceOfficerAmbitions(state, day, estimatedDays = 4) {
     officer.ambition = {
       status: "offered",
       offeredDay: day,
-      deadline: day + Math.max(8, nonnegativeInteger(days, 4) + 4),
+      deadline:
+        day +
+        Math.max(
+          watchesToDays(8),
+          nonnegativeInteger(days, watchesToDays(4)) + watchesToDays(4),
+        ),
     };
     next.lastAmbitionDay = day;
     const definition = SPECIALIST_ROSTER.find((item) => item.id === officer.id);
@@ -426,9 +436,10 @@ export function adjustSpecialistLoyalty(state, id, amount) {
 
 export function resolveSpecialistEvent(state, day) {
   const next = normalizeSpecialistState(state);
-  if (day < 7 || day - next.lastEventDay < 7)
+  const interval = watchesToDays(7);
+  if (day < interval || day - next.lastEventDay < interval)
     return { state: next, event: null };
-  const index = (Math.floor(day / 7) - 1) % SPECIALIST_ROSTER.length;
+  const index = (Math.floor(day / interval) - 1) % SPECIALIST_ROSTER.length;
   const officer = next.officers[index];
   const definition = SPECIALIST_ROSTER[index];
   const low = officer.loyalty < 45;

@@ -1,3 +1,4 @@
+import { watchesToDays, WATCHES_PER_DAY } from "./voyage-time.js";
 import { clamp, wrappedDelta } from "./math.js";
 
 export function createMaritimeHazardState() {
@@ -155,13 +156,22 @@ export function resolveUnderwayHazard({
   };
 }
 
+// Each watch at sea advances the storm cycle as a day once did.
 export function stormCycle(day, voyageDistance, interval = 2200) {
-  return Math.floor(((day - 1) * 620 + voyageDistance) / interval);
+  return Math.floor(
+    ((day - 1) * 620 * WATCHES_PER_DAY + voyageDistance) / interval,
+  );
 }
 
 export function shouldTriggerStorm(
   hazardState,
-  { day, voyageDistance, roughness, minRoughness = 0.52, cooldownDays = 3 },
+  {
+    day,
+    voyageDistance,
+    roughness,
+    minRoughness = 0.52,
+    cooldownDays = watchesToDays(3),
+  },
 ) {
   const state = normalizeMaritimeHazardState(hazardState);
   const cycle = stormCycle(day, voyageDistance);

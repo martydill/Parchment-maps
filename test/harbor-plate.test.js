@@ -1,3 +1,4 @@
+// Season days follow the 48-day year: summer 13, autumn 25, winter 37.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { drawHarborPlate } from "../src/harbor-plate.js";
@@ -230,7 +231,7 @@ test("merged atlas plates inherit scene light and parallax while preserving arri
   const options = {
     art: { draw: (...args) => plates.push(args) },
     lighting: light,
-    season: seasonalAppearance(73),
+    season: seasonalAppearance(37),
     pointer: { x: 1, y: -1 },
     ship: portArrivalFrame(1600).ship,
     drawPlayerShip: (...args) => ships.push(args),
