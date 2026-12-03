@@ -78,7 +78,7 @@ function makeCtx() {
   };
 }
 
-function makeGame(coins = 5000, fleet) {
+function makeGame(coins = 15000, fleet) {
   return { coins, fleet };
 }
 
@@ -345,14 +345,14 @@ test("normalizeFleetState round-trips through JSON", () => {
 });
 
 test("commissionFleetShip deducts cost, adds a laid-up vessel, and tracks ids", () => {
-  const game = makeGame(2000);
+  const game = makeGame(6000);
   const result = commissionFleetShip(game, "sloop");
   assert.equal(result.ok, true);
   assert.equal(
     result.cost,
     SHIP_CLASSES.sloop.cost + FLEET_COMMISSION_FITTING_FEE,
   );
-  assert.equal(game.coins, 2000 - result.cost);
+  assert.equal(game.coins, 6000 - result.cost);
   assert.equal(game.fleet.ships.length, 1);
   const ship = result.ship;
   assert.equal(ship.id, "F1");
@@ -1006,9 +1006,10 @@ test("pirates either are repelled or take cargo and coin", () => {
   const game1 = {
     specialists: specialistState,
     legacyProgress: {},
-    coins: 2000,
+    coins: 6000,
   };
   const ship1 = freshShip(game1, "cutter");
+  const coinsBefore = game1.coins;
   ship1.cargoUnits = 8;
   ship1.cargoLots = new Array(8);
   ship1.legCount = lost.leg;
@@ -1018,7 +1019,7 @@ test("pirates either are repelled or take cargo and coin", () => {
   assert.equal(lostEvents[0].repelled, false);
   assert.ok(lostEvents[0].cargoLost > 0);
   assert.ok(ship1.cargoUnits < 8);
-  assert.ok(game1.coins < 2000);
+  assert.ok(game1.coins < coinsBefore);
 
   const repelled = searchHazard(
     (game) => freshShip(game, "brig"),
@@ -1027,7 +1028,7 @@ test("pirates either are repelled or take cargo and coin", () => {
   const game2 = {
     specialists: specialistState,
     legacyProgress: {},
-    coins: 2000,
+    coins: 6000,
   };
   const ship2 = freshShip(game2, "brig");
   ship2.legCount = repelled.leg;

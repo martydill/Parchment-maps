@@ -29,15 +29,15 @@ test("harbor suggestions expose relevant story steps even with active commission
 test("upgrade suggestions show concrete benefits and preserve operating reserves and cargo", () => {
   const g = createGameState();
   assert.equal(harborSuggestion(g, "Other", false), null);
-  g.coins = 839;
+  g.coins = 2399;
   assert.equal(harborSuggestion(g, "Other", false), null);
-  g.coins = 840;
+  g.coins = 2400;
   let hint = harborSuggestion(g, "Other", false);
   assert.equal(hint.vessel, "sloop");
-  assert.match(hint.detail, /780 crowns/);
+  assert.match(hint.detail, /2340 crowns/);
   g.cargo.iron = 16;
   assert.equal(harborSuggestion(g, "Other", false), null);
-  g.coins = 1140;
+  g.coins = 3300;
   hint = harborSuggestion(g, "Other", false);
   assert.equal(hint.vessel, "carrack");
   assert.match(hint.detail, /30 hold \(\+12\)/);

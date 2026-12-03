@@ -9,6 +9,8 @@ import {
   adjustedIntelCost,
   buyProvisions,
   combatActionOdds,
+  fleeCaughtCoins,
+  FLEE_MAX_CHANCE,
   voyageProvisionStatus,
   combatEnemyProfile,
   componentEfficiency,
@@ -717,4 +719,59 @@ test("promised contract rewards match what an on-time delivery pays", () => {
       );
   assert.equal(promisedContractReward(contract), 126);
   assert.ok(promisedContractReward(contract, 80) > 126);
+});
+
+test("fleeing is costly: escapes strain the ship and capture takes a share of the purse", () => {
+  const escape = resolveCombatAction({
+    action: "flee",
+    attackStrength: 2,
+    maxSpeed: 300,
+    morale: 100,
+    roll: 0,
+  });
+  assert.equal(escape.outcome, "escaped");
+  assert.equal(escape.componentDamage.rigging, 3);
+  assert.equal(escape.moraleChange, -1);
+  assert.equal(escape.coinsLost, 0);
+
+  const caught = resolveCombatAction({
+    action: "flee",
+    attackStrength: 2,
+    maxSpeed: 300,
+    morale: 100,
+    coins: 2000,
+    cargoValue: 100,
+    roll: 0.999,
+  });
+  assert.equal(caught.outcome, "caught");
+  assert.deepEqual(caught.componentDamage, { rigging: 16, hull: 9 });
+  assert.equal(caught.moraleChange, -12);
+  // 10 + 8 per strength, plus a tenth of the purse.
+  assert.equal(caught.coinsLost, 226);
+  assert.ok(Math.abs(caught.cargoLossRisk - 0.64) < 1e-12);
+
+  // The toll never exceeds the purse, and an empty purse loses nothing.
+  assert.equal(fleeCaughtCoins(15, 3), 15);
+  assert.equal(fleeCaughtCoins(0, 1), 0);
+  assert.equal(fleeCaughtCoins(-5, 1), 0);
+  assert.equal(fleeCaughtCoins("x", 1), 0);
+  assert.equal(fleeCaughtCoins(100, 1), 28);
+
+  // Even the fastest ship with the best crew is never certain to escape.
+  const best = combatActionOdds({
+    action: "flee",
+    attackStrength: 1,
+    maxSpeed: 1000,
+    morale: 100,
+  });
+  assert.equal(best.chance, FLEE_MAX_CHANCE);
+  // A starting cutter (175 speed, 75 morale) against an armed corsair now
+  // escapes about half the time.
+  const starter = combatActionOdds({
+    action: "flee",
+    attackStrength: 2,
+    maxSpeed: 175,
+    morale: 75,
+  });
+  assert.ok(starter.chance > 0.4 && starter.chance < 0.55, starter.chance);
 });

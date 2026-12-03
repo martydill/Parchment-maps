@@ -253,6 +253,7 @@ export function createGameAutomation(options, context) {
             status: context.legalStatus(port, key),
             day: game.day,
             units: quantity,
+            direction: "sell",
           }).ok
         )
           return { type: "trade", key, quantity, direction: "sell" };

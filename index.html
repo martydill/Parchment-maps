@@ -1601,6 +1601,36 @@
       </div>
     </div>
 
+    <div
+      id="combatReport"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="combatReportTitle"
+      aria-describedby="combatReportDescription"
+      hidden
+    >
+      <div class="menu-paper">
+        <span class="hud-paper-edge" aria-hidden="true"></span>
+        <div class="scroll combat-report-scroll">
+          <div class="town-kicker">After the encounter</div>
+          <h2 id="combatReportTitle">Encounter resolved</h2>
+          <p id="combatReportDescription"></p>
+          <div class="detail-card">
+            <h3>What you lost</h3>
+            <dl id="combatReportLosses" class="combat-report-lines"></dl>
+          </div>
+          <div class="report-actions">
+            <button class="parchment" id="combatReportLedger" type="button">
+              Open Logbook
+            </button>
+            <button class="parchment" id="closeCombatReport" type="button">
+              Continue voyage
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <section
       id="broadsideHud"
       class="broadside-hud"

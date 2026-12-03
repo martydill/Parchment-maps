@@ -7,8 +7,10 @@ import {
   buyPrice,
   createEconomyState,
   economyCondition,
+  MARKET_HALF_SPREAD,
   marketReferenceValue,
   sellPrice,
+  TRADE_PROFIT_SCALE,
 } from "../src/core/economy.js";
 
 const baseOptions = {
@@ -55,6 +57,35 @@ test("marketReferenceValue responds to scarcity and multipliers", () => {
   const event = marketReferenceValue({ ...baseOptions, eventMultiplier: 1.5 });
   assert.ok(scarce > normal);
   assert.ok(Math.abs(event / normal - 1.5) < 1e-12);
+});
+
+test("quotes are drawn toward base value so trade margins shrink by the profit factor", () => {
+  assert.equal(TRADE_PROFIT_SCALE, 0.7);
+  const base = 1000; // a large base keeps whole-crown rounding negligible
+  const market = (stock) => ({
+    ...baseOptions,
+    good: { key: "silk", base },
+    state: { ...baseOptions.state, stock },
+  });
+  const undampedBuy = (stock) =>
+    marketReferenceValue({ ...market(stock), stock: stock - 0.5 }) *
+    (1 + MARKET_HALF_SPREAD);
+  const undampedSell = (stock) =>
+    marketReferenceValue({ ...market(stock), stock: stock + 0.5 }) *
+    (1 - MARKET_HALF_SPREAD);
+  // Buy in a glutted market, sell where the good is scarce.
+  for (const [glut, scarce] of [
+    [52, 4],
+    [40, 12],
+    [30, 20],
+  ]) {
+    const oldMargin = undampedSell(scarce) - undampedBuy(glut);
+    const newMargin = sellPrice(market(scarce)) - buyPrice(market(glut));
+    assert.ok(
+      Math.abs(newMargin - TRADE_PROFIT_SCALE * oldMargin) <= 2,
+      `${newMargin} vs ${TRADE_PROFIT_SCALE * oldMargin}`,
+    );
+  }
 });
 
 test("buy and sell quotes enforce a loss on an immediate round trip", () => {

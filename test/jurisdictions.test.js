@@ -157,6 +157,18 @@ test("registered trade enforces bans, prohibitions, licenses, and rations", () =
     }).reason,
     /ration/,
   );
+  assert.equal(
+    canTrade({
+      state,
+      portName: PORT_NAMES.orvessaQuay,
+      good: "grain",
+      status: "rationed",
+      day: 2,
+      units: 8,
+      direction: "sell",
+    }).ok,
+    true,
+  );
   state.portBans[PORT_NAMES.orvessaQuay] = 8;
   assert.match(
     canTrade({

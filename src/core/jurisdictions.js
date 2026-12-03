@@ -271,14 +271,28 @@ export function tradeQuote(basePrice, status, direction = "buy") {
   return Math.max(1, Math.round(basePrice * (1 + duty)));
 }
 
-export function canTrade({ state, portName, good, status, day, units = 0 }) {
+// A ration caps how much of a good a captain may buy; it never stops a
+// captain from selling down what is already aboard.
+export function canTrade({
+  state,
+  portName,
+  good,
+  status,
+  day,
+  units = 0,
+  direction = "buy",
+}) {
   if ((state.portBans[portName] || 0) >= day)
     return { ok: false, reason: "A port ban prevents registered trade." };
   if (status === "prohibited")
     return { ok: false, reason: "Prohibited by this jurisdiction." };
   if (status === "licensed" && !hasPermit(state, portName, good, day))
     return { ok: false, reason: "A valid commodity permit is required." };
-  if (status === "rationed" && units >= lawDetails(status).limit)
+  if (
+    status === "rationed" &&
+    direction === "buy" &&
+    units >= lawDetails(status).limit
+  )
     return { ok: false, reason: "The legal ration has been reached." };
   return { ok: true };
 }

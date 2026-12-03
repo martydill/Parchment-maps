@@ -442,6 +442,22 @@ export function resolveHostileEncounter({
   };
 }
 
+// Running is never free: a clean escape still strains the rigging and the
+// crew, and being run down costs a share of the purse as well as a toll, so
+// fleeing stays a real decision for a wealthy captain.
+export const FLEE_BASE_CHANCE = 0.12;
+export const FLEE_MIN_CHANCE = 0.08;
+export const FLEE_MAX_CHANCE = 0.75;
+export const FLEE_CAUGHT_PURSE_SHARE = 0.1;
+
+export function fleeCaughtCoins(coins, strength) {
+  const purse = Math.max(0, Math.floor(Number(coins) || 0));
+  return Math.min(
+    purse,
+    10 + strength * 8 + Math.round(purse * FLEE_CAUGHT_PURSE_SHARE),
+  );
+}
+
 function fleeEscapeChance({
   strength,
   maxSpeed,
@@ -451,15 +467,15 @@ function fleeEscapeChance({
   waters,
 }) {
   return clamp(
-    0.22 +
+    FLEE_BASE_CHANCE +
       maxSpeed / 420 +
       morale / 500 -
       strength * 0.1 +
       raiders.fleeModifier +
       tacticalBonus * 0.04 +
       waters,
-    0.12,
-    0.86,
+    FLEE_MIN_CHANCE,
+    FLEE_MAX_CHANCE,
   );
 }
 
@@ -553,17 +569,25 @@ export function resolveCombatAction({
     });
     const escaped = roll < escapeChance;
     return escaped
-      ? combatResult("escaped", "You found open water and broke pursuit.", {
-          moraleChange: 2,
-        })
+      ? combatResult(
+          "escaped",
+          "You found open water and broke pursuit, but the chase strained the rigging and wore on the crew.",
+          {
+            componentDamage: { rigging: 1 + strength },
+            moraleChange: -1,
+          },
+        )
       : combatResult(
           "caught",
-          "The raiders caught the ship as the crew crowded on sail.",
+          "The raiders ran the ship down as the crew crowded on sail, raked her and plundered the strongbox.",
           {
-            componentDamage: { rigging: 4 + strength * 2, hull: strength },
-            moraleChange: -4 - strength,
-            coinsLost: Math.min(availableCoins, 5 + strength * 4),
-            cargoLossRisk: cargoValue ? 0.25 + strength * 0.08 : 0,
+            componentDamage: {
+              rigging: 8 + strength * 4,
+              hull: 3 + strength * 3,
+            },
+            moraleChange: -6 - strength * 3,
+            coinsLost: fleeCaughtCoins(availableCoins, strength),
+            cargoLossRisk: cargoValue ? 0.4 + strength * 0.12 : 0,
           },
         );
   }

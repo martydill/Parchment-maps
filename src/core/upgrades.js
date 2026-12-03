@@ -13,6 +13,11 @@ export const BASE_SHIP_STATS = Object.freeze({
   defense: 0,
 });
 
+// Ship purchases are a long-term goal rather than an early formality: the
+// catalogue prices in SHIP_CLASSES are multiplied here, so fleet commissions and
+// decommission refunds follow the same scale.
+export const SHIP_PRICE_MULTIPLIER = 3;
+
 export const SHIP_CLASSES = Object.freeze({
   cutter: shipClass(
     "cutter",
@@ -392,7 +397,7 @@ function shipClass(id, name, vesselName, cost, description, modifiers) {
     id,
     name,
     vesselName,
-    cost,
+    cost: cost * SHIP_PRICE_MULTIPLIER,
     description,
     modifiers: Object.freeze(modifiers),
   });
