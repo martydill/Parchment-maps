@@ -6,6 +6,7 @@ import {
   canTrade,
   createLegalState,
   cultivateOfficial,
+  CUSTOMS_SERVICES,
   customsScrutiny,
   hasPermit,
   jurisdictionLaw,
@@ -331,4 +332,33 @@ test("duties preserve viable posted trade prices", () => {
   assert.equal(tradeQuote(100, "taxed", "buy"), 112);
   assert.equal(tradeQuote(100, "taxed", "sell"), 108);
   assert.equal(tradeQuote(0, "taxed"), 1);
+});
+
+test("customs services shift scrutiny by their published amounts", () => {
+  const portName = PORT_NAMES.orvessaQuay;
+  const base = customsScrutiny({ portName });
+  const near = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} vs ${expected}`);
+  near(
+    customsScrutiny({ portName, forgedManifest: true }),
+    base + CUSTOMS_SERVICES.forgedManifest.scrutiny,
+  );
+  near(
+    customsScrutiny({ portName, remoteAnchorage: true }),
+    base + CUSTOMS_SERVICES.remoteAnchorage.scrutiny,
+  );
+  near(
+    customsScrutiny({ portName, cultivated: true }),
+    base + CUSTOMS_SERVICES.cultivatedOfficial.scrutiny,
+  );
+  const state = { cultivatedOfficials: {} };
+  assert.equal(
+    cultivateOfficial(state, portName, 54).ok,
+    false,
+    "the official costs the published fee",
+  );
+  assert.deepEqual(cultivateOfficial(state, portName, 55), {
+    ok: true,
+    coins: 0,
+  });
 });

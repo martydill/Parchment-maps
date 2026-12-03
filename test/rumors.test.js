@@ -229,3 +229,30 @@ test("rumor type selection varies by faction, source, reliability, and specialis
   assert.equal(specialistLead.interpreted, true);
   assert.ok(specialistLead.radius <= BASE_RUMOR_RADIUS);
 });
+
+test("every rumor line reads as one sentence with the bearing in place", () => {
+  for (const type of RUMOR_TYPES)
+    for (const line of type.lines)
+      assert.equal(line.split("{place}").length, 2, line);
+  const port = { name: PORT_NAMES.narthkel, x: 50, y: 50 };
+  for (let day = 1; day <= 60; day++) {
+    const lead = createRumorLead({
+      port,
+      target: { id: `site-${day}`, x: 400 + day * 13, y: 300 },
+      day,
+      worldWidth: 2000,
+      specialistBonus: day % 2 === 0,
+    });
+    assert.doesNotMatch(lead.clue, /\{place\}/);
+    assert.match(
+      lead.clue,
+      new RegExp(
+        `\\b(?:north|south|east|west)\\w* of ${PORT_NAMES.narthkel}, `,
+      ),
+    );
+    assert.doesNotMatch(
+      lead.clue,
+      / (?:for|into|naming|as|is|keeps) \w*(?:north|south|east|west)\w* of /,
+    );
+  }
+});

@@ -76,7 +76,6 @@ export function openPortWorkspace(tab, target) {
     intelOffice: "rumors",
     shipyard: "vessels",
     localLaw: "factions",
-    milestonePort: "milestone",
     portEvent: "events",
   };
   const section = document.querySelector(
@@ -303,7 +302,6 @@ export function pagedCollection(
         {
           contractBoard: "guild",
           intelOffice: "rumors",
-          milestonePort: "milestone",
           portEvent: "guild",
         }[root.id] ||
         "cargo",
@@ -320,10 +318,6 @@ export function pagedCollection(
       card.dataset.entry ||
       `${names?.[i] || card.querySelector("h4,h3,b")?.textContent}:${i}`,
     meta:
-      (card.dataset.artKind === "vessel"
-        ? card.querySelector(".ship-name")?.textContent ||
-          "Autonomous merchant vessel"
-        : null) ||
       metadata?.[i] ||
       card.querySelector(
         ".small,small,.intel-meta,.contract-meta,.upgrade-effects",
@@ -403,7 +397,14 @@ export function pagedCollection(
         row.append(
           element("span", "vessel-availability", record.art.availability),
         );
-      }
+      } else if (record.card.dataset.availability)
+        row.append(
+          element(
+            "span",
+            "vessel-availability",
+            record.card.dataset.availability,
+          ),
+        );
       if (record.card.classList.contains("crew-card")) {
         // The head count, labelled so a lone numeral is not mistaken for a
         // price or a rating.
@@ -705,14 +706,34 @@ export function refreshPortWorkspaces({
     element("h3", "", "Arrival arrangements"),
   );
   const customsReading = element("div", "workspace-reading");
-  readingPages(
-    customsReading,
-    [...customs.querySelector(".politics-box").children].map((node) =>
+  readingPages(customsReading, [
+    ...[...customs.querySelector(".politics-box").children].map((node) =>
       [...node.childNodes].map((part) => part.textContent).join(" · "),
     ),
-  );
+    customs.querySelector(".customs-guide")?.textContent || "",
+  ]);
   const customsActions = customs.querySelector(".customs-actions");
   customsActions.classList.add("workspace-actions");
+  // The register lists what each service does; the side column keeps only
+  // the buttons, which are too narrow to carry the explanations beside them.
+  const services = [...customsActions.querySelectorAll(".customs-action")];
+  if (services.length) {
+    const guide = element("section", "customs-services");
+    guide.append(element("div", "town-kicker", "Arrival services"));
+    for (const service of services) {
+      const control = service.querySelector("button");
+      const entry = element("p");
+      entry.append(
+        element("b", "", control.dataset.service || control.textContent),
+        element("span", "", service.querySelector(".small")?.textContent),
+      );
+      guide.append(entry);
+    }
+    manifest.append(guide);
+    customsActions.replaceChildren(
+      ...services.map((service) => service.querySelector("button")),
+    );
+  }
   customsDetail.append(customsReading, customsActions);
   customsWorkspace.replaceChildren(manifest, customsDetail);
 
@@ -842,8 +863,6 @@ export function refreshPortWorkspaces({
   pagedCollection(events, [...events.querySelectorAll(".event-banner")], {
     empty: "No public notices or active crises at this harbor.",
   });
-  const milestone = byId("milestonePort");
-  pagedCollection(milestone, [...milestone.children]);
   requestAnimationFrame(refreshReaders);
 }
 

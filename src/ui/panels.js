@@ -680,7 +680,6 @@ export function renderPortSystems() {
   renderShipyard();
   renderReadiness();
   panelContext.renderHarborPresentation();
-  renderMilestone(document.getElementById("milestonePort"));
   panelContext.refreshPortWorkspace();
 }
 

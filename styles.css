@@ -1705,11 +1705,24 @@ button.parchment {
   stroke-linejoin: round;
 }
 
+.customs-guide {
+  margin: 0.6rem 0 0;
+}
 .customs-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 0.55rem;
   margin-top: 0.7rem;
+}
+.customs-action {
+  display: grid;
+  grid-template-columns: minmax(12rem, auto) 1fr;
+  gap: 0.35rem 0.8rem;
+  align-items: center;
+}
+@media (max-width: 640px) {
+  .customs-action {
+    grid-template-columns: 1fr;
+  }
 }
 .ship-stats {
   padding: 8px 10px;
@@ -1977,6 +1990,25 @@ button.parchment {
 }
 .menu-options button {
   width: 100%;
+}
+.menu-options[hidden],
+.menu-confirm[hidden] {
+  display: none;
+}
+.menu-confirm {
+  margin: 24px auto;
+  max-width: 340px;
+  text-align: center;
+}
+.menu-confirm p {
+  margin: 0 0 14px;
+  color: #7a1f16;
+  font-weight: 600;
+}
+.menu-confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 /* Graphics quality lives in the game menu as a compact parchment fieldset;
    the select inherits the shared ink-on-parchment dropdown styling. */
@@ -5430,6 +5462,22 @@ body.port-open {
   border: 1px solid #a48960;
   background: #faf0d280;
   box-shadow: 5px 5px 0 #a7895225;
+}
+.customs-services {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.customs-services p {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font: 12px/1.45 var(--font-ui);
+  color: #5c4830;
+}
+.customs-services b {
+  font: 600 13px/1.3 var(--font-display);
+  color: var(--ink);
 }
 .customs-manifest h3 {
   margin: 0 0 8px;

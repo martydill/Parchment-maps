@@ -9166,7 +9166,7 @@ function enterBroadside(profile) {
   combatInertElements = [];
   const playerClass = SHIP_CLASSES[game.shipUpgrades.activeClass];
   document.getElementById("broadsidePlayerName").textContent =
-    playerClass.vesselName;
+    game.flagship?.name || playerClass.vesselName;
   document.getElementById("broadsideEnemyName").textContent = profile.label;
   broadsideHud.hidden = false;
   keys.clear();
@@ -10239,7 +10239,15 @@ shipPanel.addEventListener("click", (e) => {
 
 const menuButton = document.getElementById("menuButton"),
   menuPanel = document.getElementById("menuPanel");
+const newGameConfirm = document.getElementById("newGameConfirm");
+function setNewGameConfirm(open) {
+  newGameConfirm.hidden = !open;
+  document.querySelector("#menuPanel .menu-options").hidden = open;
+  document.getElementById(open ? "cancelNewGame" : "newGameButton").focus();
+}
 menuButton.addEventListener("click", () => {
+  newGameConfirm.hidden = true;
+  document.querySelector("#menuPanel .menu-options").hidden = false;
   menuPanel.style.display = "grid";
   // Reduced motion can flip outside the session; read it fresh each open.
   updateGraphicsStatus();
@@ -10257,10 +10265,15 @@ function beginNewVoyage() {
   localStorage.setItem(MAP_SEED_KEY, createDistinctMapSeed(mapSeed));
   location.reload();
 }
-document.getElementById("newGameButton").addEventListener("click", () => {
-  if (confirm("Begin a new voyage? Your current progress will be lost."))
-    beginNewVoyage();
-});
+document
+  .getElementById("newGameButton")
+  .addEventListener("click", () => setNewGameConfirm(true));
+document
+  .getElementById("cancelNewGame")
+  .addEventListener("click", () => setNewGameConfirm(false));
+document
+  .getElementById("confirmNewGame")
+  .addEventListener("click", beginNewVoyage);
 document
   .getElementById("shipwreckNewGame")
   .addEventListener("click", beginNewVoyage);
@@ -10274,7 +10287,8 @@ document.getElementById("loadGameButton").addEventListener("click", () => {
     updateHud();
     if (gameStarted) resumeSavedVoyage();
     menuPanel.style.display = "none";
-  }
+    showMessage(`Voyage restored · Day ${game.day}.`);
+  } else showMessage("No saved voyage to load.");
 });
 
 const TIER_LABELS = { low: "Low", medium: "Medium", high: "High" };
@@ -10791,7 +10805,10 @@ const panelDismissActions = {
   townPanel: closeTownDetails,
   ledgerPanel: () => document.getElementById("closeLedger").click(),
   shipPanel: () => document.getElementById("closeShip").click(),
-  menuPanel: () => document.getElementById("closeMenu").click(),
+  menuPanel: () =>
+    newGameConfirm.hidden
+      ? document.getElementById("closeMenu").click()
+      : setNewGameConfirm(false),
   vesselPanel: closeVesselDetails,
   reportPanel: closeIntelReport,
   combatReport: closeCombatReport,
