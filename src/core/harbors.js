@@ -97,6 +97,16 @@ for (const [kind, keys] of Object.entries(assignments)) {
   });
 }
 
+// Only a handful of ports keep a night beacon: the lighthouse harbors plus
+// Eoswatch's far-west watchtower. Lighting every port crowded the night map.
+const beaconPorts = new Set(
+  [...assignments.lighthouse, "eoswatch"].map((key) => PORT_NAMES[key]),
+);
+
+export function harborHasBeacon(name) {
+  return beaconPorts.has(name);
+}
+
 export function harborProfile(name) {
   return profiles.get(name) ?? null;
 }
