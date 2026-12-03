@@ -132,7 +132,10 @@ try {
       await page.locator("#departureDestination").inputValue(),
       course,
     );
-    assert.match(await page.locator("#departureReadiness").innerText(), /days/);
+    assert.match(
+      await page.locator("#departureReadiness").innerText(),
+      /~\d+ days? · \d+ stores/,
+    );
     await activate(
       board.getByRole("button", { name: /Urgent dispatch to Drazh Ovek/ }),
     );

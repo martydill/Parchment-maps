@@ -788,3 +788,83 @@ export function broadsideResult(
   }
   return base;
 }
+
+const SAVED_VESSEL_NUMBERS = Object.freeze([
+  "x",
+  "y",
+  "angle",
+  "speed",
+  "hull",
+  "rigging",
+  "crew",
+  "maxHull",
+  "maxRigging",
+  "maxCrew",
+  "maxSpeed",
+  "turnRate",
+  "guns",
+  "accuracy",
+  "reloadTime",
+]);
+
+function restoreSavedVessel(value) {
+  if (!value || typeof value !== "object") return null;
+  if (!SAVED_VESSEL_NUMBERS.every((key) => Number.isFinite(value[key])))
+    return null;
+  const vesselState = Object.fromEntries(
+    SAVED_VESSEL_NUMBERS.map((key) => [key, value[key]]),
+  );
+  for (const key of ["reload", "reloadFull"]) {
+    const timers = value[key] || {};
+    vesselState[key] = Object.fromEntries(
+      BROADSIDE_SIDES.map((side) => [
+        side,
+        Math.max(0, Number(timers[side]) || 0),
+      ]),
+    );
+  }
+  vesselState.ammo = AMMUNITION[value.ammo] ? value.ammo : "round";
+  return vesselState;
+}
+
+// A duel saved mid-fight (the page closed or reloaded while the guns were
+// out) resumes exactly where it stood, so reloading can neither erase the
+// damage taken nor reopen the flee and parley choices. Anything malformed,
+// or a duel that already has an outcome, is discarded.
+export function restoreBroadsideState(value, worldWidth = Infinity) {
+  if (!value || typeof value !== "object" || value.outcome) return null;
+  const player = restoreSavedVessel(value.player);
+  const enemy = restoreSavedVessel(value.enemy);
+  if (!player || !enemy) return null;
+  const finite = (number, fallback = 0) =>
+    Number.isFinite(number) ? number : fallback;
+  const tally = value.tally || {};
+  return {
+    elapsed: clamp(finite(value.elapsed), 0, MAX_DUEL_SECONDS),
+    rng: finite(value.rng) >>> 0,
+    width: Number(worldWidth) || Infinity,
+    windAngle: finite(value.windAngle),
+    roughness: clamp(finite(value.roughness), 0, 1),
+    strength: clamp(Math.floor(finite(value.strength, 1)), 1, 3),
+    boarding: Math.max(0, finite(value.boarding)),
+    outcome: null,
+    enemyIntent:
+      typeof value.enemyIntent === "string" ? value.enemyIntent : "engage",
+    enemyStalled: Math.max(0, finite(value.enemyStalled)),
+    // A detour is replanned from the restored positions when it is needed.
+    enemyRoute: null,
+    // Shots in flight are lost with the page; both batteries keep their
+    // reload timers, so nobody gains a free volley.
+    shots: [],
+    nextShotId: Math.max(1, Math.floor(finite(value.nextShotId, 1))),
+    tally: {
+      playerShotsFired: Math.max(0, finite(tally.playerShotsFired)),
+      playerHits: Math.max(0, finite(tally.playerHits)),
+      enemyShotsFired: Math.max(0, finite(tally.enemyShotsFired)),
+      enemyHits: Math.max(0, finite(tally.enemyHits)),
+    },
+    player,
+    enemy,
+    boarders: Boolean(value.boarders),
+  };
+}

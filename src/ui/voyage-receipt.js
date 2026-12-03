@@ -1,3 +1,4 @@
+import { dayCount } from "../core/voyage-time.js";
 import { VOYAGE_ENTRIES, voyageProfit } from "../core/voyage-ledger.js";
 
 const node = (tag, text) => {
@@ -55,7 +56,7 @@ export function renderMarketNotes(root, notes, goods, day) {
     details.append(
       node(
         "summary",
-        `${port} · Day ${entry.day}${age > 7 ? " · Stale" : age ? ` · ${age} days old` : " · Today"}`,
+        `${port} · Day ${entry.day}${age > 7 ? " · Stale" : age ? ` · ${dayCount(age)} old` : " · Today"}`,
       ),
     );
     const table = document.createElement("dl");

@@ -21,7 +21,7 @@ import {
   renderShipyard,
   renderWarehouse,
   upgradeEffects,
-} from "./port-panels.js?v=12";
+} from "./port-panels.js?v=13";
 import {
   assignCaptain,
   clearFleetRoute,
@@ -109,6 +109,7 @@ let acceptContract,
   SHIP_UPGRADES,
   shipSpeedKnots,
   showMessage,
+  contractRewardFor,
   stormArcPhrase,
   tradeQuote,
   ui,
@@ -205,6 +206,7 @@ function syncPanelContext() {
     SHIP_UPGRADES,
     shipSpeedKnots,
     showMessage,
+    contractRewardFor,
     stormArcPhrase,
     tradeQuote,
     ui,
@@ -259,11 +261,10 @@ export function updateHud() {
       : "Ship’s register",
   );
 
-  const stats = operationalShipStats();
   updateElementProperty(
     ui.speed,
     "textContent",
-    shipSpeedKnots(ship.speed, stats.waterlineLengthFt).toFixed(1) + " knots",
+    shipSpeedKnots(ship.speed).toFixed(1) + " knots",
   );
   const dirs = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"];
   const idx =
@@ -582,7 +583,7 @@ export function renderContractList(root, contracts, active = false) {
         (contract.deadline - game.day) +
         (contract.deadline - game.day === 1 ? " day" : " days") +
         " remain</span><span>" +
-        contract.reward +
+        contractRewardFor(contract) +
         " crowns · +" +
         contract.influence +
         " influence</span>";
@@ -598,7 +599,7 @@ export function renderContractList(root, contracts, active = false) {
         "Due Day " +
         contractDeadline(contract, game.day) +
         " if accepted today</span><span>" +
-        contract.reward +
+        contractRewardFor(contract) +
         " crowns</span><span>+" +
         contract.influence +
         " influence</span>";
@@ -1671,7 +1672,7 @@ export function renderShipPanel() {
     "</span><span>" +
     stats.holdMax +
     " hold · " +
-    shipSpeedKnots(stats.maxSpeed, stats.waterlineLengthFt).toFixed(1) +
+    shipSpeedKnots(stats.maxSpeed).toFixed(1) +
     " knots · " +
     stats.turnRate.toFixed(2) +
     " turning · " +

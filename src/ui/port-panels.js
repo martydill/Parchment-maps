@@ -143,9 +143,10 @@ export function upgradeEffects(item) {
     stormResistance: "storm resistance",
     crewComfort: "crew comfort",
     defense: "defense",
+    waterlineLengthFt: "ft waterline",
   };
   const effects = Object.entries(item.modifiers).map(
-    ([key, value]) => signed(value) + " " + labels[key],
+    ([key, value]) => signed(value) + " " + (labels[key] || key),
   );
   return effects.join(" · ");
 }
@@ -1035,7 +1036,7 @@ export function renderShipyard() {
     "</span><span>" +
     stats.holdMax +
     " hold · " +
-    shipSpeedKnots(stats.maxSpeed, stats.waterlineLengthFt).toFixed(1) +
+    shipSpeedKnots(stats.maxSpeed).toFixed(1) +
     " knots · " +
     stats.turnRate.toFixed(2) +
     " turning · " +
@@ -1061,10 +1062,7 @@ export function renderShipyard() {
       activeClass: item.id,
     });
     row.dataset.hold = preview.holdMax;
-    row.dataset.speed = shipSpeedKnots(
-      preview.maxSpeed,
-      preview.waterlineLengthFt,
-    ).toFixed(1);
+    row.dataset.speed = shipSpeedKnots(preview.maxSpeed).toFixed(1);
     row.dataset.availability = active
       ? "Active vessel"
       : owned
@@ -1126,10 +1124,7 @@ export function renderShipyard() {
       activeClass: item.id,
     });
     row.dataset.hold = preview.holdMax;
-    row.dataset.speed = shipSpeedKnots(
-      preview.maxSpeed,
-      preview.waterlineLengthFt,
-    ).toFixed(1);
+    row.dataset.speed = shipSpeedKnots(preview.maxSpeed).toFixed(1);
     row.dataset.availability = `${cost} crowns`;
     const details = document.createElement("div");
     details.innerHTML = `<b>${item.name}</b><span class="small">Fleet trader · ${item.description}</span>`;

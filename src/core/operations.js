@@ -291,6 +291,19 @@ export function adjustedContractReward(reward, standing = 0) {
   return Math.round(reward * (1 + factionPrivilege(standing).contractReward));
 }
 
+// What an on-time delivery pays: the posted reward with the sponsor's
+// standing privilege and any officer bonus, rounded as delivery rounds it.
+// Boards show this figure so the payout matches the promise.
+export function promisedContractReward(
+  contract,
+  standing = 0,
+  rewardMultiplier = 1,
+) {
+  return Math.round(
+    adjustedContractReward(contract.reward, standing) * rewardMultiplier,
+  );
+}
+
 export function adjustedIntelCost(cost, bestLocalStanding = 0) {
   return Math.max(
     1,

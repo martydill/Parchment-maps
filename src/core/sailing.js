@@ -10,10 +10,14 @@ export function hullSpeedKnots(waterlineLengthFt) {
   return 1.34 * Math.sqrt(Math.max(0, waterlineLengthFt));
 }
 
-export function shipSpeedKnots(worldSpeed, waterlineLengthFt) {
+// Knots share one scale with leagues and the voyage calendar, so a ship that
+// covers more world distance per second always reads faster. A longer
+// waterline must not inflate the readout on its own: it already shows up in
+// the class's world speed.
+export function shipSpeedKnots(worldSpeed) {
   return (
-    (Math.abs(worldSpeed) / BASE_WORLD_SPEED) *
-    hullSpeedKnots(waterlineLengthFt)
+    (Math.abs(Number(worldSpeed) || 0) / BASE_WORLD_SPEED) *
+    hullSpeedKnots(BASELINE_WATERLINE_FT)
   );
 }
 

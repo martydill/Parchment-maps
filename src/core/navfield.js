@@ -374,6 +374,14 @@ export function smoothSeaPath(field, points) {
   return out;
 }
 
+function withoutRepeats(field, points) {
+  const out = [];
+  for (const point of points)
+    if (!out.length || !samePoint(field, out[out.length - 1], point))
+      out.push(point);
+  return out;
+}
+
 function samePoint(field, a, b) {
   return (
     Math.abs(wrappedDelta(b[0], a[0], field.width)) < 0.5 &&
@@ -455,7 +463,13 @@ export function routeLaneAroundLand(field, waypoints, { snapRing = 24 } = {}) {
       leg = [a, b];
     } else {
       const path = findSeaPath(field, a[0], a[1], b[0], b[1]);
-      leg = path ? [a, ...smoothSeaPath(field, path), b] : [a, b];
+      // Smooth the whole leg, endpoints included. The path starts at the
+      // centre of the waypoint's own cell; a centre within half a unit of the
+      // waypoint is dropped first, so every shortcut that survives smoothing
+      // is one that was actually checked from the point that stays.
+      leg = path
+        ? smoothSeaPath(field, withoutRepeats(field, [a, ...path, b]))
+        : [a, b];
     }
     for (const point of leg) {
       const copy = [point[0], point[1]];

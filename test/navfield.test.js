@@ -435,3 +435,26 @@ test("routeLaneAroundLand snaps stranded transformed waypoints or falls back", (
   assert.ok(detoured.length >= 2);
   assert.ok(everySegmentClear(coastal, detoured));
 });
+
+test("routeLaneAroundLand never leaves a waypoint joined across land to a smoothed shortcut", () => {
+  // The waypoint sits a fraction of a unit from its cell centre beside a
+  // slanted coast. The path's first centre collapses into the waypoint, so a
+  // shortcut checked only from that centre could clip the headland.
+  const field = fieldFrom([
+    [
+      [300, 300],
+      [520, 260],
+      [560, 480],
+      [340, 520],
+    ],
+  ]);
+  for (const start of [
+    [305.3, 295.2],
+    [305.45, 294.55],
+  ]) {
+    const baked = routeLaneAroundLand(field, [start, [100, 700]]);
+    assert.deepEqual(baked[0], start);
+    assert.deepEqual(baked.at(-1), [100, 700]);
+    assert.equal(everySegmentClear(field, baked), true);
+  }
+});

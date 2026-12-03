@@ -17,6 +17,7 @@ test("sea raid state restores valid pursuit and repairs older saves", () => {
   assert.deepEqual(normalizeSeaRaidState({ raider: { x: NaN } }), {
     raider: null,
     checkedThisVoyage: false,
+    duel: null,
   });
   const state = normalizeSeaRaidState({
     checkedThisVoyage: 1,
@@ -40,6 +41,7 @@ test("sea raid state restores valid pursuit and repairs older saves", () => {
       attackStrength: 3,
       mode: "chase",
     },
+    duel: null,
   });
   assert.equal(
     normalizeSeaRaidState({ raider: { ...state.raider, mode: "lost" } }).raider,
@@ -155,4 +157,29 @@ test("patrols pass by, respect sight, and steer away from land", () => {
     raider: null,
     event: "passed",
   });
+});
+
+test("a broadside duel saved mid-fight survives normalization", () => {
+  const state = { player: {}, enemy: {} };
+  const stats = { defense: 1, maxSpeed: 175 };
+  assert.deepEqual(
+    normalizeSeaRaidState({
+      duel: { state, attackStrength: 7.5, seed: 12, stats, extra: true },
+    }).duel,
+    { state, attackStrength: 3, seed: 12, stats },
+  );
+  assert.equal(
+    normalizeSeaRaidState({ duel: { state, seed: 12, stats } }).duel
+      .attackStrength,
+    1,
+  );
+  for (const duel of [
+    "bad",
+    { seed: 1, stats },
+    { state: "bad", seed: 1, stats },
+    { state, seed: Number.NaN, stats },
+    { state, seed: 1 },
+    { state, seed: 1, stats: "bad" },
+  ])
+    assert.equal(normalizeSeaRaidState({ duel }).duel, null);
 });
