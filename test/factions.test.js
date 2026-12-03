@@ -40,6 +40,34 @@ test("faction lore gives major and local factions a complete profile", () => {
   assert.doesNotMatch(punctuated.backstory, /burning\.\./);
 });
 
+test("local factions in the same port never share lore paragraphs", () => {
+  const port = {
+    name: "Cindervale Strand",
+    realm: "The Thornvayle Compact",
+    factions: [
+      { name: "Ash Wardens" },
+      { name: "Glassblowers’ Hall" },
+      { name: "Strand Fishers" },
+      { name: "Salt Magistrates" },
+    ],
+  };
+  const lore = port.factions.map((faction) => factionLore(faction, port));
+  for (const field of ["backstory", "history", "motivations"]) {
+    const texts = lore.map((entry) => entry[field].replace(/^\S+ \S+/, ""));
+    assert.equal(new Set(texts).size, texts.length, field);
+  }
+  for (const entry of lore) {
+    for (const text of Object.values(entry)) {
+      assert.doesNotMatch(text, /undefined|\s{2}/);
+    }
+  }
+  assert.deepEqual(factionLore(port.factions[2], port), lore[2]);
+  assert.match(
+    lore[0].backstory,
+    /^Ash Wardens grew from .* Cindervale Strand\.\s\S/,
+  );
+});
+
 test("rivalries are reciprocal and positive standing shifts have consequences", () => {
   assert.equal(
     factionsAreRivals("Deep Delvers’ Union", "Black Hammer Compact"),
