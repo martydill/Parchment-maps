@@ -526,9 +526,70 @@ function renderRivalSightingList(list, sightings) {
   }
 }
 
-function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }) {
+// A bold "you are here" mark: the half-scale ship alone is sepia on sepia and
+// vanishes into the chart, so it sits on a bright disc inside inked rings,
+// with a tag the eye can find from across the sheet.
+function drawPlayerLocator(c, x, y) {
   c.save();
-  c.translate(wrapX(ship.x) * sx, ship.y * sy);
+  c.fillStyle = "rgba(255,246,214,.82)";
+  c.beginPath();
+  c.arc(x, y, 17, 0, Math.PI * 2);
+  c.fill();
+  c.lineWidth = 3;
+  c.strokeStyle = "#1f1712";
+  c.stroke();
+  c.lineWidth = 2;
+  c.strokeStyle = "#d8a23a";
+  c.beginPath();
+  c.arc(x, y, 21, 0, Math.PI * 2);
+  c.stroke();
+  c.lineWidth = 1.5;
+  c.strokeStyle = "rgba(31,23,18,.7)";
+  c.setLineDash([4, 4]);
+  c.beginPath();
+  c.arc(x, y, 27, 0, Math.PI * 2);
+  c.stroke();
+  c.setLineDash([]);
+  // Compass ticks pointing in at the ship.
+  c.lineWidth = 2.5;
+  c.strokeStyle = "#1f1712";
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    c.beginPath();
+    c.moveTo(x + Math.cos(a) * 31, y + Math.sin(a) * 31);
+    c.lineTo(x + Math.cos(a) * 38, y + Math.sin(a) * 38);
+    c.stroke();
+  }
+  c.restore();
+}
+
+function drawPlayerTag(c, x, y) {
+  c.save();
+  c.font = "700 12px Georgia";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  const label = "You";
+  const width = c.measureText(label).width + 12;
+  const top = y - 58;
+  c.fillStyle = "#1f1712";
+  c.fillRect(x - width / 2, top, width, 18);
+  c.beginPath();
+  c.moveTo(x - 5, top + 18);
+  c.lineTo(x + 5, top + 18);
+  c.lineTo(x, top + 23);
+  c.closePath();
+  c.fill();
+  c.fillStyle = "#f6d98a";
+  c.fillText(label, x, top + 9.5);
+  c.restore();
+}
+
+function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }) {
+  const x = wrapX(ship.x) * sx;
+  const y = ship.y * sy;
+  drawPlayerLocator(c, x, y);
+  c.save();
+  c.translate(x, y);
   c.scale(0.5, 0.5);
   drawShip(
     c,
@@ -540,6 +601,7 @@ function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }) {
     drawShipOptions.classId,
   );
   c.restore();
+  drawPlayerTag(c, x, y);
 }
 
 function renderChartedCities(
