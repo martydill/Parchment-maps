@@ -2101,6 +2101,14 @@ button.parchment {
    section stays visible and one tap away. The ship register shares the
    ledger's narrow sheet, so on a phone its Livery and Logbook tabs wrap the
    same way. The dock and town keep their single-row horizontal scroll. */
+/* The Reports section switches between its logs with small sub-tabs. */
+#ledgerPanel [hidden] {
+  display: none !important;
+}
+.ledger-subtabs {
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+}
 .ledger-scroll .port-tabs,
 .ship-scroll .port-tabs {
   flex-wrap: wrap;

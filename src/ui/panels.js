@@ -1107,6 +1107,9 @@ export function renderLedger() {
   renderMilestone(document.getElementById("milestoneLedger"));
   panelContext.renderRivalDossier();
   renderLegacies(document.getElementById("legacyLedger"));
+  // Legacies only matter once the milestone is reached; hide the card before.
+  const legacyCard = document.getElementById("legacyCard");
+  if (legacyCard) legacyCard.hidden = !game.milestone.complete;
   renderContractList(
     document.getElementById("activeContractsLedger"),
     game.activeContracts,
@@ -1166,16 +1169,14 @@ export function renderLedger() {
   const obligations = game.operations.obligations.filter(
     (item) => !item.fulfilled && !item.failed,
   );
-  if (obligations.length) {
-    const heading = document.createElement("h4");
-    heading.textContent = "Outstanding obligations";
-    factions.append(heading);
-    for (const obligation of obligations) {
-      const row = document.createElement("div");
-      row.className = "standing-row";
-      row.innerHTML = `<span>Call on ${obligation.faction}</span><b>Day ${obligation.dueDay}</b>`;
-      factions.append(row);
-    }
+  const obligationList = document.getElementById("obligationsLedger");
+  document.getElementById("obligationsCard").hidden = !obligations.length;
+  obligationList.innerHTML = "";
+  for (const obligation of obligations) {
+    const row = document.createElement("div");
+    row.className = "standing-row";
+    row.innerHTML = `<span>Call on ${obligation.faction}</span><b>Day ${obligation.dueDay}</b>`;
+    obligationList.append(row);
   }
   const intel = document.getElementById("intelLedger");
   intel.innerHTML = "";
