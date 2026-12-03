@@ -1948,6 +1948,7 @@ button.parchment {
 }
 #ledgerPanel,
 #menuPanel,
+#shipwreckPanel,
 #shipPanel {
   pointer-events: auto;
   position: fixed;
@@ -7262,4 +7263,8 @@ body.broadside-active #debugMenu {
   #portPanel nav button {
     min-width: 44px;
   }
+}
+
+#shipwreckPanel {
+  z-index: 95;
 }

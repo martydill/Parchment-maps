@@ -438,7 +438,7 @@ function fleeEscapeChance({
   waters,
 }) {
   return clamp(
-    0.24 +
+    0.22 +
       maxSpeed / 420 +
       morale / 500 -
       strength * 0.1 +
@@ -558,7 +558,7 @@ export function resolveCombatAction({
   if (action === "parley") {
     const demand = Math.min(
       availableCoins,
-      Math.max(1, Math.round((8 + strength * 7) * raiders.parleyMultiplier)),
+      Math.max(1, Math.round((10 + strength * 8) * raiders.parleyMultiplier)),
     );
     return combatResult(
       "parleyed",

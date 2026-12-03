@@ -13,6 +13,11 @@ import {
   shipHonorVisuals,
 } from "./core/ship-identity.js";
 import {
+  isFoundering,
+  normalizeShipwreckState,
+  resolveShipwreck,
+} from "./core/shipwreck.js";
+import {
   AMMUNITION,
   broadsideGunCount,
   broadsideReadout,
@@ -954,6 +959,77 @@ function seamanshipBonus() {
 function localCurrent(position = ship) {
   return currentAtPosition(position, worldCurrents, WORLD.w);
 }
+// Below this hull condition the sea warning tells the captain she may sink.
+const HULL_CRITICAL = 20;
+
+// A combat result is applied while the encounter dialog is still open, so the
+// loss is settled once the dialog has closed.
+let pendingShipwreckCause = null;
+function settlePendingShipwreck() {
+  const cause = pendingShipwreckCause;
+  pendingShipwreckCause = null;
+  if (cause) checkFlagshipFoundering(cause);
+}
+
+// A flagship whose hull is gone founders. The captain takes command of the
+// soundest fleet vessel, or, with none left, the voyage ends.
+function checkFlagshipFoundering(cause) {
+  if (game.shipwreck || !isFoundering(game.operations)) return false;
+  const result = resolveShipwreck(game, { day: game.day, cause });
+  syncCargoCounts(game, goods);
+  ship.speed = 0;
+  ship.trail = [];
+  if (result.ended) {
+    addNews(`${result.lost} foundered`, cause);
+    hideMessage();
+    showShipwreck();
+    saveGameState();
+    return true;
+  }
+  const port = result.replacement.port
+    ? ports.find((entry) => entry.name === result.replacement.port)
+    : null;
+  const target = port
+    ? { x: port.spawnX, y: port.spawnY }
+    : { x: result.replacement.x, y: result.replacement.y };
+  const position = recoverNavigablePosition({
+    position: target,
+    fallback: { x: HOME_PORT.spawnX, y: HOME_PORT.spawnY },
+    isBlocked: onLand,
+    wrapX,
+  });
+  ship.x = position.x;
+  ship.y = position.y;
+  camera.x = ship.x;
+  camera.y = ship.y;
+  applyShipUpgrades();
+  addNews(
+    `${result.lost} foundered`,
+    `${cause} Her cargo went down with her. The crew took to the boats and you hoisted your flag aboard the ${result.replacement.name}.`,
+  );
+  showMessage(
+    `SHIP LOST · ${result.lost} foundered. You now command the ${result.replacement.name}.`,
+    7,
+  );
+  updateHud();
+  saveGameState();
+  return true;
+}
+
+function showShipwreck() {
+  const panel = document.getElementById("shipwreckPanel");
+  const wreck = game.shipwreck;
+  if (!panel || !wreck) return;
+  document.getElementById("seaWarning").hidden = true;
+  document.getElementById("shipwreckTitle").textContent =
+    `${wreck.shipName} has foundered`;
+  document.getElementById("shipwreckCause").textContent = wreck.cause;
+  document.getElementById("shipwreckSummary").textContent =
+    `Day ${wreck.day}. With no other vessel in your fleet, your merchant venture ends here.`;
+  panel.style.display = "grid";
+  document.getElementById("shipwreckNewGame").focus({ preventScroll: true });
+}
+
 function applyShipUpgrades() {
   game.shipUpgrades = normalizeShipUpgradeState(game.shipUpgrades);
   const stats = operationalShipStats();
@@ -3201,6 +3277,11 @@ function challengeRival(rivalId) {
   );
   addNews(result.title, result.body);
   showMessage(`${result.won ? "DUEL WON" : "DUEL LOST"} · ${result.title}`, 5);
+  if (
+    !currentPort &&
+    checkFlagshipFoundering("A rival's broadsides sent her to the bottom.")
+  )
+    return;
   updateHud();
   saveGameState();
 }
@@ -4064,6 +4145,7 @@ function loadGameState() {
     Math.floor(Number(game.legacyProgress.fleetDeliveries) || 0),
   );
   game.fleet = normalizeFleetState(game.fleet);
+  game.shipwreck = normalizeShipwreckState(game.shipwreck);
   game.flagship = normalizeShipIdentity(saved.game.flagship, {
     day: game.day,
     piratesRepelled: game.legacyProgress.piratesRepelled,
@@ -4667,6 +4749,10 @@ function resumeSavedVoyage() {
   revealStartedGame({
     message: "Voyage restored from this browser.",
   });
+  if (game.shipwreck) {
+    showShipwreck();
+    return;
+  }
   // A voyage saved while tied up resumes in that harbor rather than at sea.
   if (game.dockedPortName && nearPort?.name === game.dockedPortName) {
     ship.anchored = true;
@@ -5058,7 +5144,7 @@ function renderDepartureReadiness() {
   const shortage = estimate
     ? Math.max(0, estimate.provisionsNeeded - ops.provisions)
     : 0;
-  root.innerHTML = `<label class="town-kicker" for="departureDestination">Next passage</label><select id="departureDestination" aria-label="Next destination"><option value="">Choose a destination</option></select><div class="departure-metrics"><button type="button" data-readiness="provisions" class="${shortage ? "needs-attention" : ""}">Stores <b>${ops.provisions}/30</b></button><button type="button" data-readiness="condition" class="${ops.condition < 60 ? "needs-attention" : ""}">Vessel <b>${Math.round(ops.condition)}%</b></button><span>${estimate ? `~${estimate.days} days · ${estimate.provisionsNeeded} stores${estimate.direct ? " · direct estimate" : ""}` : ""}</span></div><span class="departure-status ${shortage || ops.condition < 40 ? "needs-attention" : ""}">${shortage ? `Need ${shortage} more provisions before this passage` : ops.condition < 40 ? "Critical vessel damage · visit the shipyard" : estimate ? "Stores cover the passage · weather may change" : ""}</span>`;
+  root.innerHTML = `<label class="town-kicker" for="departureDestination">Next passage</label><select id="departureDestination" aria-label="Next destination"><option value="">Choose a destination</option></select><div class="departure-metrics"><button type="button" data-readiness="provisions" class="${shortage ? "needs-attention" : ""}">Stores <b>${ops.provisions}/30</b></button><button type="button" data-readiness="condition" class="${ops.condition < 60 ? "needs-attention" : ""}">Vessel <b>${Math.round(ops.condition)}%</b></button><span>${estimate ? `~${estimate.days} days · ${estimate.provisionsNeeded} stores${estimate.direct ? " · direct estimate" : ""}` : ""}</span></div><span class="departure-status ${shortage || ops.condition < 40 || ops.components.hull <= HULL_CRITICAL ? "needs-attention" : ""}">${shortage ? `Need ${shortage} more provisions before this passage` : ops.components.hull <= HULL_CRITICAL ? "Hull critical · she may founder at sea; visit the shipyard" : ops.condition < 40 ? "Critical vessel damage · visit the shipyard" : estimate ? "Stores cover the passage · weather may change" : ""}</span>`;
   const crew = crewReadiness(ops);
   const crewButton = document.createElement("button");
   crewButton.type = "button";
@@ -7295,6 +7381,7 @@ function resolveUnderwayDanger(type, exposure, speed, label) {
     .join(", ");
   addNews(result.outcome, `${label}: ${damage}.${cargoText}`);
   showMessage(`${result.outcome.toUpperCase()} · ${damage}`, 4);
+  if (checkFlagshipFoundering(`${label} stove in her hull.`)) return true;
   if (type === "storm")
     announceHonors(
       recordStormWeathered(game.flagship, {
@@ -7390,6 +7477,10 @@ function updateSeaWarning() {
     lines.push(
       `STORES RUNNING LOW · rations for about ${stores.watchesLeft} more watch${stores.watchesLeft === 1 ? "" : "es"}`,
     );
+  if (!currentPort && game.operations.components.hull <= HULL_CRITICAL)
+    lines.push(
+      `HULL CRITICAL · ${Math.round(game.operations.components.hull)}% · she will founder if the hull gives out; make port for repairs`,
+    );
   const raider = game.seaRaid.raider;
   if (raider) {
     const distance = Math.round(
@@ -7407,7 +7498,7 @@ function updateSeaWarning() {
   if (warning.textContent !== text) warning.textContent = text;
 }
 function update(dt) {
-  if (debugPaused || encounters.active?.preview) return;
+  if (debugPaused || encounters.active?.preview || game.shipwreck) return;
   // Notices expire on every screen, including while docked or in a duel.
   if (messageTimer > 0) {
     messageTimer -= dt;
@@ -8692,6 +8783,15 @@ function describeCombatConsequence(action, result, withNotes = true) {
     .filter(([, amount]) => amount > 0)
     .map(([key, amount]) => `${SHIP_COMPONENTS[key]?.label ?? key} -${amount}`);
   if (damage.length) parts.push(damage.join(", "));
+  if (
+    (result.componentDamage?.hull ?? 0) > 0 &&
+    result.componentDamage.hull >= game.operations.components.hull
+  )
+    parts.push(
+      game.fleet.ships.length
+        ? "SHIP FOUNDERS · cargo lost"
+        : "SHIP FOUNDERS · voyage ends",
+    );
   if (result.moraleChange)
     parts.push(
       `${result.moraleChange > 0 ? "+" : ""}${result.moraleChange} morale`,
@@ -8779,6 +8879,7 @@ function chooseCombatAction(action) {
   applyCombatResult(action, result);
   showMessage(`HOSTILE ENCOUNTER · ${result.description}`, 5);
   closeCombatEncounter();
+  settlePendingShipwreck();
 }
 
 function applyCombatResult(action, result) {
@@ -8825,6 +8926,9 @@ function applyCombatResult(action, result) {
     `Sea encounter: ${result.outcome}`,
     `${result.description}${cargoText}${result.prizeValue ? ` Prize salvage yielded ${result.prizeValue} crowns.` : ""}`,
   );
+  pendingShipwreckCause = isFoundering(game.operations)
+    ? "Raiders holed her below the waterline."
+    : null;
 }
 
 function closeCombatEncounter() {
@@ -9200,6 +9304,7 @@ function finishBroadside() {
     : "";
   showMessage(`BROADSIDE · ${result.description}${tally}`, 6);
   closeCombatEncounter();
+  settlePendingShipwreck();
 }
 
 broadsideHud.addEventListener("click", (event) => {
@@ -9619,6 +9724,11 @@ function undertakeExpedition(site, approach) {
   const hazardDamage = result.record.hazard?.damage || {};
   const damageResult = applyComponentDamage(game.operations, hazardDamage);
   game.operations = damageResult.operations;
+  if (
+    !currentPort &&
+    checkFlagshipFoundering("The expedition's hazards broke her hull.")
+  )
+    return;
   advanceDays(result.days);
   game.operations.morale = clamp(
     game.operations.morale + result.moraleChange,
@@ -9949,15 +10059,20 @@ document
 menuPanel.addEventListener("click", (e) => {
   if (e.target === menuPanel) menuPanel.style.display = "none";
 });
+function beginNewVoyage() {
+  suppressSaving = true;
+  gameStarted = false;
+  localStorage.removeItem(SAVE_KEY);
+  localStorage.setItem(MAP_SEED_KEY, createDistinctMapSeed(mapSeed));
+  location.reload();
+}
 document.getElementById("newGameButton").addEventListener("click", () => {
-  if (confirm("Begin a new voyage? Your current progress will be lost.")) {
-    suppressSaving = true;
-    gameStarted = false;
-    localStorage.removeItem(SAVE_KEY);
-    localStorage.setItem(MAP_SEED_KEY, createDistinctMapSeed(mapSeed));
-    location.reload();
-  }
+  if (confirm("Begin a new voyage? Your current progress will be lost."))
+    beginNewVoyage();
 });
+document
+  .getElementById("shipwreckNewGame")
+  .addEventListener("click", beginNewVoyage);
 document.getElementById("saveGameButton").addEventListener("click", () => {
   saveGameState();
   showMessage("Voyage progress saved.");
@@ -10488,7 +10603,14 @@ const panelDismissActions = {
   menuPanel: () => document.getElementById("closeMenu").click(),
   vesselPanel: closeVesselDetails,
   reportPanel: closeIntelReport,
-  combatPanel: closeCombatEncounter,
+  // A raider alongside must be answered: Escape closes an open outcome
+  // tooltip but never waves the encounter away.
+  combatPanel: () => {
+    hideCombatTooltip();
+    showMessage("The raiders are alongside · choose how to answer them.", 2.5);
+  },
+  // The voyage is over; only a new one leaves this screen.
+  shipwreckPanel: () => {},
   discoveryPanel: closeDiscoveryDetails,
   minimapWrap: () => document.getElementById("closeMap").click(),
   debugMenu: closeDebugMenu,

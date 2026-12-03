@@ -1,6 +1,11 @@
 import { clamp, wrappedDelta } from "./math.js";
 import { nearestOpenHeading } from "./sailing.js";
 
+// A chasing raider is a little slower than a well-handled merchantman under
+// full sail, so escaping takes attention rather than luck.
+export const RAIDER_CHASE_SPEED = 128;
+export const RAIDER_GIVE_UP_DISTANCE = 650;
+
 export function createSeaRaidState() {
   return { raider: null, checkedThisVoyage: false };
 }
@@ -82,7 +87,8 @@ export function advanceRaider({
   }
   if (next.mode === "chase") {
     if (distance <= 34) return { raider: null, event: "caught" };
-    if (distance > 600) return { raider: null, event: "escaped" };
+    if (distance > RAIDER_GIVE_UP_DISTANCE)
+      return { raider: null, event: "escaped" };
     const target = Math.atan2(dy, dx);
     const turn = Math.atan2(
       Math.sin(target - next.angle),
@@ -92,7 +98,7 @@ export function advanceRaider({
   } else if (distance > 1150) {
     return { raider: null, event: "passed" };
   }
-  const speed = next.mode === "chase" ? 118 : 44;
+  const speed = next.mode === "chase" ? RAIDER_CHASE_SPEED : 44;
   const heading = nearestOpenHeading({
     x: next.x,
     y: next.y,

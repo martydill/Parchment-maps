@@ -377,8 +377,8 @@ test("combat actions offer escape, negotiation, fighting, and surrender", () => 
     coins: 100,
   });
   assert.equal(parley.outcome, "parleyed");
-  assert.equal(parley.coinsLost, 18);
-  assert.ok(parley.description.includes("18 crowns"));
+  assert.equal(parley.coinsLost, 21);
+  assert.ok(parley.description.includes("21 crowns"));
 
   const penniless = resolveCombatAction({
     action: "parley",

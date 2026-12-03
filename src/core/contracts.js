@@ -72,10 +72,10 @@ export function commissionReward({
   perishable = false,
 }) {
   const base =
-    30 +
-    Math.max(0, Number(distance) || 0) * 0.045 +
-    Math.max(0, Number(cargoUnits) || 0) * 6 +
-    (courier ? 25 : 0);
+    26 +
+    Math.max(0, Number(distance) || 0) * 0.04 +
+    Math.max(0, Number(cargoUnits) || 0) * 5 +
+    (courier ? 22 : 0);
   return Math.round(base * (perishable ? PERISHABLE_REWARD_PREMIUM : 1));
 }
 
