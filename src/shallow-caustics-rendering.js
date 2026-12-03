@@ -4,6 +4,7 @@ import { shallowLightStrength } from "./core/sea-optics.js";
 import { causticContours } from "./core/caustics.js";
 import { createRenderCadence } from "./core/render-quality.js";
 import { createRadialStamp } from "./radial-stamp.js";
+import { layerCoverage } from "./core/layer-extent.js";
 
 // Bounded light and depth plates meet in one composite. The depth mask stays
 // cached while the light animates; shoals use their actual chart silhouettes.
@@ -15,6 +16,8 @@ export function createShallowCausticsRendering({
   const cadence = createRenderCadence(1000 / 30, 48);
   const maskCadence = createRenderCadence(Infinity, 48);
   let layer, composite, depthLayer, mask, lace, web, feather, anchor;
+  // Tiles of the layer the depth mask can light; null when none.
+  let coverage = null;
   let maskRevision = 0;
   const shapeIds = new WeakMap();
   let nextShapeId = 0;
@@ -105,6 +108,19 @@ export function createShallowCausticsRendering({
             height / 2 - anchor.y * z * MAP_TILT_COS * scale,
           );
         }
+        // Track what the mask can light: the surf band along each shoreline
+        // (the widest stroke reaches 60 units past it) and the shoal plates.
+        const lit = [];
+        for (const { shoreline, depth, offset } of coasts)
+          for (const { a, b, kind } of shoreline) {
+            if (kind === "marsh") continue;
+            lit.push({
+              left: Math.min(a.x, b.x) + offset - 60,
+              right: Math.max(a.x, b.x) + offset + 60,
+              top: Math.min(a.y, b.y) + depth - 60,
+              bottom: Math.max(a.y, b.y) + depth + 60,
+            });
+          }
         mask.save();
         clipWater(mask, coasts);
         mask.lineJoin = "round";
@@ -130,6 +146,12 @@ export function createShallowCausticsRendering({
               Math.abs(sy - anchor.y) > halfH + ry
             )
               continue;
+            lit.push({
+              left: x - rx,
+              right: x + rx,
+              top: sy - ry,
+              bottom: sy + ry,
+            });
             mask.save();
             mask.translate(x, sy);
             mask.clip(shelf);
@@ -162,7 +184,33 @@ export function createShallowCausticsRendering({
           mask.fillRect(0, 0, width, height);
         }
         mask.globalCompositeOperation = "source-over";
+        coverage = layerCoverage(lit, {
+          anchorX: anchor.x,
+          anchorY: anchor.y,
+          scaleX: z * scale,
+          scaleY: z * MAP_TILT_COS * scale,
+          width,
+          height,
+        });
       }
+      // Open water away from the shore stays unlit, so the light is stroked,
+      // composited, and overlaid only on tiles the depth mask can show.
+      if (!coverage) return;
+      const { runs } = coverage;
+      const clipRuns = (context, toX = (x) => x, toY = (y) => y) => {
+        context.beginPath();
+        for (const run of runs) {
+          const x = toX(run.x);
+          const y = toY(run.y);
+          context.rect(
+            x,
+            y,
+            toX(run.x + run.width) - x,
+            toY(run.y + run.height) - y,
+          );
+        }
+        context.clip();
+      };
       const key = `${z}:${detail}:${maskRevision}:${(lighting?.daylight ?? 1) < 0.3}`;
       if (
         cadence.shouldRender(time, {
@@ -224,16 +272,25 @@ export function createShallowCausticsRendering({
           layer.width = width;
           layer.height = height;
         }
+        // Pixels outside the clip keep stale light; nothing ever shows them.
+        composite.save();
         composite.setTransform(1, 0, 0, 1, 0, 0);
+        clipRuns(composite);
         composite.globalCompositeOperation = "copy";
         composite.drawImage(depthLayer, 0, 0);
         composite.globalCompositeOperation = "source-in";
         composite.drawImage(lace, 0, 0);
-        composite.globalCompositeOperation = "source-over";
+        composite.restore();
       }
       c.save();
       c.globalCompositeOperation = "overlay";
       c.globalAlpha *= strength;
+      // One clipped draw: the runs share edges exactly, so no seams appear.
+      clipRuns(
+        c,
+        (x) => anchor.x + (x - width / 2) / (z * scale),
+        (y) => anchor.y + (y - height / 2) / (z * MAP_TILT_COS * scale),
+      );
       c.drawImage(
         layer,
         anchor.x - width / (2 * z * scale),

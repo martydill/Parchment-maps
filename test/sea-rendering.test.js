@@ -1503,20 +1503,22 @@ test("material surf wraps, freezes with reduced motion, and leaves marsh channel
     const marsh = create(LAND_NAMES.lunemire);
     assert.equal(foam(render(marsh)).length, 0);
     // The shelf lace consumes a valid cached Path2D even though surf animation
-    // now paints individual material segments. Marsh paths are intentionally empty.
-    for (const [instance, quiet] of [
-      [renderer, false],
-      [marsh, true],
-    ]) {
-      const target = recordingContext();
-      instance.drawCaustics(target.context, options);
-      const layer = target.calls.find(([method]) => method === "drawImage")[1];
-      const mask = layer.calls.find(([method]) => method === "drawImage")[1];
-      const strokes = mask.calls.filter(([method]) => method === "stroke");
-      assert.ok(strokes.length > 0);
-      assert.ok(strokes.every(([, path]) => path instanceof globalThis.Path2D));
-      assert.equal(strokes[0][1].commands.length === 0, quiet);
-    }
+    // now paints individual material segments.
+    const target = recordingContext();
+    renderer.drawCaustics(target.context, options);
+    const layer = target.calls.find(([method]) => method === "drawImage")[1];
+    const mask = layer.calls.find(([method]) => method === "drawImage")[1];
+    const strokes = mask.calls.filter(([method]) => method === "stroke");
+    assert.ok(strokes.length > 0);
+    assert.ok(strokes.every(([, path]) => path instanceof globalThis.Path2D));
+    assert.ok(strokes[0][1].commands.length > 0);
+    // Marsh channels light no water, so no caustic layer reaches the scene.
+    const quiet = recordingContext();
+    marsh.drawCaustics(quiet.context, options);
+    assert.equal(
+      quiet.calls.filter(([method]) => method === "drawImage").length,
+      0,
+    );
   } finally {
     if (previousPath === undefined) delete globalThis.Path2D;
     else globalThis.Path2D = previousPath;
