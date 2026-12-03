@@ -517,6 +517,7 @@ import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=14";
 import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
+import { createSafeStorage } from "./core/storage.js";
 import { compositorGrade } from "./core/post-grade.js";
 import { createAudioEngine } from "./audio-engine.js";
 import {
@@ -542,21 +543,20 @@ const fogCadence = createRenderCadence();
 // Graphics quality: a user setting (auto/low/medium/high) persisted next to
 // the map seed, with "auto" tracking a frame-time detector. The resolved
 // profile scales particles, screen-space masks, grain, and lightning.
+// Preferences and saves go through a wrapper: a downloaded copy opened from
+// Android's Downloads has no origin, and reading localStorage there throws.
+const storage = createSafeStorage(() => globalThis.localStorage);
 const GRAPHICS_KEY = "parchment-maps-graphics";
 const ADAPTIVE_RESOLUTION_KEY = "parchment-maps-adaptive-resolution";
 const WEBGL_EFFECTS_KEY = "parchment-maps-webgl-effects";
-let graphicsSetting = normalizeGraphicsSetting(
-  localStorage.getItem(GRAPHICS_KEY),
-);
+let graphicsSetting = normalizeGraphicsSetting(storage.getItem(GRAPHICS_KEY));
 let adaptiveResolution = normalizeAdaptiveResolution(
-  localStorage.getItem(ADAPTIVE_RESOLUTION_KEY),
+  storage.getItem(ADAPTIVE_RESOLUTION_KEY),
 );
 let detectedTier = "high";
 let graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
 // GPU post-processing is its own toggle, independent of the quality tier.
-let webglEffects = normalizeWebglEffects(
-  localStorage.getItem(WEBGL_EFFECTS_KEY),
-);
+let webglEffects = normalizeWebglEffects(storage.getItem(WEBGL_EFFECTS_KEY));
 compositor.setEnabled(webglEffects);
 const autoGraphicsTier = createAutoQualityTier();
 // Opting in lets the frame-time controller lower resolution below the tier.
@@ -580,18 +580,16 @@ function applyGraphicsProfile() {
 }
 function setGraphicsSetting(next) {
   graphicsSetting = normalizeGraphicsSetting(next);
-  if (!automationConfig) localStorage.setItem(GRAPHICS_KEY, graphicsSetting);
+  if (!automationConfig) storage.setItem(GRAPHICS_KEY, graphicsSetting);
   autoGraphicsTier.reset();
   applyGraphicsProfile();
 }
 let mapOpening = null;
 const MAP_SEED_KEY = "parchment-maps-map-seed";
-const storedMapSeed = automationConfig
-  ? null
-  : localStorage.getItem(MAP_SEED_KEY);
+const storedMapSeed = automationConfig ? null : storage.getItem(MAP_SEED_KEY);
 const mapSeed =
   automationConfig?.seed || storedMapSeed || createDistinctMapSeed("");
-if (!automationConfig) localStorage.setItem(MAP_SEED_KEY, mapSeed);
+if (!automationConfig) storage.setItem(MAP_SEED_KEY, mapSeed);
 const mapTransform = createMapTransform(mapSeed);
 const WORLD = { w: mapTransform.width, h: mapTransform.height };
 
@@ -735,7 +733,7 @@ let encounterSoundEnabled = true;
 // Synthesized soundscape: ambience, seasonal score, and one-shot cues.
 const AUDIO_KEY = "parchment-maps-audio";
 let audioSettings = normalizeAudioSettings(
-  automationConfig ? { enabled: false } : localStorage.getItem(AUDIO_KEY),
+  automationConfig ? { enabled: false } : storage.getItem(AUDIO_KEY),
 );
 const soundscape = createAudioEngine({ settings: audioSettings });
 let soundscapeRefresh = 0;
@@ -4064,7 +4062,8 @@ function saveGameState() {
       gameStarted,
       mapSeed,
     });
-    localStorage.setItem(SAVE_KEY, serializeSave(data));
+    if (!storage.setItem(SAVE_KEY, serializeSave(data)))
+      console.warn("Unable to save game state: storage is full or refused.");
   } catch (error) {
     console.warn("Unable to save game state.", error);
   }
@@ -4086,10 +4085,10 @@ function loadGameState() {
   if (automationConfig) return false;
   let saved;
   try {
-    const serialized = localStorage.getItem(SAVE_KEY);
+    const serialized = storage.getItem(SAVE_KEY);
     saved = parseSave(serialized);
     if (!saved && serialized) {
-      localStorage.setItem(SAVE_BACKUP_KEY, serialized);
+      storage.setItem(SAVE_BACKUP_KEY, serialized);
       unreadableSaveKept = true;
     }
   } catch (error) {
@@ -4750,7 +4749,9 @@ function beginGame() {
   revealStartedGame({
     message: unreadableSaveKept
       ? "Your saved voyage could not be read, so a new one has begun. A copy of the old save was kept in this browser."
-      : `Welcome home. Dock at ${PORT_NAMES.orvessaQuay} for contracts and intelligence, or watch the sea for merchant traffic.`,
+      : !storage.persistent
+        ? "This browser cannot save a game opened from a downloaded file, so this voyage ends when you close the page."
+        : `Welcome home. Dock at ${PORT_NAMES.orvessaQuay} for contracts and intelligence, or watch the sea for merchant traffic.`,
     save: true,
   });
 }
@@ -10260,8 +10261,8 @@ menuPanel.addEventListener("click", (e) => {
 function beginNewVoyage() {
   suppressSaving = true;
   gameStarted = false;
-  localStorage.removeItem(SAVE_KEY);
-  localStorage.setItem(MAP_SEED_KEY, createDistinctMapSeed(mapSeed));
+  storage.removeItem(SAVE_KEY);
+  storage.setItem(MAP_SEED_KEY, createDistinctMapSeed(mapSeed));
   location.reload();
 }
 document
@@ -10330,7 +10331,7 @@ graphicsQualitySelect.addEventListener("change", () => {
 adaptiveResolutionToggle.addEventListener("change", () => {
   adaptiveResolution = adaptiveResolutionToggle.checked;
   if (!automationConfig)
-    localStorage.setItem(ADAPTIVE_RESOLUTION_KEY, String(adaptiveResolution));
+    storage.setItem(ADAPTIVE_RESOLUTION_KEY, String(adaptiveResolution));
   renderQuality = createRenderQuality();
   autoGraphicsTier.reset();
   applyGraphicsProfile();
@@ -10338,7 +10339,7 @@ adaptiveResolutionToggle.addEventListener("change", () => {
 webglEffectsToggle.addEventListener("change", () => {
   webglEffects = webglEffectsToggle.checked;
   if (!automationConfig)
-    localStorage.setItem(WEBGL_EFFECTS_KEY, String(webglEffects));
+    storage.setItem(WEBGL_EFFECTS_KEY, String(webglEffects));
   compositor.setEnabled(webglEffects);
   updateGraphicsStatus();
 });
@@ -10367,7 +10368,7 @@ function renderAudioSettings() {
 function setAudioSettings(next) {
   audioSettings = soundscape.setSettings({ ...audioSettings, ...next });
   if (!automationConfig)
-    localStorage.setItem(AUDIO_KEY, JSON.stringify(audioSettings));
+    storage.setItem(AUDIO_KEY, JSON.stringify(audioSettings));
   if (audioSettings.enabled) soundscape.unlock();
   renderAudioSettings();
 }
@@ -10440,10 +10441,7 @@ function readDebugSettings() {
 function saveDebugSettings() {
   if (automationConfig) return;
   try {
-    localStorage.setItem(
-      DEBUG_SETTINGS_KEY,
-      JSON.stringify(readDebugSettings()),
-    );
+    storage.setItem(DEBUG_SETTINGS_KEY, JSON.stringify(readDebugSettings()));
   } catch {
     // Keep the controls usable if preference storage is unavailable or full.
   }
@@ -10467,10 +10465,10 @@ let debugToolsEnabled = false;
 try {
   const access = resolveDebugToolsAccess(
     location.search,
-    localStorage.getItem(DEBUG_TOOLS_KEY),
+    storage.getItem(DEBUG_TOOLS_KEY),
   );
   debugToolsEnabled = access.enabled;
-  if (access.store) localStorage.setItem(DEBUG_TOOLS_KEY, access.store);
+  if (access.store) storage.setItem(DEBUG_TOOLS_KEY, access.store);
 } catch {
   debugToolsEnabled = new URLSearchParams(location.search).has("debug");
 }
@@ -10482,7 +10480,7 @@ try {
   storedDebugSettings =
     automationConfig || !debugToolsEnabled
       ? null
-      : localStorage.getItem(DEBUG_SETTINGS_KEY);
+      : storage.getItem(DEBUG_SETTINGS_KEY);
 } catch {
   // Fall back to defaults when preference storage cannot be read.
 }
