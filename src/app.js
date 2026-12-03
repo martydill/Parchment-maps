@@ -7445,14 +7445,14 @@ function updateSeaWarning() {
   const warning = document.getElementById("seaWarning");
   const lines = [];
   // The storm arc keeps its own line in the warning rail so the build-up is
-  // readable even before any squall zone is actually ahead of the bow.
+  // readable even before any squall zone is actually ahead of the bow. Only
+  // the stages that call for seamanship get a line; the break and afterglow
+  // are scenery, not warnings.
   const arc = currentStormArc();
   const arcWarnings = {
     gathering: "WEATHER BUILDING · sky darkening to the windward",
     brewing: "STORM TELEGRAPH · swell rising, seabirds gone silent",
     tempest: "SQUALL OVERHEAD · all hands, shorten sail",
-    breaking: "STORM BREAKING · gold light through the front",
-    afterglow: "AFTERGLOW · rainbow over the wake",
   };
   const arcWarning = arcWarnings[arc.stage];
   if (arcWarning && arc.grade >= 1) lines.push(arcWarning);
