@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   contractCargoCount,
+  CONTRACT_ESTIMATE_SHARE,
   contractDeadline,
   contractDeadlineSlack,
   contractOffersForPort,
@@ -531,10 +532,13 @@ test("urgent dispatches trade a premium for a tighter deadline", () => {
   assert.equal(contractDeadlineSlack(urgent), URGENT_DEADLINE_SLACK);
   assert.equal(contractDeadlineSlack(cargo), STANDARD_DEADLINE_SLACK);
   assert.ok(URGENT_DEADLINE_SLACK < STANDARD_DEADLINE_SLACK);
-  // Deadlines count watches (estimate plus slack) and round up to a day.
-  assert.equal(contractDeadline({ estimatedWatches: 4, urgent: true }, 10), 13);
+  // Deadlines count watches (the brisk share of the estimate plus slack)
+  // and round up to a day: 4 watches → 3, plus 1 or 2 slack.
+  assert.equal(contractDeadline({ estimatedWatches: 4, urgent: true }, 10), 12);
   assert.equal(contractDeadline({ estimatedWatches: 4 }, 10), 13);
-  assert.equal(contractDeadline({ estimatedWatches: 5 }, 10), 14);
+  // 5 → 4 watches, plus 2 slack → 3 days; 14 → 10, plus 2 → 6 days.
+  assert.equal(contractDeadline({ estimatedWatches: 5 }, 10), 13);
+  assert.equal(contractDeadline({ estimatedWatches: 14 }, 10), 16);
   assert.equal(
     contractDeadline({ estimatedWatches: 4, estimatedDays: 9 }, 10),
     13,
@@ -557,6 +561,11 @@ test("contracts lapse only after the late-delivery grace period", () => {
   const contract = { destination: "Far", deadline: 6 };
   assert.equal(isContractLapsed(contract, 6 + LATE_DELIVERY_GRACE_DAYS), false);
   assert.equal(isContractLapsed(contract, 7 + LATE_DELIVERY_GRACE_DAYS), true);
+  // An urgent dispatch has no grace: a day late is too late.
+  const urgent = { ...contract, urgent: true };
+  assert.equal(lateDeliveryGraceDays(urgent), 0);
+  assert.equal(isContractLapsed(urgent, 6), false);
+  assert.equal(isContractLapsed(urgent, 7), true);
   assert.equal(isContractLapsed({ destination: "Far" }, 99), false);
   assert.equal(isContractLapsed(null, 99), false);
 });
@@ -651,4 +660,24 @@ test("the next delivery is the soonest deadline bound elsewhere", () => {
   assert.equal(nextContractDestination([], "Mirelune"), null);
   assert.equal(nextContractDestination(), null);
   assert.equal(nextContractDestination([null], "Mirelune"), null);
+});
+
+test("delivery deadlines assume a brisker pace than the shown estimate; surveys do not", () => {
+  assert.ok(Math.abs(CONTRACT_ESTIMATE_SHARE - 0.5 / 0.7) < 1e-12);
+  // A 10-watch passage: deliveries get ceil(7.14) = 8 watches plus 2 slack
+  // (day 15); survey work keeps all 10 plus 2 (day 16).
+  assert.equal(contractDeadline({ estimatedWatches: 10 }, 10), 15);
+  assert.equal(
+    contractDeadline({ estimatedWatches: 10, kind: "survey" }, 10),
+    16,
+  );
+  // Never shorter than a perishable window, never longer than before.
+  for (const watches of [1, 2, 3, 6, 9, 20]) {
+    const standard = contractDeadline({ estimatedWatches: watches }, 0);
+    assert.ok(
+      standard >=
+        contractDeadline({ estimatedWatches: watches, perishable: true }, 0),
+    );
+    assert.ok(standard <= Math.ceil((watches + 2) / 2));
+  }
 });

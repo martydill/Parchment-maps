@@ -90,12 +90,21 @@ export const PERISHABLE_DEADLINE_SLACK = 0;
 // share of the estimate, which a direct, well-trimmed passage just makes and
 // a detour, storm or day ashore does not.
 export const PERISHABLE_ESTIMATE_SHARE = 0.4;
+// Other deliveries are timed for a brisker pace than the half-speed estimate
+// players see: about 70% of full speed (0.5 / 0.7 of the estimate). A direct
+// passage still makes it comfortably; a storm, a raider, a detour or a day
+// ashore can make the ship late. Survey work is not a passage and keeps its
+// full allowance.
+export const CONTRACT_ESTIMATE_SHARE = 0.5 / 0.7;
 // Late deliveries are still paid for this many days past the deadline.
-// Perishable cargo has spoiled by then and is refused outright.
+// Perishable cargo has spoiled by then and is refused outright, and an urgent
+// dispatch is worthless once its moment has passed.
 export const LATE_DELIVERY_GRACE_DAYS = 1;
 
 export function lateDeliveryGraceDays(contract) {
-  return contract?.perishable ? 0 : LATE_DELIVERY_GRACE_DAYS;
+  return contract?.perishable || contract?.urgent
+    ? 0
+    : LATE_DELIVERY_GRACE_DAYS;
 }
 // Guild boards post fresh commissions after this many days.
 export const CONTRACT_REFRESH_DAYS = 2;
@@ -114,9 +123,12 @@ export function contractDeadline(contract, day) {
   const cruise = Number.isFinite(watches)
     ? Math.max(0, watches)
     : Math.max(0, Number(contract?.estimatedDays) || 0) * WATCHES_PER_DAY;
-  const estimate = contract?.perishable
-    ? Math.ceil(cruise * PERISHABLE_ESTIMATE_SHARE)
-    : cruise;
+  const share = contract?.perishable
+    ? PERISHABLE_ESTIMATE_SHARE
+    : contract?.kind === "survey"
+      ? 1
+      : CONTRACT_ESTIMATE_SHARE;
+  const estimate = Math.ceil(cruise * share);
   return (
     day +
     Math.ceil((estimate + contractDeadlineSlack(contract)) / WATCHES_PER_DAY)
