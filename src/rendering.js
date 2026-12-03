@@ -5,7 +5,11 @@ import {
 } from "./core/seasons.js";
 import { createMountainShadowRendering } from "./mountain-shadow-rendering.js";
 import { PORT_NAMES, LAND_NAMES } from "./names.js";
-import { pointInWrappedPolygon, polygonCentroid } from "./core/geometry.js";
+import {
+  createWrappedPolygonLookup,
+  pointInWrappedPolygon,
+  polygonCentroid,
+} from "./core/geometry.js";
 import { unwrapPath } from "./core/routes.js";
 import { portEvolution } from "./core/regional.js";
 import { MAP_TILT_TAN } from "./core/projection.js";
@@ -955,12 +959,14 @@ export function createMapRendering({
   game,
   merchantRoutePaths,
   portMiniaturePlacements = new Map(),
+  // The weathered-skin photograph, passed up front so the sheet is baked once.
+  parchmentTexture = null,
 }) {
-  // The weathered-skin photograph may arrive after the first bake (it is
-  // fetched out of band, without a top-level await, so the es2020 bundle
-  // stays valid); assigning it re-bakes the sheet in place.
-  let parchmentTexture = null;
-  const onLand = (x, y) => isLandPoint(x, y, WORLD.w);
+  // Bounds reject distant islands first; the bake tests thousands of points.
+  const onLand = createWrappedPolygonLookup(
+    lands.map((land) => land.poly),
+    WORLD.w,
+  );
   const wrappedDistance = (x1, y1, x2, y2) => {
     const directX = Math.abs(x1 - x2);
     const dx = Math.min(directX, WORLD.w - directX);
@@ -2222,14 +2228,6 @@ export function createMapRendering({
       terrainDetailRendering.invalidate();
       buildMapLayer();
       return true;
-    },
-    // Re-bakes the sheet with the weathered-skin photograph applied. Passing
-    // the same or a missing texture is a no-op, so late or failed fetches
-    // leave the procedural parchment untouched.
-    setParchmentTexture(texture) {
-      if (!texture || parchmentTexture === texture) return;
-      parchmentTexture = texture;
-      buildMapLayer();
     },
   };
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createPolygonContainment,
   createWrappedPolygonLookup,
   expandPolygon,
   pointInPolygon,
@@ -262,4 +263,64 @@ test("bounded polygon lookup matches exact queries at coastlines and wrapped sea
     }
   }
   assert.equal(createWrappedPolygonLookup([], 100)(0, 0), false);
+});
+
+test("polygon containment matches the exact point-in-polygon test", () => {
+  // A jagged, concave coast with spikes, a horizontal edge, and vertices that
+  // land exactly on band boundaries.
+  const coast = Array.from({ length: 90 }, (_, index) => {
+    const angle = (index / 90) * Math.PI * 2;
+    const radius = 60 + (index % 7) * 9 - (index % 3) * 14;
+    return [100 + Math.cos(angle) * radius, 100 + Math.sin(angle) * radius];
+  });
+  coast.splice(10, 0, [190, 112], [150, 112], [150, 96]);
+  for (const bandHeight of [1, 7, 16, 500]) {
+    const inside = createPolygonContainment(coast, bandHeight);
+    for (let y = -5; y <= 205; y += 1.75)
+      for (let x = -5; x <= 205; x += 3.25)
+        assert.equal(
+          inside(x, y),
+          pointInPolygon(x, y, coast),
+          `${x},${y} with bands of ${bandHeight}`,
+        );
+    for (const [x, y] of coast)
+      assert.equal(inside(x, y), pointInPolygon(x, y, coast), `${x},${y}`);
+  }
+});
+
+test("polygon containment rejects rows outside the polygon and bad input", () => {
+  const square = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+  ];
+  const inside = createPolygonContainment(square);
+
+  assert.equal(inside(5, 5), true);
+  assert.equal(inside(5, 0), true);
+  assert.equal(inside(5, 10), false);
+  assert.equal(inside(5, -0.01), false);
+  assert.equal(inside(15, 5), false);
+  assert.equal(inside(5, Number.NaN), false);
+  assert.equal(inside(Number.NaN, 5), false);
+  for (const [x, y] of [
+    [5, 0],
+    [5, 10],
+    [0, 5],
+    [10, 5],
+  ])
+    assert.equal(inside(x, y), pointInPolygon(x, y, square));
+});
+
+test("polygon containment treats a flat polygon as empty", () => {
+  const line = [
+    [0, 4],
+    [10, 4],
+    [5, 4],
+  ];
+  const inside = createPolygonContainment(line);
+
+  assert.equal(inside(5, 4), false);
+  assert.equal(inside(5, 4), pointInPolygon(5, 4, line));
 });

@@ -1828,13 +1828,19 @@ const {
   riverBridges,
   minimapFog,
   minimapFogCtx,
-  setParchmentTexture,
   updateSeason,
 } = createMapRendering({
   WORLD,
   game,
   merchantRoutePaths,
   portMiniaturePlacements,
+  // Wait for the weathered-skin photograph so the chart is baked once. Baking
+  // the full sheet takes seconds on a phone; re-baking it when the photograph
+  // arrived used to double the startup time. A missing or slow photograph
+  // falls back to the procedural parchment after the loader's timeout.
+  parchmentTexture: await loadParchmentTexture(
+    "./assets/map-opening/parchment-weathered.jpg",
+  ),
 });
 
 const mapTypography = createCartographicRendering({
@@ -1852,13 +1858,6 @@ const paperRelief = createPaperReliefRendering({
 let typographyZoom = camera.zoom;
 let typographyFrameTime = null;
 
-loadParchmentTexture("./assets/map-opening/parchment-weathered.jpg").then(
-  (texture) => {
-    if (!texture) return;
-    setParchmentTexture(texture);
-    minimapCtx.drawImage(mapLayer, 0, 0, minimap.width, minimap.height);
-  },
-);
 seaRendering.setRivers(riverPaths, riverBridges);
 const explorationSampler = createExplorationSampler(exploredMask, exploredCtx);
 

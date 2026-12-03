@@ -23,6 +23,44 @@ export function pointInWrappedPolygon(x, y, polygon, worldWidth) {
   );
 }
 
+// Answers the same question as pointInPolygon for many points against one
+// static polygon. Edges are bucketed into horizontal bands once, so a query
+// only visits edges that can cross its row instead of the whole coastline.
+// The crossing test is the same expression, so results match exactly.
+export function createPolygonContainment(polygon, bandHeight = 16) {
+  const ys = polygon.map(([, y]) => y);
+  const top = Math.min(...ys),
+    bottom = Math.max(...ys);
+  const bandCount = Math.max(1, Math.floor((bottom - top) / bandHeight) + 1);
+  const bands = Array.from({ length: bandCount }, () => []);
+  for (
+    let index = 0, previous = polygon.length - 1;
+    index < polygon.length;
+    previous = index++
+  ) {
+    const [x1, y1] = polygon[index];
+    const [x2, y2] = polygon[previous];
+    if (y1 === y2) continue;
+    const first = Math.floor((Math.min(y1, y2) - top) / bandHeight);
+    const last = Math.floor((Math.max(y1, y2) - top) / bandHeight);
+    const edge = [x1, y1, x2, y2];
+    for (let band = first; band <= last; band++) bands[band].push(edge);
+  }
+  return (x, y) => {
+    // No edge straddles a row outside [top, bottom), and NaN fails here too.
+    if (!(y >= top && y < bottom)) return false;
+    let inside = false;
+    for (const [x1, y1, x2, y2] of bands[Math.floor((y - top) / bandHeight)]) {
+      if (
+        y1 > y !== y2 > y &&
+        x < ((x2 - x1) * (y - y1)) / (y2 - y1 + 0.00001) + x1
+      )
+        inside = !inside;
+    }
+    return inside;
+  };
+}
+
 // Bounds reject distant islands before an exact coastline test. Build once for
 // static map geometry; the returned query keeps the same wrapping semantics.
 export function createWrappedPolygonLookup(polygons, worldWidth) {
@@ -30,7 +68,7 @@ export function createWrappedPolygonLookup(polygons, worldWidth) {
     const xs = poly.map(([x]) => x),
       ys = poly.map(([, y]) => y);
     return {
-      poly,
+      contains: createPolygonContainment(poly),
       left: Math.min(...xs),
       right: Math.max(...xs),
       top: Math.min(...ys),
@@ -40,11 +78,11 @@ export function createWrappedPolygonLookup(polygons, worldWidth) {
   const offsets = worldWidth ? [-worldWidth, 0, worldWidth] : [0];
   return (x, y) => {
     const wx = worldWidth ? ((x % worldWidth) + worldWidth) % worldWidth : x;
-    return entries.some(({ poly, left, right, top, bottom }) => {
+    return entries.some(({ contains, left, right, top, bottom }) => {
       if (y < top || y > bottom) return false;
       return offsets.some((offset) => {
         const px = wx + offset;
-        return px >= left && px <= right && pointInPolygon(px, y, poly);
+        return px >= left && px <= right && contains(px, y);
       });
     });
   };
