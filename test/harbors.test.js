@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { harborDevelopment, harborProfile } from "../src/core/harbors.js";
+import {
+  harborDevelopment,
+  harborHasBeacon,
+  harborProfile,
+} from "../src/core/harbors.js";
+import { ports } from "../src/world-data.js";
 import { PORT_NAMES } from "../src/names.js";
 
 test("every named harbor has a stable architectural identity", () => {
@@ -84,4 +89,17 @@ test("an unresolved crisis scar marks the harbor and contracts activity", () => 
   }
   assert.equal(harborDevelopment({ scar: "flood" }).scar, null);
   assert.equal(harborDevelopment({ scar: "flood" }).crisis, false);
+});
+
+test("only a few ports keep a night beacon", () => {
+  const lit = ports.filter((port) => harborHasBeacon(port.name));
+  assert.deepEqual(lit.map((port) => port.name).sort(), [
+    PORT_NAMES.eoswatch,
+    PORT_NAMES.mirravel,
+    PORT_NAMES.pearlspirel,
+    PORT_NAMES.veyrgloam,
+  ]);
+  assert.equal(harborHasBeacon(PORT_NAMES.velquorin), false);
+  assert.equal(harborHasBeacon("Unknown"), false);
+  assert.equal(harborHasBeacon(), false);
 });

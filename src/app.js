@@ -109,6 +109,7 @@ import {
   drawShipLanterns,
 } from "./atmosphere-rendering.js?v=3";
 import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
+import { harborHasBeacon } from "./core/harbors.js";
 import {
   GAME_NAME,
   PORT_NAMES,
@@ -6833,6 +6834,7 @@ function render() {
     );
     for (let index = 0; index < ports.length; index++) {
       const port = ports[index];
+      if (!harborHasBeacon(port.name)) continue;
       const y = vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS;
       if (y < -MAX_LIGHTHOUSE_REACH || y > vh + MAX_LIGHTHOUSE_REACH) continue;
       // An unresolved crisis leaves the beacon guttering or dark.
