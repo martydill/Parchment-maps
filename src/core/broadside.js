@@ -116,6 +116,11 @@ export function bearingSide(from, to, worldWidth) {
 
 // Guns per broadside: armament upgrades and gunnery officers add guns, and a
 // battered weapons deck loses them.
+// Guns a side on a raider of the given strength (1 to 3).
+export function enemyBroadsideGuns(strength = 1) {
+  return 2 + clamp(Math.floor(Number(strength) || 1), 1, 3) * 2;
+}
+
 export function broadsideGunCount(defense = 0, weapons = 100) {
   const armament = Math.max(0, Number(defense) || 0);
   const condition = clamp(Number(weapons ?? 100), 0, 100);
@@ -263,7 +268,7 @@ export function createBroadsideState({
       crew: 55 + tier * 14 + fightModifier * 50,
       maxSpeed: playerSpeed * enemySpeedShare,
       turnRate: 1.05 + (tier === 1 ? 0.2 : 0),
-      guns: 2 + tier * 2,
+      guns: enemyBroadsideGuns(tier),
       accuracy: 0.38 + tier * 0.06 + fightModifier * 0.3,
       reloadTime: BASE_RELOAD + 0.8 - tier * 0.35,
     }),

@@ -2921,20 +2921,11 @@ button.parchment {
     0 3px 7px #48311933;
   touch-action: manipulation;
 }
-.combat-action-fight {
-  border-color: #793a27;
-  background: linear-gradient(#8a4933, #5e2b22);
-  color: #fff1df;
-}
 .combat-action:not(:disabled):hover,
 .combat-action:focus-visible {
   border-color: #805420;
   background: linear-gradient(#806342, #513b29);
   filter: none;
-}
-.combat-action-fight:not(:disabled):hover,
-.combat-action-fight:focus-visible {
-  background: linear-gradient(#9b5339, #6d3327);
 }
 .combat-action:focus-visible,
 .combat-info:focus-visible {
@@ -2961,8 +2952,9 @@ button.parchment {
   color: #f1e2c0;
   font: 12px/1.3 var(--font-ui);
 }
-.combat-action-fight .combat-action-hint {
-  color: #fff1df;
+.combat-action-fight.outgunned .combat-action-hint {
+  color: #ffc2a6;
+  font-weight: 700;
 }
 .combat-option {
   position: relative;
@@ -4038,6 +4030,12 @@ button.parchment {
 .exchange-good > span > small:first-of-type {
   display: block;
   margin-bottom: 3px;
+}
+.exchange-good .exchange-best-sale {
+  display: block;
+  margin-top: -2px;
+  color: #3f6a43;
+  font-style: italic;
 }
 .exchange-price {
   display: flex;
@@ -6275,6 +6273,11 @@ body.port-open {
   font-size: 38px;
   line-height: 1;
 }
+#crewWorkspace .crew-count-label {
+  margin-left: 6px;
+  font: 400 13px var(--font-ui);
+  color: #6c5538;
+}
 #crewWorkspace .collection-row > b {
   font-size: 21px;
 }
@@ -7244,6 +7247,50 @@ body.broadside-active #debugMenu {
   #portPanel .port-tab {
     justify-content: center;
     min-height: 44px;
+  }
+  /* Keep the harbor's chrome to about a quarter of an upright phone so the
+     section itself starts high on the screen. All six sections stay on one
+     row of icon-over-label tabs, the Officers button sits beside the
+     harbor's name, and the section title is dropped because the selected
+     tab already names it. */
+  #portPanel .port-header {
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  #portPanel .port-identity {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 10px;
+  }
+  #portPanel .port-identity > .town-kicker {
+    grid-column: 1 / -1;
+  }
+  #portPanel .port-header h2 {
+    font-size: 24px;
+    overflow-wrap: anywhere;
+  }
+  #portPanel #portOfficersButton {
+    margin: 0;
+  }
+  #portPanel .port-tabs {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: 0 4px;
+  }
+  #portPanel .port-tab {
+    flex-direction: column;
+    gap: 3px;
+    padding: 5px 0;
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  #portPanel .port-tab svg {
+    width: 16px;
+    height: 16px;
+  }
+  #portPanel .port-section-heading > h3,
+  #portPanel .port-section-heading > div > h3 {
+    display: none;
   }
 }
 @media (pointer: coarse) {

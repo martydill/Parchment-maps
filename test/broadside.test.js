@@ -14,6 +14,7 @@ import {
   broadsideResult,
   createBroadsideState,
   effectiveSpeedLimit,
+  enemyBroadsideGuns,
   holdsWeatherGauge,
   openingEnemyStation,
   restoreBroadsideState,
@@ -840,4 +841,12 @@ test("restored duels repair missing optional fields", () => {
     enemyShotsFired: 0,
     enemyHits: 0,
   });
+});
+
+test("raider broadsides grow with strength and match the duel", () => {
+  assert.deepEqual([1, 2, 3].map(enemyBroadsideGuns), [4, 6, 8]);
+  assert.equal(enemyBroadsideGuns(9), 8);
+  assert.equal(enemyBroadsideGuns("x"), 4);
+  for (const strength of [1, 2, 3])
+    assert.equal(duel({ strength }).enemy.guns, enemyBroadsideGuns(strength));
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   normalizeMarketNotes,
+  bestKnownSale,
   rememberedSellPrice,
 } from "../src/core/market-memory.js";
 
@@ -58,4 +59,80 @@ test("remembered prices age out and only fresh purchased circulars supersede vis
       rememberedSellPrice(notes, [{ ...report, ...invalid }], "A", "iron", 4),
       18,
     );
+});
+
+test("bestKnownSale names the best price seen at another harbor", () => {
+  const notes = {
+    Home: { day: 10, prices: { iron: 40 } },
+    A: { day: 9, prices: { iron: 20, grain: 5 } },
+    B: { day: 2, prices: { iron: 35 } },
+    C: { day: 8, prices: { iron: 20 } },
+  };
+  const reports = [
+    {
+      type: "market",
+      goodKey: "iron",
+      sellPort: "D",
+      sellQuote: 26.4,
+      boughtDay: 7,
+      expiresDay: 12,
+    },
+    {
+      type: "market",
+      goodKey: "iron",
+      sellPort: "E",
+      sellQuote: 90,
+      boughtDay: 7,
+      expiresDay: 9,
+    },
+    {
+      type: "rumor",
+      goodKey: "iron",
+      sellPort: "F",
+      sellQuote: 90,
+      boughtDay: 7,
+      expiresDay: 12,
+    },
+    {
+      type: "market",
+      goodKey: "grain",
+      sellPort: "G",
+      sellQuote: 90,
+      boughtDay: 7,
+      expiresDay: 12,
+    },
+  ];
+  // The current harbor is excluded, B is too old, and E's circular expired.
+  assert.deepEqual(
+    bestKnownSale(notes, reports, "iron", {
+      exclude: "Home",
+      day: 10,
+      maxAgeDays: 5,
+    }),
+    { port: "D", price: 26, day: 7 },
+  );
+  assert.deepEqual(
+    bestKnownSale(notes, [], "iron", { exclude: "Home", day: 10 }),
+    { port: "B", price: 35, day: 2 },
+  );
+  // Equal prices prefer the fresher quote.
+  assert.deepEqual(
+    bestKnownSale(notes, [], "iron", { exclude: "B", day: 10, maxAgeDays: 5 })
+      .port,
+    "Home",
+  );
+  assert.deepEqual(
+    bestKnownSale({ C: notes.C, A: notes.A }, [], "iron", { day: 10 }),
+    { port: "A", price: 20, day: 9 },
+  );
+  assert.equal(bestKnownSale(notes, reports, "silk", { day: 10 }), null);
+  assert.equal(bestKnownSale(undefined, undefined, "iron"), null);
+  assert.equal(
+    bestKnownSale(
+      { A: null, B: { day: "x", prices: { iron: 9 } } },
+      [null],
+      "iron",
+    ),
+    null,
+  );
 });

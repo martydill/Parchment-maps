@@ -404,14 +404,18 @@ export function pagedCollection(
           element("span", "vessel-availability", record.art.availability),
         );
       }
-      if (record.card.classList.contains("crew-card"))
-        row.append(
-          element(
-            "strong",
-            "crew-count",
+      if (record.card.classList.contains("crew-card")) {
+        // The head count, labelled so a lone numeral is not mistaken for a
+        // price or a rating.
+        const count = element(
+          "strong",
+          "crew-count",
+          record.card.querySelector("header strong").dataset.count ??
             record.card.querySelector("header strong").textContent,
-          ),
         );
+        count.append(element("small", "crew-count-label", "aboard"));
+        row.append(count);
+      }
       list.append(row);
     }
     label.textContent = `${state.page + 1} / ${Math.max(1, Math.ceil(records.length / pageSize))}`;

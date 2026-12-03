@@ -1,6 +1,7 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
 import { goodsIllustration } from "./port-art.js?v=5";
-import { paginateMarket } from "./port-workspace.js?v=6";
+import { bestKnownSale } from "../core/market-memory.js";
+import { paginateMarket } from "./port-workspace.js?v=7";
 import { planMarketOrder, purseReserveWarning } from "../core/market-order.js";
 import { contractDeadline, surveyContractBrief } from "../core/contracts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
@@ -21,7 +22,7 @@ import {
   renderShipyard,
   renderWarehouse,
   upgradeEffects,
-} from "./port-panels.js?v=13";
+} from "./port-panels.js?v=14";
 import {
   assignCaptain,
   clearFleetRoute,
@@ -335,6 +336,7 @@ export function updateHud() {
     currentPortName: currentPort?.name || null,
     nearPortName: nearPort?.name || null,
     homePortName: HOME_PORT.name,
+    rewardFor: contractRewardFor,
   });
   updateElementProperty(ui.course, "className", objective.urgency);
   updateElementProperty(ui.courseTitle, "textContent", objective.title);
@@ -753,7 +755,16 @@ export function renderMarket() {
     label.type = "button";
     label.className = "exchange-good";
     label.setAttribute("aria-pressed", String(marketSelection.key === key));
-    label.innerHTML = `<span class="exchange-illustration">${goodsIllustration(key)}</span><span><b>${goods[key].name}</b><small>${Math.floor(state.stock)} local · ${game.cargo[key]} aboard · ${condition}${status === "legal" ? "" : " · " + lawDetails(status).label}</small></span>`;
+    // Where this good last fetched the most, from prices seen on earlier
+    // visits and bought circulars, so a buyer knows where it might sell.
+    const bestSale = bestKnownSale(game.marketNotes, game.intelligence, key, {
+      exclude: currentPort.name,
+      day: game.day,
+    });
+    const saleHint = bestSale
+      ? `<small class="exchange-best-sale">Best seen: ${bestSale.price} at ${bestSale.port}${bestSale.day === game.day ? " today" : ` · Day ${bestSale.day}`}</small>`
+      : "";
+    label.innerHTML = `<span class="exchange-illustration">${goodsIllustration(key)}</span><span><b>${goods[key].name}</b><small>${Math.floor(state.stock)} local · ${game.cargo[key]} aboard · ${condition}${status === "legal" ? "" : " · " + lawDetails(status).label}</small>${saleHint}</span>`;
     label.onclick = () => {
       marketSelection.key = key;
       marketSelection.quantity = 1;
@@ -1722,7 +1733,7 @@ export function renderShipPanel() {
   )
     .map(
       ([role, group]) =>
-        `<article class="crew-card"><header><span class="crew-role-name"><b>${CREW_ROLES[role].label}</b><span class="crew-role-info"><button type="button" class="crew-info-button" aria-label="About ${CREW_ROLES[role].label}" aria-describedby="crew-tooltip-${role}" aria-expanded="false"><span aria-hidden="true">i</span></button><span id="crew-tooltip-${role}" class="crew-role-tooltip" role="tooltip" hidden>${CREW_ROLES[role].description}</span></span></span><strong>${group.count}</strong></header><span>${Math.round(group.experience)} experience · ${Math.round(group.fatigue)} fatigue</span><span>${group.injuries} injured · ${Math.round(group.loyalty)} loyalty</span></article>`,
+        `<article class="crew-card"><header><span class="crew-role-name"><b>${CREW_ROLES[role].label}</b><span class="crew-role-info"><button type="button" class="crew-info-button" aria-label="About ${CREW_ROLES[role].label}" aria-describedby="crew-tooltip-${role}" aria-expanded="false"><span aria-hidden="true">i</span></button><span id="crew-tooltip-${role}" class="crew-role-tooltip" role="tooltip" hidden>${CREW_ROLES[role].description}</span></span></span><strong>${group.count} aboard</strong></header><span>${Math.round(group.experience)} experience · ${Math.round(group.fatigue)} fatigue</span><span>${group.injuries} injured · ${Math.round(group.loyalty)} loyalty</span></article>`,
     )
     .join("");
 

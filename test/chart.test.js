@@ -124,3 +124,44 @@ test("screen positions map back to world points", () => {
   const wrapped = chartPointToWorld(-10, 10, narrow, world);
   assert.ok(Math.abs(wrapped.x - (world.w - 10 / narrow.scale)) < 1e-9);
 });
+
+test("a framed chart turns the wrapping world to put the ship mid-frame", () => {
+  const view = chartViewport({
+    viewWidth: 1400,
+    viewHeight: 816,
+    world,
+    center: 300,
+  });
+  const middle = view.frameX + view.frameWidth / 2;
+  assert.equal(view.frameWidth, view.sheetWidth);
+  assert.deepEqual(chartScreenXs(300, view), [middle]);
+  // Points east and west of the ship land on either side of it, one copy
+  // each, and always inside the frame.
+  for (const x of [0, 2700, 2800, 4799]) {
+    const [screen] = chartScreenXs(x, view);
+    assert.equal(chartScreenXs(x, view).length, 1);
+    assert.ok(screen >= view.frameX);
+    assert.ok(screen < view.frameX + view.frameWidth);
+    const back = chartPointToWorld(screen, 10, view, world);
+    assert.ok(Math.abs(back.x - x) < 1e-6);
+  }
+  // The margins beside the frame are not part of the chart.
+  assert.equal(chartPointToWorld(view.frameX - 1, 10, view, world), null);
+  assert.equal(
+    chartPointToWorld(view.frameX + view.frameWidth + 1, 10, view, world),
+    null,
+  );
+  // A missing or invalid centre leaves the sheet unturned.
+  for (const center of [null, Number.NaN, "x"])
+    assert.equal(
+      chartViewport({ viewWidth: 1400, viewHeight: 816, world, center })
+        .originX,
+      view.frameX,
+    );
+  // A pannable chart ignores the centre; its pan places the ship.
+  assert.equal(
+    chartViewport({ viewWidth: 354, viewHeight: 740, world, center: 300 })
+      .originX,
+    -0,
+  );
+});

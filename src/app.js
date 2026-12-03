@@ -23,6 +23,7 @@ import {
   broadsideReadout,
   broadsideResult,
   createBroadsideState,
+  enemyBroadsideGuns,
   restoreBroadsideState,
   openingEnemyStation,
   sideAngle,
@@ -68,7 +69,7 @@ import {
   refreshPortWorkspaces,
   readingPages,
   selectCollectionEntry,
-} from "./ui/port-workspace.js?v=6";
+} from "./ui/port-workspace.js?v=7";
 import { createSeaRendering } from "./sea-rendering.js?v=11";
 import {
   advanceEncounter,
@@ -494,7 +495,7 @@ import {
   panChart,
   recenterChart,
   renderChartPanel,
-} from "./ui/chart-panel.js?v=9";
+} from "./ui/chart-panel.js?v=10";
 import { renderRivalDossier } from "./ui/rival-dossier.js";
 import {
   configureUiPanels,
@@ -506,10 +507,10 @@ import {
   renderShipPanel,
   tradeAtPort,
   updateHud,
-} from "./ui/panels.js?v=25";
+} from "./ui/panels.js?v=26";
 import { closeExpeditionPanel } from "./ui/expedition-panel.js?v=2";
 import { activateSectionTabs } from "./ui/tabs.js";
-import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=13";
+import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=14";
 import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
@@ -8515,9 +8516,20 @@ function openPort() {
   document.getElementById("portName").textContent = currentPort.name;
   document.getElementById("portFlavor").textContent = currentPort.flavor;
   renderPortSystems();
-  // Each docking opens on the Harbor tab so arrival context — harbor state,
-  // current events, and customs standing — is seen before trading.
-  activateSectionTabs(document.getElementById("portPanel"), "harbor");
+  // Docking opens on the Harbor tab so arrival context — harbor state,
+  // current events, and customs standing — is seen before trading. While
+  // the guidance card is sending a new captain to take a commission, open
+  // the Guildhall it names instead.
+  const arrivalObjective = currentObjective({
+    game,
+    currentPortName: currentPort.name,
+    nearPortName: currentPort.name,
+    homePortName: HOME_PORT.name,
+  });
+  activateSectionTabs(
+    document.getElementById("portPanel"),
+    arrivalObjective.id === "accept-contract" ? "trade" : "harbor",
+  );
   document.getElementById("portPanel").style.display = "grid";
   document.querySelector("#portPanel .port-tab.active").focus();
   updateHud();
@@ -8820,6 +8832,17 @@ function describeCombatConsequence(action, result, withNotes = true) {
 }
 
 function renderCombatActions() {
+  // Engaging is a choice like any other, not the default. Say plainly when
+  // the raider carries more guns than the ship can answer with.
+  const guns = broadsidePreviewGuns();
+  const enemyGuns = enemyBroadsideGuns(pendingCombat.encounter.attackStrength);
+  const outgunned = guns < enemyGuns;
+  document.getElementById("combatHint-fight").textContent = outgunned
+    ? `Outgunned · ${guns} guns to their ${enemyGuns}`
+    : "Take the helm in a broadside duel";
+  document
+    .querySelector('[data-combat-action="fight"]')
+    .classList.toggle("outgunned", outgunned);
   const parley = previewCombatAction("parley");
   document.getElementById("combatHint-parley").textContent = parley.coinsLost
     ? `Pay ${parley.coinsLost} crowns`
