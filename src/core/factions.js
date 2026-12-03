@@ -102,6 +102,65 @@ function sentence(text) {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
+const BACKSTORY_CLOSINGS = Object.freeze([
+  ({ home }) =>
+    `Its identity is sustained by local loyalties, practical favors, and a shared belief that outsiders misunderstand what ${home} requires.`,
+  ({ home }) =>
+    `Membership passes through families and apprenticeships, and its oldest members still keep the ledgers that record who helped ${home} in lean years and who did not.`,
+  ({ home }) =>
+    `Its people meet in back rooms, chapels, and warehouse lofts across ${home}, and a word from its elders can fill a quay or empty one.`,
+  ({ name }) =>
+    `${name} prizes discipline and discretion; newcomers are judged less by their wealth than by whether they keep their word.`,
+  ({ home }) =>
+    `Its badges, songs, and private toasts are familiar in every tavern of ${home}, even among those who claim to despise it.`,
+  ({ name }) =>
+    `${name} keeps its own courts of honor, settling quarrels among members before magistrates or rivals can exploit them.`,
+]);
+
+const HISTORIES = Object.freeze([
+  ({ home, realm }) =>
+    `Generations of bargaining over ${home}’s trade, laws, and defenses turned an informal interest group into an organized political force. It has survived changes in rulers and prosperity by making itself useful to ${realm}, while remembering every concession won and every promise broken.`,
+  ({ home, realm }) =>
+    `Its rise began during a hard season when ${realm} could not feed or defend ${home}, and its members stepped in where officials failed. The debt was never fully repaid, and the faction has invoked it in every negotiation since.`,
+  ({ home, realm }) =>
+    `A disputed charter, sealed long ago by envoys of ${realm}, granted its founders privileges that later councils tried to revoke. Each attempt drove it to organize more tightly, and ${home} still argues over what the old document truly promised.`,
+  ({ home }) =>
+    `A great fire, flood, or siege in ${home}’s past is remembered differently by every faction; this one remembers holding the line while others fled. That story has bought it influence, recruits, and a reputation it guards jealously.`,
+  ({ home, realm }) =>
+    `It was once outlawed by governors of ${realm} and met in secret for a generation. When the ban was lifted, it emerged better organized than the institutions that had persecuted it and quickly claimed seats in ${home}’s councils.`,
+  ({ home }) =>
+    `Its fortunes have risen and fallen with ${home}’s harbor trade. Boom years filled its coffers; bust years taught it to hoard favors, cultivate patrons, and never surrender a privilege once won.`,
+]);
+
+const MOTIVATIONS = Object.freeze([
+  ({ name, home }) =>
+    `${name} aims to expand its influence over harbor policy, protect its founding supporters, and secure a larger share of ${home}’s future wealth. It will cooperate with rivals when the port is threatened, but otherwise judges captains by whether they strengthen its authority.`,
+  ({ name, home }) =>
+    `${name} wants a guaranteed voice whenever ${home} sets duties, grants berths, or appoints officials. It rewards captains who carry its cargoes reliably and quietly remembers those who undercut its members.`,
+  ({ name, realm }) =>
+    `${name} seeks independence from distant decrees issued in the name of ${realm}. It favors captains who bring news, allies, and hard coin from abroad, since each widens its room to maneuver.`,
+  ({ name, home }) =>
+    `${name} measures success in security: full granaries, sound walls, and steady prices in ${home}. It distrusts speculators and sudden fortunes, and prefers captains who return season after season.`,
+  ({ name, home }) =>
+    `${name} is determined to outgrow ${home} and plant its interests in distant harbors. It courts ambitious captains with contracts and introductions, expecting loyalty and discretion in return.`,
+  ({ name, home }) =>
+    `${name} guards its traditions against reformers and newcomers who would remake ${home} in their own image. It supports captains who respect old customs and opposes any change it did not help negotiate.`,
+]);
+
+function hashText(text) {
+  let hash = 0;
+  for (const char of String(text))
+    hash = (hash * 31 + char.codePointAt(0)) >>> 0;
+  return hash;
+}
+
+function loreVariant(faction, port, name) {
+  const index = Array.isArray(port.factions)
+    ? port.factions.findIndex((entry) => entry?.name === faction.name)
+    : -1;
+  return index >= 0 ? hashText(port.name || "") + index : hashText(name);
+}
+
 export function factionLore(faction, port = {}) {
   if (FACTION_LORE[faction.name]) return FACTION_LORE[faction.name];
 
@@ -109,10 +168,20 @@ export function factionLore(faction, port = {}) {
   const home = port.name || "its home port";
   const realm = port.realm || "the surrounding realm";
   const foundation = sentence(faction.note);
+  const context = { name, home, realm };
+  const variant = loreVariant(faction, port, name);
+  const pick = (pool, offset) =>
+    pool[(variant + offset) % pool.length](context);
   return {
-    backstory: `${name} grew from the people and institutions whose livelihoods depend most directly on ${home}. ${foundation} Its identity is sustained by local loyalties, practical favors, and a shared belief that outsiders misunderstand what the port requires.`,
-    history: `Generations of bargaining over ${home}’s trade, laws, and defenses turned an informal interest group into an organized political force. It has survived changes in rulers and prosperity by making itself useful to ${realm}, while remembering every concession won and every promise broken.`,
-    motivations: `${name} aims to expand its influence over harbor policy, protect the supporters described in its founding cause, and secure a larger share of the port’s future wealth. It will cooperate with rivals when ${home} is threatened, but otherwise judges captains by whether their actions strengthen its people, independence, and long-term authority.`,
+    backstory: [
+      `${name} grew from the people and institutions whose livelihoods depend most directly on ${home}.`,
+      foundation,
+      pick(BACKSTORY_CLOSINGS, 0),
+    ]
+      .filter(Boolean)
+      .join(" "),
+    history: pick(HISTORIES, 1),
+    motivations: pick(MOTIVATIONS, 2),
   };
 }
 
