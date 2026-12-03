@@ -30,6 +30,7 @@ import {
 } from "../core/fleet.js";
 import { drawShip } from "../rendering.js?v=5";
 import { renderOfficerCards } from "./officer-ambitions.js";
+import { officerRequestNeedingAction } from "../core/specialists.js";
 import { renderQuestJournal } from "./quest-journal.js";
 import { recordQuestTrade } from "../core/quests.js";
 import {
@@ -237,8 +238,12 @@ export function updateHud() {
   const request = game.specialists.officers.find((officer) =>
     ["offered", "accepted"].includes(officer.ambition.status),
   );
+  const actionable = officerRequestNeedingAction(
+    game.specialists,
+    currentPort?.name ?? null,
+  );
   const requestBadge = document.getElementById("officerRequestBadge");
-  updateElementProperty(requestBadge, "hidden", !request);
+  updateElementProperty(requestBadge, "hidden", !actionable);
   updateElementProperty(
     document.getElementById("portOfficersButton"),
     "textContent",
@@ -250,15 +255,15 @@ export function updateHud() {
   updateElementProperty(
     shipButton,
     "ariaLabel",
-    request
-      ? `Open officers: personal request due Day ${request.ambition.deadline}`
+    actionable
+      ? `Open officers: personal request due Day ${actionable.ambition.deadline}`
       : "Open ship’s register",
   );
   updateElementProperty(
     shipButton,
     "title",
-    request
-      ? `Officer request · Day ${request.ambition.deadline}`
+    actionable
+      ? `Officer request · Day ${actionable.ambition.deadline}`
       : "Ship’s register",
   );
 

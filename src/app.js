@@ -361,6 +361,7 @@ import {
   specialistPower,
   specialistRewardMultiplier,
   specialistVoyageModifiers,
+  officerRequestNeedingAction,
 } from "./core/specialists.js";
 import {
   CREW_ROLES,
@@ -10108,8 +10109,9 @@ const shipButton = document.getElementById("shipButton"),
   shipPanel = document.getElementById("shipPanel");
 function openShipRegister(tab = null) {
   renderShipPanel();
-  const pendingRequest = game.specialists.officers.some((officer) =>
-    ["offered", "accepted"].includes(officer.ambition.status),
+  const pendingRequest = officerRequestNeedingAction(
+    game.specialists,
+    currentPort?.name ?? null,
   );
   activateSectionTabs(
     shipPanel,

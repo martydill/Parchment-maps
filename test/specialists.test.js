@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   adjustSpecialistLoyalty,
   createSpecialistState,
+  OFFICER_AMBITIONS,
+  officerRequestNeedingAction,
   normalizeSpecialistState,
   resolveSpecialistEvent,
   SPECIALIST_ROSTER,
@@ -96,4 +98,27 @@ test("regular personal events reflect loyalty and rotate through officers", () =
   favored.lastEventDay = 20;
   const factor = resolveSpecialistEvent(favored, 24);
   assert.equal(factor.event.coins, 3);
+});
+
+test("officer request flags the captain only when action is possible", () => {
+  const state = createSpecialistState();
+  const [first, second] = state.officers;
+  const destination = OFFICER_AMBITIONS[first.id].destination;
+  assert.equal(officerRequestNeedingAction(state, destination), null);
+  assert.equal(officerRequestNeedingAction(undefined), null);
+
+  first.ambition = { status: "accepted", offeredDay: 3, deadline: 9 };
+  assert.equal(officerRequestNeedingAction(state), null);
+  assert.equal(officerRequestNeedingAction(state, "Elsewhere"), null);
+  assert.equal(officerRequestNeedingAction(state, destination), first);
+
+  second.ambition = { status: "offered", offeredDay: 4, deadline: 10 };
+  assert.equal(officerRequestNeedingAction(state), second);
+  assert.equal(officerRequestNeedingAction(state, destination), second);
+
+  for (const status of ["completed", "refused", "failed"]) {
+    first.ambition.status = status;
+    second.ambition.status = status;
+    assert.equal(officerRequestNeedingAction(state, destination), null);
+  }
 });
