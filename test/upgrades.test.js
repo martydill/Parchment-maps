@@ -155,7 +155,7 @@ test("purchase failures do not mutate coins or equipment", () => {
 
 test("ships are purchased once and owned classes can be selected freely", () => {
   const game = createGameState();
-  game.coins = 500;
+  game.coins = 1020;
   const purchase = buyOrSelectShipClass(game, "sloop");
   assert.equal(purchase.ok, true);
   assert.equal(purchase.purchased, true);
@@ -183,13 +183,13 @@ test("ship class changes reject invalid, unaffordable, active, and undersized ve
   );
   assert.equal(buyOrSelectShipClass(game, "brig").reason, "Not enough crowns.");
 
-  game.coins = 500;
+  game.coins = 1000;
   const tooSmall = buyOrSelectShipClass(game, "sloop", 18);
   assert.equal(
     tooSmall.reason,
     "Unload cargo before changing to this ship class.",
   );
-  assert.equal(game.coins, 500);
+  assert.equal(game.coins, 1000);
   assert.equal(game.shipUpgrades.ownedClasses.includes("sloop"), false);
 });
 

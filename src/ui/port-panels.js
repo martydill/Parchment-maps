@@ -143,9 +143,10 @@ export function upgradeEffects(item) {
     stormResistance: "storm resistance",
     crewComfort: "crew comfort",
     defense: "defense",
+    waterlineLengthFt: "ft waterline",
   };
   const effects = Object.entries(item.modifiers).map(
-    ([key, value]) => signed(value) + " " + labels[key],
+    ([key, value]) => signed(value) + " " + (labels[key] || key),
   );
   return effects.join(" · ");
 }
@@ -737,7 +738,7 @@ export function renderReadiness() {
     `<div class="crew-grid">${Object.entries(ops.crew.groups)
       .map(
         ([role, group]) =>
-          `<article class="crew-card" data-art-kind="crew" data-art-key="${role}"><header><b>${CREW_ROLES[role].label}</b><strong>${group.count}</strong></header><span>${Math.round(group.experience)} exp · ${Math.round(group.fatigue)} fatigue</span><span>${group.injuries} injured · ${Math.round(group.loyalty)} loyalty</span></article>`,
+          `<article class="crew-card" data-art-kind="crew" data-art-key="${role}"><header><b>${CREW_ROLES[role].label}</b><strong data-count="${group.count}">${group.count} aboard</strong></header><span>${Math.round(group.experience)} exp · ${Math.round(group.fatigue)} fatigue</span><span>${group.injuries} injured · ${Math.round(group.loyalty)} loyalty</span></article>`,
       )
       .join("")}</div>` +
     estimates
@@ -870,7 +871,7 @@ export function renderReadiness() {
   )) {
     const button = document.createElement("button");
     button.className = "parchment";
-    button.textContent = `Recruit ${CREW_ROLES[offer.role].label} · ${offer.cost}`;
+    button.textContent = `Recruit 1 ${CREW_ROLES[offer.role].label.toLowerCase()} · ${offer.cost} crowns`;
     button.title = `${offer.available} available · ${offer.experience} experience`;
     button.disabled = game.coins < offer.cost || offer.available <= 0;
     button.onclick = () => {
@@ -1035,7 +1036,7 @@ export function renderShipyard() {
     "</span><span>" +
     stats.holdMax +
     " hold · " +
-    shipSpeedKnots(stats.maxSpeed, stats.waterlineLengthFt).toFixed(1) +
+    shipSpeedKnots(stats.maxSpeed).toFixed(1) +
     " knots · " +
     stats.turnRate.toFixed(2) +
     " turning · " +
@@ -1061,10 +1062,7 @@ export function renderShipyard() {
       activeClass: item.id,
     });
     row.dataset.hold = preview.holdMax;
-    row.dataset.speed = shipSpeedKnots(
-      preview.maxSpeed,
-      preview.waterlineLengthFt,
-    ).toFixed(1);
+    row.dataset.speed = shipSpeedKnots(preview.maxSpeed).toFixed(1);
     row.dataset.availability = active
       ? "Active vessel"
       : owned
@@ -1126,10 +1124,7 @@ export function renderShipyard() {
       activeClass: item.id,
     });
     row.dataset.hold = preview.holdMax;
-    row.dataset.speed = shipSpeedKnots(
-      preview.maxSpeed,
-      preview.waterlineLengthFt,
-    ).toFixed(1);
+    row.dataset.speed = shipSpeedKnots(preview.maxSpeed).toFixed(1);
     row.dataset.availability = `${cost} crowns`;
     const details = document.createElement("div");
     details.innerHTML = `<b>${item.name}</b><span class="small">Fleet trader · ${item.description}</span>`;

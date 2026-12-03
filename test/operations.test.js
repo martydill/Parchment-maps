@@ -5,6 +5,7 @@ import {
   OBLIGATION_DAYS,
   applyComponentDamage,
   adjustedContractReward,
+  promisedContractReward,
   adjustedIntelCost,
   buyProvisions,
   combatActionOdds,
@@ -704,4 +705,16 @@ test("provision status previews the landfall shortage while underway", () => {
   assert.equal(garbage.shortage, 2);
   const softened = voyageProvisionStatus(0, 1, { moraleLossMultiplier: 0.5 });
   assert.equal(softened.moralePenalty, 7);
+});
+
+test("promised contract rewards match what an on-time delivery pays", () => {
+  const contract = { reward: 126, deadline: 3, influence: 8 };
+  for (const standing of [0, 30, 80])
+    for (const multiplier of [1, 1.06])
+      assert.equal(
+        promisedContractReward(contract, standing, multiplier),
+        Math.round(contractOutcome(contract, 3, standing).reward * multiplier),
+      );
+  assert.equal(promisedContractReward(contract), 126);
+  assert.ok(promisedContractReward(contract, 80) > 126);
 });

@@ -14,8 +14,10 @@ import {
   broadsideResult,
   createBroadsideState,
   effectiveSpeedLimit,
+  enemyBroadsideGuns,
   holdsWeatherGauge,
   openingEnemyStation,
+  restoreBroadsideState,
   pointOfSailFactor,
   sideAngle,
   stepBroadside,
@@ -771,4 +773,80 @@ test("fleeing or grappled raiders do not ask for a route", () => {
     stepBroadside(state, { power: 0 }, STEP);
     assert.equal(state.enemyRoute, null);
   }
+});
+
+test("a saved duel resumes where it stood after a round trip through JSON", () => {
+  const state = duel();
+  runUntilOutcome(state, gunnerPolicy, {}, 90);
+  state.player.ammo = "chain";
+  state.player.hull = 41;
+  state.enemy.rigging = 17;
+  state.shots.push({ id: 99, x: 1, y: 2 });
+  const restored = restoreBroadsideState(
+    JSON.parse(JSON.stringify(state)),
+    5000,
+  );
+  assert.equal(restored.width, 5000);
+  assert.equal(restored.player.hull, 41);
+  assert.equal(restored.enemy.rigging, 17);
+  assert.equal(restored.player.ammo, "chain");
+  assert.equal(restored.elapsed, state.elapsed);
+  assert.equal(restored.rng, state.rng);
+  assert.deepEqual(restored.player.reload, state.player.reload);
+  assert.deepEqual(restored.shots, []);
+  assert.equal(restored.outcome, null);
+  // The restored duel keeps running to a result.
+  runUntilOutcome(restored, gunnerPolicy);
+  assert.ok(restored.outcome);
+});
+
+test("saved duels with an outcome or malformed ships are discarded", () => {
+  assert.equal(restoreBroadsideState(null), null);
+  assert.equal(restoreBroadsideState("bad"), null);
+  assert.equal(restoreBroadsideState({ ...duel(), outcome: "sunk" }), null);
+  assert.equal(restoreBroadsideState({ ...duel(), player: null }), null);
+  const broken = JSON.parse(JSON.stringify(duel()));
+  broken.enemy.hull = null;
+  assert.equal(restoreBroadsideState(broken), null);
+});
+
+test("restored duels repair missing optional fields", () => {
+  const saved = JSON.parse(JSON.stringify(duel()));
+  delete saved.player.reload;
+  saved.player.ammo = "cannonballs";
+  for (const key of [
+    "elapsed",
+    "rng",
+    "windAngle",
+    "roughness",
+    "strength",
+    "boarding",
+    "enemyIntent",
+    "enemyStalled",
+    "nextShotId",
+    "tally",
+  ])
+    delete saved[key];
+  const restored = restoreBroadsideState(saved);
+  assert.equal(restored.width, Infinity);
+  assert.deepEqual(restored.player.reload, { port: 0, starboard: 0 });
+  assert.equal(restored.player.ammo, "round");
+  assert.equal(restored.elapsed, 0);
+  assert.equal(restored.strength, 1);
+  assert.equal(restored.enemyIntent, "engage");
+  assert.equal(restored.nextShotId, 1);
+  assert.deepEqual(restored.tally, {
+    playerShotsFired: 0,
+    playerHits: 0,
+    enemyShotsFired: 0,
+    enemyHits: 0,
+  });
+});
+
+test("raider broadsides grow with strength and match the duel", () => {
+  assert.deepEqual([1, 2, 3].map(enemyBroadsideGuns), [4, 6, 8]);
+  assert.equal(enemyBroadsideGuns(9), 8);
+  assert.equal(enemyBroadsideGuns("x"), 4);
+  for (const strength of [1, 2, 3])
+    assert.equal(duel({ strength }).enemy.guns, enemyBroadsideGuns(strength));
 });

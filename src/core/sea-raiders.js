@@ -7,7 +7,7 @@ export const RAIDER_CHASE_SPEED = 128;
 export const RAIDER_GIVE_UP_DISTANCE = 650;
 
 export function createSeaRaidState() {
-  return { raider: null, checkedThisVoyage: false };
+  return { raider: null, checkedThisVoyage: false, duel: null };
 }
 
 export function normalizeSeaRaidState(value) {
@@ -30,6 +30,28 @@ export function normalizeSeaRaidState(value) {
           mode: raider.mode,
         }
       : null,
+    duel: normalizeSavedDuel(value.duel),
+  };
+}
+
+// A broadside duel in progress when the voyage was saved. The duel state
+// itself is validated when it is restored, against the world it sails in.
+function normalizeSavedDuel(duel) {
+  if (
+    !duel ||
+    typeof duel !== "object" ||
+    !duel.state ||
+    typeof duel.state !== "object" ||
+    !Number.isFinite(duel.seed) ||
+    !duel.stats ||
+    typeof duel.stats !== "object"
+  )
+    return null;
+  return {
+    state: duel.state,
+    attackStrength: clamp(Math.floor(duel.attackStrength || 1), 1, 3),
+    seed: duel.seed,
+    stats: duel.stats,
   };
 }
 

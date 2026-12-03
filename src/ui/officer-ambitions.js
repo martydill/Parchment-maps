@@ -1,3 +1,4 @@
+import { dayCount } from "../core/voyage-time.js";
 import { OFFICER_AMBITIONS, SPECIALIST_ROSTER } from "../core/specialists.js";
 
 export function renderOfficerCards(
@@ -55,7 +56,7 @@ export function renderOfficerCards(
         text("p", `“${ambition.request}”`);
         text(
           "p",
-          `${ambition.destination} · ${ambition.cost} crowns · due Day ${request.deadline} (${Math.max(0, request.deadline - day)} days left)`,
+          `${ambition.destination} · ${ambition.cost} crowns · due Day ${request.deadline} (${dayCount(Math.max(0, request.deadline - day))} left)`,
           "officer-request-terms",
         );
         text("p", ambition.task, "small");

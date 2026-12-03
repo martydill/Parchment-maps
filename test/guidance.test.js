@@ -349,3 +349,33 @@ test("currentObjective offers early commissions at whichever port the captain is
   assert.equal(atSea.id, "return-home");
   assert.equal(atSea.title, "Return to Elsewhere");
 });
+
+test("currentObjective follows the commission on the plotted course", () => {
+  const delivery = (destination, deadline, reward) => ({
+    destination,
+    cargoName: "ledgers",
+    reward,
+    deadline,
+  });
+  const contracted = game({
+    activeContracts: [
+      delivery(PORT_NAMES.narthkel, 3, 90),
+      delivery(PORT_NAMES.orvessaQuay, 3, 126),
+      { kind: "survey", destination: PORT_NAMES.mirelune, deadline: 1 },
+    ],
+  });
+  // Without a plotted course the earliest deadline leads.
+  assert.equal(currentObjective({ game: contracted }).id, "survey-contract");
+  contracted.navigation = { destination: PORT_NAMES.orvessaQuay };
+  const objective = currentObjective({
+    game: contracted,
+    rewardFor: (contract) => contract.reward + 8,
+  });
+  assert.equal(objective.destination, PORT_NAMES.orvessaQuay);
+  assert.match(objective.detail, /134 crowns/);
+  // A survey is never picked by a plotted course, so the deadline order holds.
+  contracted.navigation = { destination: PORT_NAMES.mirelune };
+  assert.equal(currentObjective({ game: contracted }).id, "survey-contract");
+  contracted.navigation = { destination: null };
+  assert.equal(currentObjective({ game: contracted }).id, "survey-contract");
+});

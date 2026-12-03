@@ -14,13 +14,27 @@ import {
   worldDistanceToLeagues,
 } from "../src/core/sailing.js";
 import { SAILING_SECONDS_PER_DAY } from "../src/core/voyage-time.js";
+import { SHIP_CLASSES } from "../src/core/upgrades.js";
 
 test("hull speed follows waterline length and scales world speed to knots", () => {
   const cutterHullSpeed = 1.34 * Math.sqrt(45);
   assert.equal(hullSpeedKnots(45), cutterHullSpeed);
   assert.equal(hullSpeedKnots(-10), 0);
-  assert.equal(shipSpeedKnots(175, 45), cutterHullSpeed);
-  assert.equal(shipSpeedKnots(-87.5, 45), cutterHullSpeed / 2);
+  assert.equal(shipSpeedKnots(175), cutterHullSpeed);
+  assert.equal(shipSpeedKnots(-87.5), cutterHullSpeed / 2);
+  assert.equal(shipSpeedKnots(Number.NaN), 0);
+});
+
+test("knots rank ships by how fast they actually sail, whatever their waterline", () => {
+  // A deepwater carrack (175 - 18 world speed, 75 ft waterline) is slower
+  // than the cutter and must not read faster because its hull is longer.
+  const cutter = SHIP_CLASSES.cutter;
+  const carrack = SHIP_CLASSES.carrack;
+  const sloop = SHIP_CLASSES.sloop;
+  const knots = (shipClass) =>
+    shipSpeedKnots(175 + (shipClass.modifiers.maxSpeed || 0));
+  assert.ok(knots(carrack) < knots(cutter));
+  assert.ok(knots(sloop) > knots(cutter));
 });
 
 test("readSailingInput preserves an idle heading and reads joystick input", () => {

@@ -17,6 +17,8 @@ const chartSheet =
   typeof document === "undefined" ? null : document.createElement("canvas");
 // Sheet pixels scrolled past the view's left edge; null recenters on the ship.
 let chartPan = null;
+// The ship's longitude, which a framed (unpannable) chart turns to mid-frame.
+let chartCenter = null;
 let chartView = null;
 let presentation = null;
 
@@ -93,6 +95,7 @@ export function renderChartPanel({
   const layout = chartViewport({ viewWidth, viewHeight: h, world });
   if (chartPan === null)
     chartPan = layout.pannable ? centeredPan(wrapX(ship.x), layout) : 0;
+  chartCenter = wrapX(ship.x);
   // One uniform scale for both axes keeps coastlines in proportion.
   const w = layout.sheetWidth;
   const sx = layout.scale,
@@ -221,6 +224,7 @@ function presentChart() {
     viewHeight: h,
     world,
     pan: chartPan,
+    center: chartCenter,
   });
   const width = Math.round(viewWidth * pixelRatio);
   const height = Math.round(h * pixelRatio);
@@ -230,16 +234,23 @@ function presentChart() {
   c.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   c.globalCompositeOperation = "source-over";
   c.clearRect(0, 0, viewWidth, h);
-  for (const copy of chartView.pannable ? [-1, 0, 1] : [0]) {
+  // A framed chart is turned to centre the ship, so the sheet's seam can
+  // fall inside the frame: draw both copies and clip them to it.
+  c.save();
+  c.beginPath();
+  c.rect(chartView.frameX, 0, chartView.frameWidth, h);
+  c.clip();
+  for (const copy of [-1, 0, 1]) {
     const x = chartView.originX + copy * chartView.sheetWidth;
     if (x + chartView.sheetWidth < 0 || x > viewWidth) continue;
     c.drawImage(chartSheet, x, 0, chartView.sheetWidth, h);
   }
+  c.restore();
   if (!chartView.pannable) {
     // Ink the world's edges so the margins read as the chart's border.
     c.strokeStyle = "rgba(88,61,34,.45)";
     c.lineWidth = 1;
-    c.strokeRect(chartView.originX + 0.5, 0.5, chartView.sheetWidth - 1, h - 1);
+    c.strokeRect(chartView.frameX + 0.5, 0.5, chartView.frameWidth - 1, h - 1);
   }
   renderChartedCities(presentation, chartView);
 }

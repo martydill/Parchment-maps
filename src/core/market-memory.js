@@ -39,3 +39,46 @@ export function rememberedSellPrice(notes, reports, port, key, day) {
   if (!Number.isFinite(quote) || quote <= 0 || age < 0 || age > 7) return null;
   return quote * (1 - age * 0.025);
 }
+
+// The best sale price the captain has seen for a good at another harbor:
+// prices noted on a visit or bought in a market circular. Used as a hint on
+// the exchange, so it reports the quote and the day it was seen rather than
+// an aged estimate. Quotes older than `maxAgeDays` are left out.
+export function bestKnownSale(
+  notes,
+  reports,
+  key,
+  { exclude = null, day = 1, maxAgeDays = 14 } = {},
+) {
+  const quotes = [];
+  for (const [port, entry] of Object.entries(notes || {}))
+    quotes.push({ port, price: entry?.prices?.[key], day: entry?.day });
+  for (const report of reports || [])
+    if (
+      report?.type === "market" &&
+      report.goodKey === key &&
+      report.expiresDay >= day
+    )
+      quotes.push({
+        port: report.sellPort,
+        price: report.sellQuote,
+        day: report.boughtDay,
+      });
+  let best = null;
+  for (const quote of quotes) {
+    if (quote.port === exclude) continue;
+    if (!Number.isFinite(quote.price) || quote.price <= 0) continue;
+    if (!Number.isFinite(quote.day) || day - quote.day > maxAgeDays) continue;
+    if (
+      !best ||
+      quote.price > best.price ||
+      (quote.price === best.price && quote.day > best.day)
+    )
+      best = {
+        port: quote.port,
+        price: Math.round(quote.price),
+        day: quote.day,
+      };
+  }
+  return best;
+}

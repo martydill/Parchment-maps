@@ -34,7 +34,7 @@ try {
       saved.game.operations.morale = 20;
       for (const group of Object.values(saved.game.operations.crew.groups))
         group.fatigue = 85;
-      saved.game.coins = 500;
+      saved.game.coins = 1500;
       saved.game.activeContracts = [
         {
           id: "ui-deadline",
@@ -101,7 +101,7 @@ try {
     );
     assert.equal(saved.game.day, 2);
     // One day ashore: two watches of leave at 11 crowns each.
-    assert.equal(saved.game.coins, 478);
+    assert.equal(saved.game.coins, 1478);
     assert.equal(saved.game.operations.morale, 36);
     assert.equal(saved.game.operations.crew.groups.deck.fatigue, 29);
     assert.equal(saved.game.voyageLedger.pending.leave, 22);

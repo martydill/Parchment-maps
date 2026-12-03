@@ -7,12 +7,21 @@ export function currentObjective({
   currentPortName = null,
   nearPortName = null,
   homePortName = PORT_NAMES.orvessaQuay,
+  // What a delivery will actually pay; the posted reward by default.
+  rewardFor = (contract) => contract.reward,
 }) {
   const active = game.activeContracts || [];
   if (active.length) {
-    const contract = active
-      .slice()
-      .sort((left, right) => left.deadline - right.deadline)[0];
+    // Follow the commission the captain has plotted a course for, so the
+    // guidance card and the plotted course name the same harbor. Otherwise
+    // the most pressing deadline leads.
+    const plotted = game.navigation?.destination;
+    const contract =
+      active.find(
+        (item) =>
+          plotted && item.destination === plotted && item.kind !== "survey",
+      ) ||
+      active.slice().sort((left, right) => left.deadline - right.deadline)[0];
     const daysLeft = contract.deadline - game.day;
     const survey = surveyContractBrief(contract);
     if (survey) {
@@ -29,7 +38,7 @@ export function currentObjective({
       return {
         id: "deliver-contract",
         title: `Deliver at ${contract.destination}`,
-        detail: `Dock now to deliver ${contract.cargoName} and collect ${contract.reward} crowns.`,
+        detail: `Dock now to deliver ${contract.cargoName} and collect ${rewardFor(contract)} crowns.`,
         action: "dock",
         destination: contract.destination,
         urgency: daysLeft <= 1 ? "danger" : "ready",
@@ -55,7 +64,7 @@ export function currentObjective({
     return {
       id: "sail-contract",
       title: `Sail to ${contract.destination}`,
-      detail: `Deliver ${contract.cargoName} by Day ${contract.deadline} for ${contract.reward} crowns. Open the chart to check your course.`,
+      detail: `Deliver ${contract.cargoName} by Day ${contract.deadline} for ${rewardFor(contract)} crowns. Open the chart to check your course.`,
       action: "map",
       destination: contract.destination,
       urgency: daysLeft <= 1 ? "danger" : "normal",

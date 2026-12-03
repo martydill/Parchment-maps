@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   advanceClock,
+  dayCount,
   clockFromTimeOfDay,
   clockTimeOfDay,
   DAY_START_TIME,
@@ -167,4 +168,10 @@ test("older saves place their time of day on the clock", () => {
       progress: 0,
     });
   assert.deepEqual(normalizeClock(null), { watch: 0, progress: 0.5 });
+});
+
+test("day counts use the singular only for exactly one day", () => {
+  assert.equal(dayCount(1), "1 day");
+  assert.equal(dayCount(0), "0 days");
+  assert.equal(dayCount(3), "3 days");
 });

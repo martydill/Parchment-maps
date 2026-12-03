@@ -78,7 +78,7 @@ function makeCtx() {
   };
 }
 
-function makeGame(coins = 1000, fleet) {
+function makeGame(coins = 5000, fleet) {
   return { coins, fleet };
 }
 
@@ -1006,7 +1006,7 @@ test("pirates either are repelled or take cargo and coin", () => {
   const game1 = {
     specialists: specialistState,
     legacyProgress: {},
-    coins: 500,
+    coins: 2000,
   };
   const ship1 = freshShip(game1, "cutter");
   ship1.cargoUnits = 8;
@@ -1018,7 +1018,7 @@ test("pirates either are repelled or take cargo and coin", () => {
   assert.equal(lostEvents[0].repelled, false);
   assert.ok(lostEvents[0].cargoLost > 0);
   assert.ok(ship1.cargoUnits < 8);
-  assert.ok(game1.coins < 500);
+  assert.ok(game1.coins < 2000);
 
   const repelled = searchHazard(
     (game) => freshShip(game, "brig"),
@@ -1027,7 +1027,7 @@ test("pirates either are repelled or take cargo and coin", () => {
   const game2 = {
     specialists: specialistState,
     legacyProgress: {},
-    coins: 500,
+    coins: 2000,
   };
   const ship2 = freshShip(game2, "brig");
   ship2.legCount = repelled.leg;

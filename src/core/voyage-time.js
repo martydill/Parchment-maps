@@ -131,3 +131,8 @@ export function frameSubsteps(
   const count = Math.ceil(total / maxStep - 1e-9);
   return Array.from({ length: count }, () => total / count);
 }
+
+// "1 day" or "3 days", for passage estimates and deadlines.
+export function dayCount(days) {
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
