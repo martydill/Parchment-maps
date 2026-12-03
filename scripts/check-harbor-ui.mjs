@@ -120,6 +120,35 @@ try {
       await page.locator("#activeContractsLedger").innerText(),
       /0\/1 sites recorded/,
     );
+    assert.deepEqual(
+      (await page.locator("#ledgerPanel .port-tab").allTextContents()).map(
+        (text) => text.trim(),
+      ),
+      [
+        "Goals",
+        "Contracts",
+        "Voyages & prices",
+        "Relations",
+        "Fleet",
+        "Reports",
+      ],
+    );
+    await activate(page.locator('#ledgerPanel .port-tab[data-tab="reports"]'));
+    assert.ok(await page.locator("#intelLedger").isVisible());
+    assert.equal(await page.locator("#newsLedger").isVisible(), false);
+    await page
+      .locator('#ledgerPanel .activity-tab[data-report="intel"]')
+      .focus();
+    await page.keyboard.press("End");
+    assert.ok(await page.locator("#newsLedger").isVisible());
+    assert.equal(await page.locator("#intelLedger").isVisible(), false);
+    await activate(
+      page.locator('#ledgerPanel .activity-tab[data-report="traffic"]'),
+    );
+    assert.ok(await page.locator("#merchantLedger").isVisible());
+    await activate(page.locator('#ledgerPanel .port-tab[data-tab="goals"]'));
+    assert.ok(await page.locator("#questJournal").isVisible());
+    assert.equal(await page.locator("#legacyCard").isVisible(), false);
 
     await boot();
     await activate(

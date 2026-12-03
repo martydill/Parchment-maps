@@ -509,9 +509,9 @@ import {
   renderShipPanel,
   tradeAtPort,
   updateHud,
-} from "./ui/panels.js?v=26";
+} from "./ui/panels.js?v=27";
 import { closeExpeditionPanel } from "./ui/expedition-panel.js?v=2";
-import { activateSectionTabs } from "./ui/tabs.js";
+import { activateLedgerReport, activateSectionTabs } from "./ui/tabs.js?v=2";
 import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=14";
 import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
@@ -3221,7 +3221,7 @@ function applyRivalEvents(events = []) {
         5,
       );
     } else if (event.type === "arc" && event.path === "merger") {
-      showMessage(`PROPOSAL · ${event.title}. See the Rivals ledger.`, 5);
+      showMessage(`PROPOSAL · ${event.title}. See Ledger → Relations.`, 5);
     }
     addNews(event.title, event.body);
   }
@@ -3261,7 +3261,7 @@ function rivalsAtDocking(port, fromPort) {
       (entry) => entry.id === rumors[0].rivalId,
     );
     showMessage(
-      `WHISPERS · ${rival.captain} has been talking about you here. Answer it in the Rivals ledger.`,
+      `WHISPERS · ${rival.captain} has been talking about you here. Answer it in Ledger → Relations.`,
       5,
     );
   }
@@ -3750,9 +3750,7 @@ function performIntelAction(report) {
       return;
     }
   }
-  renderLedger();
-  activateSectionTabs(document.getElementById("ledgerPanel"), "milestone");
-  document.getElementById("ledgerPanel").style.display = "grid";
+  openLedger("reports", "intel");
 }
 function showIntelReport(report) {
   document.getElementById("reportTitle").textContent = report.title;
@@ -4814,12 +4812,7 @@ function followCurrentObjective() {
     return;
   }
   if (["ledger", "quests", "contracts"].includes(objective.action)) {
-    renderLedger();
-    activateSectionTabs(
-      document.getElementById("ledgerPanel"),
-      objective.action === "ledger" ? "milestone" : objective.action,
-    );
-    document.getElementById("ledgerPanel").style.display = "grid";
+    openLedger(objective.action === "contracts" ? "contracts" : "goals");
     return;
   }
   openChart();
@@ -4983,9 +4976,7 @@ function renderHarborPresentation() {
 }
 
 function openVoyageLedger() {
-  renderLedger();
-  activateSectionTabs(document.getElementById("ledgerPanel"), "voyages");
-  document.getElementById("ledgerPanel").style.display = "grid";
+  openLedger("voyages");
   document.querySelector('#ledgerPanel .port-tab[data-tab="voyages"]').focus();
 }
 
@@ -9983,9 +9974,7 @@ document.getElementById("combatPanel").addEventListener("keydown", (event) => {
 });
 document.getElementById("reportLedger").addEventListener("click", () => {
   document.getElementById("reportPanel").style.display = "none";
-  renderLedger();
-  activateSectionTabs(document.getElementById("ledgerPanel"), "milestone");
-  document.getElementById("ledgerPanel").style.display = "grid";
+  openLedger("reports", "intel");
 });
 document.getElementById("townDockButton").addEventListener("click", () => {
   const port = selectedTown;
@@ -10087,18 +10076,42 @@ document.querySelectorAll(".port-tabs").forEach((bar) => {
 });
 const ledgerButton = document.getElementById("ledgerButton"),
   ledgerPanel = document.getElementById("ledgerPanel");
-ledgerButton.addEventListener("click", () => {
+// Opens the Captain's Ledger at a section, and for Reports at a sub-report.
+function openLedger(tab = "goals", report = "intel") {
+  const panel = document.getElementById("ledgerPanel");
   renderLedger();
-  activateSectionTabs(ledgerPanel, "milestone");
-  ledgerPanel.style.display = "grid";
-});
+  activateSectionTabs(panel, tab);
+  activateLedgerReport(panel, report);
+  panel.style.display = "grid";
+}
+ledgerButton.addEventListener("click", () => openLedger());
 // Opens the Captain's Ledger straight to the Fleet tab — used when a fleet
 // vessel is clicked on the world map or minimap.
 function openFleetLedger() {
-  renderLedger();
-  activateSectionTabs(ledgerPanel, "fleet");
-  ledgerPanel.style.display = "grid";
+  openLedger("fleet");
 }
+ledgerPanel.querySelectorAll(".activity-tab[data-report]").forEach((tab) => {
+  tab.addEventListener("click", () =>
+    activateLedgerReport(ledgerPanel, tab.dataset.report),
+  );
+  tab.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const tabs = [
+      ...ledgerPanel.querySelectorAll(".activity-tab[data-report]"),
+    ];
+    const index = tabs.indexOf(tab);
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? tabs.length - 1
+          : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) %
+            tabs.length;
+    event.preventDefault();
+    activateLedgerReport(ledgerPanel, tabs[next].dataset.report);
+    tabs[next].focus();
+  });
+});
 document
   .getElementById("closeLedger")
   .addEventListener("click", () => (ledgerPanel.style.display = "none"));

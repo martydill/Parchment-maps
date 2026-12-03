@@ -12,7 +12,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23e8d5a8' stroke='%23412b18' stroke-width='2'/%3E%3Cpath d='M16 4l3 12-3 12-3-12z' fill='%23412b18'/%3E%3Cpath d='M16 4l3 12h-6z' fill='%23a3412a'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="./styles.css?v=44" />
+    <link rel="stylesheet" href="./styles.css?v=45" />
   </head>
   <body class="map-opening">
     <svg class="resource-icon-sprite" aria-hidden="true">
@@ -1104,24 +1104,10 @@
             <button
               type="button"
               class="port-tab active"
-              data-tab="milestone"
+              data-tab="goals"
               role="tab"
             >
-              Milestone
-            </button>
-            <button type="button" class="port-tab" data-tab="quests" role="tab">
-              Quests &amp; goals
-            </button>
-            <button type="button" class="port-tab" data-tab="legacy" role="tab">
-              Legacies
-            </button>
-            <button
-              type="button"
-              class="port-tab"
-              data-tab="voyages"
-              role="tab"
-            >
-              Voyages &amp; prices
+              Goals
             </button>
             <button
               type="button"
@@ -1134,52 +1120,37 @@
             <button
               type="button"
               class="port-tab"
-              data-tab="discoveries"
+              data-tab="voyages"
               role="tab"
             >
-              Discoveries
+              Voyages &amp; prices
             </button>
             <button
               type="button"
               class="port-tab"
-              data-tab="factions"
+              data-tab="relations"
               role="tab"
             >
-              Factions
-            </button>
-            <button type="button" class="port-tab" data-tab="intel" role="tab">
-              Intel
-            </button>
-            <button type="button" class="port-tab" data-tab="rivals" role="tab">
-              Rivals
-            </button>
-            <button
-              type="button"
-              class="port-tab"
-              data-tab="traffic"
-              role="tab"
-            >
-              Traffic
+              Relations
             </button>
             <button type="button" class="port-tab" data-tab="fleet" role="tab">
               Fleet
             </button>
-            <button type="button" class="port-tab" data-tab="news" role="tab">
-              News
+            <button
+              type="button"
+              class="port-tab"
+              data-tab="reports"
+              role="tab"
+            >
+              Reports
             </button>
           </nav>
           <div class="port-body">
-            <section
-              class="port-panel active"
-              data-tab="milestone"
-              role="tabpanel"
-            >
+            <section class="port-panel active" data-tab="goals" role="tabpanel">
               <div class="detail-card">
                 <h3>Merchant-prince milestone</h3>
                 <div id="milestoneLedger"></div>
               </div>
-            </section>
-            <section class="port-panel" data-tab="quests" role="tabpanel">
               <div class="detail-card">
                 <h3>Quests &amp; goals</h3>
                 <p class="small">
@@ -1196,9 +1167,7 @@
                 ></p>
                 <div id="questJournal"></div>
               </div>
-            </section>
-            <section class="port-panel" data-tab="legacy" role="tabpanel">
-              <div class="detail-card">
+              <div class="detail-card" id="legacyCard" hidden>
                 <h3>Legacy paths</h3>
                 <div id="legacyLedger"></div>
               </div>
@@ -1207,6 +1176,11 @@
               <div class="detail-card">
                 <h3>Active contracts</h3>
                 <div id="activeContractsLedger"></div>
+              </div>
+              <div class="detail-card" id="obligationsCard" hidden>
+                <h3>Outstanding obligations</h3>
+                <p class="small">Favors called in by factions you owe.</p>
+                <div id="obligationsLedger"></div>
               </div>
             </section>
             <section class="port-panel" data-tab="voyages" role="tabpanel">
@@ -1230,13 +1204,7 @@
                 <div id="marketNotesLedger"></div>
               </div>
             </section>
-            <section class="port-panel" data-tab="discoveries" role="tabpanel">
-              <div class="detail-card">
-                <h3>Discoveries & secrets</h3>
-                <div id="discoveryLedger"></div>
-              </div>
-            </section>
-            <section class="port-panel" data-tab="factions" role="tabpanel">
+            <section class="port-panel" data-tab="relations" role="tabpanel">
               <div class="detail-card">
                 <h3>Faction standing</h3>
                 <p class="small">
@@ -1246,14 +1214,6 @@
                 </p>
                 <div id="factionLedger"></div>
               </div>
-            </section>
-            <section class="port-panel" data-tab="intel" role="tabpanel">
-              <div class="detail-card">
-                <h3>Intelligence reports</h3>
-                <div id="intelLedger"></div>
-              </div>
-            </section>
-            <section class="port-panel" data-tab="rivals" role="tabpanel">
               <div class="detail-card">
                 <h3>Rival houses</h3>
                 <p class="small">
@@ -1264,12 +1224,6 @@
                   in a merger — unless the captain was only ever using you.
                 </p>
                 <div id="rivalLedger" class="rival-ledger"></div>
-              </div>
-            </section>
-            <section class="port-panel" data-tab="traffic" role="tabpanel">
-              <div class="detail-card">
-                <h3>Observed merchant traffic</h3>
-                <div id="merchantLedger"></div>
               </div>
             </section>
             <section class="port-panel" data-tab="fleet" role="tabpanel">
@@ -1284,10 +1238,81 @@
                 <div id="fleetLedger"></div>
               </div>
             </section>
-            <section class="port-panel" data-tab="news" role="tabpanel">
-              <div class="detail-card">
-                <h3>Port news</h3>
-                <div id="newsLedger"></div>
+            <section class="port-panel" data-tab="reports" role="tabpanel">
+              <nav
+                class="activity-tabs ledger-subtabs"
+                role="tablist"
+                aria-label="Report kinds"
+              >
+                <button
+                  type="button"
+                  class="activity-tab"
+                  role="tab"
+                  data-report="intel"
+                  aria-selected="true"
+                >
+                  Intel</button
+                ><button
+                  type="button"
+                  class="activity-tab"
+                  role="tab"
+                  data-report="discoveries"
+                >
+                  Discoveries</button
+                ><button
+                  type="button"
+                  class="activity-tab"
+                  role="tab"
+                  data-report="traffic"
+                >
+                  Traffic</button
+                ><button
+                  type="button"
+                  class="activity-tab"
+                  role="tab"
+                  data-report="news"
+                >
+                  News
+                </button>
+              </nav>
+              <div class="ledger-report" data-report="intel" role="tabpanel">
+                <div class="detail-card">
+                  <h3>Intelligence reports</h3>
+                  <div id="intelLedger"></div>
+                </div>
+              </div>
+              <div
+                class="ledger-report"
+                data-report="discoveries"
+                role="tabpanel"
+                hidden
+              >
+                <div class="detail-card">
+                  <h3>Discoveries &amp; secrets</h3>
+                  <div id="discoveryLedger"></div>
+                </div>
+              </div>
+              <div
+                class="ledger-report"
+                data-report="traffic"
+                role="tabpanel"
+                hidden
+              >
+                <div class="detail-card">
+                  <h3>Observed merchant traffic</h3>
+                  <div id="merchantLedger"></div>
+                </div>
+              </div>
+              <div
+                class="ledger-report"
+                data-report="news"
+                role="tabpanel"
+                hidden
+              >
+                <div class="detail-card">
+                  <h3>Port news</h3>
+                  <div id="newsLedger"></div>
+                </div>
               </div>
             </section>
           </div>
@@ -1937,7 +1962,7 @@
       </div>
     </div>
 
-    <script type="module" src="./src/app.js?v=77"></script>
+    <script type="module" src="./src/app.js?v=78"></script>
     <!-- Outside #hud (a fixed stacking context) so toasts stay above the
          harbor, town, report, and combat panels. -->
     <div id="message" role="status" aria-live="polite"></div>

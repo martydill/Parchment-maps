@@ -103,7 +103,7 @@ export const QUESTS = Object.freeze([
     "shared-charts",
     "exploration",
     "Charts for every captain",
-    "Sell or share three discoveries from Ledger → Discoveries. Secret locations do not count.",
+    "Sell or share three discoveries from Ledger → Reports → Discoveries. Secret locations do not count.",
     "publicDiscoveries",
     3,
     80,

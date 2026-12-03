@@ -1,4 +1,4 @@
-// The Rivals ledger tab: one card per house with standing, the stage of the
+// The Rivals card in the Ledger's Relations tab: one card per house with standing, the stage of the
 // captain's personal arc, their latest sighting, and any decision awaiting the
 // player (a challenge, a merger offer, or whispers to answer in this port).
 export function renderRivalDossier(
