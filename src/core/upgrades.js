@@ -26,7 +26,7 @@ export const SHIP_CLASSES = Object.freeze({
     "sloop",
     "Courier sloop",
     "The Peregrine",
-    260,
+    780,
     "A narrow, fast dispatch vessel with limited room for speculative cargo.",
     {
       maxSpeed: 24,
@@ -40,7 +40,7 @@ export const SHIP_CLASSES = Object.freeze({
     "carrack",
     "Deepwater carrack",
     "The Atlas",
-    360,
+    1080,
     "A broad-beamed ocean carrier that exchanges speed and agility for capacity.",
     {
       holdMax: 12,
@@ -55,7 +55,7 @@ export const SHIP_CLASSES = Object.freeze({
     "barque",
     "Survey barque",
     "The Far Horizon",
-    320,
+    960,
     "A long-range exploration vessel with a tall observation platform and hardened hull.",
     {
       visibilityHeightM: 7,
@@ -70,7 +70,7 @@ export const SHIP_CLASSES = Object.freeze({
     "brig",
     "Armed merchant brig",
     "The Resolute",
-    420,
+    1260,
     "A guarded trader built to discourage raiders, though its weight attracts scrutiny.",
     {
       defense: 2,
@@ -85,7 +85,7 @@ export const SHIP_CLASSES = Object.freeze({
     "dhow",
     "Shallow-draft dhow",
     "The Sandpiper",
-    300,
+    900,
     "An agile, discreet trader suited to uncertain coasts and evasive landfalls.",
     {
       turnRate: 0.42,
