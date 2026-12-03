@@ -9,6 +9,7 @@ import {
   contractOffersForPort,
   CONTRACT_REFRESH_DAYS,
   isContractLapsed,
+  nextContractDestination,
   LATE_DELIVERY_GRACE_DAYS,
   PERISHABLE_DEADLINE_SLACK,
   PERISHABLE_REWARD_PREMIUM,
@@ -110,7 +111,7 @@ test("createContractOffer builds cargo commissions and advances the serial", () 
       cargoUnits: 4,
       urgent: false,
       perishable: false,
-      reward: 59,
+      reward: 50,
       influence: 5,
       faction: "First",
       estimatedDays: 1,
@@ -127,7 +128,7 @@ test("createContractOffer builds courier work and selects local or guild sponsor
   assert.equal(courier.title, "Urgent dispatch to Far");
   assert.equal(courier.cargoName, "sealed diplomatic pouch");
   assert.equal(courier.cargoUnits, 1);
-  assert.equal(courier.reward, 106);
+  assert.equal(courier.reward, 93);
   assert.equal(courier.urgent, true);
   assert.equal(courier.faction, "Second");
 
@@ -615,16 +616,39 @@ test("perishable consignments pay a premium for no slack and no grace", () => {
 });
 
 test("commission pay scales with distance and cargo and ignores bad input", () => {
-  assert.equal(commissionReward({}), 30);
-  assert.equal(commissionReward({ distance: 1000, cargoUnits: 2 }), 87);
+  assert.equal(commissionReward({}), 26);
+  assert.equal(commissionReward({ distance: 1000, cargoUnits: 2 }), 76);
   assert.equal(
     commissionReward({ distance: 1000, cargoUnits: 1, courier: true }),
-    106,
+    93,
   );
   assert.equal(
     commissionReward({ distance: 1000, cargoUnits: 2, perishable: true }),
-    Math.round((30 + 45 + 12) * PERISHABLE_REWARD_PREMIUM),
+    Math.round((26 + 40 + 10) * PERISHABLE_REWARD_PREMIUM),
   );
-  assert.equal(commissionReward({ distance: -50, cargoUnits: "x" }), 30);
+  assert.equal(commissionReward({ distance: -50, cargoUnits: "x" }), 26);
   assert.equal(lateDeliveryGraceDays(null), LATE_DELIVERY_GRACE_DAYS);
+});
+
+test("the next delivery is the soonest deadline bound elsewhere", () => {
+  const contracts = [
+    { destination: "Mirelune", deadline: 6 },
+    { destination: "Drazh Ovek", deadline: 4 },
+    { destination: "Orvessa Quay", deadline: 2 },
+    { destination: null, deadline: 1, kind: "survey" },
+    { destination: "Thrymmor" },
+    { destination: "Kavren Quay", deadline: 4 },
+  ];
+  assert.equal(
+    nextContractDestination(contracts, "Orvessa Quay"),
+    "Drazh Ovek",
+  );
+  assert.equal(nextContractDestination(contracts), "Orvessa Quay");
+  assert.equal(
+    nextContractDestination([{ destination: "Thrymmor" }], "Mirelune"),
+    "Thrymmor",
+  );
+  assert.equal(nextContractDestination([], "Mirelune"), null);
+  assert.equal(nextContractDestination(), null);
+  assert.equal(nextContractDestination([null], "Mirelune"), null);
 });

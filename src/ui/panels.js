@@ -1,7 +1,7 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
 import { goodsIllustration } from "./port-art.js?v=5";
 import { paginateMarket } from "./port-workspace.js?v=6";
-import { planMarketOrder } from "../core/market-order.js";
+import { planMarketOrder, purseReserveWarning } from "../core/market-order.js";
 import { contractDeadline, surveyContractBrief } from "../core/contracts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
@@ -397,12 +397,12 @@ export function renderMilestone(root) {
     },
     {
       done: game.milestone.shortageExploited,
-      title: `Exploit ${PORT_NAMES.orvessaQuay}’s iron shortage`,
+      title: `Exploit ${PORT_NAMES.orvessaQuay}’s forged-iron shortage`,
       detail: game.milestone.shortageExploited
         ? Math.round(game.milestone.shortageProfit) +
           " crowns of shortage profit"
         : worldEvents.ironShortage.active
-          ? `Buy cheap iron in ${PORT_NAMES.narthkel} or ${PORT_NAMES.drazhOvek}, then sell it in ${PORT_NAMES.orvessaQuay} · ` +
+          ? `Buy cheap Dwarf-forged Iron in ${PORT_NAMES.narthkel} or ${PORT_NAMES.drazhOvek}, then sell it in ${PORT_NAMES.orvessaQuay} · ` +
             Math.round(game.milestone.shortageProfit) +
             "/50 profit"
           : "Complete two contracts to trigger a regional market event",
@@ -580,7 +580,8 @@ export function renderContractList(root, contracts, active = false) {
         contract.deadline +
         "</span><span>" +
         (contract.deadline - game.day) +
-        " days remain</span><span>" +
+        (contract.deadline - game.day === 1 ? " day" : " days") +
+        " remain</span><span>" +
         contract.reward +
         " crowns · +" +
         contract.influence +
@@ -589,7 +590,9 @@ export function renderContractList(root, contracts, active = false) {
       meta.innerHTML =
         "<span>Est. " +
         contract.estimatedDays +
-        " days</span><span>" +
+        (Number(contract.estimatedDays) === 1 ? " day" : " days") +
+        (survey ? " of survey work" : "") +
+        "</span><span>" +
         (contract.urgent ? "Urgent · " : "") +
         (contract.perishable ? "Perishable · no late delivery · " : "") +
         "Due Day " +
@@ -702,6 +705,7 @@ export function renderMarket() {
     game.regionalEconomy[currentPort.name],
     productionChains,
     Object.keys(goods),
+    currentPort.industries,
   );
   // Goods already aboard remain sellable even when local production collapses.
   const keys = Object.keys(goods).filter(
@@ -945,10 +949,16 @@ function updateOrderPreview() {
     Number.isInteger(quantity) && quantity > 0
       ? `${verb} ${quantity} · ${plan.total === undefined ? "—" : plan.total} crowns`
       : verb;
+  const caution = plan.ok
+    ? purseReserveWarning(direction, game.coins, plan.coinsAfter)
+    : null;
   document.getElementById("orderReason").textContent = plan.ok
-    ? ""
+    ? (caution ?? "")
     : plan.reason;
   document.getElementById("orderReason").classList.toggle("blocked", !plan.ok);
+  document
+    .getElementById("orderReason")
+    .classList.toggle("caution", Boolean(caution));
 }
 
 function executeMarketOrder() {
@@ -967,6 +977,7 @@ export function tradeAtPort(key, direction, quantity) {
     game.regionalEconomy[currentPort.name],
     productionChains,
     Object.keys(goods),
+    currentPort.industries,
   );
   if (!listed.has(key) && !game.cargo[key])
     return { ok: false, reason: "This good is not listed at this exchange." };

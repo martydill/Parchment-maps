@@ -106,9 +106,9 @@ export function currentObjective({
     return {
       id: "exploit-shortage",
       title: game.milestone.shortageProfit
-        ? "Continue the iron trade"
-        : `Exploit ${PORT_NAMES.orvessaQuay}’s iron shortage`,
-      detail: `Buy iron cheaply in ${PORT_NAMES.narthkel} or ${PORT_NAMES.drazhOvek}, then sell it in ${PORT_NAMES.orvessaQuay} until you earn 50 crowns of shortage profit.`,
+        ? "Continue the Dwarf-forged Iron trade"
+        : `Exploit ${PORT_NAMES.orvessaQuay}’s forged-iron shortage`,
+      detail: `Buy Dwarf-forged Iron (not Iron Ore) cheaply in ${PORT_NAMES.narthkel} or ${PORT_NAMES.drazhOvek}, then sell it in ${PORT_NAMES.orvessaQuay} until you earn 50 crowns of shortage profit.`,
       action: "map",
       destination: game.milestone.shortageProfit
         ? PORT_NAMES.orvessaQuay

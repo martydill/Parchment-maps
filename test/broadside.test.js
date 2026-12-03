@@ -5,7 +5,9 @@ import {
   BOARDING_RANGE,
   BROADSIDE_VICTORIES,
   DISENGAGE_RANGE,
+  GUN_LEAD_SKILL,
   MAX_DUEL_SECONDS,
+  MAX_GUN_TRAIN,
   bearingSide,
   broadsideGunCount,
   broadsideReadout,
@@ -128,7 +130,9 @@ test("ship condition, morale, and strength shape the opening state", () => {
     components: { hull: 5, rigging: 40, weapons: 0 },
   });
   assert.ok(veteran.player.crew > battered.player.crew);
-  assert.equal(battered.player.hull, 20);
+  // There is no floor: a battered hull enters the duel as it is.
+  assert.equal(battered.player.hull, 5);
+  assert.equal(duel({ components: { hull: 0 } }).player.hull, 1);
   assert.equal(battered.player.rigging, 40);
   assert.ok(veteran.player.guns > battered.player.guns);
   const heavy = duel({ strength: 3, profile: COMBAT_ENEMY_PROFILES.boarders });
@@ -149,10 +153,10 @@ test("the readout reports player condition against a fully repaired ship", () =>
   assert.equal(opening.player.rigging, 0.64);
   worn.player.hull -= 30;
   assert.equal(broadsideReadout(worn).player.hull, 0.47);
-  // Hull below the duel's 20-point floor still reads as the clamped value.
+  // A badly holed hull reads as it is.
   assert.equal(
     broadsideReadout(duel({ components: { hull: 5 } })).player.hull,
-    0.2,
+    0.05,
   );
   // The enemy keeps reporting against its own starting strength.
   assert.equal(opening.enemy.hull, 1);
@@ -192,6 +196,40 @@ test("a battery aimed at a target on the beam lands hits", () => {
     stepBroadside(state, { power: 0 }, STEP);
   assert.ok(state.tally.playerHits > 0);
   assert.ok(state.enemy.hull < hull);
+});
+
+test("gun crews lead a crossing target within the arc of their ports", () => {
+  // The same seed gives the same scatter, so any change in aim is the lead.
+  const volley = (enemy, accuracy) => {
+    const state = duel({ enemy: { x: 0, y: 200, angle: 0, ...enemy } });
+    state.enemy.speed = enemy.speed ?? 0;
+    if (accuracy) state.player.accuracy = accuracy;
+    state.player.reload.starboard = 0;
+    stepBroadside(state, { fire: "starboard", power: 0 }, 0);
+    return state.shots
+      .filter((shot) => shot.owner === "player")
+      .map((shot) => Math.atan2(shot.vy, shot.vx));
+  };
+  const still = volley({});
+  const crossing = volley({ speed: 100 });
+  const lead = crossing[0] - still[0];
+  // Aim falls ahead of a target sailing across the line of fire.
+  assert.ok(lead < 0);
+  for (let gun = 0; gun < still.length; gun++)
+    assert.ok(Math.abs(crossing[gun] - still[gun] - lead) < 1e-9);
+  const ideal = Math.atan2(200, (100 * 200) / 460) - Math.PI / 2;
+  const accuracy = duel().player.accuracy;
+  assert.ok(Math.abs(lead - ideal * accuracy * GUN_LEAD_SKILL) < 0.01);
+  // A sharper crew leads closer to the ideal.
+  const sharp = volley({ speed: 100 }, 0.95)[0] - volley({}, 0.95)[0];
+  assert.ok(Math.abs(sharp) > Math.abs(lead));
+  // The ports limit how far the guns can be trained.
+  const fast = volley({ speed: 400 })[0] - still[0];
+  assert.ok(Math.abs(fast) <= MAX_GUN_TRAIN * accuracy * GUN_LEAD_SKILL + 1e-9);
+  // A target far off the beam is fired at without any lead.
+  const astern = volley({ x: -500, y: 120, speed: 100 })[0];
+  const asternStill = volley({ x: -500, y: 120 })[0];
+  assert.ok(Math.abs(astern - asternStill) < 1e-9);
 });
 
 test("ammunition shapes the damage each hit deals", () => {
@@ -315,6 +353,13 @@ test("a raider strikes once its hull is shattered, or sinks at zero", () => {
   stepBroadside(sunk, {}, STEP);
   assert.equal(sunk.outcome, "sunk");
 
+  const holed = duel();
+  holed.player.hull = 0;
+  holed.enemy.hull = 0;
+  stepBroadside(holed, {}, STEP);
+  // Losing your own ship comes first, even on a mutual exchange.
+  assert.equal(holed.outcome, "holed");
+
   const crewless = duel();
   crewless.enemy.crew = 1;
   stepBroadside(crewless, {}, STEP);
@@ -433,6 +478,7 @@ test("results reward victories and charge for defeats", () => {
     "drivenOff",
     "escaped",
     "boarded",
+    "holed",
     "surrendered",
   ]) {
     const state = duel({ strength: 2 });
@@ -454,6 +500,10 @@ test("results reward victories and charge for defeats", () => {
   );
   assert.ok(outcomes.boarded.moraleChange < outcomes.surrendered.moraleChange);
   assert.equal(outcomes.boarded.victory, false);
+  // Holed below the waterline, the hull is gone and so is the ship.
+  assert.ok(outcomes.holed.componentDamage.hull >= 100);
+  assert.equal(outcomes.holed.victory, false);
+  assert.ok(outcomes.holed.moraleChange < outcomes.boarded.moraleChange);
   for (const result of Object.values(outcomes))
     assert.equal(typeof result.description, "string");
 });
@@ -517,6 +567,15 @@ test("a duel tolerates missing stats, profile, and positions", () => {
   });
   assert.equal(state.width, 4000);
   assert.equal(state.player.speed, 0);
+  // Letting go of the helm keeps the ship under the sail it was given.
+  const cruising = createBroadsideState({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: 0, y: 400, angle: 0 },
+  });
+  for (let i = 0; i < 60; i++)
+    stepBroadside(cruising, { active: false, power: 0.85 }, STEP);
+  assert.ok(cruising.player.speed > 0);
+  assert.equal(cruising.player.angle, 0);
   assert.ok(Array.isArray(events));
   const odd = createBroadsideState({
     seed: Number.NaN,

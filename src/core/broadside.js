@@ -245,7 +245,9 @@ export function createBroadsideState({
     },
     player: vessel({
       ...player,
-      hull: clamp(Number(components.hull ?? 100), 20, 100),
+      // A battered ship enters the duel battered: there is no floor, so a
+      // holed hull can be sent to the bottom.
+      hull: clamp(Number(components.hull ?? 100), 1, 100),
       rigging: clamp(Number(components.rigging ?? 100), 20, 100),
       crew: 55 + moraleValue * 0.45,
       maxSpeed: playerSpeed,
@@ -303,6 +305,28 @@ function steerShip(ship, desiredAngle, power, dt, windAngle, isOpen) {
   return true;
 }
 
+// Gun captains train their pieces ahead of a moving target, as far as the
+// ports allow. Shot carries the firing ship's own way, so the lead is taken
+// against the target's motion relative to the shooter. Better gunners judge
+// it more closely.
+export const MAX_GUN_TRAIN = 0.4;
+// Share of the ideal lead a perfectly accurate crew takes.
+export const GUN_LEAD_SKILL = 0.6;
+function gunLead(state, ship, target, direction) {
+  const { dx, dy, distance } = vectorBetween(ship, target, state.width);
+  const flight = distance / SHOT_SPEED;
+  const vx =
+    Math.cos(target.angle) * target.speed - Math.cos(ship.angle) * ship.speed;
+  const vy =
+    Math.sin(target.angle) * target.speed - Math.sin(ship.angle) * ship.speed;
+  const aim = Math.atan2(dy + vy * flight, dx + vx * flight);
+  const train = normalizeAngle(aim - direction);
+  if (Math.abs(train) > MAX_GUN_TRAIN * 2) return 0;
+  return (
+    clamp(train, -MAX_GUN_TRAIN, MAX_GUN_TRAIN) * ship.accuracy * GUN_LEAD_SKILL
+  );
+}
+
 function fireBroadside(state, owner, side, events) {
   const ship = state[owner];
   if (ship.reload[side] > 0) return false;
@@ -318,9 +342,10 @@ function fireBroadside(state, owner, side, events) {
     (gauge ? 0.02 : 0);
   const direction = sideAngle(ship.angle, side);
   const forward = { x: Math.cos(ship.angle), y: Math.sin(ship.angle) };
+  const lead = gunLead(state, ship, target, direction);
   for (let gun = 0; gun < ship.guns; gun++) {
     const along = (gun / (ship.guns - 1) - 0.5) * 26;
-    const angle = direction + (nextRandom(state) - 0.5) * 2 * spreadBase;
+    const angle = direction + lead + (nextRandom(state) - 0.5) * 2 * spreadBase;
     const travel = reach * (0.88 + nextRandom(state) * 0.18);
     state.shots.push({
       id: state.nextShotId++,
@@ -567,6 +592,7 @@ function decideOutcome(state) {
   const { player, enemy } = state;
   const { distance } = vectorBetween(player, enemy, state.width);
   const melee = state.boarding >= 1;
+  if (player.hull <= 0) return "holed";
   if (enemy.hull <= 0) return "sunk";
   if (melee && enemy.crew <= enemy.maxCrew * 0.25) return "captured";
   if (player.hull <= 8 || player.crew <= player.maxCrew * 0.2) return "boarded";
@@ -606,7 +632,13 @@ export function stepBroadside(state, command = {}, dt = 0, options = {}) {
   const helm = Number.isFinite(command.desiredAngle)
     ? command.desiredAngle
     : state.player.angle;
-  const power = command.active === false ? 0 : (command.power ?? 1);
+  // A released helm holds the current heading under whatever sail the
+  // caller sets; with no sail given it means sail is struck.
+  const power = clamp(
+    Number(command.power ?? (command.active === false ? 0 : 1)) || 0,
+    0,
+    1,
+  );
   if (steerShip(state.player, helm, power, step, state.windAngle, isOpen))
     events.push({ type: "aground", owner: "player" });
   const plan = enemyPlan(state, isOpen, step, options);
@@ -686,6 +718,8 @@ const OUTCOME_TEXT = Object.freeze({
     "The raider broke off with shattered timbers and fled over the horizon.",
   escaped: "You opened the range and left the raider behind.",
   boarded: "The raiders swept across your deck and took what they wanted.",
+  holed:
+    "The raider's broadsides holed your hull below the waterline and she began to settle.",
   surrendered:
     "You struck your colors. The raiders took a measured prize and spared the crew.",
 });
@@ -740,6 +774,9 @@ export function broadsideResult(
     base.prizeValue = Math.round(2 + strength * 3);
   } else if (outcome === "escaped") {
     base.moraleChange = 2 - casualtyMorale;
+  } else if (outcome === "holed") {
+    base.componentDamage.hull = Math.max(hullLost, 100);
+    base.moraleChange = -12 - strength * 2 - casualtyMorale;
   } else if (outcome === "boarded") {
     base.moraleChange = -8 - strength * 2 - casualtyMorale;
     base.coinsLost = Math.min(availableCoins, 10 + strength * 8);

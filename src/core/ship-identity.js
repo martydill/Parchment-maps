@@ -423,6 +423,7 @@ const BATTLE_TITLES = Object.freeze({
   escaped: "Broke away from a raider",
   parleyed: "Parley with a raider",
   boarded: "Boarded by raiders",
+  holed: "Holed by a raider",
   caught: "Overhauled by raiders",
   surrendered: "Struck colors to raiders",
   sunk: "Sank a raider",

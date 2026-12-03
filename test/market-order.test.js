@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planMarketOrder } from "../src/core/market-order.js";
+import {
+  planMarketOrder,
+  purseReserveWarning,
+  PURSE_RESERVE,
+} from "../src/core/market-order.js";
 import { buyPrice, sellPrice } from "../src/core/economy.js";
 import { createLegalState, tradeQuote } from "../src/core/jurisdictions.js";
 import { cargoValueMultiplier, createCargoLot } from "../src/core/cargo.js";
@@ -186,4 +190,14 @@ test("invalid quantities explain why no order is possible", () => {
     planMarketOrder(order({ direction: "sell", quantity: -3 })).reason,
     /aboard/,
   );
+});
+
+test("purchases that spend the operating reserve carry a caution", () => {
+  assert.equal(PURSE_RESERVE, 40);
+  assert.match(purseReserveWarning("buy", 105, 13), /Leaves only 13 crowns/);
+  assert.equal(purseReserveWarning("buy", 105, 40), null);
+  assert.equal(purseReserveWarning("sell", 10, 20), null);
+  assert.equal(purseReserveWarning("buy", 30, 30), null);
+  assert.equal(purseReserveWarning("buy", 30, undefined), null);
+  assert.match(purseReserveWarning("buy", 200, 90, 100), /90 crowns/);
 });

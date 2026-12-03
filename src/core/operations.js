@@ -339,6 +339,32 @@ function voyageRequirements(
   return { days: watchesToDays(watches), watches, provisionsNeeded };
 }
 
+// How the stores stand partway through a passage, so a captain at sea can
+// see the shortage that will be settled at landfall.
+export function voyageProvisionStatus(provisions, watches, shipStats = {}) {
+  const stats = { ...shipStats, crewComfort: shipStats.crewComfort ?? 1 };
+  const plan = routePlanEffects(stats.routePlan);
+  const elapsed = Math.max(1, Math.floor(Number(watches) || 0));
+  const { provisionsNeeded } = voyageRequirements(0, stats, elapsed);
+  const stores = Math.max(0, Number(provisions) || 0);
+  const perWatch =
+    (2 / Math.max(0.7, stats.crewComfort)) *
+    (stats.crewProvisionMultiplier ?? 1) *
+    (stats.provisionMultiplier ?? 1) *
+    plan.provisionMultiplier;
+  const shortage = Math.max(0, provisionsNeeded - stores);
+  return {
+    used: Math.min(stores, provisionsNeeded),
+    shortage,
+    watchesLeft: shortage
+      ? 0
+      : Math.floor((stores - provisionsNeeded) / Math.max(0.01, perWatch)),
+    moralePenalty: Math.round(
+      shortage * 7 * (stats.moraleLossMultiplier ?? 1) * plan.moraleMultiplier,
+    ),
+  };
+}
+
 export function estimateVoyageReadiness(distance, stats, routePlan) {
   const plan = routePlanEffects(routePlan ?? stats.routePlan);
   const plannedStats = { ...stats, routePlan: plan.id };
@@ -403,6 +429,83 @@ export function resolveHostileEncounter({
   };
 }
 
+function fleeEscapeChance({
+  strength,
+  maxSpeed,
+  morale,
+  raiders,
+  tacticalBonus,
+  waters,
+}) {
+  return clamp(
+    0.22 +
+      maxSpeed / 420 +
+      morale / 500 -
+      strength * 0.1 +
+      raiders.fleeModifier +
+      tacticalBonus * 0.04 +
+      waters,
+    0.12,
+    0.86,
+  );
+}
+
+// The lowest encounter roll that still repels the raiders.
+function fightWinThreshold({
+  strength,
+  defense,
+  morale,
+  raiders,
+  tacticalBonus,
+  waters,
+}) {
+  return (
+    strength +
+    0.65 +
+    raiders.fightModifier -
+    waters -
+    (defense + morale / 55 + tacticalBonus)
+  );
+}
+
+// What a captain can know before choosing: the odds of the gamble and the
+// consequence of each branch, never the result of this encounter's own roll.
+export function combatActionOdds(options = {}) {
+  const { action } = options;
+  if (action !== "flee" && action !== "fight") {
+    const certain = resolveCombatAction(options);
+    return { chance: 1, success: certain, failure: null };
+  }
+  const strength = clamp(Math.floor(Number(options.attackStrength ?? 1)), 1, 3);
+  const terms = {
+    strength,
+    defense: Number(options.defense) || 0,
+    maxSpeed: Number(options.maxSpeed) || 0,
+    morale: Number(options.morale ?? 50),
+    raiders: normalizeCombatProfile(options.profile),
+    tacticalBonus: Number(options.officerBonus) || 0,
+    waters: Number(options.locationAdvantage) || 0,
+  };
+  // A flee succeeds on a low roll; a fight is won on a high one.
+  const chance =
+    action === "flee"
+      ? fleeEscapeChance(terms)
+      : clamp(1 - fightWinThreshold(terms), 0, 1);
+  const successRoll = action === "flee" ? 0 : 0.999999;
+  const failureRoll = action === "flee" ? 0.999999 : 0;
+  return {
+    chance,
+    success:
+      chance > 0
+        ? resolveCombatAction({ ...options, roll: successRoll })
+        : null,
+    failure:
+      chance < 1
+        ? resolveCombatAction({ ...options, roll: failureRoll })
+        : null,
+  };
+}
+
 export function resolveCombatAction({
   action,
   attackStrength = 1,
@@ -415,26 +518,26 @@ export function resolveCombatAction({
   cargoValue = 0,
   officerBonus = 0,
   locationAdvantage = 0,
+  roll: forcedRoll,
 }) {
   const strength = clamp(Math.floor(Number(attackStrength)), 1, 3);
   const availableCoins = Math.max(0, Math.floor(Number(coins)));
   const raiders = normalizeCombatProfile(profile);
-  const roll = encounterRoll(seed + 7);
+  const roll = Number.isFinite(forcedRoll)
+    ? clamp(forcedRoll, 0, 0.999999)
+    : encounterRoll(seed + 7);
   const tacticalBonus = Number(officerBonus) || 0;
   const waters = Number(locationAdvantage) || 0;
 
   if (action === "flee") {
-    const escapeChance = clamp(
-      0.24 +
-        maxSpeed / 420 +
-        morale / 500 -
-        strength * 0.1 +
-        raiders.fleeModifier +
-        tacticalBonus * 0.04 +
-        waters,
-      0.12,
-      0.86,
-    );
+    const escapeChance = fleeEscapeChance({
+      strength,
+      maxSpeed,
+      morale,
+      raiders,
+      tacticalBonus,
+      waters,
+    });
     const escaped = roll < escapeChance;
     return escaped
       ? combatResult("escaped", "You found open water and broke pursuit.", {
@@ -455,7 +558,7 @@ export function resolveCombatAction({
   if (action === "parley") {
     const demand = Math.min(
       availableCoins,
-      Math.max(1, Math.round((8 + strength * 7) * raiders.parleyMultiplier)),
+      Math.max(1, Math.round((10 + strength * 8) * raiders.parleyMultiplier)),
     );
     return combatResult(
       "parleyed",
@@ -473,8 +576,16 @@ export function resolveCombatAction({
   }
 
   if (action === "fight") {
-    const combatPower = defense + morale / 55 + roll + tacticalBonus;
-    const won = combatPower >= strength + 0.65 + raiders.fightModifier - waters;
+    const won =
+      roll >=
+      fightWinThreshold({
+        strength,
+        defense,
+        morale,
+        raiders,
+        tacticalBonus,
+        waters,
+      });
     return won
       ? combatResult(
           "repelled",

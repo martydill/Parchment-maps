@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  RAIDER_CHASE_SPEED,
+  RAIDER_GIVE_UP_DISTANCE,
   advanceRaider,
   createSeaRaidState,
   normalizeSeaRaidState,
@@ -107,10 +109,19 @@ test("raider can be spotted, catch the player, or be evaded", () => {
     advanceRaider({
       ...base,
       raider: { ...raider, mode: "chase" },
-      player: { x: 500, y: 600 },
+      player: { x: 500, y: 700 },
     }),
     { raider: null, event: "escaped" },
   );
+  // Just inside the give-up distance the chase goes on, at chase speed.
+  const pressing = advanceRaider({
+    ...base,
+    worldWidth: 10000,
+    raider: { ...raider, x: 0, y: 100, mode: "chase" },
+    player: { x: RAIDER_GIVE_UP_DISTANCE - 1, y: 100 },
+  });
+  assert.equal(pressing.event, null);
+  assert.ok(Math.abs(pressing.raider.x - RAIDER_CHASE_SPEED * base.dt) < 1e-9);
 });
 
 test("patrols pass by, respect sight, and steer away from land", () => {

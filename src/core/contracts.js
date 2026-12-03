@@ -72,10 +72,10 @@ export function commissionReward({
   perishable = false,
 }) {
   const base =
-    30 +
-    Math.max(0, Number(distance) || 0) * 0.045 +
-    Math.max(0, Number(cargoUnits) || 0) * 6 +
-    (courier ? 25 : 0);
+    26 +
+    Math.max(0, Number(distance) || 0) * 0.04 +
+    Math.max(0, Number(cargoUnits) || 0) * 5 +
+    (courier ? 22 : 0);
   return Math.round(base * (perishable ? PERISHABLE_REWARD_PREMIUM : 1));
 }
 
@@ -486,4 +486,23 @@ export function surveyContractProgress(contract, event) {
     completed: contract.survey.completed.length,
     required: contract.survey.required,
   };
+}
+
+// The delivery a captain should sail for next: the soonest deadline among
+// active commissions bound for some other harbor.
+export function nextContractDestination(
+  contracts = [],
+  currentPortName = null,
+) {
+  const pending = contracts
+    .filter(
+      (contract) =>
+        contract?.destination && contract.destination !== currentPortName,
+    )
+    .sort(
+      (a, b) =>
+        (a.deadline ?? Infinity) - (b.deadline ?? Infinity) ||
+        a.destination.localeCompare(b.destination),
+    );
+  return pending[0]?.destination ?? null;
 }

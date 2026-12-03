@@ -83,6 +83,8 @@ export function createGameState() {
     quests: createQuestState(),
     legacyProgress: { piratesRepelled: 0 },
     flagship: createShipIdentity(),
+    // Set when the last ship founders; the voyage is over.
+    shipwreck: null,
   };
 }
 
