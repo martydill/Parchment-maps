@@ -75,6 +75,10 @@ export function createRenderQuality() {
 
 // Soft atmospheric motion can update less often than controls and vessels.
 // A changed reveal, viewport, projection, or camera jump must redraw at once.
+// `drift` names inputs that change a little on most frames (daylight, storm,
+// roughness, wind). While the clock runs the interval refresh already picks
+// them up, so they must not force extra redraws; on a frozen clock (reduced
+// motion) nothing else would refresh the layer, so a change redraws at once.
 export function createRenderCadence(interval = 1000 / 30, tolerance = 2) {
   let previous = null;
   return {
@@ -87,6 +91,7 @@ export function createRenderCadence(interval = 1000 / 30, tolerance = 2) {
         time >= previous.time &&
         time - previous.time < interval &&
         frame.key === previous.key &&
+        (time !== previous.time || frame.drift === previous.drift) &&
         frame.width === previous.width &&
         frame.height === previous.height &&
         Math.abs(frame.x - previous.x) <= tolerance &&
