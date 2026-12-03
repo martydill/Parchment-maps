@@ -182,7 +182,9 @@ function cardText(card, heading) {
     if (
       node === heading ||
       (node.nodeType === 1 &&
-        node.matches("button,select,svg,.confidence,.ship-name"))
+        node.matches(
+          "button,select,svg,.confidence,.ship-name,.production-flow-label,.production-flow-arrow",
+        ))
     )
       return;
     if (node.nodeType === 3) {
@@ -243,7 +245,19 @@ function cardDetail(root, card, name, art) {
   }
   const blocks = cardText(card, heading);
   const recipe = [...card.querySelectorAll(".production-good")];
-  if (recipe.length) blocks.unshift(...recipe);
+  const homes = recipe.map((good) => [good, good.parentElement]);
+  // Workshops read as a recipe: what one batch consumes, then what it makes.
+  const groups = [
+    ["Inputs per batch", ".production-flow-inputs .production-good"],
+    ["Output per batch", ".production-flow-outputs .production-good"],
+  ].flatMap(([label, selector]) => {
+    const goods = [...card.querySelectorAll(selector)];
+    return goods.length
+      ? [element("div", "production-flow-label", label), ...goods]
+      : [];
+  });
+  if (groups.length) blocks.unshift(...groups);
+  else if (recipe.length) blocks.unshift(...recipe);
   const text = element("div", "workspace-reading");
   readingPages(
     text,
@@ -262,7 +276,8 @@ function cardDetail(root, card, name, art) {
   root.append(cache);
   // Keep moved controls with their source card when this detail is replaced.
   root._restoreCard = () => {
-    card.append(...recipe, ...actions.children);
+    for (const [good, home] of homes) home.append(good);
+    card.append(...actions.children);
   };
 }
 
@@ -703,7 +718,9 @@ export function refreshPortWorkspaces({
   workshops.forEach((card) =>
     card.append(element("p", "small", overview.textContent)),
   );
-  pagedCollection(production, workshops);
+  pagedCollection(production, workshops, {
+    metadata: workshops.map((card) => card.dataset.meta || ""),
+  });
   const yard = byId("shipyard");
   const sections = [...yard.querySelectorAll(".ship-class-section")];
   pagedCollection(

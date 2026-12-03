@@ -5,6 +5,22 @@ import { cargoValueMultiplier } from "./cargo.js";
 // The most units a single order may move, whatever the hold or market allows.
 export const MAX_ORDER_UNITS = 70;
 
+// Crowns a captain should keep back from a purchase for stores, repairs and
+// wages before the next passage.
+export const PURSE_RESERVE = 40;
+
+// A caution for purchases that spend the operating reserve; null otherwise.
+export function purseReserveWarning(
+  direction,
+  coinsBefore,
+  coinsAfter,
+  reserve = PURSE_RESERVE,
+) {
+  if (direction !== "buy" || !Number.isFinite(coinsAfter)) return null;
+  if (coinsAfter >= reserve || coinsAfter >= coinsBefore) return null;
+  return `Leaves only ${coinsAfter} crowns for stores, repairs and wages.`;
+}
+
 // Quote every unit against the stock left by the previous unit. Previewing an
 // order never changes the economy, legal state, or cargo lots.
 export function planMarketOrder({

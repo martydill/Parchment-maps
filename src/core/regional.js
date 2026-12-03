@@ -173,7 +173,7 @@ export function chooseRecipe(states, chain) {
     { id: "standard", inputs: chain.inputs, outputScale: 1 },
     ...(chain.alternatives || []),
   ];
-  return recipes
+  const ranked = recipes
     .map((recipe) => ({
       ...recipe,
       outputScale: recipe.outputScale ?? 1,
@@ -183,7 +183,16 @@ export function chooseRecipe(states, chain) {
       (left, right) =>
         right.availability * right.outputScale -
         left.availability * left.outputScale,
-    )[0];
+    );
+  // Remelting the workshop's own product shrinks that stock, so it is a last
+  // resort for when no other recipe can run at all.
+  const consumesOutput = (recipe) =>
+    Object.keys(recipe.inputs).some((key) => chain.outputs?.[key]);
+  return (
+    ranked.find(
+      (recipe) => recipe.availability > 0 && !consumesOutput(recipe),
+    ) || ranked[0]
+  );
 }
 
 export function inputQuality(states, recipe) {
@@ -338,13 +347,26 @@ export function dockingFee(regionalState) {
   );
 }
 
-export function availableMarketGoods(regionalState, chains, allGoodKeys) {
+// A port's own workshops count as established when its trade names their
+// product; those goods are on sale before any captain invests there.
+export const ESTABLISHED_INDUSTRY = 1;
+
+export function availableMarketGoods(
+  regionalState,
+  chains,
+  allGoodKeys,
+  baseEfficiencies = {},
+) {
   const unlocked = new Set(
     allGoodKeys.filter((key) => !chains.some((chain) => chain.outputs[key])),
   );
   for (const chain of chains) {
     const industry = regionalState.industries[chain.id];
-    if (!industry?.collapsed && industry?.investment > 0)
+    if (industry?.collapsed) continue;
+    if (
+      industry?.investment > 0 ||
+      (baseEfficiencies[chain.id] || 0) >= ESTABLISHED_INDUSTRY
+    )
       Object.keys(chain.outputs).forEach((key) => unlocked.add(key));
   }
   return unlocked;

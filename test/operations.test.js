@@ -7,6 +7,8 @@ import {
   adjustedContractReward,
   adjustedIntelCost,
   buyProvisions,
+  combatActionOdds,
+  voyageProvisionStatus,
   combatEnemyProfile,
   componentEfficiency,
   contractOutcome,
@@ -616,4 +618,90 @@ test("perishable cargo delivered late has spoiled and earns nothing", () => {
   const late = contractOutcome({ ...contract, perishable: false }, 5);
   assert.equal(late.grade, "Late");
   assert.ok(late.reward > 0);
+});
+
+test("combat odds describe both branches without revealing the encounter roll", () => {
+  const base = {
+    attackStrength: 2,
+    maxSpeed: 40,
+    morale: 60,
+    coins: 80,
+    cargoValue: 50,
+  };
+  const flee = combatActionOdds({ ...base, action: "flee" });
+  assert.ok(flee.chance >= 0.12 && flee.chance <= 0.86);
+  assert.equal(flee.success.outcome, "escaped");
+  assert.equal(flee.failure.outcome, "caught");
+  // Every seed resolves to one of the two previewed branches.
+  for (const seed of [1, 2, 3, 40, 500]) {
+    const outcome = resolveCombatAction({
+      ...base,
+      action: "flee",
+      seed,
+    }).outcome;
+    assert.ok(["escaped", "caught"].includes(outcome));
+  }
+
+  const even = combatActionOdds({
+    ...base,
+    action: "fight",
+    attackStrength: 1,
+    defense: 0,
+    morale: 55,
+  });
+  assert.ok(even.chance > 0 && even.chance < 1);
+  assert.equal(even.success.outcome, "repelled");
+  assert.equal(even.failure.outcome, "boarded");
+
+  const hopeless = combatActionOdds({
+    ...base,
+    action: "fight",
+    attackStrength: 3,
+    morale: 0,
+  });
+  assert.equal(hopeless.chance, 0);
+  assert.equal(hopeless.success, null);
+  assert.equal(hopeless.failure.outcome, "boarded");
+
+  const certain = combatActionOdds({
+    ...base,
+    action: "fight",
+    attackStrength: 1,
+    defense: 5,
+  });
+  assert.equal(certain.chance, 1);
+  assert.equal(certain.failure, null);
+
+  const parley = combatActionOdds({ ...base, action: "parley" });
+  assert.equal(parley.chance, 1);
+  assert.equal(parley.success.outcome, "parleyed");
+  assert.equal(parley.failure, null);
+
+  const fallback = combatActionOdds();
+  assert.equal(fallback.success.outcome, "surrendered");
+  const defaults = combatActionOdds({ action: "flee" });
+  assert.equal(defaults.success.outcome, "escaped");
+  assert.equal(
+    resolveCombatAction({ action: "flee", roll: 5 }).outcome,
+    "caught",
+  );
+});
+
+test("provision status previews the landfall shortage while underway", () => {
+  const fed = voyageProvisionStatus(14, 2, { crewComfort: 1 });
+  assert.equal(fed.used, 4);
+  assert.equal(fed.shortage, 0);
+  assert.equal(fed.watchesLeft, 5);
+  assert.equal(fed.moralePenalty, 0);
+
+  const hungry = voyageProvisionStatus(0, 3, {});
+  assert.equal(hungry.used, 0);
+  assert.equal(hungry.shortage, 6);
+  assert.equal(hungry.watchesLeft, 0);
+  assert.equal(hungry.moralePenalty, 42);
+
+  const garbage = voyageProvisionStatus("x", "y");
+  assert.equal(garbage.shortage, 2);
+  const softened = voyageProvisionStatus(0, 1, { moraleLossMultiplier: 0.5 });
+  assert.equal(softened.moralePenalty, 7);
 });

@@ -739,6 +739,12 @@ body.encounter-active #hud {
 #message.show {
   opacity: 1;
 }
+/* Harbor lists and combat orders fill the lower screen, so notices there sit
+   at the top edge instead of covering prices or buttons. */
+body:is(.port-open, .combat-active) #message {
+  top: calc(12px + env(safe-area-inset-top));
+  bottom: auto;
+}
 #seaWarning {
   position: absolute;
   left: 50%;
@@ -4146,6 +4152,9 @@ button.parchment {
 }
 .order-reason.blocked {
   color: #8f4325;
+}
+.order-reason.caution {
+  color: #855014;
 }
 .market-order .small,
 .order-manifest {

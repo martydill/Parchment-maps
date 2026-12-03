@@ -114,6 +114,28 @@ test("investment changes markets, port artwork, fees, and creates a named magnat
   assert.equal(portEvolution(regional).fortifications, true);
 });
 
+test("established producers list their workshop goods before any investment", () => {
+  const regional = createRegionalState(ports, chains).Forgeport;
+  const keys = ["ore", "iron"];
+  assert.equal(
+    availableMarketGoods(regional, chains, keys, { forge: 1.25 }).has("iron"),
+    true,
+  );
+  assert.equal(
+    availableMarketGoods(regional, chains, keys, { forge: 0.7 }).has("iron"),
+    false,
+  );
+  assert.equal(
+    availableMarketGoods(regional, chains, keys, { forge: 1 }).has("iron"),
+    true,
+  );
+  regional.industries.forge.collapsed = true;
+  assert.equal(
+    availableMarketGoods(regional, chains, keys, { forge: 1.25 }).has("iron"),
+    false,
+  );
+});
+
 test("resource collapse drives unrest and migration until investment restores industry", () => {
   const regional = createRegionalState(ports, chains).Forgeport;
   regional.resourceHealth.ore = 0.2;
@@ -244,6 +266,10 @@ test("infrastructure and investment produce bounded progression", () => {
 
 test("recipes adapt to available inputs and input stocks affect quality", () => {
   const market = states();
+  assert.equal(chooseRecipe(market, chains[0]).id, "standard");
+  // Plentiful iron never displaces ore: remelting would burn the product.
+  market.ore.stock = 4;
+  market.iron.stock = 60;
   assert.equal(chooseRecipe(market, chains[0]).id, "standard");
   market.ore.stock = 0;
   market.iron.stock = 9;

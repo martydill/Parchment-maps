@@ -487,3 +487,22 @@ export function surveyContractProgress(contract, event) {
     required: contract.survey.required,
   };
 }
+
+// The delivery a captain should sail for next: the soonest deadline among
+// active commissions bound for some other harbor.
+export function nextContractDestination(
+  contracts = [],
+  currentPortName = null,
+) {
+  const pending = contracts
+    .filter(
+      (contract) =>
+        contract?.destination && contract.destination !== currentPortName,
+    )
+    .sort(
+      (a, b) =>
+        (a.deadline ?? Infinity) - (b.deadline ?? Infinity) ||
+        a.destination.localeCompare(b.destination),
+    );
+  return pending[0]?.destination ?? null;
+}

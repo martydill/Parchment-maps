@@ -9,6 +9,7 @@ import {
   contractOffersForPort,
   CONTRACT_REFRESH_DAYS,
   isContractLapsed,
+  nextContractDestination,
   LATE_DELIVERY_GRACE_DAYS,
   PERISHABLE_DEADLINE_SLACK,
   PERISHABLE_REWARD_PREMIUM,
@@ -627,4 +628,27 @@ test("commission pay scales with distance and cargo and ignores bad input", () =
   );
   assert.equal(commissionReward({ distance: -50, cargoUnits: "x" }), 30);
   assert.equal(lateDeliveryGraceDays(null), LATE_DELIVERY_GRACE_DAYS);
+});
+
+test("the next delivery is the soonest deadline bound elsewhere", () => {
+  const contracts = [
+    { destination: "Mirelune", deadline: 6 },
+    { destination: "Drazh Ovek", deadline: 4 },
+    { destination: "Orvessa Quay", deadline: 2 },
+    { destination: null, deadline: 1, kind: "survey" },
+    { destination: "Thrymmor" },
+    { destination: "Kavren Quay", deadline: 4 },
+  ];
+  assert.equal(
+    nextContractDestination(contracts, "Orvessa Quay"),
+    "Drazh Ovek",
+  );
+  assert.equal(nextContractDestination(contracts), "Orvessa Quay");
+  assert.equal(
+    nextContractDestination([{ destination: "Thrymmor" }], "Mirelune"),
+    "Thrymmor",
+  );
+  assert.equal(nextContractDestination([], "Mirelune"), null);
+  assert.equal(nextContractDestination(), null);
+  assert.equal(nextContractDestination([null], "Mirelune"), null);
 });

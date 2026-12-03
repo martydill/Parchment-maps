@@ -517,6 +517,15 @@ test("a duel tolerates missing stats, profile, and positions", () => {
   });
   assert.equal(state.width, 4000);
   assert.equal(state.player.speed, 0);
+  // Letting go of the helm keeps the ship under the sail it was given.
+  const cruising = createBroadsideState({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: 0, y: 400, angle: 0 },
+  });
+  for (let i = 0; i < 60; i++)
+    stepBroadside(cruising, { active: false, power: 0.85 }, STEP);
+  assert.ok(cruising.player.speed > 0);
+  assert.equal(cruising.player.angle, 0);
   assert.ok(Array.isArray(events));
   const odd = createBroadsideState({
     seed: Number.NaN,

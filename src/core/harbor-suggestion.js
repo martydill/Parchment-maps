@@ -14,7 +14,7 @@ export function harborSuggestion(game, portName, shortageActive) {
       game.cargo.iron > 0
     )
       return {
-        title: "Sell iron toward the convoy charter",
+        title: "Sell Dwarf-forged Iron toward the convoy charter",
         detail: `${game.milestone.shortageProfit}/50 crowns of shortage profit earned.`,
         tab: "market",
         good: "iron",
@@ -36,9 +36,9 @@ export function harborSuggestion(game, portName, shortageActive) {
       !game.milestone.shortageExploited
     )
       return {
-        title: "Supply the home port’s iron shortage",
+        title: "Supply the home port’s forged-iron shortage",
         detail:
-          "Buy iron in Narthkel or Drazh Ovek, then sell it here toward the convoy charter.",
+          "Buy Dwarf-forged Iron (not Iron Ore) in Narthkel or Drazh Ovek, then sell it here toward the convoy charter.",
         tab: "chart",
         port: PORT_NAMES.narthkel,
       };

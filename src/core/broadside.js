@@ -606,7 +606,13 @@ export function stepBroadside(state, command = {}, dt = 0, options = {}) {
   const helm = Number.isFinite(command.desiredAngle)
     ? command.desiredAngle
     : state.player.angle;
-  const power = command.active === false ? 0 : (command.power ?? 1);
+  // A released helm holds the current heading under whatever sail the
+  // caller sets; with no sail given it means sail is struck.
+  const power = clamp(
+    Number(command.power ?? (command.active === false ? 0 : 1)) || 0,
+    0,
+    1,
+  );
   if (steerShip(state.player, helm, power, step, state.windAngle, isOpen))
     events.push({ type: "aground", owner: "player" });
   const plan = enemyPlan(state, isOpen, step, options);

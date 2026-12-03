@@ -252,6 +252,7 @@ import {
   applyComponentDamage,
   adjustedIntelCost,
   estimateVoyageReadiness,
+  combatActionOdds,
   combatEnemyProfile,
   componentEfficiency,
   contractOutcome,
@@ -266,6 +267,7 @@ import {
   resolveVoyageOperations,
   routePlanEffects,
   SHIP_COMPONENTS,
+  voyageProvisionStatus,
   weatherRoughness,
 } from "./core/operations.js";
 import { shipDamageVisuals } from "./core/ship-damage.js";
@@ -300,6 +302,7 @@ import {
   contractOffersForPort,
   createContractOffer,
   isContractLapsed,
+  nextContractDestination,
   createSurveyContractOffer,
   surveyContractProgress,
 } from "./core/contracts.js";
@@ -2270,7 +2273,7 @@ function maybeStartShortage() {
         ` The ${FACTION_NAMES.syrrelwakeOarwrightPact} is seeking captains who can reopen the Amber Run.`,
     );
     showMessage(
-      `PORT NEWS: ${PORT_NAMES.orvessaQuay} is suffering an iron shortage. The crown shipyards are paying a premium.`,
+      `PORT NEWS: ${PORT_NAMES.orvessaQuay} is suffering a shortage of Dwarf-forged Iron. The crown shipyards are paying a premium.`,
       4.5,
     );
   }
@@ -4684,6 +4687,12 @@ function followCurrentObjective() {
   });
   if (objective.action === "dock") {
     openPort();
+    // The first commissions are taken on the contract board, so land the
+    // captain there rather than on the dock view the objective never named.
+    if (objective.id === "dock-home" && currentPort) {
+      openHarborService("trade", "contractBoard");
+      document.getElementById("portPanel").style.display = "grid";
+    }
     return;
   }
   if (
@@ -4744,6 +4753,11 @@ function showMessage(text, seconds = 2.2) {
   if (kind !== "normal") void ui.message.offsetWidth;
   ui.message.classList.add("show");
   messageTimer = seconds;
+}
+
+function hideMessage() {
+  ui.message.classList.remove("show");
+  messageTimer = 0;
 }
 
 function formatPopulation(value) {
@@ -5117,6 +5131,7 @@ function renderTownOverview(port) {
         game.regionalEconomy[source.name],
         productionChains,
         Object.keys(goods),
+        source.industries,
       ).has(key)
         ? tradeQuote(
             buyPriceFor(source, key),
@@ -5186,6 +5201,7 @@ function renderTownOverview(port) {
     game.regionalEconomy[port.name],
     productionChains,
     Object.keys(goods),
+    port.industries,
   );
   const demand = Object.keys(goods)
     .filter((key) => available.has(key))
@@ -7292,6 +7308,35 @@ function resolveUnderwayDanger(type, exposure, speed, label) {
   return true;
 }
 
+// Hazards only harm a ship above their safe speed, so say whether the
+// current speed already clears it.
+function hazardSpeedAdvice(safeSpeed, waterline) {
+  const limit = shipSpeedKnots(safeSpeed, waterline).toFixed(1);
+  return ship.speed <= safeSpeed
+    ? `speed safe below ${limit} knots`
+    : `slow below ${limit} knots or steer clear`;
+}
+
+// Stores are settled at landfall; this previews that bill while underway.
+function seaProvisionStatus() {
+  if (game.departedFromPort === null || ship.anchored || currentPort)
+    return null;
+  const stats = operationalShipStats();
+  const crewModifiers = crewVoyageModifiers(game.operations.crew);
+  const specialistModifiers = specialistVoyageModifiers(game.specialists);
+  return voyageProvisionStatus(
+    game.operations.provisions,
+    settledVoyageWatches(),
+    {
+      ...stats,
+      routePlan: game.operations.routePlan,
+      provisionMultiplier: specialistModifiers.provisionMultiplier,
+      crewProvisionMultiplier: crewModifiers.provisionMultiplier,
+      moraleLossMultiplier: specialistModifiers.moraleLossMultiplier,
+    },
+  );
+}
+
 function updateSeaWarning() {
   const warning = document.getElementById("seaWarning");
   const lines = [];
@@ -7325,7 +7370,7 @@ function updateSeaWarning() {
     );
   else if (ahead?.type === "shoal")
     lines.push(
-      `${ahead.name.toUpperCase()} ${ahead.distance < 60 ? "UNDER KEEL" : "AHEAD"} · slow below ${shipSpeedKnots(45, waterline).toFixed(1)} knots or steer clear`,
+      `${ahead.name.toUpperCase()} ${ahead.distance < 60 ? "UNDER KEEL" : "AHEAD"} · ${hazardSpeedAdvice(45, waterline)}`,
     );
   const squallAhead = ahead?.type === "storm";
   if (stormCue) playCue(stormCue.cue, { severity: stormCue.severity });
@@ -7334,7 +7379,16 @@ function updateSeaWarning() {
   lastSquallAhead = squallAhead;
   if (ahead?.type === "storm")
     lines.push(
-      `SQUALL ${ahead.distance < 60 ? "AROUND YOU" : "AHEAD"} · slow below ${shipSpeedKnots(95, waterline).toFixed(1)} knots or steer clear`,
+      `SQUALL ${ahead.distance < 60 ? "AROUND YOU" : "AHEAD"} · ${hazardSpeedAdvice(95, waterline)}`,
+    );
+  const stores = seaProvisionStatus();
+  if (stores?.shortage)
+    lines.push(
+      `STORES EXHAUSTED · short rations cost about ${stores.moralePenalty} morale at landfall; make port`,
+    );
+  else if (stores && stores.watchesLeft <= 1)
+    lines.push(
+      `STORES RUNNING LOW · rations for about ${stores.watchesLeft} more watch${stores.watchesLeft === 1 ? "" : "es"}`,
     );
   const raider = game.seaRaid.raider;
   if (raider) {
@@ -8045,6 +8099,7 @@ function rememberLocalMarket() {
           game.regionalEconomy[currentPort.name],
           productionChains,
           Object.keys(goods),
+          currentPort.industries,
         ),
       ].map((key) => [
         key,
@@ -8325,6 +8380,22 @@ function openPort() {
     );
   }
   resolveContractsAtPort(currentPort, arrivalDay);
+  // A course that ended here is spent; offer the next delivery instead.
+  if (
+    !game.navigation.destination ||
+    game.navigation.destination === currentPort.name
+  ) {
+    const next = nextContractDestination(
+      game.activeContracts,
+      currentPort.name,
+    );
+    if (next)
+      plotCourse(
+        game.navigation,
+        next,
+        ports.map((port) => port.name),
+      );
+  }
   rivalsAtDocking(currentPort, arrivedFrom);
   rememberLocalMarket();
   const officerAtPort = game.specialists.officers.find(
@@ -8425,6 +8496,8 @@ function openCombatEncounter(encounter, stats) {
     profile,
     seed,
   };
+  // Advice to steer clear no longer applies once the raider has closed.
+  hideMessage();
   const strengthLabels = [
     "",
     "Light raider",
@@ -8557,8 +8630,8 @@ new ResizeObserver(renderCombatShips).observe(
   document.getElementById("combatPlayerShip"),
 );
 
-function previewCombatAction(action) {
-  return resolveCombatAction({
+function combatActionOptions(action) {
+  return {
     action,
     attackStrength: pendingCombat.encounter.attackStrength,
     defense:
@@ -8571,7 +8644,31 @@ function previewCombatAction(action) {
     cargoValue: combatCargoValue(),
     officerBonus: combatOfficerBonus(action),
     locationAdvantage: combatLocationAdvantage(),
-  });
+  };
+}
+
+function previewCombatAction(action) {
+  return resolveCombatAction(combatActionOptions(action));
+}
+
+// Gambles show their odds and both branches; only certain outcomes are
+// described as settled, so the tooltip never reveals this encounter's roll.
+function describeCombatPreview(action) {
+  const { chance, success, failure } = combatActionOdds(
+    combatActionOptions(action),
+  );
+  const settled = failure ? (success ? null : failure) : success;
+  if (settled)
+    return {
+      description: settled.description,
+      consequence: describeCombatConsequence(action, settled),
+    };
+  const percent = Math.round(chance * 100);
+  const goal = action === "flee" ? "break pursuit" : "repel the raiders";
+  return {
+    description: `About a ${percent}% chance to ${goal}. If it fails: ${failure.description}`,
+    consequence: `${percent}%: ${describeCombatConsequence(action, success, false)}  ·  ${100 - percent}%: ${describeCombatConsequence(action, failure)}`,
+  };
 }
 
 function broadsidePreviewGuns() {
@@ -8581,7 +8678,7 @@ function broadsidePreviewGuns() {
   );
 }
 
-function describeCombatConsequence(action, result) {
+function describeCombatConsequence(action, result, withNotes = true) {
   const outcomeLabels = {
     escaped: "Escapes",
     caught: "Caught",
@@ -8605,6 +8702,7 @@ function describeCombatConsequence(action, result) {
     const risk = Math.round(result.cargoLossRisk * 100);
     parts.push(`${risk}% cargo risk`);
   }
+  if (!withNotes) return parts.join(", ");
   const note = combatOfficerNote(action);
   if (note) parts.push(note);
   if (action === "surrender") parts.push("Gunner loyalty -8");
@@ -8618,15 +8716,15 @@ function renderCombatActions() {
     : "Risk ship damage";
   document.querySelectorAll("[data-combat-action]").forEach((button) => {
     const action = button.dataset.combatAction;
-    const result = previewCombatAction(action);
     const tooltip = document.getElementById(`combatTooltip-${action}`);
     const duel = action === "fight" && !automation;
+    const preview = duel ? null : describeCombatPreview(action);
     tooltip.querySelector(".combat-tooltip-description").textContent = duel
       ? `Take the helm against ${pendingCombat.encounter.attackStrength > 2 ? "a heavy boarding ship" : "the raider"}. Steer to bring a battery to bear, fire on the roll, and choose round, chain, or grape shot.`
-      : result.description;
+      : preview.description;
     tooltip.querySelector(".combat-tooltip-consequence").textContent = duel
       ? `${broadsidePreviewGuns()} guns a side  ·  Q / E fire  ·  1–3 shot  ·  Win to take prize salvage; lose and be boarded`
-      : describeCombatConsequence(action, result);
+      : preview.consequence;
   });
 }
 
@@ -9048,9 +9146,11 @@ function updateBroadsideHud(
   updateElementProperty(
     document.getElementById("broadsideIntent"),
     "textContent",
-    readout.boarding > 0
-      ? `Grappled · boarding ${Math.round(readout.boarding * 100)}%`
-      : intents[readout.enemyIntent],
+    readout.boarding >= 1
+      ? `Hand to hand on deck · your crew ${Math.round(readout.player.crew * 100)}% vs theirs ${Math.round(readout.enemy.crew * 100)}%`
+      : readout.boarding > 0
+        ? `Grappled · boarders crossing ${Math.round(readout.boarding * 100)}% · sail clear to cut free`
+        : intents[readout.enemyIntent],
   );
   for (const side of ["port", "starboard"]) {
     const button = broadsideHud.querySelector(
@@ -10507,6 +10607,7 @@ if (automationConfig) {
         game.regionalEconomy[port.name],
         productionChains,
         Object.keys(goods),
+        port.industries,
       ),
     cargoCount,
     distance: (a, b) => wrappedDistance(a.x, a.y, b.x, b.y),

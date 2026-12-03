@@ -45,6 +45,7 @@ import {
   buyOrEquipUpgrade,
 } from "../core/upgrades.js";
 import {
+  ESTABLISHED_INDUSTRY,
   regionalSummary,
   investmentCost,
   investInIndustry,
@@ -706,12 +707,20 @@ export function renderReadiness() {
   const nearbyDestinations = routesFrom(currentPort.name).map((route) =>
     route.a === currentPort.name ? route.b : route.a,
   );
-  // Lead with the passage the captain has plotted, then nearby routes.
+  // Lead with the passage the captain has plotted and every port an active
+  // commission is bound for, then fill with nearby routes.
   const plotted = getPortByName(game.navigation?.destination);
-  const destinations = [
+  const committed = [
     ...(plotted && plotted !== currentPort ? [plotted.name] : []),
-    ...nearbyDestinations,
-  ].filter((name, index, names) => names.indexOf(name) === index);
+    ...game.activeContracts
+      .map((contract) => contract.destination)
+      .filter(
+        (name) => name && name !== currentPort.name && getPortByName(name),
+      ),
+  ];
+  const destinations = [...committed, ...nearbyDestinations]
+    .filter((name, index, names) => names.indexOf(name) === index)
+    .slice(0, Math.max(3, new Set(committed).size));
   const estimates = destinations.map((destination) => {
     const estimate = portVoyageEstimate(
       currentPort,
@@ -732,7 +741,6 @@ export function renderReadiness() {
       )
       .join("")}</div>` +
     estimates
-      .slice(0, 3)
       .map((estimate) => {
         const warnings = voyageWarnings(ops, estimate);
         return `<div class="standing-row"><span><b>${estimate.destination}</b> <span class="small readiness-estimate">${estimate.days}d · arrive Day ${estimate.arrivalDay} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
@@ -912,6 +920,21 @@ export function renderProductionChains() {
           : "Operating"
         : "Awaiting daily cycle";
     const preview = productionPreview(chain, game.economy[currentPort.name]);
+    const listed =
+      !industry.collapsed &&
+      (industry.investment > 0 || efficiency >= ESTABLISHED_INDUSTRY);
+    const listing = industry.collapsed
+      ? "Restore this workshop to resume production."
+      : industry.investment > 0
+        ? "Manufactured goods are listed in the exchange."
+        : listed
+          ? "Established local works: their goods are on sale in the exchange. Investment raises output."
+          : "Small local works: invest to list their manufactured goods in the exchange.";
+    const recipeNote =
+      preview.recipeId === "standard"
+        ? preview.recipeLabel
+        : `${preview.recipeLabel}, while the standard inputs run short`;
+    card.dataset.meta = `${status} · ${listed ? "goods on sale" : "goods not listed"}`;
     const cycleMetrics = [];
     if (Number.isFinite(report?.utilization))
       cycleMetrics.push(`${Math.round(report.utilization * 100)}% utilization`);
@@ -926,7 +949,7 @@ export function renderProductionChains() {
     card.classList.add("production-diagram-card");
     card.dataset.artKind = "workshops";
     card.dataset.artKey = chain.id;
-    card.innerHTML = `<div class="production-diagram-heading"><div><div class="town-kicker">Local production</div><h4>${chain.name}</h4></div><span class="contract-tag">${status} · ${Math.round(efficiency * 100)}% base capacity</span></div><div class="production-flow"><div class="production-flow-inputs"><span class="production-flow-label">Inputs per batch</span></div><span class="production-flow-arrow" aria-hidden="true">→</span><div class="production-workshop"><svg aria-hidden="true" viewBox="0 0 64 64"><path d="M8 54V28l16 8V24l16 10V12h9v42Z M49 28h7v26H8 M15 45h5m7 0h5m8 0h5 M40 8h9"/></svg><b>${chain.name}</b><small>Next: ${preview.recipeLabel}</small><span>${industry.investment}/3 investment</span></div><span class="production-flow-arrow" aria-hidden="true">→</span><div class="production-flow-outputs"><span class="production-flow-label">Base output per batch</span></div></div><div class="production-explanation"><span>${preview.limited ? "Inputs below one full batch; partial production may still run." : "Inputs cover one full batch."} ${industry.collapsed ? "Restore this workshop to resume production." : industry.investment === 0 ? "Invest to list its manufactured goods in the exchange." : "Manufactured goods are listed in the exchange."}</span><small>Actual daily output also depends on labor, infrastructure, quality, and fuel.</small></div><div class="production-cycle-report">${lastCycle}</div>${industry.magnate ? `<span class="small magnate">Local power: ${industry.magnate}, ${industry.investment >= 2 ? "rival magnate" : "rising proprietor"}</span>` : ""}`;
+    card.innerHTML = `<div class="production-diagram-heading"><div><div class="town-kicker">Local production</div><h4>${chain.name}</h4></div><span class="contract-tag">${status} · ${Math.round(efficiency * 100)}% base capacity</span></div><div class="production-flow"><div class="production-flow-inputs"><span class="production-flow-label">Inputs per batch</span></div><span class="production-flow-arrow" aria-hidden="true">→</span><div class="production-workshop"><svg aria-hidden="true" viewBox="0 0 64 64"><path d="M8 54V28l16 8V24l16 10V12h9v42Z M49 28h7v26H8 M15 45h5m7 0h5m8 0h5 M40 8h9"/></svg><b>${chain.name}</b><small>Next batch: ${recipeNote}</small><span>${industry.investment}/3 investment</span></div><span class="production-flow-arrow" aria-hidden="true">→</span><div class="production-flow-outputs"><span class="production-flow-label">Base output per batch</span></div></div><div class="production-explanation"><span>${preview.limited ? "Inputs below one full batch; partial production may still run." : "Inputs cover one full batch."} ${listing}</span><small>Actual daily output also depends on labor, infrastructure, quality, and fuel.</small></div><div class="production-cycle-report">${lastCycle}</div>${industry.magnate ? `<span class="small magnate">Local power: ${industry.magnate}, ${industry.investment >= 2 ? "rival magnate" : "rising proprietor"}</span>` : ""}`;
     const formatUnits = (units) => Number(units.toFixed(2)).toString();
     for (const input of preview.inputs) {
       const button = document.createElement("button");
