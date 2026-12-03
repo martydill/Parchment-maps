@@ -52,8 +52,9 @@ export function layoutMapLabels(labels, blockers, width, height) {
 }
 
 // Place a small callout beside its anchor (a map pennant) at the first
-// candidate offset that clears every blocker; fall back to the first offset
-// when the neighborhood is fully occupied. Offsets are the box's top-left
+// candidate offset that clears every blocker (preferring ones inside optional
+// bounds); fall back to the first offset when the neighborhood is fully
+// occupied. Offsets are the box's top-left
 // corner relative to the anchor.
 export const CALLOUT_OFFSETS = Object.freeze([
   [13, -15],
@@ -69,6 +70,7 @@ export function placeCallout(
   size,
   blockers,
   offsets = CALLOUT_OFFSETS,
+  bounds = null,
 ) {
   const boxes = offsets.map(([dx, dy]) => ({
     x: anchor.x + (dx < 0 ? dx - size.width : dx),
@@ -76,8 +78,18 @@ export function placeCallout(
     width: size.width,
     height: size.height,
   }));
+  // With bounds, a callout that would run off the chart is tried last.
+  const inside = (box) =>
+    !bounds ||
+    (box.x >= 0 &&
+      box.y >= 0 &&
+      box.x + box.width <= bounds.width &&
+      box.y + box.height <= bounds.height);
+  const clear = (box) => !blockers.some((other) => intersects(box, other));
   return (
-    boxes.find((box) => !blockers.some((other) => intersects(box, other))) ||
+    boxes.find((box) => inside(box) && clear(box)) ||
+    boxes.find(clear) ||
+    boxes.find(inside) ||
     boxes[0]
   );
 }

@@ -101,16 +101,17 @@ try {
   );
 
   // This world used to send the pilot around a continent for two passages
-  // quoted as one day, missing both deadlines before 180 seconds. Commission
-  // destinations rotate with the calendar day, so allow 300 seconds for the
-  // narrow-strait run to Mirravel to come up.
+  // quoted as one day, missing both deadlines before 180 seconds. Which ports
+  // the pilot favors shifts with commission pay, so rather than wait for one
+  // destination, require on-time deliveries across much of the coast. The
+  // strait and detour estimates themselves are covered in passages.test.js.
   await boot("coastal-stress");
   for (let tick = 0; tick < 9000; tick += 300)
     await page.evaluate(() => window.parchmentAutomation.step(300));
   const coastal = await page.evaluate(() =>
     window.parchmentAutomation.snapshot(),
   );
-  assert.ok(coastal.metrics.visits.Mirravel >= 1);
+  assert.ok(Object.keys(coastal.metrics.visits).length >= 5);
   assert.ok(coastal.metrics.completedContracts >= 5);
   assert.equal(coastal.metrics.failedContracts, 0);
   assert.equal(coastal.error, null);

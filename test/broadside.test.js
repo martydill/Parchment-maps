@@ -17,6 +17,8 @@ import {
   pointOfSailFactor,
   sideAngle,
   stepBroadside,
+  ENEMY_ROUTE_SECONDS,
+  ENEMY_STALL_SECONDS,
 } from "../src/core/broadside.js";
 import { COMBAT_ENEMY_PROFILES } from "../src/core/operations.js";
 
@@ -604,4 +606,110 @@ test("openingEnemyStation keeps the raider where it is when no sea room exists",
     }),
     enemy,
   );
+});
+
+// A bay open only to the west; the player waits in open water to the east.
+// Land fills 40 < x < 80 across the bay mouth and the bay's walls at
+// 60 < |y| < 120, so a raider heading straight for the player stalls inside.
+const bayIsOpen = (x, y) =>
+  x < -60 || Math.abs(y) > 120 || x > 80 || (x < 40 && Math.abs(y) < 60);
+const bayRoute = () => [
+  [-100, 0],
+  [-100, -160],
+  [300, -160],
+  [420, 0],
+];
+const inBay = (ship) => ship.x > -60 && ship.x < 40 && Math.abs(ship.y) < 60;
+
+function sailBay(options, seconds = 30) {
+  const state = duel({
+    player: { x: 420, y: 0, angle: 0 },
+    enemy: { x: 0, y: 0, angle: 0 },
+  });
+  let maxX = state.enemy.x;
+  for (let frame = 0; frame < 60 * seconds && !state.outcome; frame++) {
+    stepBroadside(state, { power: 0 }, STEP, { isOpen: bayIsOpen, ...options });
+    maxX = Math.max(maxX, state.enemy.x);
+  }
+  return { state, maxX };
+}
+
+test("a raider stalled in a bay stays pinned without a sea route", () => {
+  const { state, maxX } = sailBay({}, 12);
+  assert.ok(inBay(state.enemy));
+  assert.ok(maxX < 40);
+  assert.equal(state.enemyRoute, null);
+});
+
+test("a stalled raider follows a sea route out of the bay toward the player", () => {
+  let calls = 0;
+  const { maxX } = sailBay({
+    routeToward: (from, to) => {
+      calls++;
+      assert.ok(inBay(from));
+      assert.equal(to.x, 420);
+      return [[Number.NaN, 0], ...bayRoute()];
+    },
+  });
+  assert.ok(calls >= 1);
+  assert.ok(maxX > 80, `raider reached x ${maxX}`);
+});
+
+test("a raider drops its detour once clear water opens to the player", () => {
+  const state = duel({
+    player: { x: 420, y: 0, angle: 0 },
+    enemy: { x: 0, y: 0, angle: 0 },
+  });
+  state.enemyRoute = { points: [{ x: -100, y: 0 }], age: 0 };
+  stepBroadside(state, { power: 0 }, STEP, { clearPath: () => true });
+  assert.equal(state.enemyRoute, null);
+});
+
+test("detours expire, and a failed route search leaves the raider's plan", () => {
+  const state = duel({
+    player: { x: 420, y: 0, angle: 0 },
+    enemy: { x: 0, y: 0, angle: 0 },
+  });
+  state.enemyRoute = { points: [{ x: -2000, y: 0 }], age: ENEMY_ROUTE_SECONDS };
+  stepBroadside(state, { power: 0 }, STEP);
+  assert.equal(state.enemyRoute, null);
+  // A route that is reached at once is spent immediately.
+  state.enemyRoute = {
+    points: [{ x: state.enemy.x, y: state.enemy.y }],
+    age: 0,
+  };
+  stepBroadside(state, { power: 0 }, STEP);
+  assert.equal(state.enemyRoute, null);
+  // No route found: the stall timer resets and the raider keeps its own plan.
+  const { state: unrouted } = sailBay({ routeToward: () => null }, 3);
+  assert.equal(unrouted.enemyRoute, null);
+  assert.ok(unrouted.enemyStalled < ENEMY_STALL_SECONDS);
+});
+
+test("fleeing or grappled raiders do not ask for a route", () => {
+  for (const setup of [
+    (state) => (state.enemyIntent = "flee"),
+    (state) => (state.boarding = 0.5),
+  ]) {
+    const state = duel({
+      player: { x: 420, y: 0, angle: 0 },
+      enemy: { x: 0, y: 0, angle: 0 },
+    });
+    setup(state);
+    state.enemyStalled = ENEMY_STALL_SECONDS;
+    state.enemyRoute = null;
+    let asked = false;
+    stepBroadside(state, { power: 0 }, STEP, {
+      isOpen: () => false,
+      routeToward: () => {
+        asked = true;
+        return bayRoute();
+      },
+    });
+    assert.equal(asked, false);
+    // An existing detour is abandoned too.
+    state.enemyRoute = { points: [{ x: -100, y: 0 }], age: 0 };
+    stepBroadside(state, { power: 0 }, STEP);
+    assert.equal(state.enemyRoute, null);
+  }
 });

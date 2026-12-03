@@ -79,3 +79,54 @@ test("a crowded neighborhood falls back to the first callout position", () => {
     { x: 13, y: -15, width: 10, height: 10 },
   );
 });
+
+test("bounded callouts stay on the chart when an edge would clip them", () => {
+  const bounds = { width: 200, height: 200 };
+  // Near the right edge the default rightward box would run off the chart.
+  const right = placeCallout(
+    { x: 180, y: 100 },
+    { width: 60, height: 15 },
+    [],
+    CALLOUT_OFFSETS,
+    bounds,
+  );
+  assert.deepEqual(right, { x: 107, y: 85, width: 60, height: 15 });
+  // Near the top edge the box drops below the pennant instead.
+  const top = placeCallout(
+    { x: 20, y: 5 },
+    { width: 60, height: 15 },
+    [],
+    CALLOUT_OFFSETS,
+    bounds,
+  );
+  assert.deepEqual(top, { x: 33, y: 9, width: 60, height: 15 });
+});
+
+test("bounded callouts prefer a clear spot to an on-chart collision", () => {
+  const bounds = { width: 100, height: 100 };
+  const blocker = { x: 0, y: 0, width: 100, height: 100 };
+  // Everything on the chart is blocked, so the clear off-chart box wins.
+  const box = placeCallout(
+    { x: 90, y: 50 },
+    { width: 30, height: 15 },
+    [blocker],
+    [
+      [13, -15],
+      [13, 60],
+    ],
+    bounds,
+  );
+  assert.deepEqual(box, { x: 103, y: 35, width: 30, height: 15 });
+  // When nothing is clear, an on-chart position beats one off the edge.
+  const crowded = placeCallout(
+    { x: 90, y: 50 },
+    { width: 30, height: 15 },
+    [{ x: -500, y: -500, width: 2000, height: 2000 }],
+    [
+      [13, -15],
+      [-13, -15],
+    ],
+    bounds,
+  );
+  assert.deepEqual(crowded, { x: 47, y: 35, width: 30, height: 15 });
+});

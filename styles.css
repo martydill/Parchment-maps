@@ -1874,6 +1874,8 @@ button.parchment {
   inset: 0;
   width: 100%;
   height: 100%;
+  /* A chart narrower than the world pans by dragging, so touches stay ours. */
+  touch-action: none;
 }
 #chartedCities {
   position: absolute;
@@ -2089,9 +2091,11 @@ button.parchment {
 }
 /* The ledger spans more sections than the dock, so its tab bar wraps onto a
    second line instead of scrolling the trailing tabs out of sight — every
-   section stays visible and one tap away. Scoped to the ledger so the dock,
-   town, and ship panels keep their single-row horizontal scroll. */
-.ledger-scroll .port-tabs {
+   section stays visible and one tap away. The ship register shares the
+   ledger's narrow sheet, so on a phone its Livery and Logbook tabs wrap the
+   same way. The dock and town keep their single-row horizontal scroll. */
+.ledger-scroll .port-tabs,
+.ship-scroll .port-tabs {
   flex-wrap: wrap;
   row-gap: 3px;
   overflow-x: visible;
@@ -3186,6 +3190,11 @@ button.parchment {
   gap: 8px;
   padding: 7px 0;
   border-bottom: 1px solid rgba(71, 44, 23, 0.16);
+}
+/* The day stamp is a pill: keep it at its own height beside the first line
+   rather than stretched down the row into an oval. */
+.merchant-sighting .contract-tag {
+  align-self: start;
 }
 .merchant-sighting:last-child {
   border-bottom: 0;
@@ -4316,6 +4325,13 @@ button.parchment {
   margin: 18px 0;
   border: 1px solid #ad9268;
   background: #f0e2bf;
+}
+/* In the full-height harbor layout, the sheet's 18px margins come out of its
+   height so the system cards are not cut off at the bottom of the panel. */
+@media (min-width: 801px) and (min-height: 560px) {
+  .port-activity > #vesselInspection {
+    height: calc(100% - 36px);
+  }
 }
 .inspection-heading,
 .production-diagram-heading {
@@ -7066,6 +7082,23 @@ body.broadside-active #debugMenu {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+/* Keep the duel banner clear of the voyage readout (14px inset, 360px wide)
+   and the chart buttons on the right: centered when the gap allows, otherwise
+   starting just past the readout. Narrower screens have no room for both, so
+   the banner — which carries hull, rigging, crew and the gauge — replaces the
+   readout for the length of the duel. */
+@media (min-width: 900px) {
+  .broadside-status {
+    --duel-width: min(680px, calc(100vw - 470px));
+    width: var(--duel-width);
+    margin-left: max(374px, calc((100vw - var(--duel-width)) / 2 - 16px));
+  }
+}
+@media (max-width: 899px) {
+  body.broadside-active .voyage-hud {
+    visibility: hidden;
+  }
 }
 @media (max-width: 640px) {
   .broadside-status {

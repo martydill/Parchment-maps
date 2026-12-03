@@ -574,7 +574,9 @@ export function renderContractList(root, contracts, active = false) {
     meta.className = "contract-meta";
     if (active)
       meta.innerHTML =
-        "<span>Due Day " +
+        "<span>" +
+        (contract.perishable ? "Perishable · " : "") +
+        "Due Day " +
         contract.deadline +
         "</span><span>" +
         (contract.deadline - game.day) +
@@ -589,6 +591,7 @@ export function renderContractList(root, contracts, active = false) {
         contract.estimatedDays +
         " days</span><span>" +
         (contract.urgent ? "Urgent · " : "") +
+        (contract.perishable ? "Perishable · no late delivery · " : "") +
         "Due Day " +
         contractDeadline(contract, game.day) +
         " if accepted today</span><span>" +
@@ -843,6 +846,15 @@ function renderMarketOrder() {
   root.querySelectorAll("[data-direction]").forEach((button) => {
     button.onclick = () => {
       marketSelection.direction = button.dataset.direction;
+      // A buy quantity carried over to Sell can exceed what is aboard; cap it
+      // at the units held so the preview starts from a sale that can be made.
+      if (marketSelection.direction === "sell") {
+        const aboard = Math.max(0, Math.floor(Number(game.cargo[key]) || 0));
+        const current = Number.isInteger(marketSelection.quantity)
+          ? marketSelection.quantity
+          : 1;
+        marketSelection.quantity = Math.max(1, Math.min(current, aboard));
+      }
       renderMarketOrder();
       root
         .querySelector(`[data-direction="${marketSelection.direction}"]`)
@@ -928,7 +940,11 @@ function updateOrderPreview() {
     `<div><span>${direction === "buy" ? "Total cost" : "Sale proceeds"}</span><strong>${plan.total === undefined ? "—" : plan.total} <small>crowns</small></strong></div><div><span>Purse after</span><b>${plan.ok ? plan.coinsAfter : "—"}</b></div><div><span>Hold after</span><b>${plan.ok ? plan.holdAfter : "—"} / ${game.holdMax}</b></div>`;
   const confirm = document.getElementById("confirmOrder");
   confirm.disabled = !plan.ok;
-  confirm.textContent = `${direction === "buy" ? "Buy" : "Sell"} ${Number.isInteger(quantity) ? quantity : ""} · ${plan.total === undefined ? "—" : plan.total} crowns`;
+  const verb = direction === "buy" ? "Buy" : "Sell";
+  confirm.textContent =
+    Number.isInteger(quantity) && quantity > 0
+      ? `${verb} ${quantity} · ${plan.total === undefined ? "—" : plan.total} crowns`
+      : verb;
   document.getElementById("orderReason").textContent = plan.ok
     ? ""
     : plan.reason;

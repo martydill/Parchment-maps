@@ -1,7 +1,7 @@
 import { WATCHES_PER_DAY } from "./voyage-time.js";
 import { clamp } from "./math.js";
 
-export const MARKET_HALF_SPREAD = 0.06;
+export const MARKET_HALF_SPREAD = 0.1;
 export const DEFAULT_MARKET_TARGET = 26;
 
 export function economyCondition(state) {

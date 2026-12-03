@@ -23,6 +23,10 @@ export function createContractOffer({
   const destination = getPort(destinationName);
   const distance = distanceBetween(destination, origin);
   const courier = index === 1;
+  // About a third of cargo commissions are perishable: they pay a premium
+  // but allow no slack beyond the passage and no late delivery.
+  const perishable =
+    !courier && (day * 2 + index + origin.name.length) % 3 === 0;
   const cargoUnits = courier ? 1 : 2 + ((day + index + origin.name.length) % 3);
   const cargoName = courier
     ? "sealed diplomatic pouch"
@@ -37,13 +41,12 @@ export function createContractOffer({
       id: `C${serial}`,
       origin: origin.name,
       destination: destinationName,
-      title: `${courier ? "Urgent dispatch" : "Cargo commission"} to ${destinationName}`,
-      cargoName,
+      title: `${courier ? "Urgent dispatch" : perishable ? "Perishable consignment" : "Cargo commission"} to ${destinationName}`,
+      cargoName: perishable ? `fresh ${cargoName}` : cargoName,
       cargoUnits,
       urgent: courier,
-      reward: Math.round(
-        45 + distance * 0.07 + cargoUnits * 9 + (courier ? 40 : 0),
-      ),
+      perishable,
+      reward: commissionReward({ distance, cargoUnits, courier, perishable }),
       influence: origin.name === PORT_NAMES.orvessaQuay ? 8 : 5 + index,
       faction: sponsor,
       estimatedDays: estimateDays
@@ -59,17 +62,46 @@ export function createContractOffer({
   };
 }
 
+// Crowns a delivery commission pays: a base fee, the distance sailed and
+// the cargo carried, with premiums for urgent dispatches and perishables.
+export const PERISHABLE_REWARD_PREMIUM = 1.5;
+export function commissionReward({
+  distance = 0,
+  cargoUnits = 0,
+  courier = false,
+  perishable = false,
+}) {
+  const base =
+    30 +
+    Math.max(0, Number(distance) || 0) * 0.045 +
+    Math.max(0, Number(cargoUnits) || 0) * 6 +
+    (courier ? 25 : 0);
+  return Math.round(base * (perishable ? PERISHABLE_REWARD_PREMIUM : 1));
+}
+
 // Watches of slack beyond the voyage estimate (a day is two watches).
-// Urgent dispatches pay a premium for a tighter window; older saved offers
-// without the flag take the standard slack.
-export const STANDARD_DEADLINE_SLACK = 3;
-export const URGENT_DEADLINE_SLACK = 2;
+// Urgent dispatches pay a premium for a tighter window and perishables allow
+// none at all; older saved offers without the flags take the standard slack.
+export const STANDARD_DEADLINE_SLACK = 2;
+export const URGENT_DEADLINE_SLACK = 1;
+export const PERISHABLE_DEADLINE_SLACK = 0;
+// The passage estimate assumes an easy cruise at half speed, and deadlines
+// round up to a whole day. Perishables must beat it: their window is this
+// share of the estimate, which a direct, well-trimmed passage just makes and
+// a detour, storm or day ashore does not.
+export const PERISHABLE_ESTIMATE_SHARE = 0.4;
 // Late deliveries are still paid for this many days past the deadline.
+// Perishable cargo has spoiled by then and is refused outright.
 export const LATE_DELIVERY_GRACE_DAYS = 1;
+
+export function lateDeliveryGraceDays(contract) {
+  return contract?.perishable ? 0 : LATE_DELIVERY_GRACE_DAYS;
+}
 // Guild boards post fresh commissions after this many days.
 export const CONTRACT_REFRESH_DAYS = 2;
 
 export function contractDeadlineSlack(contract) {
+  if (contract?.perishable) return PERISHABLE_DEADLINE_SLACK;
   return contract?.urgent ? URGENT_DEADLINE_SLACK : STANDARD_DEADLINE_SLACK;
 }
 
@@ -79,9 +111,12 @@ export function contractDeadlineSlack(contract) {
 // day estimate.
 export function contractDeadline(contract, day) {
   const watches = Number(contract?.estimatedWatches);
-  const estimate = Number.isFinite(watches)
+  const cruise = Number.isFinite(watches)
     ? Math.max(0, watches)
     : Math.max(0, Number(contract?.estimatedDays) || 0) * WATCHES_PER_DAY;
+  const estimate = contract?.perishable
+    ? Math.ceil(cruise * PERISHABLE_ESTIMATE_SHARE)
+    : cruise;
   return (
     day +
     Math.ceil((estimate + contractDeadlineSlack(contract)) / WATCHES_PER_DAY)
@@ -99,7 +134,7 @@ export function isContractLapsed(contract, day, dockingPortName = null) {
     contract.destination === dockingPortName
   )
     return false;
-  return day > contract.deadline + LATE_DELIVERY_GRACE_DAYS;
+  return day > contract.deadline + lateDeliveryGraceDays(contract);
 }
 
 export function contractOffersForPort({
@@ -148,7 +183,7 @@ const SURVEY_THEMES = Object.freeze([
     required: 3,
     target: "exploration",
     match: ({ site }) => site.y < 760,
-    rewards: { coins: 180, standing: 8, charter: "Northern survey charter" },
+    rewards: { coins: 135, standing: 8, charter: "Northern survey charter" },
   },
   {
     key: "glasswater-passage",
@@ -163,7 +198,7 @@ const SURVEY_THEMES = Object.freeze([
       String(site.benefit || "")
         .toLowerCase()
         .includes("mirravel"),
-    rewards: { coins: 110, standing: 10, route: true },
+    rewards: { coins: 80, standing: 10, route: true },
   },
   {
     key: "navy-reefs",
@@ -177,7 +212,7 @@ const SURVEY_THEMES = Object.freeze([
         .toLowerCase()
         .includes("reef"),
     rewards: {
-      coins: 135,
+      coins: 100,
       standing: 9,
       upgradeDiscount: "Sounding gear discount",
     },
@@ -191,7 +226,7 @@ const SURVEY_THEMES = Object.freeze([
     target: "discovery",
     disposition: "secret",
     match: ({ site }) => site.faction === FACTION_NAMES.freeKeelBrotherhood,
-    rewards: { coins: 95, standing: 12, charter: "Free Keel quiet anchorage" },
+    rewards: { coins: 70, standing: 12, charter: "Free Keel quiet anchorage" },
   },
   {
     key: "deep-delvers-minerals",
@@ -204,7 +239,7 @@ const SURVEY_THEMES = Object.freeze([
       site.faction === FACTION_NAMES.deepDelversUnion ||
       site.type === "Hidden resource deposit" ||
       site.route?.good === "ore",
-    rewards: { coins: 125, standing: 11, recruit: "Delver prospector" },
+    rewards: { coins: 95, standing: 11, recruit: "Delver prospector" },
   },
   {
     key: "salvage-registry",
@@ -217,7 +252,7 @@ const SURVEY_THEMES = Object.freeze([
     sponsor: FACTION_NAMES.pearlSenate,
     match: ({ site }) =>
       site.type === "Salvage site" || site.route?.good === "fittings",
-    rewards: { coins: 165, standing: 9, charter: "Pearl salvage writ" },
+    rewards: { coins: 125, standing: 9, charter: "Pearl salvage writ" },
   },
   {
     key: "seasonal-fisheries",
@@ -229,7 +264,7 @@ const SURVEY_THEMES = Object.freeze([
     sponsor: FACTION_NAMES.tidebornCommons,
     match: ({ site }) =>
       Boolean(site.season) || site.route?.good === "provisions",
-    rewards: { coins: 90, standing: 10, route: true },
+    rewards: { coins: 70, standing: 10, route: true },
   },
   {
     key: "ruin-index",
@@ -246,7 +281,7 @@ const SURVEY_THEMES = Object.freeze([
       String(site.name || "")
         .toLowerCase()
         .includes("observatory"),
-    rewards: { coins: 150, standing: 12, recruit: "League antiquarian" },
+    rewards: { coins: 110, standing: 12, recruit: "League antiquarian" },
   },
   {
     key: "hidden-anchorages",
@@ -261,7 +296,7 @@ const SURVEY_THEMES = Object.freeze([
       String(site.name || "")
         .toLowerCase()
         .includes("anchorage"),
-    rewards: { coins: 130, standing: 14, charter: "Free Keel resupply code" },
+    rewards: { coins: 100, standing: 14, charter: "Free Keel resupply code" },
   },
   {
     key: "western-approaches",
@@ -271,7 +306,7 @@ const SURVEY_THEMES = Object.freeze([
     target: "exploration",
     sponsor: FACTION_NAMES.syrrelwakeOarwrightPact,
     match: ({ site }) => site.x < 1800,
-    rewards: { coins: 120, standing: 7, route: true },
+    rewards: { coins: 90, standing: 7, route: true },
   },
   {
     key: "eastern-headlands",
@@ -281,7 +316,7 @@ const SURVEY_THEMES = Object.freeze([
     target: "exploration",
     sponsor: FACTION_NAMES.narthkelAdmiralty,
     match: ({ site }) => site.x > 3600,
-    rewards: { coins: 145, standing: 8, recruit: "Headland pilot" },
+    rewards: { coins: 110, standing: 8, recruit: "Headland pilot" },
   },
   {
     key: "freshwater-sources",
@@ -295,7 +330,7 @@ const SURVEY_THEMES = Object.freeze([
         .toLowerCase()
         .includes("freshwater"),
     rewards: {
-      coins: 105,
+      coins: 80,
       standing: 7,
       upgradeDiscount: "Cask refit discount",
     },
@@ -311,7 +346,7 @@ const SURVEY_THEMES = Object.freeze([
       String(site.hazards || "")
         .toLowerCase()
         .includes("fog"),
-    rewards: { coins: 150, standing: 9, route: true },
+    rewards: { coins: 110, standing: 9, route: true },
   },
   {
     key: "jungle-medicinals",
@@ -328,7 +363,7 @@ const SURVEY_THEMES = Object.freeze([
       String(site.hazards || "")
         .toLowerCase()
         .includes("thornwood"),
-    rewards: { coins: 125, standing: 10, recruit: "Shore herbalist" },
+    rewards: { coins: 95, standing: 10, recruit: "Shore herbalist" },
   },
   {
     key: "settlement-recognition",
@@ -344,7 +379,7 @@ const SURVEY_THEMES = Object.freeze([
       String(site.benefit || "")
         .toLowerCase()
         .includes("feeder port"),
-    rewards: { coins: 155, standing: 10, charter: "Feeder-port charter" },
+    rewards: { coins: 115, standing: 10, charter: "Feeder-port charter" },
   },
   {
     key: "rare-ecosystems",
@@ -357,7 +392,7 @@ const SURVEY_THEMES = Object.freeze([
     sponsor: "League of the Hooded Lantern",
     match: ({ site }) =>
       site.type === "Rare ecosystem" || site.route?.good === "medicine",
-    rewards: { coins: 115, standing: 11, recruit: "Hooded naturalist" },
+    rewards: { coins: 85, standing: 11, recruit: "Hooded naturalist" },
   },
   {
     key: "smuggler-coves",
@@ -368,7 +403,7 @@ const SURVEY_THEMES = Object.freeze([
     disposition: "secret",
     sponsor: FACTION_NAMES.knivesOfOrraVey,
     match: ({ site }) => site.type === "Smuggler cove",
-    rewards: { coins: 170, standing: 8, charter: "Coded cove signals" },
+    rewards: { coins: 130, standing: 8, charter: "Coded cove signals" },
   },
   {
     key: "cliff-traverses",
@@ -384,7 +419,7 @@ const SURVEY_THEMES = Object.freeze([
       String(site.hazards || "")
         .toLowerCase()
         .includes("scree"),
-    rewards: { coins: 135, standing: 9, recruit: "Delver climber" },
+    rewards: { coins: 100, standing: 9, recruit: "Delver climber" },
   },
 ]);
 /* node:coverage enable */

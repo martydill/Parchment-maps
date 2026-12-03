@@ -585,3 +585,35 @@ test("repair patch days persist through normalization and older saves", () => {
   );
   assert.equal(damaged.operations.patchedDay, 12);
 });
+
+test("raider crews suit the hull they sail", () => {
+  const seen = { 1: new Set(), 2: new Set(), 3: new Set() };
+  for (const strength of [1, 2, 3])
+    for (let seed = 0; seed < 400; seed++) {
+      const profile = combatEnemyProfile(seed, strength);
+      assert.ok(profile.strengths.includes(strength));
+      seen[strength].add(profile.id);
+    }
+  // A heavy boarding ship is never crewed by fast cutters or smugglers, and
+  // a light raider never carries a boarding party.
+  assert.deepEqual([...seen[3]].sort(), ["boarders", "privateers"]);
+  assert.ok(!seen[1].has("boarders"));
+  assert.ok(seen[2].has("cutters") && seen[2].has("boarders"));
+  // Out-of-range strengths fall back to the nearest tier.
+  assert.ok(combatEnemyProfile(5, 9).strengths.includes(3));
+  assert.ok(combatEnemyProfile(5, "x").strengths.includes(1));
+});
+
+test("perishable cargo delivered late has spoiled and earns nothing", () => {
+  const contract = { reward: 100, influence: 5, deadline: 4, perishable: true };
+  assert.equal(contractOutcome(contract, 4).grade, "On time");
+  const spoiled = contractOutcome(contract, 5);
+  assert.equal(spoiled.grade, "Spoiled");
+  assert.equal(spoiled.reward, 0);
+  assert.equal(spoiled.completed, false);
+  assert.ok(spoiled.standing < 0);
+  // Ordinary cargo a day late is still paid in part.
+  const late = contractOutcome({ ...contract, perishable: false }, 5);
+  assert.equal(late.grade, "Late");
+  assert.ok(late.reward > 0);
+});
