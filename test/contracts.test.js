@@ -10,6 +10,10 @@ import {
   CONTRACT_REFRESH_DAYS,
   isContractLapsed,
   LATE_DELIVERY_GRACE_DAYS,
+  PERISHABLE_DEADLINE_SLACK,
+  PERISHABLE_REWARD_PREMIUM,
+  commissionReward,
+  lateDeliveryGraceDays,
   STANDARD_DEADLINE_SLACK,
   URGENT_DEADLINE_SLACK,
   createContractOffer,
@@ -105,7 +109,8 @@ test("createContractOffer builds cargo commissions and advances the serial", () 
       cargoName: "tea",
       cargoUnits: 4,
       urgent: false,
-      reward: 88,
+      perishable: false,
+      reward: 59,
       influence: 5,
       faction: "First",
       estimatedDays: 1,
@@ -122,7 +127,7 @@ test("createContractOffer builds courier work and selects local or guild sponsor
   assert.equal(courier.title, "Urgent dispatch to Far");
   assert.equal(courier.cargoName, "sealed diplomatic pouch");
   assert.equal(courier.cargoUnits, 1);
-  assert.equal(courier.reward, 164);
+  assert.equal(courier.reward, 106);
   assert.equal(courier.urgent, true);
   assert.equal(courier.faction, "Second");
 
@@ -519,30 +524,31 @@ test("survey contracts cover sponsor and nonmatching progress branches", () => {
 
 test("urgent dispatches trade a premium for a tighter deadline", () => {
   const urgent = offer({ index: 1, day: 0 }).offer;
-  const cargo = offer({ index: 0, day: 0 }).offer;
+  const cargo = offer({ index: 0, day: 1 }).offer;
   assert.equal(cargo.urgent, false);
+  assert.equal(cargo.perishable, false);
   assert.equal(contractDeadlineSlack(urgent), URGENT_DEADLINE_SLACK);
   assert.equal(contractDeadlineSlack(cargo), STANDARD_DEADLINE_SLACK);
   assert.ok(URGENT_DEADLINE_SLACK < STANDARD_DEADLINE_SLACK);
   // Deadlines count watches (estimate plus slack) and round up to a day.
   assert.equal(contractDeadline({ estimatedWatches: 4, urgent: true }, 10), 13);
-  assert.equal(contractDeadline({ estimatedWatches: 4 }, 10), 14);
+  assert.equal(contractDeadline({ estimatedWatches: 4 }, 10), 13);
   assert.equal(contractDeadline({ estimatedWatches: 5 }, 10), 14);
   assert.equal(
     contractDeadline({ estimatedWatches: 4, estimatedDays: 9 }, 10),
-    14,
+    13,
     "watch estimates take precedence",
   );
-  assert.equal(contractDeadline({ estimatedWatches: -2 }, 10), 12);
+  assert.equal(contractDeadline({ estimatedWatches: -2 }, 10), 11);
   const watched = offer({ index: 0, day: 0, estimateWatches: () => 6 }).offer;
   assert.equal(watched.estimatedWatches, 6);
 });
 
 test("contract deadlines tolerate legacy and malformed offers", () => {
   // Saved offers from before the urgent flag take the standard slack.
-  assert.equal(contractDeadline({ estimatedDays: 2 }, 1), 5);
-  assert.equal(contractDeadline({ estimatedDays: "x" }, 1), 3);
-  assert.equal(contractDeadline({ estimatedDays: -3 }, 1), 3);
+  assert.equal(contractDeadline({ estimatedDays: 2 }, 1), 4);
+  assert.equal(contractDeadline({ estimatedDays: "x" }, 1), 2);
+  assert.equal(contractDeadline({ estimatedDays: -3 }, 1), 2);
   assert.equal(contractDeadlineSlack(null), STANDARD_DEADLINE_SLACK);
 });
 
@@ -560,4 +566,65 @@ test("docking at a contract's destination never lapses it", () => {
   assert.equal(isContractLapsed(contract, 20, "Near"), true);
   const survey = { kind: "survey", destination: "Far", deadline: 6 };
   assert.equal(isContractLapsed(survey, 20, "Far"), true);
+});
+
+test("perishable consignments pay a premium for no slack and no grace", () => {
+  // Day 0 at a six-letter port: (0 * 2 + 0 + 6) % 3 === 0 marks it perishable.
+  const fresh = offer({ index: 0, day: 0 }).offer;
+  assert.equal(fresh.perishable, true);
+  assert.equal(fresh.urgent, false);
+  assert.equal(fresh.title, "Perishable consignment to Near");
+  assert.equal(fresh.cargoName, "fresh tea");
+  assert.equal(
+    fresh.reward,
+    commissionReward({
+      distance: 100,
+      cargoUnits: fresh.cargoUnits,
+      perishable: true,
+    }),
+  );
+  assert.ok(
+    fresh.reward >
+      commissionReward({ distance: 100, cargoUnits: fresh.cargoUnits }),
+  );
+  assert.equal(contractDeadlineSlack(fresh), PERISHABLE_DEADLINE_SLACK);
+  assert.equal(lateDeliveryGraceDays(fresh), 0);
+  // The window is 40% of the cruising estimate with no slack, rounded up to
+  // the end of a day: 10 watches → 4 → day 12; 5 → 2 → day 11.
+  assert.equal(
+    contractDeadline({ estimatedWatches: 10, perishable: true }, 10),
+    12,
+  );
+  assert.equal(
+    contractDeadline({ estimatedWatches: 5, perishable: true }, 10),
+    11,
+  );
+  assert.equal(contractDeadline({ estimatedWatches: 4 }, 10), 13);
+  // A day late is already too late.
+  const accepted = { ...fresh, deadline: 6 };
+  assert.equal(isContractLapsed(accepted, 6), false);
+  assert.equal(isContractLapsed(accepted, 7), true);
+  // Couriers are never perishable, and about a third of cargo work is.
+  assert.equal(offer({ index: 1, day: 0 }).offer.perishable, false);
+  const cargo = Array.from(
+    { length: 30 },
+    (_, day) => offer({ index: 0, day }).offer,
+  );
+  const perishable = cargo.filter((item) => item.perishable).length;
+  assert.equal(perishable, 10);
+});
+
+test("commission pay scales with distance and cargo and ignores bad input", () => {
+  assert.equal(commissionReward({}), 30);
+  assert.equal(commissionReward({ distance: 1000, cargoUnits: 2 }), 87);
+  assert.equal(
+    commissionReward({ distance: 1000, cargoUnits: 1, courier: true }),
+    106,
+  );
+  assert.equal(
+    commissionReward({ distance: 1000, cargoUnits: 2, perishable: true }),
+    Math.round((30 + 45 + 12) * PERISHABLE_REWARD_PREMIUM),
+  );
+  assert.equal(commissionReward({ distance: -50, cargoUnits: "x" }), 30);
+  assert.equal(lateDeliveryGraceDays(null), LATE_DELIVERY_GRACE_DAYS);
 });

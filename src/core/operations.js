@@ -7,7 +7,7 @@ import {
   normalizeCrewState,
 } from "./crew.js";
 import { estimateVoyageWatches, watchesToDays } from "./voyage-time.js";
-import { LATE_DELIVERY_GRACE_DAYS } from "./contracts.js";
+import { lateDeliveryGraceDays } from "./contracts.js";
 
 export const FACTION_PRIVILEGES = Object.freeze([
   {
@@ -48,6 +48,7 @@ export const COMBAT_ENEMY_PROFILES = Object.freeze({
     parleyMultiplier: 0.82,
     fleeModifier: 0.03,
     fightModifier: -0.08,
+    strengths: [1, 2, 3],
     cargoPreference: ["provisions", "spice", "silk"],
   },
   desperate: {
@@ -57,6 +58,7 @@ export const COMBAT_ENEMY_PROFILES = Object.freeze({
     parleyMultiplier: 1.18,
     fleeModifier: -0.03,
     fightModifier: 0.12,
+    strengths: [1, 2],
     cargoPreference: ["medicine", "provisions", "fittings"],
   },
   cutters: {
@@ -66,6 +68,7 @@ export const COMBAT_ENEMY_PROFILES = Object.freeze({
     parleyMultiplier: 1,
     fleeModifier: -0.12,
     fightModifier: -0.02,
+    strengths: [1, 2],
     cargoPreference: ["tea", "spice", "pearls"],
   },
   boarders: {
@@ -75,6 +78,7 @@ export const COMBAT_ENEMY_PROFILES = Object.freeze({
     parleyMultiplier: 1.1,
     fleeModifier: -0.05,
     fightModifier: 0.18,
+    strengths: [2, 3],
     cargoPreference: ["iron", "fittings", "garments"],
   },
   smugglers: {
@@ -84,12 +88,19 @@ export const COMBAT_ENEMY_PROFILES = Object.freeze({
     parleyMultiplier: 0.72,
     fleeModifier: 0.06,
     fightModifier: -0.15,
+    strengths: [1, 2],
     cargoPreference: ["salt", "ore", "grain"],
   },
 });
 
+// Each crew temperament suits certain hulls: fast cutters and smugglers do
+// not sail heavy boarding ships, and boarding brutes need a ship big enough
+// to carry a boarding party.
 export function combatEnemyProfile(seed = 0, strength = 1) {
-  const profiles = Object.values(COMBAT_ENEMY_PROFILES);
+  const tier = Math.min(3, Math.max(1, Math.floor(Number(strength) || 1)));
+  const profiles = Object.values(COMBAT_ENEMY_PROFILES).filter((profile) =>
+    profile.strengths.includes(tier),
+  );
   const roll = encounterRoll(Number(seed) + strength * 19);
   return profiles[
     Math.min(profiles.length - 1, Math.floor(roll * profiles.length))
@@ -701,7 +712,7 @@ export function contractOutcome(contract, day, standing = 0) {
       standing: contract.influence,
       completed: true,
     };
-  if (lateness <= LATE_DELIVERY_GRACE_DAYS)
+  if (lateness <= lateDeliveryGraceDays(contract))
     return {
       grade: "Late",
       reward: Math.round(fullReward * 0.55),
@@ -709,7 +720,7 @@ export function contractOutcome(contract, day, standing = 0) {
       completed: false,
     };
   return {
-    grade: "Defaulted",
+    grade: contract.perishable ? "Spoiled" : "Defaulted",
     reward: 0,
     standing: -3,
     completed: false,

@@ -1,8 +1,51 @@
-import { chartedCityIndicators } from "../core/chart.js";
+import {
+  centeredPan,
+  chartPointToWorld,
+  chartScreenXs,
+  chartViewport,
+  wrapPan,
+} from "../core/chart.js";
 import { layoutMapLabels, placeCallout } from "../core/label-layout.js";
 import { drawShip } from "../rendering.js?v=5";
 import { drawExplorationSite } from "../exploration-rendering.js";
 import { drawCourseLine } from "../course-rendering.js";
+
+// The whole world is drawn once onto this sheet at its true proportions;
+// the visible chart shows the sheet centered, or a pannable window onto it
+// (repeated across the wrap seam) when the panel is narrower than the world.
+const chartSheet =
+  typeof document === "undefined" ? null : document.createElement("canvas");
+// Sheet pixels scrolled past the view's left edge; null recenters on the ship.
+let chartPan = null;
+let chartView = null;
+let presentation = null;
+
+export function recenterChart() {
+  chartPan = null;
+}
+
+export function chartIsPannable() {
+  return Boolean(chartView?.pannable);
+}
+
+// Scroll a pannable chart by screen pixels; returns whether it moved.
+export function panChart(dx) {
+  if (!chartView?.pannable || !Number.isFinite(dx) || !dx) return false;
+  chartPan = wrapPan((chartPan ?? 0) + dx, chartView.sheetWidth);
+  presentChart();
+  return true;
+}
+
+// The world point under a pointer, or null in the margins beside the chart.
+export function chartWorldPoint(clientX, clientY, rect, world) {
+  if (!chartView) return null;
+  return chartPointToWorld(
+    clientX - rect.left,
+    clientY - rect.top,
+    chartView,
+    world,
+  );
+}
 
 export function renderChartPanel({
   activeRumorLeads,
@@ -43,19 +86,24 @@ export function renderChartPanel({
   buildVisibilityPolygon(true);
   // Draw in CSS pixels with a dense backing store so labels and routes stay
   // sharp as the chart fills the viewport, including on Retina displays.
-  const w = minimap.clientWidth;
+  const viewWidth = minimap.clientWidth;
   const h = minimap.clientHeight;
-  if (!w || !h) return;
+  if (!viewWidth || !h || !chartSheet) return;
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  const layout = chartViewport({ viewWidth, viewHeight: h, world });
+  if (chartPan === null)
+    chartPan = layout.pannable ? centeredPan(wrapX(ship.x), layout) : 0;
+  // One uniform scale for both axes keeps coastlines in proportion.
+  const w = layout.sheetWidth;
+  const sx = layout.scale,
+    sy = layout.scale;
   const width = Math.round(w * pixelRatio);
   const height = Math.round(h * pixelRatio);
-  for (const canvas of [minimap, minimapFog]) {
+  for (const canvas of [chartSheet, minimapFog]) {
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
   }
-  const c = minimapCtx,
-    sx = w / world.w,
-    sy = h / world.h;
+  const c = chartSheet.getContext("2d");
   c.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   c.globalCompositeOperation = "source-over";
   c.clearRect(0, 0, w, h);
@@ -110,6 +158,14 @@ export function renderChartPanel({
   drawScheduledEventMarkers(c, sx, sy, { eventTemplates, game, getPortByName });
   drawWarFronts(c, sx, sy, warFronts, isWorldPointExplored);
   drawMerchantMarkers(c, sx, sy, { merchantShips, merchantVisible, wrapX });
+  // Rival pennants go under the port names so a captain seen in harbor does
+  // not hide the harbor's name; their callouts are then routed around both.
+  const sightingAnchors = rivalSightings.map((sighting) => ({
+    sighting,
+    x: wrapX(sighting.x) * sx,
+    y: sighting.y * sy,
+  }));
+  drawRivalPennants(c, sightingAnchors);
   // Port names sit above passing merchant markers so they stay legible.
   const portLabelBoxes = drawChartPortLabels(
     c,
@@ -130,20 +186,62 @@ export function renderChartPanel({
       width: 36,
       height: 36,
     }));
-  drawRivalSightings(c, sx, sy, rivalSightings, wrapX, [
-    ...portMarkerBoxes,
-    ...portLabelBoxes,
-  ]);
+  drawRivalCallouts(
+    c,
+    sightingAnchors,
+    [...portMarkerBoxes, ...portLabelBoxes],
+    { width: w, height: h },
+  );
   renderRivalSightingList(rivalSightingList, rivalSightings);
   drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX });
-  renderChartedCities({
+  presentation = {
     chartedCities,
     isWorldPointExplored,
+    minimap,
+    minimapCtx,
     minimapWrap,
     onOpenTown,
+    pixelRatio,
     ports,
     world,
+  };
+  presentChart();
+}
+
+// Place the drawn sheet in the view at the current pan, and position the
+// clickable harbor markers to match. Panning repeats only this step.
+function presentChart() {
+  if (!presentation || !chartSheet) return;
+  const { minimap, minimapCtx, pixelRatio, world } = presentation;
+  const viewWidth = minimap.clientWidth;
+  const h = minimap.clientHeight;
+  if (!viewWidth || !h) return;
+  chartView = chartViewport({
+    viewWidth,
+    viewHeight: h,
+    world,
+    pan: chartPan,
   });
+  const width = Math.round(viewWidth * pixelRatio);
+  const height = Math.round(h * pixelRatio);
+  if (minimap.width !== width) minimap.width = width;
+  if (minimap.height !== height) minimap.height = height;
+  const c = minimapCtx;
+  c.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  c.globalCompositeOperation = "source-over";
+  c.clearRect(0, 0, viewWidth, h);
+  for (const copy of chartView.pannable ? [-1, 0, 1] : [0]) {
+    const x = chartView.originX + copy * chartView.sheetWidth;
+    if (x + chartView.sheetWidth < 0 || x > viewWidth) continue;
+    c.drawImage(chartSheet, x, 0, chartView.sheetWidth, h);
+  }
+  if (!chartView.pannable) {
+    // Ink the world's edges so the margins read as the chart's border.
+    c.strokeStyle = "rgba(88,61,34,.45)";
+    c.lineWidth = 1;
+    c.strokeRect(chartView.originX + 0.5, 0.5, chartView.sheetWidth - 1, h - 1);
+  }
+  renderChartedCities(presentation, chartView);
 }
 
 function drawChartPortLabels(c, ports, isWorldPointExplored, sx, sy, w, h) {
@@ -351,16 +449,9 @@ function drawMerchantMarkers(
 
 // A small house pennant where each rival captain was last seen, fading with
 // age, labelled with the captain's surname and how many days ago.
-export function drawRivalSightings(c, sx, sy, sightings, wrapX, blockers = []) {
+function drawRivalPennants(c, anchors) {
   c.save();
-  c.font = "italic 700 11px Georgia";
-  c.textBaseline = "middle";
-  // Labels already placed block later ones, so captains seen at the same spot
-  // stack instead of overprinting.
-  const occupied = [...blockers];
-  for (const sighting of sightings) {
-    const x = wrapX(sighting.x) * sx;
-    const y = sighting.y * sy;
+  for (const { sighting, x, y } of anchors) {
     c.globalAlpha = Math.max(0.45, 1 - sighting.age * 0.06);
     c.strokeStyle = "#3a2414";
     c.lineWidth = 1.5;
@@ -376,9 +467,28 @@ export function drawRivalSightings(c, sx, sy, sightings, wrapX, blockers = []) {
     c.closePath();
     c.fill();
     c.stroke();
+  }
+  c.restore();
+}
+
+function drawRivalCallouts(c, anchors, blockers, bounds) {
+  c.save();
+  c.font = "italic 700 11px Georgia";
+  c.textBaseline = "middle";
+  // Labels already placed block later ones, so captains seen at the same spot
+  // stack instead of overprinting.
+  const occupied = [...blockers];
+  for (const { sighting, x, y } of anchors) {
+    c.globalAlpha = Math.max(0.45, 1 - sighting.age * 0.06);
     const label = `${rivalSurname(sighting.rival.captain)} · ${sighting.age === 0 ? "today" : `${sighting.age}d`}`;
     const width = c.measureText(label).width + 8;
-    const box = placeCallout({ x, y }, { width, height: 15 }, occupied);
+    const box = placeCallout(
+      { x, y },
+      { width, height: 15 },
+      occupied,
+      undefined,
+      bounds,
+    );
     occupied.push(box);
     c.fillStyle = "rgba(250,236,201,.88)";
     c.fillRect(box.x, box.y, width, 15);
@@ -421,32 +531,27 @@ function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }) {
   c.restore();
 }
 
-function renderChartedCities({
-  chartedCities,
-  isWorldPointExplored,
-  minimapWrap,
-  onOpenTown,
-  ports,
-  world,
-}) {
+function renderChartedCities(
+  { chartedCities, isWorldPointExplored, minimapWrap, onOpenTown, ports },
+  view,
+) {
   chartedCities.replaceChildren();
-  const indicators = chartedCityIndicators(
-    ports,
-    (port) => isWorldPointExplored(port.x, port.y),
-    world,
-  );
-  for (const indicator of indicators) {
-    const marker = document.createElement("button");
-    marker.type = "button";
-    marker.className = "charted-city";
-    marker.style.left = indicator.left;
-    marker.style.top = indicator.top;
-    marker.setAttribute("aria-label", `Open ${indicator.city.name}`);
-    marker.addEventListener("click", () => {
-      minimapWrap.style.display = "none";
-      onOpenTown(indicator.city, true);
-    });
-    chartedCities.append(marker);
+  for (const city of ports) {
+    if (!isWorldPointExplored(city.x, city.y)) continue;
+    // A harbor near the wrap seam of a panned chart can show on both edges.
+    for (const left of chartScreenXs(city.x, view, 11)) {
+      const marker = document.createElement("button");
+      marker.type = "button";
+      marker.className = "charted-city";
+      marker.style.left = `${left}px`;
+      marker.style.top = `${city.y * view.scale}px`;
+      marker.setAttribute("aria-label", `Open ${city.name}`);
+      marker.addEventListener("click", () => {
+        minimapWrap.style.display = "none";
+        onOpenTown(city, true);
+      });
+      chartedCities.append(marker);
+    }
   }
 }
 

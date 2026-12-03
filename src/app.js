@@ -447,8 +447,10 @@ import { generateWorldMap } from "./core/world-generation.js";
 import { createWakeSystem } from "./core/wake-crossings.js";
 import {
   buildSeaField,
+  findSeaPath,
   routeLaneAroundLand,
   segmentClear,
+  smoothSeaPath,
 } from "./core/navfield.js";
 import {
   createMapRendering,
@@ -475,7 +477,13 @@ import {
 } from "./port-miniatures.js?v=6";
 import { portArrivalFrame, PORT_ARRIVAL_DURATION } from "./core/port-scene.js";
 import { planPortIllustration } from "./core/port-illustrations.js";
-import { renderChartPanel } from "./ui/chart-panel.js?v=8";
+import {
+  chartIsPannable,
+  chartWorldPoint,
+  panChart,
+  recenterChart,
+  renderChartPanel,
+} from "./ui/chart-panel.js?v=9";
 import { renderRivalDossier } from "./ui/rival-dossier.js";
 import {
   configureUiPanels,
@@ -989,8 +997,16 @@ function shipDamageState() {
 // Hull percentage for the sea HUD, honoring any debug damage override.
 function hullConditionReadout() {
   if (debugDamagePreset) return debugDamagePreset.components.hull;
+  // During a duel, show the hull as it will stand once the damage taken so
+  // far is applied (broadsideResult subtracts the points lost).
+  const duelLoss = broadside
+    ? Math.max(0, broadside.player.maxHull - broadside.player.hull)
+    : 0;
   return Math.round(
-    Math.max(0, Math.min(100, Number(game.operations.components?.hull) || 0)),
+    Math.max(
+      0,
+      Math.min(100, (Number(game.operations.components?.hull) || 0) - duelLoss),
+    ),
   );
 }
 
@@ -2487,7 +2503,9 @@ function settleElapsedTime(days, watches) {
         "Contract failed",
         contract.kind === "survey"
           ? `${contract.title} expired before the survey was completed.`
-          : `${contract.title} expired before reaching ${contract.destination}.`,
+          : contract.perishable
+            ? `${contract.title} spoiled before reaching ${contract.destination}.`
+            : `${contract.title} expired before reaching ${contract.destination}.`,
       );
     } else retained.push(contract);
   }
@@ -2775,7 +2793,9 @@ function resolveContractsAtPort(port, arrivalDay = game.day) {
         contract.title +
           (outcome.reward
             ? " arrived late. You received " + outcome.reward + " crowns."
-            : " was refused without payment."),
+            : contract.perishable
+              ? " spoiled in the hold and was refused without payment."
+              : " was refused without payment."),
       );
     }
   }
@@ -4690,14 +4710,12 @@ function followCurrentObjective() {
     document.getElementById("ledgerPanel").style.display = "grid";
     return;
   }
-  minimapWrap.style.display = "grid";
-  renderChart();
+  openChart();
 }
 
 ui.course.addEventListener("click", followCurrentObjective);
 ui.plottedCourseOpen.addEventListener("click", () => {
-  minimapWrap.style.display = "grid";
-  renderChart();
+  openChart();
 });
 ui.plottedCourseClear.addEventListener("click", () => {
   const destination = game.navigation.destination;
@@ -4883,8 +4901,7 @@ function renderHarborBrief() {
         );
         renderPortSystems();
         updateHud();
-        minimapWrap.style.display = "grid";
-        renderChart();
+        openChart();
         saveGameState();
       } else {
         openHarborService(
@@ -7134,6 +7151,12 @@ function checkCreatureEncounters(now) {
   }
 }
 
+function raiderRouteToward(from, to) {
+  const path = findSeaPath(seaField, from.x, from.y, to.x, to.y, {
+    maxNodes: 6000,
+  });
+  return path ? smoothSeaPath(seaField, path).slice(1) : null;
+}
 function raiderOpenWater(x, y) {
   return y > MAP_MARGIN + 20 && y < WORLD.h - MAP_MARGIN - 20 && !onLand(x, y);
 }
@@ -7351,6 +7374,8 @@ function update(dt) {
   if (broadside && gameStarted) {
     updateMerchantShips(dt);
     updateBroadside(dt);
+    // Keep the speed, wind and hull readouts live through the duel.
+    updateHud();
     return;
   }
   if (
@@ -7858,6 +7883,9 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+// A key held while the window loses focus never sends its keyup, so release
+// the helm rather than letting the ship sail on unattended.
+addEventListener("blur", () => keys.clear());
 
 canvas.addEventListener(
   "wheel",
@@ -8119,6 +8147,11 @@ function openPort() {
   document.body.classList.add("port-open");
   game.seaRaid.raider = null;
   document.getElementById("seaWarning").hidden = true;
+  // Sea notices ("Welcome home", "At anchor…") belong to the chart; clear
+  // them so they do not sit over the harbor. Arrival notices raised below
+  // still show.
+  ui.message.classList.remove("show");
+  messageTimer = 0;
   ship.speed = 0;
   ship.anchored = true;
   const arrivedFrom = game.departedFromPort;
@@ -8901,6 +8934,9 @@ function updateBroadside(dt) {
   const { events } = stepBroadside(broadside, command, dt, {
     worldWidth: WORLD.w,
     isOpen: raiderOpenWater,
+    // A raider pinned in a bay is routed round the land toward the player.
+    routeToward: raiderRouteToward,
+    clearPath: (from, to) => segmentClear(seaField, from.x, from.y, to.x, to.y),
   });
   syncBroadsideWorld();
   handleBroadsideEvents(events);
@@ -10278,17 +10314,48 @@ function renderChart() {
     wrapX,
   });
 }
-mapButton.addEventListener("click", () => {
+// Each opening centers the chart on the ship; panning holds until it closes.
+function openChart() {
+  recenterChart();
   minimapWrap.style.display = "grid";
   renderChart();
-});
+}
+mapButton.addEventListener("click", openChart);
 new ResizeObserver(() => {
   if (minimapWrap.style.display === "grid") renderChart();
 }).observe(minimap);
+// A chart narrower than the world pans by dragging; a short press is a tap.
+let chartDrag = null;
+minimap.addEventListener("pointerdown", (e) => {
+  chartDrag = { id: e.pointerId, x: e.clientX, moved: 0 };
+  if (chartIsPannable()) minimap.setPointerCapture?.(e.pointerId);
+});
+minimap.addEventListener("pointermove", (e) => {
+  if (!chartDrag || chartDrag.id !== e.pointerId) return;
+  const dx = e.clientX - chartDrag.x;
+  chartDrag.x = e.clientX;
+  chartDrag.moved += Math.abs(dx);
+  if (chartDrag.moved > 6) panChart(-dx);
+});
+minimap.addEventListener("pointercancel", () => (chartDrag = null));
+minimapWrap.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  const step = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+  if (step && panChart(step * Math.max(40, minimap.clientWidth / 4)))
+    e.preventDefault();
+});
 minimap.addEventListener("pointerup", (e) => {
-  const rect = minimap.getBoundingClientRect();
-  const x = ((e.clientX - rect.left) / rect.width) * WORLD.w;
-  const y = ((e.clientY - rect.top) / rect.height) * WORLD.h;
+  const dragged = chartDrag?.id === e.pointerId && chartDrag.moved > 6;
+  chartDrag = null;
+  if (dragged) return;
+  const point = chartWorldPoint(
+    e.clientX,
+    e.clientY,
+    minimap.getBoundingClientRect(),
+    WORLD,
+  );
+  if (!point) return;
+  const { x, y } = point;
   const fleetShip = nearestFleetShip(x, y, 58);
   if (fleetShip) {
     openFleetLedger();

@@ -231,6 +231,10 @@ export function createBroadsideState({
     boarding: 0,
     outcome: null,
     enemyIntent: "engage",
+    // Seconds the raider has spent pressed against land, and the sea route it
+    // follows around a headland once a stall has lasted long enough.
+    enemyStalled: 0,
+    enemyRoute: null,
     shots: [],
     nextShotId: 1,
     tally: {
@@ -386,7 +390,61 @@ function advanceShots(state, dt, events) {
   state.shots = remaining;
 }
 
-function enemyPlan(state, isOpen, dt) {
+// A raider whose short lookahead leaves it nosing into a bay or headland
+// for this long asks for a sea route to the player and follows it.
+export const ENEMY_STALL_SECONDS = 0.6;
+// A route is abandoned after this long so the raider re-plans from where
+// the duel has moved to.
+export const ENEMY_ROUTE_SECONDS = 8;
+const ROUTE_WAYPOINT_REACH = 45;
+
+// Heading toward the next waypoint of the raider's detour, dropping
+// waypoints as they are reached and the route once it is spent or stale.
+function enemyRouteHeading(state, dt) {
+  const route = state.enemyRoute;
+  if (!route) return null;
+  route.age += dt;
+  while (
+    route.points.length &&
+    vectorBetween(state.enemy, route.points[0], state.width).distance <
+      ROUTE_WAYPOINT_REACH
+  )
+    route.points.shift();
+  if (!route.points.length || route.age > ENEMY_ROUTE_SECONDS) {
+    state.enemyRoute = null;
+    return null;
+  }
+  const { dx, dy } = vectorBetween(state.enemy, route.points[0], state.width);
+  return Math.atan2(dy, dx);
+}
+
+// Track how long the raider has been stuck and, past the threshold, ask the
+// caller's navigation for a way round. Fleeing raiders only want sea room.
+function updateEnemyStall(state, blocked, step, options) {
+  const stalled = blocked || state.enemy.speed < 2;
+  state.enemyStalled = stalled
+    ? (state.enemyStalled || 0) + step
+    : Math.max(0, (state.enemyStalled || 0) - step);
+  if (
+    state.enemyStalled < ENEMY_STALL_SECONDS ||
+    state.enemyRoute ||
+    state.enemyIntent === "flee" ||
+    state.boarding > 0 ||
+    typeof options.routeToward !== "function"
+  )
+    return;
+  state.enemyStalled = 0;
+  const points = options.routeToward(state.enemy, state.player);
+  if (Array.isArray(points) && points.length)
+    state.enemyRoute = {
+      points: points
+        .map((point) => ({ x: Number(point[0]), y: Number(point[1]) }))
+        .filter((point) => Number.isFinite(point.x + point.y)),
+      age: 0,
+    };
+}
+
+function enemyPlan(state, isOpen, dt, options = {}) {
   const enemy = state.enemy;
   const player = state.player;
   const { dx, dy, distance } = vectorBetween(enemy, player, state.width);
@@ -448,6 +506,22 @@ function enemyPlan(state, isOpen, dt) {
     const correction = clamp((distance - preferred) / preferred, -0.7, 0.7);
     desired = beam + towardSign * correction;
     power = distance < preferred * 0.6 ? 0.7 : 1;
+  }
+  // Following a detour around land: keep to it until clear water opens
+  // toward the player, then fight on the usual plan.
+  if (state.enemyRoute) {
+    const clear =
+      typeof options.clearPath === "function" &&
+      options.clearPath(enemy, player);
+    const detour =
+      state.enemyIntent === "flee" || state.boarding > 0 || clear
+        ? null
+        : enemyRouteHeading(state, dt);
+    if (detour === null) state.enemyRoute = null;
+    else {
+      desired = detour;
+      power = 1;
+    }
   }
   const heading = nearestOpenHeading({
     x: enemy.x,
@@ -535,8 +609,8 @@ export function stepBroadside(state, command = {}, dt = 0, options = {}) {
   const power = command.active === false ? 0 : (command.power ?? 1);
   if (steerShip(state.player, helm, power, step, state.windAngle, isOpen))
     events.push({ type: "aground", owner: "player" });
-  const plan = enemyPlan(state, isOpen, step);
-  steerShip(
+  const plan = enemyPlan(state, isOpen, step, options);
+  const enemyBlocked = steerShip(
     state.enemy,
     plan.desired,
     plan.power,
@@ -544,6 +618,7 @@ export function stepBroadside(state, command = {}, dt = 0, options = {}) {
     state.windAngle,
     isOpen,
   );
+  updateEnemyStall(state, enemyBlocked, step, options);
 
   if (command.fire === "port" || command.fire === "starboard")
     fireBroadside(state, "player", command.fire, events);
