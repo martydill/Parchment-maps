@@ -4967,8 +4967,6 @@ function openHarborService(tab, target) {
 function renderHarborPresentation() {
   if (!currentPort) return;
   rememberLocalMarket();
-  document.getElementById("portRealm").textContent =
-    `${currentPort.realm} · Day ${game.day}`;
   document.querySelectorAll("[data-service]").forEach((button) => {
     button.onclick = () =>
       openHarborService(button.dataset.service, button.dataset.target);
@@ -5159,7 +5157,7 @@ function renderDepartureReadiness() {
   const shortage = estimate
     ? Math.max(0, estimate.provisionsNeeded - ops.provisions)
     : 0;
-  root.innerHTML = `<label class="town-kicker" for="departureDestination">Next passage</label><select id="departureDestination" aria-label="Next destination"><option value="">Choose a destination</option></select><div class="departure-metrics"><button type="button" data-readiness="provisions" class="${shortage ? "needs-attention" : ""}">Stores <b>${ops.provisions}/30</b></button><button type="button" data-readiness="condition" class="${ops.condition < 60 ? "needs-attention" : ""}">Vessel <b>${Math.round(ops.condition)}%</b></button><span>${estimate ? `~${dayCount(estimate.days)} · ${estimate.provisionsNeeded} stores${estimate.direct ? " · direct estimate" : ""}` : ""}</span></div><span class="departure-status ${shortage || ops.condition < 40 || ops.components.hull <= HULL_CRITICAL ? "needs-attention" : ""}">${shortage ? `Need ${shortage} more provisions before this passage` : ops.components.hull <= HULL_CRITICAL ? "Hull critical · she may founder at sea; visit the shipyard" : ops.condition < 40 ? "Critical vessel damage · visit the shipyard" : estimate ? "Stores cover the passage · weather may change" : ""}</span>`;
+  root.innerHTML = `<label class="town-kicker" for="departureDestination">Next passage</label><select id="departureDestination" aria-label="Next destination"><option value="">Choose a destination</option></select><div class="departure-metrics"><span>${estimate ? `~${dayCount(estimate.days)} · ${estimate.provisionsNeeded} stores${estimate.direct ? " · direct estimate" : ""}` : ""}</span></div><span class="departure-status ${shortage || ops.condition < 40 || ops.components.hull <= HULL_CRITICAL ? "needs-attention" : ""}">${shortage ? `Need ${shortage} more provisions before this passage` : ops.components.hull <= HULL_CRITICAL ? "Hull critical · she may founder at sea; visit the shipyard" : ops.condition < 40 ? "Critical vessel damage · visit the shipyard" : estimate ? "Stores cover the passage · weather may change" : ""}</span>`;
   const crew = crewReadiness(ops);
   const crewButton = document.createElement("button");
   crewButton.type = "button";
