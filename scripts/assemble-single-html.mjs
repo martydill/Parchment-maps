@@ -95,7 +95,10 @@ const packagedHtml = html
   .replace(
     moduleTag,
     (_, indentation) =>
-      `${indentation}<script>\n${embeddedJavascript.replaceAll("</script", "<\\/script")}\n${indentation}</script>`,
+      // Keep the module type: like the original external module, an inline
+      // module runs only after the document is parsed, so the game can find
+      // elements that follow the script tag in index.html.
+      `${indentation}<script type="module">\n${embeddedJavascript.replaceAll("</script", "<\\/script")}\n${indentation}</script>`,
   );
 
 await mkdir(dirname(outputPath), { recursive: true });

@@ -254,3 +254,39 @@ test("the map refreshes only for changed seasonal pigments and retains rivers an
     else globalThis.document = previous;
   }
 });
+
+test("the map bakes a parchment photograph passed up front into its first sheet", () => {
+  const previous = globalThis.document;
+  const canvases = [];
+  const texture = { naturalWidth: 1600, naturalHeight: 1200 };
+  let drawn = 0;
+  globalThis.document = {
+    createElement() {
+      const recorder = canvasRecorder();
+      const context = new Proxy(recorder.context, {
+        get: (target, property) =>
+          property === "drawImage"
+            ? (image) => {
+                if (image === texture) drawn++;
+              }
+            : target[property],
+      });
+      const canvas = { getContext: () => context, recorder };
+      canvases.push(canvas);
+      return canvas;
+    },
+  };
+  try {
+    createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game: { day: 1, regionalEconomy: {} },
+      merchantRoutePaths: [],
+      parchmentTexture: texture,
+    });
+    // Three mirrored columns of 1600 x 1200 tiles cover the 3200-high sheet.
+    assert.equal(drawn, 9);
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});

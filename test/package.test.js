@@ -65,7 +65,7 @@ test("single-file packaging shares script-embedded images with the stylesheet", 
     `const materials = ${JSON.stringify(paths.map((path) => `./${path}`))};`,
   );
   const stylesheet = html.match(/<style>([\s\S]*?)<\/style>/)[1];
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
 
   assert.ok(stylesheet.includes("var(--embedded-asset-1)"));
   assert.ok(!stylesheet.includes("data:image/jpeg;base64,"));
@@ -115,4 +115,15 @@ test("single-file packaging rejects references it cannot replace", async () => {
     ),
     /Asset has a reference that cannot be embedded: assets\/vessels\/brig\.webp/,
   );
+});
+
+test("single-file packaging keeps the game script deferred until the page is parsed", async () => {
+  // The game reads elements that follow its script tag in index.html. A classic
+  // inline script would run before they exist; an inline module waits for them.
+  const html = await assemble(
+    `const materials = ${JSON.stringify(paths.map((path) => `./${path}`))};`,
+  );
+
+  assert.match(html, /<script type="module">\nvar __embeddedAsset/);
+  assert.equal(occurrences(html, "<script>"), 0);
 });

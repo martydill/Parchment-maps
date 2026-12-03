@@ -1,5 +1,5 @@
 import { clamp, nearestWrapped } from "./math.js";
-import { pointInPolygon } from "./geometry.js";
+import { createPolygonContainment } from "./geometry.js";
 import { currentAtPosition } from "./maritime-hazards.js";
 
 const STEP = 1 / 20;
@@ -117,7 +117,7 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
   const bounds = obstacles
     .filter(({ poly }) => poly.length >= 3)
     .map(({ poly, depth = 0 }) => ({
-      poly,
+      inside: createPolygonContainment(poly),
       depth,
       left: Math.min(...poly.map(([x]) => x)),
       right: Math.max(...poly.map(([x]) => x)),
@@ -125,16 +125,12 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
       bottom: Math.max(...poly.map(([, y]) => y)),
     }));
   const contains = (x, y) =>
-    bounds.some(({ poly, depth, left, right, top, bottom }) => {
+    bounds.some(({ inside, depth, left, right, top, bottom }) => {
       const center = (left + right) / 2;
       const px = x - (nearestWrapped(center, x, worldWidth) - center),
         py = y - depth;
       return (
-        px >= left &&
-        px <= right &&
-        py >= top &&
-        py <= bottom &&
-        pointInPolygon(px, py, poly)
+        px >= left && px <= right && py >= top && py <= bottom && inside(px, py)
       );
     });
   const emitters = sources.filter(
