@@ -13,6 +13,7 @@ import {
   createBroadsideState,
   effectiveSpeedLimit,
   holdsWeatherGauge,
+  openingEnemyStation,
   pointOfSailFactor,
   sideAngle,
   stepBroadside,
@@ -546,4 +547,61 @@ test("every raider sails slower than the player's own ship", () => {
   const heavy = duel({ strength: 3 });
   const armed = duel({ strength: 2 });
   assert.ok(heavy.enemy.maxSpeed < armed.enemy.maxSpeed);
+});
+
+test("openingEnemyStation leaves a raider already at gunnery range alone", () => {
+  const enemy = { x: 300, y: 0, angle: 1 };
+  assert.deepEqual(
+    openingEnemyStation({ player: { x: 0, y: 0, angle: 0 }, enemy }),
+    enemy,
+  );
+});
+
+test("openingEnemyStation pushes a raider at the rail out along its bearing", () => {
+  const station = openingEnemyStation({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: 10, y: 0, angle: 0 },
+  });
+  assert.ok(Math.abs(station.x - 240) < 1e-9);
+  assert.ok(Math.abs(station.y) < 1e-9);
+  assert.ok(Math.abs(station.angle - Math.PI / 2) < 1e-9);
+});
+
+test("openingEnemyStation sweeps other bearings in a narrow channel", () => {
+  // Only water to the south (positive y) is open: a channel running north-south
+  // blocked on the raider's eastern bearing.
+  const station = openingEnemyStation({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: 5, y: 0, angle: 0 },
+    isOpen: (x, y) => Math.abs(x) < 40 && y > 0,
+  });
+  assert.ok(Math.hypot(station.x, station.y) >= 120);
+  assert.ok(station.y > 0 && Math.abs(station.x) < 40);
+});
+
+test("openingEnemyStation uses the player's heading when hulls overlap and wraps the world", () => {
+  const overlap = openingEnemyStation({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: 0, y: 0, angle: 0 },
+  });
+  assert.ok(Math.abs(Math.atan2(overlap.y, overlap.x) - 1) < 1e-9);
+  const wrapped = openingEnemyStation({
+    player: { x: 995, y: 0, angle: 0 },
+    enemy: { x: 5, y: 0, angle: 0 },
+    worldWidth: 1000,
+  });
+  assert.ok(Math.abs(wrapped.x - (995 + 240)) < 1e-9);
+});
+
+test("openingEnemyStation keeps the raider where it is when no sea room exists", () => {
+  const enemy = { x: 5, y: 5, angle: 2 };
+  assert.deepEqual(
+    openingEnemyStation({
+      player: { x: 0, y: 0, angle: 0 },
+      enemy,
+      isOpen: () => false,
+      bearingSteps: 0,
+    }),
+    enemy,
+  );
 });

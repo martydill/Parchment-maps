@@ -327,3 +327,25 @@ test("voyageWarnings explains readiness failures and clears safe voyages", () =>
     [],
   );
 });
+
+test("currentObjective offers early commissions at whichever port the captain is in", () => {
+  const docked = currentObjective({
+    game: game({ completedContracts: 1 }),
+    currentPortName: PORT_NAMES.mirelune,
+  });
+  assert.equal(docked.id, "accept-contract");
+  assert.equal(docked.title, "Accept another commission");
+  assert.equal(docked.destination, PORT_NAMES.mirelune);
+  assert.match(docked.detail, new RegExp(PORT_NAMES.mirelune));
+
+  const lyingOff = currentObjective({
+    game: game(),
+    nearPortName: PORT_NAMES.mirelune,
+  });
+  assert.equal(lyingOff.action, "dock");
+  assert.equal(lyingOff.title, `Dock at ${PORT_NAMES.mirelune}`);
+
+  const atSea = currentObjective({ game: game(), homePortName: "Elsewhere" });
+  assert.equal(atSea.id, "return-home");
+  assert.equal(atSea.title, "Return to Elsewhere");
+});

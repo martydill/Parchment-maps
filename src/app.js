@@ -18,6 +18,7 @@ import {
   broadsideReadout,
   broadsideResult,
   createBroadsideState,
+  openingEnemyStation,
   sideAngle,
   stepBroadside,
 } from "./core/broadside.js";
@@ -106,7 +107,8 @@ import {
   PORT_NAMES,
   LAND_NAMES,
   FACTION_NAMES,
-  RIVAL_SHIP_NAMES,
+  merchantShipName,
+  restoredMerchantShipName,
 } from "./names.js";
 import {
   clamp,
@@ -134,6 +136,7 @@ import { anchorMapLabels } from "./core/label-layout.js?v=2";
 import {
   edgeInwardVector,
   limitOutwardWind,
+  isHelmKey,
   readSailingInput,
   recoverFromShallows,
   shipSpeedKnots,
@@ -157,6 +160,7 @@ import {
   cargoCount as countCargo,
   changeStanding as adjustStanding,
   createGameState,
+  normalizeCampaignCounters,
 } from "./core/state.js?v=2";
 import {
   createSaveData,
@@ -739,6 +743,10 @@ let debugPaused = false;
 let debugPreviewPanels = [];
 let suppressSaving = false;
 const SAVE_KEY = "parchment-maps-save";
+// A save this version cannot read (damaged, or written by a newer version)
+// is copied here before the new game's autosave replaces it.
+const SAVE_BACKUP_KEY = "parchment-maps-save-unreadable";
+let unreadableSaveKept = false;
 
 // Visual-only ship damage presets for the debug menu. They never touch the
 // persisted operations state. Debug preferences are stored separately from
@@ -1753,7 +1761,6 @@ loadParchmentTexture("./assets/map-opening/parchment-weathered.jpg").then(
 seaRendering.setRivers(riverPaths, riverBridges);
 const explorationSampler = createExplorationSampler(exploredMask, exploredCtx);
 
-const merchantNames = RIVAL_SHIP_NAMES;
 const merchantColors = [
   "#b24d34",
   "#496a72",
@@ -3000,11 +3007,7 @@ function initializeMerchantShips() {
     merchantShips.push({
       id: "M" + (i + 1),
       idNum: i + 1,
-      name:
-        merchantNames[i % merchantNames.length] +
-        (i >= merchantNames.length
-          ? " " + (Math.floor(i / merchantNames.length) + 1)
-          : ""),
+      name: merchantShipName(i),
       rivalId: RIVAL_CAPTAINS[i % RIVAL_CAPTAINS.length].id,
       color: merchantColors[i % merchantColors.length],
       vesselClass: merchantVesselClasses[i % merchantVesselClasses.length],
@@ -3966,7 +3969,12 @@ function loadGameState() {
   if (automationConfig) return false;
   let saved;
   try {
-    saved = parseSave(localStorage.getItem(SAVE_KEY));
+    const serialized = localStorage.getItem(SAVE_KEY);
+    saved = parseSave(serialized);
+    if (!saved && serialized) {
+      localStorage.setItem(SAVE_BACKUP_KEY, serialized);
+      unreadableSaveKept = true;
+    }
   } catch (error) {
     console.warn("Unable to load game state.", error);
     return false;
@@ -3975,6 +3983,7 @@ function loadGameState() {
 
   wakeSystem.clear();
   Object.assign(game, saved.game);
+  normalizeCampaignCounters(game);
   game.voyageLedger = normalizeVoyageLedger(saved.game.voyageLedger);
   game.marketNotes = normalizeMarketNotes(
     saved.game.marketNotes,
@@ -4095,6 +4104,8 @@ function loadGameState() {
     restoredPosition.x !== ship.x || restoredPosition.y !== ship.y;
   ship.x = restoredPosition.x;
   ship.y = restoredPosition.y;
+  if (!Number.isFinite(ship.angle)) ship.angle = 0;
+  if (!Number.isFinite(ship.speed)) ship.speed = 0;
   if (recoveredFromLand) {
     ship.speed = 0;
     ship.anchored = true;
@@ -4113,6 +4124,7 @@ function loadGameState() {
         RIVAL_CAPTAINS[merchantIndex % RIVAL_CAPTAINS.length];
       const restored = {
         ...merchant,
+        name: restoredMerchantShipName(merchant.name, merchantIndex),
         rivalId: rival?.id,
         vesselClass:
           merchant.vesselClass ||
@@ -4123,6 +4135,15 @@ function loadGameState() {
       return { ...restored, x: mapped.x, y: mapped.y };
     }),
   );
+  // Sightings remember the name a vessel sailed under; carry renamed hulls over.
+  for (const merchant of merchantShips) {
+    const sighting = game.merchantSightings?.[merchant.id];
+    if (sighting && sighting.name !== merchant.name)
+      sighting.name = restoredMerchantShipName(
+        sighting.name,
+        Math.max(0, (Number(merchant.id?.slice(1)) || 1) - 1),
+      );
+  }
   Object.assign(worldEvents, saved.worldEvents);
   gameStarted = saved.gameStarted;
   if (savedMapSeed) restoreExploredMap(saved.exploredMap);
@@ -4608,7 +4629,9 @@ function beginGame() {
     "Independent merchants now carry real cargo between the archipelago’s ports. Their arrivals will change local stock and prices.",
   );
   revealStartedGame({
-    message: `Welcome home. Dock at ${PORT_NAMES.orvessaQuay} for contracts and intelligence, or watch the sea for merchant traffic.`,
+    message: unreadableSaveKept
+      ? "Your saved voyage could not be read, so a new one has begun. A copy of the old save was kept in this browser."
+      : `Welcome home. Dock at ${PORT_NAMES.orvessaQuay} for contracts and intelligence, or watch the sea for merchant traffic.`,
     save: true,
   });
 }
@@ -7308,6 +7331,11 @@ function updateSeaWarning() {
 }
 function update(dt) {
   if (debugPaused || encounters.active?.preview) return;
+  // Notices expire on every screen, including while docked or in a duel.
+  if (messageTimer > 0) {
+    messageTimer -= dt;
+    if (messageTimer <= 0) ui.message.classList.remove("show");
+  }
   chartSpray.update(dt, currentStormArc());
   if (!reducedMotion.matches) seaIceTime += dt * 1000;
   // Fleet vessels trade autonomously in real time and keep sailing even while
@@ -7629,10 +7657,6 @@ function update(dt) {
       }
     }
   }
-  if (messageTimer > 0) {
-    messageTimer -= dt;
-    if (messageTimer <= 0) ui.message.classList.remove("show");
-  }
   updateSeaWarning();
   updateHud();
 }
@@ -7800,13 +7824,26 @@ function changeZoom(direction) {
   camera.zoom = targetZoom;
 }
 
+// Open panels, dialogs and tab lists keep the helm keys for their own controls.
+const HELM_KEY_FOCUS_TRAPS = [
+  "[role='dialog']",
+  "[aria-modal='true']",
+  "[role='tablist']",
+  "#minimapWrap",
+  "#ledgerPanel",
+  "#shipPanel",
+  "#menuPanel",
+].join(", ");
 addEventListener("keydown", (e) => {
-  if (encounters.active) return;
+  if (encounters.active || e.defaultPrevented) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable='true']"))
+    return;
+  // Closing a panel returns focus to its HUD button. Buttons do nothing with
+  // the helm keys, so let those steer unless focus is inside an open dialog
+  // or tab list, where they belong to that control.
   if (
-    e.defaultPrevented ||
-    e.target.closest?.(
-      "input, textarea, select, button, summary, a, [contenteditable='true']",
-    )
+    e.target.closest?.("button, summary, a") &&
+    (!isHelmKey(e.key) || e.target.closest(HELM_KEY_FOCUS_TRAPS))
   )
     return;
   const zoomIn = e.key === "+" || e.key === "=" || e.code === "NumpadAdd";
@@ -8234,7 +8271,7 @@ function openPort() {
         day: game.day,
         port: currentPort.name,
         origin: game.departedFromPort,
-        days,
+        days: Math.ceil(watches / WATCHES_PER_DAY),
       }),
     );
     game.voyageDistance = 0;
@@ -8691,25 +8728,14 @@ function startBroadside() {
   const raider = game.seaRaid.raider;
   const { profile, stats, encounter, seed } = pendingCombat;
   hideCombatTooltip();
-  // Open water between the two hulls: if the raider caught us at the rail,
-  // put a little sea between them so the first exchange is a gunnery one.
-  let enemy = raider
-    ? { x: raider.x, y: raider.y, angle: raider.angle }
-    : { x: ship.x + 220, y: ship.y, angle: Math.PI };
-  const dx = wrappedDelta(enemy.x, ship.x, WORLD.w);
-  const dy = enemy.y - ship.y;
-  const distance = Math.hypot(dx, dy);
-  if (distance < 200) {
-    const bearing = distance > 1 ? Math.atan2(dy, dx) : ship.angle + 1;
-    for (const reach of [240, 200, 160, 120]) {
-      const x = ship.x + Math.cos(bearing) * reach;
-      const y = ship.y + Math.sin(bearing) * reach;
-      if (raiderOpenWater(x, y)) {
-        enemy = { x, y, angle: bearing + Math.PI / 2 };
-        break;
-      }
-    }
-  }
+  const enemy = openingEnemyStation({
+    player: ship,
+    enemy: raider
+      ? { x: raider.x, y: raider.y, angle: raider.angle }
+      : { x: ship.x + 220, y: ship.y, angle: Math.PI },
+    worldWidth: WORLD.w,
+    isOpen: raiderOpenWater,
+  });
   const weather = currentWeather();
   broadside = createBroadsideState({
     seed,
@@ -8910,10 +8936,6 @@ function updateBroadside(dt) {
     y: ship.y - Math.sin(ship.angle) * 20,
   });
   if (ship.trail.length > 28) ship.trail.pop();
-  if (messageTimer > 0) {
-    messageTimer -= dt;
-    if (messageTimer <= 0) ui.message.classList.remove("show");
-  }
   updateBroadsideHud(readout);
   if (broadside.outcome) finishBroadside();
 }

@@ -6,6 +6,7 @@ import {
   cargoCount,
   changeStanding,
   createGameState,
+  normalizeCampaignCounters,
 } from "../src/core/state.js";
 import {
   createSaveData,
@@ -104,4 +105,30 @@ test("invalid or incompatible saves are ignored", () => {
     ),
     null,
   );
+});
+
+test("normalizeCampaignCounters repairs damaged counters and keeps valid ones", () => {
+  const broken = normalizeCampaignCounters({
+    coins: "lots",
+    day: -4,
+    completedContracts: 2.9,
+    failedContracts: null,
+  });
+  assert.equal(broken.coins, 120);
+  assert.equal(broken.day, 1);
+  assert.equal(broken.completedContracts, 2);
+  assert.equal(broken.failedContracts, 0);
+
+  const valid = normalizeCampaignCounters({
+    coins: 845.6,
+    day: 12,
+    completedContracts: 5,
+    failedContracts: 1,
+  });
+  assert.deepEqual(
+    [valid.coins, valid.day, valid.completedContracts, valid.failedContracts],
+    [845, 12, 5, 1],
+  );
+  assert.equal(normalizeCampaignCounters({ coins: -30, day: 0 }).coins, 0);
+  assert.equal(normalizeCampaignCounters({ day: Infinity }).day, 1);
 });

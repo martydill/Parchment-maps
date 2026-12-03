@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   edgeInwardVector,
   hullSpeedKnots,
+  isHelmKey,
   limitOutwardWind,
   nearestOpenHeading,
   readSailingInput,
@@ -359,4 +360,31 @@ test("leagues agree with the knots readout and the voyage calendar", () => {
   assert.equal(worldDistanceToLeagues(0), 0);
   assert.equal(worldDistanceToLeagues(-50), 0);
   assert.equal(worldDistanceToLeagues("x"), 0);
+});
+
+test("isHelmKey accepts arrows and WASD in any case and rejects other keys", () => {
+  for (const key of [
+    "ArrowUp",
+    "ArrowLeft",
+    "arrowdown",
+    "ArrowRight",
+    "w",
+    "A",
+    "s",
+    "D",
+  ])
+    assert.equal(isHelmKey(key), true, key);
+  for (const key of [
+    " ",
+    "Enter",
+    "Escape",
+    "q",
+    "e",
+    "1",
+    "",
+    undefined,
+    null,
+    7,
+  ])
+    assert.equal(isHelmKey(key), false, String(key));
 });

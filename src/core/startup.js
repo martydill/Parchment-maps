@@ -23,6 +23,8 @@ export function recoverNavigablePosition({
   samples = 24,
   wrapX = (x) => x,
 }) {
+  if (!Number.isFinite(position?.x) || !Number.isFinite(position?.y))
+    return { ...fallback };
   if (!isBlocked(position.x, position.y)) return position;
 
   for (let radius = step; radius <= searchRadius; radius += step) {

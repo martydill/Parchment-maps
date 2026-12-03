@@ -2,6 +2,9 @@ import { buyPrice, sellPrice } from "./economy.js";
 import { canTrade, tradeQuote } from "./jurisdictions.js";
 import { cargoValueMultiplier } from "./cargo.js";
 
+// The most units a single order may move, whatever the hold or market allows.
+export const MAX_ORDER_UNITS = 70;
+
 // Quote every unit against the stock left by the previous unit. Previewing an
 // order never changes the economy, legal state, or cargo lots.
 export function planMarketOrder({
@@ -17,10 +20,28 @@ export function planMarketOrder({
 }) {
   if (!["buy", "sell"].includes(direction))
     return { ok: false, reason: "Choose buy or sell." };
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 70)
-    return { ok: false, reason: "Choose a quantity from 1 to 70." };
   const buying = direction === "buy";
   const cargo = lots.filter((lot) => lot.key === pricing.good.key);
+  if (
+    !Number.isInteger(quantity) ||
+    quantity < 1 ||
+    quantity > MAX_ORDER_UNITS
+  ) {
+    // Name the largest order that could actually go through; when none can,
+    // fall through to the check below that explains why.
+    const limit = Math.min(
+      MAX_ORDER_UNITS,
+      buying
+        ? Math.min(holdMax - holdUsed, Math.floor(pricing.state.stock))
+        : cargo.length,
+    );
+    if (limit >= 1)
+      return { ok: false, reason: `Choose a quantity from 1 to ${limit}.` };
+    quantity = Math.max(
+      1,
+      Math.min(MAX_ORDER_UNITS, Math.trunc(quantity) || 1),
+    );
+  }
   if (!buying && cargo.length < quantity)
     return { ok: false, reason: "Not enough of this good aboard." };
   if (buying && holdUsed + quantity > holdMax)

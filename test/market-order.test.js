@@ -148,3 +148,42 @@ test("respects bans, permits, prohibitions and per-unit rations", () => {
     true,
   );
 });
+
+test("invalid quantities name the largest order that can go through", () => {
+  // Stock 12 limits a buy before the 18-unit hold does.
+  assert.equal(
+    planMarketOrder(order({ quantity: 0 })).reason,
+    "Choose a quantity from 1 to 12.",
+  );
+  assert.equal(
+    planMarketOrder(order({ quantity: 71, holdUsed: 10 })).reason,
+    "Choose a quantity from 1 to 8.",
+  );
+  const lots = [0, 1].map((sequence) =>
+    createCargoLot({ sequence, key: "silk", cost: 30, origin: "Elsewhere" }),
+  );
+  assert.equal(
+    planMarketOrder(order({ direction: "sell", quantity: 2.5, lots })).reason,
+    "Choose a quantity from 1 to 2.",
+  );
+});
+
+test("invalid quantities explain why no order is possible", () => {
+  assert.match(
+    planMarketOrder(order({ quantity: 0, holdUsed: 18 })).reason,
+    /hold/,
+  );
+  assert.match(
+    planMarketOrder(
+      order({
+        quantity: NaN,
+        pricing: { ...order().pricing, state: { stock: 0.5, target: 26 } },
+      }),
+    ).reason,
+    /stock/,
+  );
+  assert.match(
+    planMarketOrder(order({ direction: "sell", quantity: -3 })).reason,
+    /aboard/,
+  );
+});
