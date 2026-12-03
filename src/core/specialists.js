@@ -287,6 +287,22 @@ export function officerAbilityUnlocked(state, id) {
 
 // One request at a time leaves room for commissions and other obligations.
 // Deadlines run from the offer, so postponing a decision does not buy time.
+// An officer request needs the captain only while it awaits an answer, or
+// once the ship lies at the promised port and the promise can be kept.
+export function officerRequestNeedingAction(state, portName = null) {
+  const officers = state?.officers ?? [];
+  return (
+    officers.find((officer) => officer.ambition?.status === "offered") ||
+    officers.find(
+      (officer) =>
+        officer.ambition?.status === "accepted" &&
+        portName !== null &&
+        OFFICER_AMBITIONS[officer.id]?.destination === portName,
+    ) ||
+    null
+  );
+}
+
 export function advanceOfficerAmbitions(
   state,
   day,
