@@ -124,7 +124,21 @@ export function buyPermit(state, portName, good, day, coins, cost = 35) {
   return { ok: true, coins: coins - cost, expiresDay };
 }
 
-export function cultivateOfficial(state, portName, coins, cost = 55) {
+// Customs services sold at the harbor office, and how each shifts the chance
+// of an inspection on arrival. Shared with the UI so its descriptions match.
+export const CUSTOMS_SERVICES = Object.freeze({
+  forgedManifest: Object.freeze({ cost: 18, scrutiny: 0.08 }),
+  remoteAnchorage: Object.freeze({ cost: 12, scrutiny: -0.28 }),
+  cultivatedOfficial: Object.freeze({ cost: 55, scrutiny: -0.2 }),
+});
+export const UNDECLARED_UNIT_SCRUTINY = 0.055;
+
+export function cultivateOfficial(
+  state,
+  portName,
+  coins,
+  cost = CUSTOMS_SERVICES.cultivatedOfficial.cost,
+) {
   if (state.cultivatedOfficials[portName])
     return {
       ok: false,
@@ -151,12 +165,12 @@ export function customsScrutiny({
   return clamp(
     base -
       reputation / 250 +
-      Math.max(0, actualUnits - declaredUnits) * 0.055 +
+      Math.max(0, actualUnits - declaredUnits) * UNDECLARED_UNIT_SCRUTINY +
       concealedUnits * 0.035 +
       recentBehavior * 0.025 -
-      (cultivated ? 0.2 : 0) -
-      (remoteAnchorage ? 0.28 : 0) +
-      (forgedManifest ? 0.08 : 0) -
+      (cultivated ? -CUSTOMS_SERVICES.cultivatedOfficial.scrutiny : 0) -
+      (remoteAnchorage ? -CUSTOMS_SERVICES.remoteAnchorage.scrutiny : 0) +
+      (forgedManifest ? CUSTOMS_SERVICES.forgedManifest.scrutiny : 0) -
       scrutinyRelief,
     0.05,
     0.95,
@@ -271,14 +285,28 @@ export function tradeQuote(basePrice, status, direction = "buy") {
   return Math.max(1, Math.round(basePrice * (1 + duty)));
 }
 
-export function canTrade({ state, portName, good, status, day, units = 0 }) {
+// A ration caps how much of a good a captain may buy; it never stops a
+// captain from selling down what is already aboard.
+export function canTrade({
+  state,
+  portName,
+  good,
+  status,
+  day,
+  units = 0,
+  direction = "buy",
+}) {
   if ((state.portBans[portName] || 0) >= day)
     return { ok: false, reason: "A port ban prevents registered trade." };
   if (status === "prohibited")
     return { ok: false, reason: "Prohibited by this jurisdiction." };
   if (status === "licensed" && !hasPermit(state, portName, good, day))
     return { ok: false, reason: "A valid commodity permit is required." };
-  if (status === "rationed" && units >= lawDetails(status).limit)
+  if (
+    status === "rationed" &&
+    direction === "buy" &&
+    units >= lawDetails(status).limit
+  )
     return { ok: false, reason: "The legal ration has been reached." };
   return { ok: true };
 }

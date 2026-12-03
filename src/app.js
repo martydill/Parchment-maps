@@ -280,6 +280,7 @@ import {
   voyageProvisionStatus,
   weatherRoughness,
 } from "./core/operations.js";
+import { combatAftermath } from "./core/combat-aftermath.js";
 import { shipDamageVisuals } from "./core/ship-damage.js";
 import {
   advanceRegionalResources,
@@ -5250,6 +5251,7 @@ function renderTownOverview(port) {
           status: legalStatusAt(port, lot.key),
           day: game.day,
           units: game.cargo[lot.key],
+          direction: "sell",
         }).ok,
     )
     .map((lot) => ({
@@ -7534,7 +7536,8 @@ function update(dt) {
     currentPort ||
     selectedTown ||
     selectedMerchant ||
-    pendingCombat
+    pendingCombat ||
+    combatReportOpen()
   )
     return;
   updateMerchantShips(dt);
@@ -8901,14 +8904,18 @@ function chooseCombatAction(action) {
     officerBonus: combatOfficerBonus(action),
     locationAdvantage: combatLocationAdvantage(),
   });
-  applyCombatResult(action, result);
-  showMessage(`HOSTILE ENCOUNTER · ${result.description}`, 5);
+  const aftermath = applyCombatResult(action, result);
   closeCombatEncounter();
+  announceCombatAftermath("HOSTILE ENCOUNTER", aftermath);
   settlePendingShipwreck();
 }
 
 function applyCombatResult(action, result) {
   const hullBefore = game.operations.components.hull;
+  const coinsBefore = game.coins;
+  const componentsBefore = { ...game.operations.components };
+  const moraleBefore = game.operations.morale;
+  let cargoSeized = null;
   game.operations = applyComponentDamage(
     game.operations,
     result.componentDamage,
@@ -8932,6 +8939,7 @@ function applyCombatResult(action, result) {
     const lost = removeCombatCargo(pendingCombat.profile);
     if (lost) recordVoyageEntry(game.voyageLedger, "cargoLost", lost.cost);
     if (lost) cargoText = ` Raiders seized ${goods[lost.key].name}.`;
+    if (lost) cargoSeized = { name: goods[lost.key].name, cost: lost.cost };
   }
   if (result.prizeValue) game.coins += result.prizeValue;
   game.coins -= result.coinsLost;
@@ -8954,7 +8962,83 @@ function applyCombatResult(action, result) {
   pendingShipwreckCause = isFoundering(game.operations)
     ? "Raiders holed her below the waterline."
     : null;
+  return combatAftermath({
+    outcome: result.outcome,
+    description: `${result.description}${cargoText}`,
+    victory: Boolean(result.victory),
+    coinsBefore,
+    coinsAfter: game.coins,
+    componentsBefore,
+    componentsAfter: game.operations.components,
+    moraleBefore,
+    moraleAfter: game.operations.morale,
+    cargoSeized,
+    prizeValue: result.prizeValue,
+    founders: Boolean(pendingShipwreckCause),
+  });
 }
+
+// A defeat stops the voyage on a report of exactly what was lost; anything
+// else is told in a notice. Foundering hands over to the shipwreck screen,
+// and automation keeps sailing on notices alone.
+function announceCombatAftermath(prefix, aftermath, accuracyNote = "") {
+  if (aftermath.report && !automation && !pendingShipwreckCause) {
+    openCombatReport(aftermath, accuracyNote);
+    return;
+  }
+  showMessage(`${prefix} · ${aftermath.notice}${accuracyNote}`, 6);
+}
+
+const combatReport = document.getElementById("combatReport");
+function combatReportOpen() {
+  return !combatReport.hidden;
+}
+function openCombatReport(aftermath, accuracyNote = "") {
+  hideMessage();
+  document.getElementById("combatReportTitle").textContent = aftermath.title;
+  document.getElementById("combatReportDescription").textContent =
+    `${aftermath.description}${accuracyNote}`;
+  const list = document.getElementById("combatReportLosses");
+  list.replaceChildren();
+  const lines = [
+    ...aftermath.losses.map((line) => ({ ...line, gain: false })),
+    ...aftermath.gains.map((line) => ({ ...line, gain: true })),
+  ];
+  if (!lines.length)
+    lines.push({
+      label: "Nothing of value",
+      value: "—",
+      detail: "",
+      gain: true,
+    });
+  for (const line of lines) {
+    const term = document.createElement("dt");
+    term.textContent = line.label;
+    const value = document.createElement("dd");
+    value.textContent = line.value;
+    if (line.gain) value.classList.add("gain");
+    if (line.detail) {
+      const detail = document.createElement("small");
+      detail.textContent = line.detail;
+      value.append(detail);
+    }
+    list.append(term, value);
+  }
+  combatReport.hidden = false;
+  document.getElementById("closeCombatReport").focus({ preventScroll: true });
+}
+function closeCombatReport() {
+  if (combatReport.hidden) return;
+  combatReport.hidden = true;
+  document.getElementById("mapButton").focus({ preventScroll: true });
+}
+document
+  .getElementById("closeCombatReport")
+  .addEventListener("click", closeCombatReport);
+document.getElementById("combatReportLedger").addEventListener("click", () => {
+  closeCombatReport();
+  openShipRegister("logbook");
+});
 
 function closeCombatEncounter() {
   hideCombatTooltip();
@@ -9081,7 +9165,7 @@ function enterBroadside(profile) {
   combatInertElements = [];
   const playerClass = SHIP_CLASSES[game.shipUpgrades.activeClass];
   document.getElementById("broadsidePlayerName").textContent =
-    playerClass.vesselName;
+    game.flagship?.name || playerClass.vesselName;
   document.getElementById("broadsideEnemyName").textContent = profile.label;
   broadsideHud.hidden = false;
   keys.clear();
@@ -9375,13 +9459,13 @@ function finishBroadside() {
   broadsideShake = 0;
   broadsideHud.hidden = true;
   document.body.classList.remove("broadside-active");
-  applyCombatResult(action, result);
+  const aftermath = applyCombatResult(action, result);
   const accuracy = Math.round(result.accuracy * 100);
   const tally = state.tally.playerShotsFired
     ? ` ${accuracy}% of your shot struck home.`
     : "";
-  showMessage(`BROADSIDE · ${result.description}${tally}`, 6);
   closeCombatEncounter();
+  announceCombatAftermath("BROADSIDE", aftermath, tally);
   settlePendingShipwreck();
 }
 
@@ -10027,7 +10111,12 @@ function departPort() {
 }
 document.getElementById("closePort").addEventListener("click", departPort);
 
-for (const panelId of ["portPanel", "townPanel", "reportPanel"]) {
+for (const panelId of [
+  "portPanel",
+  "townPanel",
+  "reportPanel",
+  "combatReport",
+]) {
   const panel = document.getElementById(panelId);
   panel.addEventListener("keydown", (event) => {
     if (event.key !== "Tab") return;
@@ -10149,7 +10238,15 @@ shipPanel.addEventListener("click", (e) => {
 
 const menuButton = document.getElementById("menuButton"),
   menuPanel = document.getElementById("menuPanel");
+const newGameConfirm = document.getElementById("newGameConfirm");
+function setNewGameConfirm(open) {
+  newGameConfirm.hidden = !open;
+  document.querySelector("#menuPanel .menu-options").hidden = open;
+  document.getElementById(open ? "cancelNewGame" : "newGameButton").focus();
+}
 menuButton.addEventListener("click", () => {
+  newGameConfirm.hidden = true;
+  document.querySelector("#menuPanel .menu-options").hidden = false;
   menuPanel.style.display = "grid";
   // Reduced motion can flip outside the session; read it fresh each open.
   updateGraphicsStatus();
@@ -10167,10 +10264,15 @@ function beginNewVoyage() {
   localStorage.setItem(MAP_SEED_KEY, createDistinctMapSeed(mapSeed));
   location.reload();
 }
-document.getElementById("newGameButton").addEventListener("click", () => {
-  if (confirm("Begin a new voyage? Your current progress will be lost."))
-    beginNewVoyage();
-});
+document
+  .getElementById("newGameButton")
+  .addEventListener("click", () => setNewGameConfirm(true));
+document
+  .getElementById("cancelNewGame")
+  .addEventListener("click", () => setNewGameConfirm(false));
+document
+  .getElementById("confirmNewGame")
+  .addEventListener("click", beginNewVoyage);
 document
   .getElementById("shipwreckNewGame")
   .addEventListener("click", beginNewVoyage);
@@ -10184,7 +10286,8 @@ document.getElementById("loadGameButton").addEventListener("click", () => {
     updateHud();
     if (gameStarted) resumeSavedVoyage();
     menuPanel.style.display = "none";
-  }
+    showMessage(`Voyage restored · Day ${game.day}.`);
+  } else showMessage("No saved voyage to load.");
 });
 
 const TIER_LABELS = { low: "Low", medium: "Medium", high: "High" };
@@ -10701,9 +10804,13 @@ const panelDismissActions = {
   townPanel: closeTownDetails,
   ledgerPanel: () => document.getElementById("closeLedger").click(),
   shipPanel: () => document.getElementById("closeShip").click(),
-  menuPanel: () => document.getElementById("closeMenu").click(),
+  menuPanel: () =>
+    newGameConfirm.hidden
+      ? document.getElementById("closeMenu").click()
+      : setNewGameConfirm(false),
   vesselPanel: closeVesselDetails,
   reportPanel: closeIntelReport,
+  combatReport: closeCombatReport,
   // A raider alongside must be answered: Escape closes an open outcome
   // tooltip but never waves the encounter away.
   combatPanel: () => {

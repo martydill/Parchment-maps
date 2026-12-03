@@ -15,7 +15,7 @@ import {
   depositCargo,
   withdrawCargo,
 } from "../core/warehouses.js";
-import { cultivateOfficial } from "../core/jurisdictions.js";
+import { CUSTOMS_SERVICES, cultivateOfficial } from "../core/jurisdictions.js";
 import { recordMilestone } from "../core/ship-identity.js";
 import {
   factionPrivilege,
@@ -463,46 +463,77 @@ export function renderCustomsOffice() {
     `<div class="law-head"><b>${currentPort.realm} jurisdiction</b><span class="contract-tag">${game.legal.offenses[currentPort.name] || 0} offenses</span></div>` +
     `<div class="law-effect">${inspection?.portName === currentPort.name ? `Last arrival: ${inspection.inspected ? "inspected" : "cleared"} at ${Math.round(inspection.scrutiny * 100)}% scrutiny${inspection.fine ? ` · ${inspection.fine} crowns assessed` : ""}.` : "No recent customs record at this port."}</div>`;
   root.append(summary);
+  const percent = (value) => `${Math.round(Math.abs(value) * 100)}%`;
+  const { forgedManifest, remoteAnchorage, cultivatedOfficial } =
+    CUSTOMS_SERVICES;
+  const guide = document.createElement("p");
+  guide.className = "small customs-guide";
+  guide.textContent = game.cargoLots.length
+    ? "These services only matter if your hold carries goods customs would seize at your next port: prohibited, unlicensed, over-ration, or hidden in smuggler’s lockers."
+    : "Your hold is empty, so customs has nothing to seize. These services only matter when you carry prohibited, unlicensed, over-ration, or hidden goods.";
+  root.append(guide);
   const actions = document.createElement("div");
   actions.className = "customs-actions";
-  const forgery = document.createElement("button");
-  forgery.className = "parchment";
-  forgery.textContent = game.legal.forgedManifest
-    ? "Forged manifest prepared"
-    : "Forge next manifest · 18 crowns";
-  forgery.disabled = game.legal.forgedManifest || game.coins < 18;
-  forgery.onclick = () => {
-    game.coins -= 18;
-    game.legal.forgedManifest = true;
-    renderPortSystems();
-    updateHud();
+  const service = ({ label, done, doneLabel, cost, effect, run }) => {
+    const row = document.createElement("div");
+    row.className = "customs-action";
+    const button = document.createElement("button");
+    button.className = "parchment";
+    button.type = "button";
+    button.dataset.service = label;
+    button.textContent = done ? doneLabel : `${label} · ${cost} crowns`;
+    button.disabled = done || game.coins < cost;
+    button.onclick = run;
+    const note = document.createElement("span");
+    note.className = "small";
+    note.textContent = effect;
+    row.append(button, note);
+    return row;
   };
-  const remote = document.createElement("button");
-  remote.className = "parchment";
-  remote.textContent = game.legal.remoteAnchorage
-    ? "Remote landing arranged"
-    : "Arrange remote landing · 12 crowns";
-  remote.disabled = game.legal.remoteAnchorage || game.coins < 12;
-  remote.onclick = () => {
-    game.coins -= 12;
-    game.legal.remoteAnchorage = true;
-    renderPortSystems();
-    updateHud();
-  };
-  const cultivate = document.createElement("button");
-  cultivate.className = "parchment";
-  cultivate.textContent = game.legal.cultivatedOfficials[currentPort.name]
-    ? "Customs contact cultivated"
-    : "Cultivate an official · 55 crowns";
-  cultivate.disabled =
-    game.legal.cultivatedOfficials[currentPort.name] || game.coins < 55;
-  cultivate.onclick = () => {
-    const result = cultivateOfficial(game.legal, currentPort.name, game.coins);
-    if (!result.ok) return showMessage(result.reason);
-    game.coins = result.coins;
-    renderPortSystems();
-    updateHud();
-  };
+  const forgery = service({
+    label: "Forge next manifest",
+    done: game.legal.forgedManifest,
+    doneLabel: "Forged manifest prepared",
+    cost: forgedManifest.cost,
+    effect: `Next arrival only: declares just your lawful open cargo, so contraband isn’t counted against you. Adds ${percent(forgedManifest.scrutiny)} scrutiny, and an inspection may expose the forgery as an offense.`,
+    run: () => {
+      game.coins -= forgedManifest.cost;
+      game.legal.forgedManifest = true;
+      renderPortSystems();
+      updateHud();
+    },
+  });
+  const remote = service({
+    label: "Arrange remote landing",
+    done: game.legal.remoteAnchorage,
+    doneLabel: "Remote landing arranged",
+    cost: remoteAnchorage.cost,
+    effect: `Next arrival only: land at a quiet anchorage, cutting the chance of inspection by ${percent(remoteAnchorage.scrutiny)}.`,
+    run: () => {
+      game.coins -= remoteAnchorage.cost;
+      game.legal.remoteAnchorage = true;
+      renderPortSystems();
+      updateHud();
+    },
+  });
+  const cultivate = service({
+    label: "Cultivate an official",
+    done: game.legal.cultivatedOfficials[currentPort.name],
+    doneLabel: "Customs contact cultivated",
+    cost: cultivatedOfficial.cost,
+    effect: `Permanent: cuts the chance of inspection at ${currentPort.name} by ${percent(cultivatedOfficial.scrutiny)} on every arrival.`,
+    run: () => {
+      const result = cultivateOfficial(
+        game.legal,
+        currentPort.name,
+        game.coins,
+      );
+      if (!result.ok) return showMessage(result.reason);
+      game.coins = result.coins;
+      renderPortSystems();
+      updateHud();
+    },
+  });
   actions.append(forgery, remote, cultivate);
   root.append(actions);
 }
@@ -734,7 +765,7 @@ export function renderReadiness() {
     };
   });
   root.innerHTML =
-    `<div class="ship-stats">Plan: ${routePlan.label} · ${ops.provisions}/30 provisions · ${Math.round(ops.condition)}% overall condition · ${Math.round(ops.morale)} morale · ${Math.round(ops.crew.mutinyPressure)}% mutiny pressure · ${crewWeeklyWage(ops.crew)} crowns/week</div>` +
+    `<div class="ship-stats">Plan: ${routePlan.label} · ${ops.provisions}/30 provisions · ${Math.round(ops.condition)}% overall condition · ${Math.round(ops.morale)} morale · ${Math.round(ops.crew.mutinyPressure)}% mutiny pressure · wages ${crewWeeklyWage(ops.crew)} crowns every 7 days</div>` +
     `<div class="crew-grid">${Object.entries(ops.crew.groups)
       .map(
         ([role, group]) =>
@@ -1070,7 +1101,7 @@ export function renderShipyard() {
         : `${item.cost} crowns`;
     const details = document.createElement("div");
     details.innerHTML =
-      `<b>${item.name}</b><span class="ship-name">${item.vesselName}</span>` +
+      `<b>${item.name}</b><span class="ship-name">${active ? "" : "Would sail as "}${game.flagship?.name || item.vesselName}</span>` +
       `<span class="small">${item.description}</span>` +
       (upgradeEffects(item)
         ? `<span class="upgrade-effects">${upgradeEffects(item)}</span>`
@@ -1156,6 +1187,11 @@ export function renderShipyard() {
       const owned = game.shipUpgrades.owned.includes(item.id);
       const row = document.createElement("div");
       row.className = "upgrade-option" + (equipped ? " equipped" : "");
+      row.dataset.availability = equipped
+        ? "Fitted"
+        : owned
+          ? "Owned"
+          : `${item.cost} crowns`;
       row.dataset.artKind = {
         hull: "systems",
         sails: "systems",

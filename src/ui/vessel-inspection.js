@@ -16,7 +16,7 @@ export function renderVesselInspection(
       (a, b) => game.operations.components[a] - game.operations.components[b],
     )[0];
   }
-  root.innerHTML = `<div class="inspection-workspace"><div class="inspection-blueprint"><div class="inspection-heading"><h4>${vessel.vesselName}</h4><span>${vessel.name} · ${Math.round(game.operations.condition)}% condition</span></div>${vesselInspectionArtwork(vessel.id)}<div class="inspection-selectors" role="group" aria-label="Inspect ship systems"></div></div><section class="inspection-detail" aria-label="Selected ship system"></section></div>`;
+  root.innerHTML = `<div class="inspection-workspace"><div class="inspection-blueprint"><div class="inspection-heading"><h4>${game.flagship?.name || vessel.vesselName}</h4><span>${vessel.name} · ${Math.round(game.operations.condition)}% condition</span></div>${vesselInspectionArtwork(vessel.id)}<div class="inspection-selectors" role="group" aria-label="Inspect ship systems"></div></div><section class="inspection-detail" aria-label="Selected ship system"></section></div>`;
   const doc = root.ownerDocument;
   const selectors = root.querySelector(".inspection-selectors");
   for (const [index, [key, definition]] of Object.entries(

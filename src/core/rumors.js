@@ -13,10 +13,11 @@ export const RUMOR_TYPES = Object.freeze([
     radiusScale: 1,
     duration: 14,
     falseLeadMod: 9,
+    // Each line is a full clause; {place} becomes "<direction> of <port>".
     lines: [
-      "A salt-stained dice player swears the clue is",
-      "The last sober voice near the hearth mutters",
-      "A fiddler trades a half-remembered refrain for",
+      "A salt-stained dice player swears the clue lies {place}",
+      "The last sober voice near the hearth mutters of something {place}",
+      "A fiddler trades a half-remembered refrain about a cove {place}",
     ],
   },
   {
@@ -27,9 +28,9 @@ export const RUMOR_TYPES = Object.freeze([
     duration: 18,
     falseLeadMod: 0,
     lines: [
-      "A sealed faction memorandum narrows the search to",
-      "Local agents compare old patrol logs and mark",
-      "A patron's clerk copies a restricted note naming",
+      "A sealed faction memorandum narrows the search to the waters {place}",
+      "Local agents compare old patrol logs and mark a spot {place}",
+      "A patron's clerk copies a restricted note naming a site {place}",
     ],
   },
   {
@@ -40,9 +41,9 @@ export const RUMOR_TYPES = Object.freeze([
     duration: 10,
     falseLeadMod: 7,
     lines: [
-      "Net-menders saw strange birds crossing",
-      "A pilot boat limped home after sighting lights",
-      "Pearl divers argue about a wake leading",
+      "Net-menders saw strange birds circling {place}",
+      "A pilot boat limped home after sighting lights {place}",
+      "Pearl divers argue about a wake leading {place}",
     ],
   },
   {
@@ -53,9 +54,9 @@ export const RUMOR_TYPES = Object.freeze([
     duration: 24,
     falseLeadMod: 0,
     lines: [
-      "A water-blistered chart preserves one reliable bearing:",
-      "A wreck's logbook fixes a careful but incomplete mark",
-      "An antique compass rose points insistently toward",
+      "A water-blistered chart preserves one reliable bearing: {place}",
+      "A wreck's logbook fixes a careful but incomplete mark {place}",
+      "An antique compass rose points insistently toward the waters {place}",
     ],
   },
   {
@@ -66,9 +67,9 @@ export const RUMOR_TYPES = Object.freeze([
     duration: 8,
     falseLeadMod: 5,
     lines: [
-      "A shrine keeper reads the tide bones as",
-      "Children sing that the old lights gather",
-      "A dream-seller traces a trembling circle",
+      "A shrine keeper reads the tide bones as pointing {place}",
+      "Children sing that the old lights gather {place}",
+      "A dream-seller traces a trembling circle {place}",
     ],
   },
   {
@@ -80,9 +81,9 @@ export const RUMOR_TYPES = Object.freeze([
     falseLeadMod: 0,
     specialistOnly: true,
     lines: [
-      "Your specialist reconciles three rumors into",
-      "A trained eye rejects the tavern noise and keeps",
-      "Crew expertise turns a vague story into",
+      "Your specialist reconciles three rumors into one mark {place}",
+      "A trained eye rejects the tavern noise and keeps one bearing: {place}",
+      "Crew expertise turns a vague story into a mark {place}",
     ],
   },
 ]);
@@ -200,7 +201,7 @@ export function createRumorLead({
     radius,
     x: Math.round(centerX),
     y: Math.round(centerY),
-    clue: `${preface} ${direction} of ${port.name}, ${sign}.`,
+    clue: `${preface.replace("{place}", `${direction} of ${port.name}`)}, ${sign}.`,
   };
 }
 

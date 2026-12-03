@@ -435,7 +435,11 @@
           <use href="#ui-dock" /></svg
         ><span>Dock</span>
       </button>
-      <button id="exploreButton">
+      <button
+        id="exploreButton"
+        data-tooltip="Explore this site"
+        aria-label="Explore this site"
+      >
         <svg class="main-icon" viewBox="0 0 24 24" aria-hidden="true">
           <use href="#ui-explore" /></svg
         ><span>Explore</span>
@@ -870,14 +874,7 @@
                     role="tab"
                     data-activity="events"
                   >
-                    Local news</button
-                  ><button
-                    type="button"
-                    class="activity-tab"
-                    role="tab"
-                    data-activity="milestone"
-                  >
-                    Ambitions
+                    Local news
                   </button>
                 </nav>
               </div>
@@ -900,13 +897,6 @@
               </div>
               <div class="port-activity" data-activity="events" role="tabpanel">
                 <div id="portEvent"></div>
-              </div>
-              <div
-                class="port-activity"
-                data-activity="milestone"
-                role="tabpanel"
-              >
-                <div id="milestonePort"></div>
               </div>
             </section>
           </div>
@@ -1463,6 +1453,24 @@
             <button class="parchment" id="saveGameButton">Save Game</button>
             <button class="parchment" id="loadGameButton">Load Game</button>
           </div>
+          <div
+            class="menu-confirm"
+            id="newGameConfirm"
+            role="alertdialog"
+            aria-labelledby="newGameConfirmText"
+            hidden
+          >
+            <p id="newGameConfirmText">
+              Begin a new voyage? Your current ship, purse, and progress will be
+              lost.
+            </p>
+            <div class="menu-confirm-actions">
+              <button class="parchment" id="confirmNewGame">
+                Start new voyage
+              </button>
+              <button class="parchment" id="cancelNewGame">Keep sailing</button>
+            </div>
+          </div>
           <fieldset class="graphics-settings">
             <legend>Graphics</legend>
             <div class="graphics-row">
@@ -1596,6 +1604,36 @@
             <button class="parchment" id="reportAction">Inspect</button>
             <button class="parchment" id="reportLedger">Open Ledger</button>
             <button class="parchment" id="closeReport">Return to Port</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="combatReport"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="combatReportTitle"
+      aria-describedby="combatReportDescription"
+      hidden
+    >
+      <div class="menu-paper">
+        <span class="hud-paper-edge" aria-hidden="true"></span>
+        <div class="scroll combat-report-scroll">
+          <div class="town-kicker">After the encounter</div>
+          <h2 id="combatReportTitle">Encounter resolved</h2>
+          <p id="combatReportDescription"></p>
+          <div class="detail-card">
+            <h3>What you lost</h3>
+            <dl id="combatReportLosses" class="combat-report-lines"></dl>
+          </div>
+          <div class="report-actions">
+            <button class="parchment" id="combatReportLedger" type="button">
+              Open Logbook
+            </button>
+            <button class="parchment" id="closeCombatReport" type="button">
+              Continue voyage
+            </button>
           </div>
         </div>
       </div>

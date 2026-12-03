@@ -136,6 +136,37 @@ test("respects bans, permits, prohibitions and per-unit rations", () => {
     planMarketOrder(order({ status: "rationed", quantity: 3 })).ok,
     false,
   );
+  // Rations limit buying, never selling down cargo already aboard — even
+  // when the hold carries far more than the ration.
+  const rationedLots = Array.from({ length: 8 }, (_, index) => ({
+    id: `silk-${index}`,
+    key: "silk",
+    cost: 30,
+  }));
+  for (const quantity of [1, 8]) {
+    const sale = planMarketOrder(
+      order({
+        direction: "sell",
+        status: "rationed",
+        quantity,
+        lots: rationedLots,
+        holdUsed: 8,
+      }),
+    );
+    assert.equal(sale.ok, true);
+    assert.equal(sale.prices.length, quantity);
+  }
+  assert.match(
+    planMarketOrder(
+      order({
+        status: "rationed",
+        quantity: 1,
+        lots: rationedLots,
+        holdUsed: 8,
+      }),
+    ).reason,
+    /ration/,
+  );
   assert.equal(
     planMarketOrder(order({ quantity: 12, holdMax: 12 })).stockAfter,
     0,

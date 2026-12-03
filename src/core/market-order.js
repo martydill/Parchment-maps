@@ -74,6 +74,7 @@ export function planMarketOrder({
       status,
       day: pricing.day,
       units: buying ? cargo.length + index : cargo.length - index,
+      direction,
     });
     if (!access.ok) return access;
     const options = { ...pricing, state };

@@ -601,7 +601,7 @@ export function renderContractList(root, contracts, active = false) {
         (Number(contract.estimatedDays) === 1 ? " day" : " days") +
         (survey ? " of survey work" : "") +
         "</span><span>" +
-        (contract.urgent ? "Urgent · " : "") +
+        (contract.urgent ? "Urgent · no late delivery · " : "") +
         (contract.perishable ? "Perishable · no late delivery · " : "") +
         "Due Day " +
         contractDeadline(contract, game.day) +
@@ -680,7 +680,6 @@ export function renderPortSystems() {
   renderShipyard();
   renderReadiness();
   panelContext.renderHarborPresentation();
-  renderMilestone(document.getElementById("milestonePort"));
   panelContext.refreshPortWorkspace();
 }
 

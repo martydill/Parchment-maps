@@ -2,6 +2,15 @@ import { WATCHES_PER_DAY } from "./voyage-time.js";
 import { clamp } from "./math.js";
 
 export const MARKET_HALF_SPREAD = 0.12;
+// Trade profit is the gap between a sell quote in one market and a buy quote
+// in another. Quotes are drawn toward the good's base value by this factor,
+// which scales every such gap — and the loss on an immediate round trip — by
+// exactly the same factor.
+export const TRADE_PROFIT_SCALE = 0.7;
+
+function dampedQuote(value, base) {
+  return base + (value - base) * TRADE_PROFIT_SCALE;
+}
 export const DEFAULT_MARKET_TARGET = 26;
 
 export function economyCondition(state) {
@@ -63,8 +72,11 @@ export function buyPrice(options) {
   return Math.max(
     4,
     Math.ceil(
-      marketReferenceValue({ ...options, stock: marginalStock }) *
-        (1 + MARKET_HALF_SPREAD),
+      dampedQuote(
+        marketReferenceValue({ ...options, stock: marginalStock }) *
+          (1 + MARKET_HALF_SPREAD),
+        options.good.base,
+      ),
     ),
   );
 }
@@ -74,8 +86,11 @@ export function sellPrice(options) {
   return Math.max(
     1,
     Math.floor(
-      marketReferenceValue({ ...options, stock: marginalStock }) *
-        (1 - MARKET_HALF_SPREAD),
+      dampedQuote(
+        marketReferenceValue({ ...options, stock: marginalStock }) *
+          (1 - MARKET_HALF_SPREAD),
+        options.good.base,
+      ),
     ),
   );
 }
