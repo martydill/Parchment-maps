@@ -202,7 +202,7 @@ test("seasonal weather renders over wilderness and open sea without any harbor d
   assert.equal(seam.fillCount(), still.fillCount());
 });
 
-test("the map refreshes only for changed seasonal pigments and retains rivers and canvas allocations", () => {
+test("the map refreshes only for changed seasonal pigments and retains rivers and canvas allocations", async () => {
   const previous = globalThis.document;
   const canvases = [];
   globalThis.document = {
@@ -215,7 +215,7 @@ test("the map refreshes only for changed seasonal pigments and retains rivers an
   };
   try {
     const game = { day: 1, regionalEconomy: {} };
-    const rendering = createMapRendering({
+    const rendering = await createMapRendering({
       WORLD: { w: 4800, h: 3200 },
       game,
       merchantRoutePaths: [],
@@ -255,7 +255,7 @@ test("the map refreshes only for changed seasonal pigments and retains rivers an
   }
 });
 
-test("the map bakes a parchment photograph passed up front into its first sheet", () => {
+test("the map bakes a parchment photograph passed up front into its first sheet", async () => {
   const previous = globalThis.document;
   const canvases = [];
   const texture = { naturalWidth: 1600, naturalHeight: 1200 };
@@ -277,7 +277,7 @@ test("the map bakes a parchment photograph passed up front into its first sheet"
     },
   };
   try {
-    createMapRendering({
+    await createMapRendering({
       WORLD: { w: 4800, h: 3200 },
       game: { day: 1, regionalEconomy: {} },
       merchantRoutePaths: [],
@@ -289,4 +289,115 @@ test("the map bakes a parchment photograph passed up front into its first sheet"
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;
   }
+});
+
+// Stubs document.createElement with recording canvases for one map bake.
+async function bakeMap(options = {}) {
+  const previous = globalThis.document;
+  const canvases = [];
+  globalThis.document = {
+    createElement() {
+      const recorder = canvasRecorder();
+      const transforms = [];
+      const context = new Proxy(recorder.context, {
+        get: (target, property) =>
+          property === "setTransform"
+            ? (...args) => transforms.push(args)
+            : target[property],
+      });
+      const canvas = { getContext: () => context, recorder, transforms };
+      canvases.push(canvas);
+      return canvas;
+    },
+  };
+  try {
+    const rendering = await createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game: { day: 1, regionalEconomy: {} },
+      merchantRoutePaths: [],
+      ...options,
+    });
+    return { rendering, sheet: canvases[0] };
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+}
+
+test("a phone-scale chart bakes a smaller sheet drawn through a matching transform", async () => {
+  const { rendering, sheet } = await bakeMap({ chartScale: 0.6 });
+  assert.equal(sheet.width, 2880);
+  assert.equal(sheet.height, 1920);
+  assert.equal(rendering.chartScale, 0.6);
+  assert.deepEqual(sheet.transforms[0], [0.6, 0, 0, 0.6, 0, 0]);
+  // World-space geometry is unchanged: the transform alone shrinks it.
+  const full = await bakeMap();
+  assert.deepEqual(sheet.recorder.coordinates, full.sheet.recorder.coordinates);
+  assert.equal(full.sheet.width, 4800);
+  assert.equal(full.rendering.chartScale, 1);
+});
+
+test("an out-of-range chart scale falls back to the full-resolution sheet", async () => {
+  for (const chartScale of [0, -0.5, 1.5, Number.NaN, "0.5"]) {
+    const { rendering, sheet } = await bakeMap({ chartScale });
+    assert.equal(sheet.width, 4800);
+    assert.equal(sheet.height, 3200);
+    assert.equal(rendering.chartScale, 1);
+  }
+});
+
+test("a sliced first bake yields to the browser, reports progress, and draws the same sheet", async () => {
+  const realNow = performance.now;
+  let clock = 0;
+  // Every reading advances the clock past the slice budget, so the bake
+  // yields at every step boundary it offers.
+  performance.now = () => (clock += 50);
+  const progress = [];
+  let yields = 0;
+  try {
+    const sliced = await bakeMap({
+      yieldToBrowser: async () => {
+        yields++;
+      },
+      onProgress: (fraction) => progress.push(fraction),
+    });
+    assert.ok(yields > 10, `expected many slices, saw ${yields}`);
+    assert.equal(progress.at(-1), 1);
+    assert.ok(progress.every((value) => value > 0 && value <= 1));
+    assert.ok(
+      progress.every((value, i) => i === 0 || value >= progress[i - 1]),
+    );
+    performance.now = realNow;
+    const whole = await bakeMap();
+    assert.deepEqual(
+      sliced.sheet.recorder.coordinates,
+      whole.sheet.recorder.coordinates,
+    );
+    assert.equal(
+      sliced.sheet.recorder.fillCount(),
+      whole.sheet.recorder.fillCount(),
+    );
+  } finally {
+    performance.now = realNow;
+  }
+});
+
+test("a fast device finishes the sliced bake without yielding mid-sheet", async () => {
+  const realNow = performance.now;
+  performance.now = () => 0;
+  const progress = [];
+  let yields = 0;
+  try {
+    await bakeMap({
+      yieldToBrowser: async () => {
+        yields++;
+      },
+      onProgress: (fraction) => progress.push(fraction),
+    });
+  } finally {
+    performance.now = realNow;
+  }
+  // One yield after the sheet so the page can paint before shadows are built.
+  assert.equal(yields, 1);
+  assert.deepEqual(progress, [1]);
 });
