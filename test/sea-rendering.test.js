@@ -8,6 +8,32 @@ import { createShoreAnimalRendering } from "../src/shore-animal-rendering.js";
 import { MAP_TILT_COS } from "../src/core/projection.js";
 import { planShoreline, shorelineOutline } from "../src/core/shoreline.js";
 
+// Path2D stand-in that keeps its commands, so recorded fills stay comparable.
+function withRecordedPaths(run) {
+  const previousPath = globalThis.Path2D;
+  globalThis.Path2D = class {
+    commands = [];
+    rect(...args) {
+      this.commands.push(["rect", ...args]);
+    }
+    moveTo(...args) {
+      this.commands.push(["moveTo", ...args]);
+    }
+    lineTo(...args) {
+      this.commands.push(["lineTo", ...args]);
+    }
+    closePath() {
+      this.commands.push(["closePath"]);
+    }
+  };
+  try {
+    run();
+  } finally {
+    if (previousPath === undefined) delete globalThis.Path2D;
+    else globalThis.Path2D = previousPath;
+  }
+}
+
 function recordingContext() {
   const calls = [];
   const strokes = [];
@@ -768,93 +794,102 @@ const reflectionSources = {
   lighting: { daylight: 0, night: 1 },
 };
 
-test("reflections wrap with their sources and remain still for reduced motion", () => {
-  const renderer = createSeaRendering({
-    WORLD: { w: 1000, h: 800 },
-    lands: [],
-  });
-  const render = (overrides = {}) => {
-    const recording = recordingContext();
-    recording.context.globalAlpha = 0.4;
-    renderer.drawReflections(recording.context, {
-      ...options,
-      ...reflectionSources,
-      ...overrides,
+test("reflections wrap with their sources and remain still for reduced motion", () =>
+  withRecordedPaths(() => {
+    const renderer = createSeaRendering({
+      WORLD: { w: 1000, h: 800 },
+      lands: [],
     });
-    assert.equal(recording.context.globalAlpha, 0.4);
-    assert.equal(
-      recording.calls.filter(([method]) => method === "save").length,
-      recording.calls.filter(([method]) => method === "restore").length,
+    const render = (overrides = {}) => {
+      const recording = recordingContext();
+      recording.context.globalAlpha = 0.4;
+      renderer.drawReflections(recording.context, {
+        ...options,
+        ...reflectionSources,
+        ...overrides,
+      });
+      assert.equal(recording.context.globalAlpha, 0.4);
+      assert.equal(
+        recording.calls.filter(([method]) => method === "save").length,
+        recording.calls.filter(([method]) => method === "restore").length,
+      );
+      assert.ok(
+        recording.calls
+          .flat()
+          .filter((value) => typeof value === "number")
+          .every(Number.isFinite),
+      );
+      return recording.calls;
+    };
+    const first = render({ time: 1000 });
+    assert.notDeepEqual(first, render({ time: 2000 }));
+    assert.deepEqual(
+      render({ time: 1000, reducedMotion: true }),
+      render({ time: 99000, reducedMotion: true }),
     );
+    const wrapped = render({
+      time: 1000,
+      camera: { ...options.camera, x: 1500 },
+    });
+    const firstRegion = first.find(([method]) => method === "rect");
+    const wrappedRegion = wrapped.find(([method]) => method === "rect");
+    assert.ok(Math.abs(wrappedRegion[1] - firstRegion[1] - 1000) < 1e-10);
+    for (let i = 2; i < firstRegion.length; i++)
+      assert.ok(Math.abs(firstRegion[i] - wrappedRegion[i]) < 1e-10);
+    const geometry = (calls) => {
+      const regionIndex = calls.findIndex(([method]) => method === "rect");
+      return calls.filter(
+        ([method], index) => method !== "translate" && index !== regionIndex,
+      );
+    };
+    assert.deepEqual(geometry(first), geometry(wrapped));
     assert.ok(
-      recording.calls
-        .flat()
-        .filter((value) => typeof value === "number")
-        .every(Number.isFinite),
+      wrapped.some(([method, x]) => method === "translate" && x === 1500),
     );
-    return recording.calls;
-  };
-  const first = render({ time: 1000 });
-  assert.notDeepEqual(first, render({ time: 2000 }));
-  assert.deepEqual(
-    render({ time: 1000, reducedMotion: true }),
-    render({ time: 99000, reducedMotion: true }),
-  );
-  const wrapped = render({
-    time: 1000,
-    camera: { ...options.camera, x: 1500 },
-  });
-  const firstRegion = first.find(([method]) => method === "rect");
-  const wrappedRegion = wrapped.find(([method]) => method === "rect");
-  assert.ok(Math.abs(wrappedRegion[1] - firstRegion[1] - 1000) < 1e-10);
-  for (let i = 2; i < firstRegion.length; i++)
-    assert.ok(Math.abs(firstRegion[i] - wrappedRegion[i]) < 1e-10);
-  const geometry = (calls) => {
-    const regionIndex = calls.findIndex(([method]) => method === "rect");
-    return calls.filter(
-      ([method], index) => method !== "translate" && index !== regionIndex,
-    );
-  };
-  assert.deepEqual(geometry(first), geometry(wrapped));
-  assert.ok(
-    wrapped.some(([method, x]) => method === "translate" && x === 1500),
-  );
-});
+  }));
 
-test("reflections cull distant sources and keep harbor light out of daylight", () => {
-  const renderer = createSeaRendering({
-    WORLD: { w: 1000, h: 800 },
-    lands: [],
-  });
-  const render = (sources) => {
-    const recording = recordingContext();
-    renderer.drawReflections(recording.context, { ...options, ...sources });
-    return recording.calls;
-  };
-  assert.deepEqual(render({}), []);
-  const distant = render({
-    ...reflectionSources,
-    vessels: [{ x: 500, y: 1400 }],
-    lamps: [{ x: 500, y: 1400 }],
-  });
-  assert.ok(
-    !distant.some(([method]) => method === "fill" || method === "stroke"),
-  );
-  const daylight = render({ lamps: reflectionSources.lamps });
-  assert.ok(!daylight.some(([method]) => method === "stroke"));
-  assert.ok(
-    render({ vessels: [{ x: 500, y: 400, vesselClass: "dhow" }] }).some(
-      ([method]) => method === "fill",
-    ),
-  );
-});
+test("reflections cull distant sources and keep harbor light out of daylight", () =>
+  withRecordedPaths(() => {
+    const renderer = createSeaRendering({
+      WORLD: { w: 1000, h: 800 },
+      lands: [],
+    });
+    const render = (sources) => {
+      const recording = recordingContext();
+      renderer.drawReflections(recording.context, { ...options, ...sources });
+      return recording.calls;
+    };
+    assert.deepEqual(render({}), []);
+    const distant = render({
+      ...reflectionSources,
+      vessels: [{ x: 500, y: 1400 }],
+      lamps: [{ x: 500, y: 1400 }],
+    });
+    assert.ok(
+      !distant.some(([method]) => method === "fill" || method === "stroke"),
+    );
+    const daylight = render({ lamps: reflectionSources.lamps });
+    assert.ok(!daylight.some(([method]) => method === "stroke"));
+    assert.ok(
+      render({ vessels: [{ x: 500, y: 400, vesselClass: "dhow" }] }).some(
+        ([method]) => method === "fill",
+      ),
+    );
+  }));
 
 test("reflection and wake layers clip out wrapped land and raised cliff faces", () => {
   const previousPath = globalThis.Path2D;
   globalThis.Path2D = class {
-    rect() {}
-    moveTo() {}
-    lineTo() {}
+    commands = [];
+    rect(...args) {
+      this.commands.push(["rect", ...args]);
+    }
+    moveTo(...args) {
+      this.commands.push(["moveTo", ...args]);
+    }
+    lineTo(...args) {
+      this.commands.push(["lineTo", ...args]);
+    }
     closePath() {}
   };
   try {
@@ -897,11 +932,14 @@ test("reflection and wake layers clip out wrapped land and raised cliff faces", 
     );
     assert.ok(reflectionRegion[1] < 0);
     assert.ok(reflectionRegion[3] < 400);
-    assert.ok(
-      recording.calls.some(
-        ([method, x]) => method === "translate" && x === -1000,
-      ),
+    // Both coasts share each mask. The one across the date line is cut out at
+    // its wrapped copy, and the second mask drops it to the cliff foot.
+    const outlines = masks.map(([, path]) =>
+      path.commands.filter(([command]) => command !== "rect"),
     );
+    assert.ok(outlines[0].some(([, x, y]) => x === -50 && y === 300));
+    assert.ok(outlines[1].some(([, x, y]) => x === -50 && y > 300));
+    assert.ok(outlines.flat().every(([, x]) => x < 900));
     const wake = recordingContext();
     renderer.drawWake(
       wake.context,
@@ -925,6 +963,80 @@ test("reflection and wake layers clip out wrapped land and raised cliff faces", 
     assert.ok(wakeRegion[1] < -10);
     assert.ok(wakeRegion[1] + wakeRegion[3] > 10);
     assert.ok(wakeRegion[3] < 400);
+  } finally {
+    if (previousPath === undefined) delete globalThis.Path2D;
+    else globalThis.Path2D = previousPath;
+  }
+});
+
+test("coasts with separate bounds share water masks that are reused while the view holds", () => {
+  const previousPath = globalThis.Path2D;
+  globalThis.Path2D = class {
+    commands = [];
+    rect(...args) {
+      this.commands.push(["rect", ...args]);
+    }
+    moveTo(...args) {
+      this.commands.push(["moveTo", ...args]);
+    }
+    lineTo(...args) {
+      this.commands.push(["lineTo", ...args]);
+    }
+    closePath() {}
+  };
+  const square = (left, top, size) => [
+    [left, top],
+    [left + size, top],
+    [left + size, top + size],
+    [left, top + size],
+  ];
+  try {
+    const renderer = createSeaRendering({
+      WORLD: { w: 1000, h: 800 },
+      lands: [
+        { poly: square(100, 300, 100) },
+        // Its bounds overlap the first coast, so it needs a mask of its own.
+        { poly: square(150, 340, 110) },
+        { poly: square(600, 300, 100) },
+      ],
+    });
+    const waterMasks = (camera) => {
+      const recording = recordingContext();
+      renderer.drawSurface(recording.context, {
+        ...options,
+        camera,
+        vw: 1000,
+        vh: 600,
+      });
+      return recording.calls
+        .filter(([method, , rule]) => method === "clip" && rule === "evenodd")
+        .map(([, path]) => path);
+    };
+    const masks = waterMasks({ x: 400, y: 400, zoom: 1 });
+    assert.equal(
+      masks.length,
+      4,
+      "two shared faces, then the overlapping coast",
+    );
+    for (const mask of masks)
+      assert.deepEqual(mask.commands[0], ["rect", -1000, -800, 3000, 2400]);
+    const starts = masks.map((mask) =>
+      mask.commands.filter(([command]) => command === "moveTo"),
+    );
+    assert.equal(starts[0].length, 2);
+    assert.equal(starts[2].length, 1);
+    // The cliff face mask repeats each top outline lowered by its depth.
+    for (const [top, cliff] of [
+      [starts[0], starts[1]],
+      [starts[2], starts[3]],
+    ])
+      top.forEach(([, x, y], i) => {
+        assert.equal(cliff[i][1], x);
+        assert.ok(cliff[i][2] > y);
+      });
+    const nudged = waterMasks({ x: 402, y: 401, zoom: 1 });
+    nudged.forEach((mask, i) => assert.equal(mask, masks[i]));
+    assert.equal(waterMasks({ x: 400, y: 3000, zoom: 1 }).length, 0);
   } finally {
     if (previousPath === undefined) delete globalThis.Path2D;
     else globalThis.Path2D = previousPath;
@@ -1093,12 +1205,18 @@ test("river paths are baked once, culled offscreen, and reused across wrapped vi
         ...options,
         camera: { x, y: 400, zoom: 1 },
       });
-      const maskClip = recording.calls.find(
+      const masks = recording.calls.filter(
         ([method, path, rule]) =>
           method === "clip" &&
           rule === "evenodd" &&
-          path?.commands?.[0]?.[0] === "rect" &&
-          path.commands[0][1] === -1000,
+          path?.commands?.[0]?.[0] === "rect",
+      );
+      // Water masks span the full height above and below the chart; bridge
+      // masks cover only the chart itself.
+      const coastClip = masks.find(([, path]) => path.commands[0][2] === -800);
+      const maskClip = masks.find(
+        ([, path]) =>
+          path.commands[0][1] === -1000 && path.commands[0][2] === 0,
       );
       assert.ok(
         maskClip,
@@ -1115,11 +1233,17 @@ test("river paths are baked once, culled offscreen, and reused across wrapped vi
           811,
         ),
       );
+      // The coast copy nearest the camera is cut out of the water.
+      const offset = x - 1000;
       assert.deepEqual(
-        maskClip[1].commands.filter(
+        coastClip[1].commands.filter(
           ([command]) => command === "moveTo" || command === "lineTo",
         ),
-        paintedCoast.map(([px, py], i) => [i ? "lineTo" : "moveTo", px, py]),
+        paintedCoast.map(([px, py], i) => [
+          i ? "lineTo" : "moveTo",
+          px + offset,
+          py,
+        ]),
         "moving water follows the same eroded silhouette as the painted chart",
       );
       bridgeMasks.push(maskClip[1]);

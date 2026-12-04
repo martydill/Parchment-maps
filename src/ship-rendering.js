@@ -464,6 +464,16 @@ export function drawHullReflection(c, profile, heading, environment = {}) {
   const bottom = Math.max(...points.map(([, y]) => y));
   const sliceHeight = (bottom - top) / 8;
   const phase = (environment.seed ?? 0) * 2.399963;
+  // Every slice fills the same silhouette, so trace it once. A Path2D keeps
+  // its coordinates in user space, so each slice's ripple shift still applies.
+  const silhouette = new Path2D();
+  for (const polygon of polygons) {
+    polygon.forEach(([x, y], index) => {
+      if (index) silhouette.lineTo(x, y);
+      else silhouette.moveTo(x, y);
+    });
+    silhouette.closePath();
+  }
 
   for (let row = 0; row < 8; row++) {
     const ripple = sampleWaterReflection(time + phase, row, roughness);
@@ -482,15 +492,7 @@ export function drawHullReflection(c, profile, heading, environment = {}) {
     c.fillStyle = reflectionInkStyle(
       (0.18 + daylight * 0.16) * fade * ripple.alpha,
     );
-    c.beginPath();
-    for (const polygon of polygons) {
-      polygon.forEach(([x, y], index) => {
-        if (index) c.lineTo(x, y);
-        else c.moveTo(x, y);
-      });
-      c.closePath();
-    }
-    c.fill();
+    c.fill(silhouette);
     c.restore();
   }
 }

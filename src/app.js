@@ -7499,14 +7499,6 @@ function checkCreatureEncounters(now) {
     pendingCombat
   )
     return;
-  if (
-    [
-      ...document.querySelectorAll(
-        "[aria-modal='true'], #menuPanel, #minimapWrap",
-      ),
-    ].some((panel) => panel.getClientRects().length > 0)
-  )
-    return;
   const time = reducedMotion.matches ? 0 : now;
   for (const [index, creature] of worldMonsters.entries()) {
     const [x, y] = creature;
@@ -7521,7 +7513,19 @@ function checkCreatureEncounters(now) {
       creature,
       sampleCreatureAppearance(time, index),
     );
-    if (encounter && startEncounterIntro(encounter)) return;
+    if (!encounter) continue;
+    // An open dialog, menu or chart holds the encounter back. Measuring the
+    // panels forces a style and layout pass, so only do it once a creature has
+    // actually surfaced in view rather than on every game frame.
+    if (
+      [
+        ...document.querySelectorAll(
+          "[aria-modal='true'], #menuPanel, #minimapWrap",
+        ),
+      ].some((panel) => panel.getClientRects().length > 0)
+    )
+      return;
+    if (startEncounterIntro(encounter)) return;
   }
 }
 
