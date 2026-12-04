@@ -121,16 +121,26 @@ export function harborDevelopment(evolution = {}) {
     ? evolution.scar
     : null;
   const crisis = Boolean(evolution.crisis) || Boolean(scar);
+  // Captain-funded works: a dredged channel opens another berth and draws
+  // more craft, a shipyard raises cranes, a trading post keeps warehouses.
+  const dredged = evolution.dredged === true;
+  const shipyard = evolution.shipyard === true;
+  const tradingPost = evolution.tradingPost === true;
   return {
     level,
     crisis,
     scar,
-    docks: 1 + Math.max(0, level - 1),
+    dredged,
+    shipyard,
+    tradingPost,
+    docks: 1 + Math.max(0, level - 1) + (dredged ? 1 : 0),
     cargo: crisis ? 1 : 2 + level * 2,
-    workers: crisis ? 2 : 3 + level * 2,
-    boats: crisis ? 1 : 2 + Math.max(0, level - 1),
-    warehouses: Boolean(evolution.warehouses) || level >= 2,
-    cranes: Boolean(evolution.cranes) || level >= 2,
+    workers: crisis ? 2 : 3 + level * 2 + (shipyard ? 2 : 0),
+    boats: crisis
+      ? 1
+      : 2 + Math.max(0, level - 1) + (dredged ? 2 : 0) + (shipyard ? 1 : 0),
+    warehouses: Boolean(evolution.warehouses) || level >= 2 || tradingPost,
+    cranes: Boolean(evolution.cranes) || level >= 2 || shipyard,
     foundries: Boolean(evolution.foundries),
     fortifications: Boolean(evolution.fortifications) || level >= 3,
   };

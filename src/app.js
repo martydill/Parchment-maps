@@ -75,7 +75,7 @@ import {
   refreshPortWorkspaces,
   readingPages,
   selectCollectionEntry,
-} from "./ui/port-workspace.js?v=7";
+} from "./ui/port-workspace.js?v=8";
 import { createSeaRendering } from "./sea-rendering.js?v=11";
 import {
   advanceEncounter,
@@ -116,6 +116,17 @@ import {
 } from "./atmosphere-rendering.js?v=3";
 import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
 import { harborHasBeacon } from "./core/harbors.js";
+import {
+  collectTradingPostIncome,
+  guardedShoalExposure,
+  harborWorks,
+  lighterageFee,
+  normalizePortProjectState,
+  portProjectsAt,
+  projectBeacon,
+  shipyardDemand,
+  tradingPostPorts,
+} from "./core/port-projects.js";
 import {
   GAME_NAME,
   PORT_NAMES,
@@ -260,6 +271,7 @@ import {
   crisisAtPort,
   crisisEconomyModifiers,
   normalizeCrisisState,
+  LIGHTHOUSE_CONDITIONS,
   portAftermath,
 } from "./core/crises.js";
 import {
@@ -2304,8 +2316,50 @@ function processFactionWarsForDay() {
 function harborEvolution(port) {
   return {
     ...portEvolution(game.regionalEconomy[port.name]),
+    ...harborWorks(game.portProjects, port.name),
     scar: portAftermath(game.regionalCrises, port.name).scar,
   };
+}
+// The captain's house flag over a trading post they founded.
+function drawTradingPostFlag(c, time) {
+  const flutter = Math.sin(time * 3.1) * 1.4;
+  c.save();
+  c.translate(18, -8);
+  c.strokeStyle = "#3a2618";
+  c.lineWidth = 1.4;
+  c.beginPath();
+  c.moveTo(0, 0);
+  c.lineTo(0, -26);
+  c.stroke();
+  c.fillStyle = "#8a2f24";
+  c.strokeStyle = "#e0bd6e";
+  c.lineWidth = 0.9;
+  c.beginPath();
+  c.moveTo(0, -26);
+  c.quadraticCurveTo(7, -24 + flutter, 14, -21 + flutter);
+  c.lineTo(0, -16);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.restore();
+}
+// The beacon a harbor shows: its own lighthouse as crises left it, or one the
+// captain relit or raised, which always burns renewed.
+function harborBeacon(port) {
+  const aftermath = portAftermath(game.regionalCrises, port.name);
+  const { lit, lighthouse } = projectBeacon(
+    game.portProjects,
+    port.name,
+    harborHasBeacon(port.name),
+    aftermath,
+  );
+  return { lit, lighthouse, beacon: LIGHTHOUSE_CONDITIONS[lighthouse] };
+}
+// Lights the captain paid for; their pilots guard the shoals around them.
+function fundedLighthousePositions() {
+  return ports.filter(
+    (port) => portProjectsAt(game.portProjects, port.name).lighthouse,
+  );
 }
 function initializeEconomy() {
   configurePortIndustries();
@@ -2421,12 +2475,13 @@ function runEconomyDay() {
       game.economy[port.name],
       productionChains,
     );
+    const yardDemand = shipyardDemand(game.portProjects, port.name);
     for (const key of Object.keys(goods)) {
       const state = economyState(port, key),
         mods = dynamicEventModifiers(port, key);
       advanceEconomyState(state, {
         production: mods.production + (resourceModifiers[key]?.production || 0),
-        consumption: mods.consumption,
+        consumption: mods.consumption + (yardDemand?.[key] || 0),
       });
     }
     game.productionReports[port.name] = runRegionalIndustries(
@@ -2653,6 +2708,15 @@ function runCalendarDay() {
         100,
       );
       addNews(crewEvent.incident.title, crewEvent.incident.body);
+    }
+    const postIncome = collectTradingPostIncome(
+      game.portProjects,
+      game.regionalEconomy,
+    );
+    game.coins += postIncome.total;
+    for (const portName of tradingPostPorts(game.portProjects)) {
+      const port = getPortByName(portName);
+      if (port) rememberMarket(port);
     }
     const specialistEvent = resolveSpecialistEvent(game.specialists, game.day);
     game.specialists = specialistEvent.state;
@@ -4334,6 +4398,7 @@ function loadGameState() {
   );
   game.legal = normalizeLegalState(game.legal);
   game.warehouses = normalizeWarehouseState(game.warehouses);
+  game.portProjects = normalizePortProjectState(game.portProjects);
   game.regionalEconomy = normalizeRegionalState(
     game.regionalEconomy,
     regionalPortSpecifications(),
@@ -4878,6 +4943,7 @@ const panelContext = {
   ports,
   startFleetRoute,
   fleetRouteSuggestions,
+  harborBeacon,
 };
 configureUiPanels(panelContext);
 configurePortPanels(panelContext);
@@ -5828,7 +5894,15 @@ function openTownDetails(port) {
   document.getElementById("townDominantFaction").textContent =
     dominantFaction(port).name + " (" + dominantFaction(port).influence + "%)";
   const aftermath = portAftermath(game.regionalCrises, port.name);
-  document.getElementById("townBeacon").textContent = aftermath.beacon.label;
+  const harborLight = harborBeacon(port);
+  document.getElementById("townBeacon").textContent = portProjectsAt(
+    game.portProjects,
+    port.name,
+  ).lighthouse
+    ? `${harborLight.beacon.label} · your endowment`
+    : harborLight.lit
+      ? harborLight.beacon.label
+      : "No lighthouse";
   const consequences = [
     ...aftermath.scars.map(
       (scar) =>
@@ -6259,6 +6333,8 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
         lighting,
         portSeason(port),
       );
+      if (evolution.tradingPost)
+        drawTradingPostFlag(c, reducedMotion.matches ? 0 : time);
       c.restore();
     }
     if (!isWorldCircleInViewport(port.x, port.y, 100, z)) continue;
@@ -7000,12 +7076,12 @@ function render() {
     );
     for (let index = 0; index < ports.length; index++) {
       const port = ports[index];
-      if (!harborHasBeacon(port.name)) continue;
       const y = vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS;
       if (y < -MAX_LIGHTHOUSE_REACH || y > vh + MAX_LIGHTHOUSE_REACH) continue;
-      // An unresolved crisis leaves the beacon guttering or dark.
-      const { beacon } = portAftermath(game.regionalCrises, port.name);
-      if (beacon.strength <= 0) continue;
+      // An unresolved crisis leaves the beacon guttering or dark, unless the
+      // captain paid to relight it.
+      const { lit, beacon } = harborBeacon(port);
+      if (!lit || beacon.strength <= 0) continue;
       for (const copy of beaconCopies) {
         const x = vw / 2 + (port.x + copy - camera.x) * z;
         if (x > -MAX_LIGHTHOUSE_REACH && x < vw + MAX_LIGHTHOUSE_REACH)
@@ -7878,6 +7954,13 @@ function update(dt) {
     game.weatherVisibilityKm = weather.visibilityKm;
 
     const shoal = shoalAtPosition(ship, worldShoals, WORLD.w);
+    if (shoal)
+      shoal.exposure = guardedShoalExposure(
+        ship,
+        shoal.exposure,
+        fundedLighthousePositions(),
+        WORLD.w,
+      );
     if (
       shoal &&
       game.voyageDistance - game.maritimeHazards.lastShoalDistance > 180 &&
@@ -8374,24 +8457,24 @@ function sellPriceFor(port, key) {
   return sellPrice(pricingOptions(port, key));
 }
 function rememberLocalMarket() {
-  if (!currentPort) return;
-  game.marketNotes[currentPort.name] = {
+  if (currentPort) rememberMarket(currentPort);
+}
+// Records a harbor's sale quotes in the ledger: on a visit, or daily from a
+// trading post's factor.
+function rememberMarket(port) {
+  game.marketNotes[port.name] = {
     day: game.day,
     prices: Object.fromEntries(
       [
         ...availableMarketGoods(
-          game.regionalEconomy[currentPort.name],
+          game.regionalEconomy[port.name],
           productionChains,
           Object.keys(goods),
-          currentPort.industries,
+          port.industries,
         ),
       ].map((key) => [
         key,
-        tradeQuote(
-          sellPriceFor(currentPort, key),
-          legalStatusAt(currentPort, key),
-          "sell",
-        ),
+        tradeQuote(sellPriceFor(port, key), legalStatusAt(port, key), "sell"),
       ]),
     ),
   };
@@ -8504,7 +8587,12 @@ function openPort() {
     game.departedFromPort !== null &&
     game.voyageDistance > PASSAGE_SETTLE_DISTANCE
   ) {
-    const fee = dockingFee(game.regionalEconomy[currentPort.name]);
+    const lighterage = lighterageFee(
+      activeShipClass(),
+      portProjectsAt(game.portProjects, currentPort.name),
+      game.regionalEconomy[currentPort.name],
+    );
+    const fee = dockingFee(game.regionalEconomy[currentPort.name]) + lighterage;
     const paid = Math.min(game.coins, fee);
     game.coins -= paid;
     recordVoyageEntry(game.voyageLedger, "harbor", paid);
@@ -8516,7 +8604,7 @@ function openPort() {
       );
     addNews(
       `Docked at ${currentPort.name}`,
-      `${paid} crown${paid === 1 ? "" : "s"} paid in harbor dues.${paid < fee ? " The unpaid balance angered local officials." : ""}`,
+      `${paid} crown${paid === 1 ? "" : "s"} paid in harbor dues${lighterage ? `, including ${lighterage} for lighters to work a deep keel in shallow berths` : ""}.${paid < fee ? " The unpaid balance angered local officials." : ""}`,
     );
     const watches = settledVoyageWatches();
     const distance = game.voyageDistance;

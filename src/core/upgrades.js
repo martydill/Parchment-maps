@@ -102,7 +102,34 @@ export const SHIP_CLASSES = Object.freeze({
       stormResistance: -0.08,
     },
   ),
+  // The top of the line: only a shipyard the captain founded can lay one down,
+  // and her deep keel pays lighterage at shallow, undredged harbors.
+  galleon: shipClass(
+    "galleon",
+    "Merchant galleon",
+    "The Sovereign Tide",
+    1850,
+    "A towering armed carrier for the long ocean trade: vast holds, heavy guns, and a deep keel that needs dredged berths.",
+    {
+      holdMax: 22,
+      defense: 3,
+      waterlineLengthFt: 60,
+      stormResistance: 0.28,
+      crewComfort: 0.2,
+      visibilityHeightM: 4,
+      maxSpeed: -14,
+      accel: -16,
+      turnRate: -0.42,
+      inspectionRisk: 0.1,
+    },
+    { requires: "shipyard", deepDraft: true },
+  ),
 });
+
+// Whether a class may be bought or commissioned where the captain stands.
+export function shipClassBuildable(shipClass, { shipyard = false } = {}) {
+  return shipClass?.requires !== "shipyard" || shipyard;
+}
 
 export const UPGRADE_SLOTS = Object.freeze([
   { id: "hull", name: "Hull" },
@@ -392,7 +419,15 @@ function identity(name, description, modifiers) {
   return Object.freeze({ name, description, modifiers });
 }
 
-function shipClass(id, name, vesselName, cost, description, modifiers) {
+function shipClass(
+  id,
+  name,
+  vesselName,
+  cost,
+  description,
+  modifiers,
+  { requires = null, deepDraft = false } = {},
+) {
   return Object.freeze({
     id,
     name,
@@ -400,6 +435,8 @@ function shipClass(id, name, vesselName, cost, description, modifiers) {
     cost: cost * SHIP_PRICE_MULTIPLIER,
     description,
     modifiers: Object.freeze(modifiers),
+    requires,
+    deepDraft,
   });
 }
 
@@ -500,7 +537,12 @@ export function calculateShipStats(upgradeState) {
   return stats;
 }
 
-export function buyOrSelectShipClass(game, classId, cargoAboard = 0) {
+export function buyOrSelectShipClass(
+  game,
+  classId,
+  cargoAboard = 0,
+  site = {},
+) {
   const shipClass = SHIP_CLASSES[classId];
   if (!shipClass) return { ok: false, reason: "Unknown ship class." };
 
@@ -508,6 +550,11 @@ export function buyOrSelectShipClass(game, classId, cargoAboard = 0) {
   if (game.shipUpgrades.activeClass === classId)
     return { ok: false, reason: "That ship is already active." };
   const owned = game.shipUpgrades.ownedClasses.includes(classId);
+  if (!owned && !shipClassBuildable(shipClass, site))
+    return {
+      ok: false,
+      reason: "Only a shipyard you founded can lay down this hull.",
+    };
   if (!owned && game.coins < shipClass.cost)
     return { ok: false, reason: "Not enough crowns." };
 

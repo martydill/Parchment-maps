@@ -25,6 +25,8 @@ const paths = {
     '<path d="m5 21 15-12 5 6-15 12zM20 9l3-3 5 6-3 3M5 21l-3 3 5 6 3-3M17 23l4 7M19 24l5-3"/>',
   workshops:
     '<path d="M4 28V14l8 5v-8l8 6V5h5v23zM8 24h3M15 24h3M21 22h3M20 2h5"/>',
+  works:
+    '<path d="M13 29 14 9h4l1 20M12 9h8l-2-4h-4zM16 5V2M14 15h4M13.5 22h5M5 29h22M21 7l7-3M21 9h7M11 7 4 4M11 9H4"/>',
   fittings:
     '<path d="M21 4a7 7 0 0 0-9 9L3 23l6 6 10-10a7 7 0 0 0 9-9l-6 4-4-4z"/>',
   fleet:

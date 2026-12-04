@@ -1,8 +1,8 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
 import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
-import { goodsIllustration } from "./port-art.js?v=5";
+import { goodsIllustration } from "./port-art.js?v=6";
 import { bestKnownSale } from "../core/market-memory.js";
-import { paginateMarket } from "./port-workspace.js?v=7";
+import { paginateMarket } from "./port-workspace.js?v=8";
 import {
   MAX_ORDER_UNITS,
   planMarketOrder,
@@ -23,6 +23,7 @@ import {
   renderPolitics,
   renderPortEvent,
   renderPortOpportunities,
+  renderPortProjects,
   renderProductionChains,
   renderReadiness,
   renderShipyard,
@@ -697,6 +698,7 @@ export function renderPortSystems() {
   renderCustomsOffice();
   renderCargoPlan();
   renderWarehouse();
+  renderPortProjects();
   renderProductionChains();
   renderPortEvent();
   renderIntelOffice();

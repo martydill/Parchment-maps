@@ -34,6 +34,9 @@ test("harbor development defaults safely for older evolution callers", () => {
     level: 1,
     crisis: false,
     scar: null,
+    dredged: false,
+    shipyard: false,
+    tradingPost: false,
     docks: 1,
     cargo: 4,
     workers: 5,
@@ -102,4 +105,24 @@ test("only a few ports keep a night beacon", () => {
   assert.equal(harborHasBeacon(PORT_NAMES.velquorin), false);
   assert.equal(harborHasBeacon("Unknown"), false);
   assert.equal(harborHasBeacon(), false);
+});
+
+test("captain-funded harbor works add berths, craft, cranes and warehouses", () => {
+  const plain = harborDevelopment({ level: 1 });
+  const worked = harborDevelopment({
+    level: 1,
+    dredged: true,
+    shipyard: true,
+    tradingPost: true,
+  });
+  assert.equal(worked.docks, plain.docks + 1);
+  assert.equal(worked.boats, plain.boats + 3);
+  assert.equal(worked.workers, plain.workers + 2);
+  assert.equal(worked.cranes, true);
+  assert.equal(worked.warehouses, true);
+  assert.equal(
+    harborDevelopment({ level: 1, dredged: true, crisis: true }).boats,
+    1,
+  );
+  assert.equal(harborDevelopment({ dredged: "yes" }).dredged, false);
 });

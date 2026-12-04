@@ -16,6 +16,7 @@ import { createLegacyState } from "./legacies.js";
 import { createQuestState } from "./quests.js";
 import { createVoyageLedger } from "./voyage-ledger.js";
 import { createShipIdentity } from "./ship-identity.js";
+import { createPortProjectState } from "./port-projects.js";
 import { createVoyageWeather } from "./voyage-weather.js";
 
 // A new captain's purse: enough for stores, a first cargo and one repair
@@ -82,6 +83,8 @@ export function createGameState() {
     regionalEconomy: {},
     legal: createLegalState(),
     warehouses: createWarehouseState(),
+    // Captain-funded harbor works, keyed by port name.
+    portProjects: createPortProjectState(),
     specialists: createSpecialistState(),
     navigation: createNavigationState(),
     rivals: createRivalState(),
