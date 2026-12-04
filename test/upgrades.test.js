@@ -15,6 +15,7 @@ import {
   SHIP_IDENTITIES,
   SHIP_UPGRADES,
   UPGRADE_SLOTS,
+  shipClassBuildable,
 } from "../src/core/upgrades.js";
 
 test("the catalog provides a baseline and multiple tradeoff choices for every slot", () => {
@@ -68,7 +69,7 @@ test("ship classes provide distinct baseline tradeoffs", () => {
   assert.equal(barque.holdMax, 15);
   assert.ok(barque.crewComfort > 1);
 
-  assert.equal(Object.keys(SHIP_CLASSES).length, 6);
+  assert.equal(Object.keys(SHIP_CLASSES).length, 7);
   assert.ok(
     Object.values(SHIP_CLASSES).every(
       (item) => item.vesselName && item.description,
@@ -238,6 +239,42 @@ test("ship prices are three times the catalogue base", () => {
       barque: 2880,
       brig: 3780,
       dhow: 2700,
+      indiaman: 5550,
     },
   );
+});
+
+test("the ocean indiaman tops the line and is laid down only at the captain's shipyard", () => {
+  const indiaman = SHIP_CLASSES.indiaman;
+  const others = Object.values(SHIP_CLASSES).filter(
+    (item) => item.id !== "indiaman",
+  );
+  assert.ok(others.every((item) => item.cost < indiaman.cost));
+  assert.equal(indiaman.requires, "shipyard");
+  assert.equal(indiaman.deepDraft, true);
+  assert.equal(SHIP_CLASSES.brig.requires, null);
+  assert.equal(shipClassBuildable(SHIP_CLASSES.brig), true);
+  assert.equal(shipClassBuildable(indiaman), false);
+  assert.equal(shipClassBuildable(indiaman, { shipyard: true }), true);
+
+  const state = createShipUpgradeState();
+  state.activeClass = "indiaman";
+  const stats = calculateShipStats(state);
+  state.activeClass = "carrack";
+  const carrack = calculateShipStats(state);
+  assert.ok(stats.holdMax > carrack.holdMax);
+  assert.ok(stats.defense > SHIP_CLASSES.brig.modifiers.defense);
+
+  const game = createGameState();
+  game.coins = indiaman.cost;
+  const refused = buyOrSelectShipClass(game, "indiaman", 0);
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /shipyard/);
+  assert.equal(game.coins, indiaman.cost);
+  const bought = buyOrSelectShipClass(game, "indiaman", 0, { shipyard: true });
+  assert.equal(bought.ok, true);
+  assert.equal(game.coins, 0);
+  // Once owned she can be selected anywhere.
+  buyOrSelectShipClass(game, "cutter", 0);
+  assert.equal(buyOrSelectShipClass(game, "indiaman", 0).ok, true);
 });

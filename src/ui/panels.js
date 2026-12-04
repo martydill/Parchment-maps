@@ -1,7 +1,7 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
-import { goodsIllustration } from "./port-art.js?v=5";
+import { goodsIllustration } from "./port-art.js?v=6";
 import { bestKnownSale } from "../core/market-memory.js";
-import { paginateMarket } from "./port-workspace.js?v=7";
+import { paginateMarket } from "./port-workspace.js?v=8";
 import { planMarketOrder, purseReserveWarning } from "../core/market-order.js";
 import { contractDeadline, surveyContractBrief } from "../core/contracts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
@@ -17,12 +17,13 @@ import {
   renderPolitics,
   renderPortEvent,
   renderPortOpportunities,
+  renderPortProjects,
   renderProductionChains,
   renderReadiness,
   renderShipyard,
   renderWarehouse,
   upgradeEffects,
-} from "./port-panels.js?v=14";
+} from "./port-panels.js?v=15";
 import {
   assignCaptain,
   clearFleetRoute,
@@ -685,6 +686,7 @@ export function renderPortSystems() {
   renderCustomsOffice();
   renderCargoPlan();
   renderWarehouse();
+  renderPortProjects();
   renderProductionChains();
   renderPortEvent();
   renderIntelOffice();

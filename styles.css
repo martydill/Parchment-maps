@@ -1857,6 +1857,49 @@ button.parchment {
 .production-chain:has(.contract-tag:first-child) {
   border-color: #8d231c;
 }
+.port-projects {
+  overflow-y: auto;
+  padding: 4px 2px 14px;
+}
+.port-projects-heading h4 {
+  margin: 2px 0 4px;
+}
+.port-project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.port-project {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid rgba(71, 44, 23, 0.22);
+  border-radius: 7px;
+  background: rgba(92, 55, 25, 0.05);
+}
+.port-project.complete {
+  background: rgba(92, 116, 65, 0.16);
+  box-shadow: inset 3px 0 #546b3f;
+}
+.port-project .small {
+  flex: 1;
+}
+.port-project-status {
+  color: #3f5530;
+  font-size: 12px;
+  font-weight: 700;
+}
+.port-project-blocked {
+  color: #7a3527;
+  font-size: 12px;
+  font-style: italic;
+}
+.port-project button {
+  align-self: flex-start;
+}
 .production-chain {
   display: flex;
   justify-content: space-between;

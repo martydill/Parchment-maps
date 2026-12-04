@@ -1262,3 +1262,19 @@ test("a fleet repair completes with fresh canvas patches nailed on", () => {
   runFleetDay(game);
   assert.equal(sound.operations.patchedDay, 0);
 });
+
+test("commissionFleetShip lays down an indiaman only at the captain's shipyard", () => {
+  const cost = SHIP_CLASSES.indiaman.cost + FLEET_COMMISSION_FITTING_FEE;
+  const game = makeGame(cost);
+  const refused = commissionFleetShip(game, "indiaman");
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /shipyard/);
+  assert.equal(game.coins, cost);
+  const result = commissionFleetShip(game, "indiaman", "The Tall Ledger", {
+    shipyard: true,
+    seed: 4,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.ship.classId, "indiaman");
+  assert.equal(game.coins, 0);
+});

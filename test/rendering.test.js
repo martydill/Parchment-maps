@@ -8,6 +8,7 @@ import {
   wrappedCircleIntersectsViewport,
 } from "../src/rendering.js";
 import { SHIP_CLASSES } from "../src/core/upgrades.js";
+import { SHIP_MODEL_IDS } from "../src/core/ship-models.js";
 
 const seas = [
   { x: 100, y: 200, rx: 80, ry: 40, strength: 1, angle: 0.3 },
@@ -129,6 +130,6 @@ test("unknown vessel classes fall back to a stable drawing profile", () => {
   assert.equal(shipDrawProfile("cutter"), shipDrawProfile("cutter", 12));
   assert.deepEqual(
     shipDrawProfile("sea-monster", 3),
-    shipDrawProfile("sea-monster", 9),
+    shipDrawProfile("sea-monster", 3 + SHIP_MODEL_IDS.length),
   );
 });

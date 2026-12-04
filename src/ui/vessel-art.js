@@ -6,6 +6,8 @@ const VESSEL_ART = {
   barque: "./assets/vessels/barque.webp",
   brig: "./assets/vessels/brig.webp",
   dhow: "./assets/vessels/dhow.webp",
+  // No plate of her own yet: the indiaman borrows the carrack's painting.
+  indiaman: "./assets/vessels/carrack.webp",
 };
 
 export function vesselArtworkUrl(id = "cutter") {
@@ -24,6 +26,11 @@ const PLATE_POINTS = {
   barque: { rigging: [705, 360], fittings: [785, 800], weapons: [1070, 840] },
   brig: { rigging: [685, 380], fittings: [710, 765], weapons: [1010, 860] },
   dhow: { rigging: [585, 400], fittings: [870, 785], weapons: [1100, 830] },
+  indiaman: {
+    rigging: [745, 370],
+    fittings: [750, 775],
+    weapons: [1010, 845],
+  },
 };
 
 export function vesselInspectionArtwork(id = "cutter") {
