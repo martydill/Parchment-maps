@@ -15,8 +15,15 @@ export const BASE_SHIP_STATS = Object.freeze({
 
 // Ship purchases are a long-term goal rather than an early formality: the
 // catalogue prices in SHIP_CLASSES are multiplied here, so fleet commissions and
-// decommission refunds follow the same scale.
-export const SHIP_PRICE_MULTIPLIER = 3;
+// decommission refunds follow the same scale. At 7 the first new hull costs
+// about a month of steady trading rather than a week.
+export const SHIP_PRICE_MULTIPLIER = 7;
+// The multiplier before the late-game price rise; fleet vessels commissioned
+// in older saves were paid for at this scale.
+export const PREVIOUS_SHIP_PRICE_MULTIPLIER = 3;
+// Fittings are priced the same way. Doubled, the dearest fitting costs a few
+// days of trade rather than an afternoon's, and a full refit is a real outlay.
+export const FITTING_PRICE_MULTIPLIER = 2;
 
 export const SHIP_CLASSES = Object.freeze({
   cutter: shipClass(
@@ -408,7 +415,7 @@ function upgrade(id, name, cost, description, modifiers = {}) {
   return Object.freeze({
     id,
     name,
-    cost,
+    cost: cost * FITTING_PRICE_MULTIPLIER,
     description,
     modifiers,
     affinities: Object.freeze(UPGRADE_AFFINITIES[id] || []),

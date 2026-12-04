@@ -98,7 +98,7 @@ test("investment changes markets, port artwork, fees, and creates a named magnat
   assert.equal(before.has("ore"), true);
   assert.equal(before.has("iron"), false);
   const initialFee = dockingFee(regional);
-  const result = investInIndustry(regional, "forge", 500, "Forgeport");
+  const result = investInIndustry(regional, "forge", 1000, "Forgeport");
   assert.match(result.magnate, /\w+ .+/);
   assert.equal(regional.industries.forge.magnate, result.magnate);
   assert.equal(
@@ -107,9 +107,9 @@ test("investment changes markets, port artwork, fees, and creates a named magnat
   );
   assert.equal(portEvolution(regional).warehouses, true);
   assert.equal(portEvolution(regional).level, regional.infrastructure);
-  investInIndustry(regional, "forge", 500, "Forgeport");
+  investInIndustry(regional, "forge", 1000, "Forgeport");
   assert.equal(portEvolution(regional).cranes, true);
-  investInIndustry(regional, "forge", 500, "Forgeport");
+  investInIndustry(regional, "forge", 1000, "Forgeport");
   assert.ok(dockingFee(regional) > initialFee);
   assert.equal(portEvolution(regional).fortifications, true);
 });
@@ -160,7 +160,7 @@ test("resource collapse drives unrest and migration until investment restores in
   )[0];
   assert.equal(report.batches, 0);
   assert.equal(report.collapsed, true);
-  const restored = investInIndustry(regional, "forge", 500, "Forgeport");
+  const restored = investInIndustry(regional, "forge", 1000, "Forgeport");
   assert.equal(restored.restored, true);
   assert.equal(regional.industries.forge.collapsed, false);
 });
@@ -230,7 +230,7 @@ test("evolution state normalization and consequence branches remain save compati
   const existingMagnate = investInIndustry(
     normalized,
     "forge",
-    500,
+    1000,
     "Forgeport",
   );
   assert.equal(existingMagnate.magnate, "Existing Magnate");
@@ -251,17 +251,21 @@ test("infrastructure and investment produce bounded progression", () => {
   assert.equal(infrastructureCapacity(2), 1.35);
   assert.equal(infrastructureCapacity(8), 1.7);
   const regional = createRegionalState(ports, chains).Forgeport;
-  assert.equal(investmentCost(regional.industries.forge), 90);
-  assert.equal(investInIndustry(regional, "missing", 500).ok, false);
-  assert.equal(investInIndustry(regional, "forge", 50).ok, false);
-  const first = investInIndustry(regional, "forge", 500);
+  assert.equal(investmentCost(regional.industries.forge), 300);
+  assert.equal(investInIndustry(regional, "missing", 1000).ok, false);
+  assert.equal(investInIndustry(regional, "forge", 299).ok, false);
+  const first = investInIndustry(regional, "forge", 1000);
   assert.equal(first.ok, true);
-  assert.equal(first.coins, 410);
-  investInIndustry(regional, "forge", 500);
-  const third = investInIndustry(regional, "forge", 500);
+  assert.equal(first.cost, 300);
+  assert.equal(first.coins, 700);
+  assert.equal(investmentCost(regional.industries.forge), 550);
+  assert.equal(investInIndustry(regional, "forge", 549).ok, false);
+  investInIndustry(regional, "forge", 1000);
+  assert.equal(investmentCost(regional.industries.forge), 800);
+  const third = investInIndustry(regional, "forge", 1000);
   assert.equal(third.level, 3);
   assert.equal(regional.infrastructure, 3);
-  assert.equal(investInIndustry(regional, "forge", 500).ok, false);
+  assert.equal(investInIndustry(regional, "forge", 1000).ok, false);
 });
 
 test("recipes adapt to available inputs and input stocks affect quality", () => {
