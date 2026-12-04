@@ -57,6 +57,36 @@ export function buildSeaField(
   return field;
 }
 
+// Block the cells under each shoal ellipse ([x, y, radiusX, radiusY, ...]) so
+// player courses steer around shallows instead of across them. `reach` is the
+// fraction of each radius to block: a reach of 0.75 covers every point whose
+// grounding exposure (1 − normalized distance) exceeds 0.25, comfortably
+// outside the 0.4 exposure at which a ship under way runs aground. Returns
+// the same field, mutated, for chaining.
+export function blockSeaEllipses(field, ellipses, { reach = 0.75 } = {}) {
+  const { cols, rows, cellSize, grid, width } = field;
+  for (const ellipse of ellipses || []) {
+    const [x, y, radiusX, radiusY] = ellipse;
+    const rx = radiusX * reach;
+    const ry = radiusY * reach;
+    if (!(rx > 0 && ry > 0)) continue;
+    const r0 = Math.max(0, Math.floor((y - ry) / cellSize));
+    const r1 = Math.min(rows - 1, Math.floor((y + ry) / cellSize));
+    const c0 = Math.floor((x - rx) / cellSize);
+    const c1 = Math.floor((x + rx) / cellSize);
+    for (let r = r0; r <= r1; r += 1) {
+      const cy = (r + 0.5) * cellSize;
+      for (let c = c0; c <= c1; c += 1) {
+        const cx = (c + 0.5) * cellSize;
+        const dx = wrappedDelta(cx, x, width) / rx;
+        const dy = (cy - y) / ry;
+        if (dx * dx + dy * dy <= 1) grid[r * cols + wrapCol(field, c)] = 1;
+      }
+    }
+  }
+  return field;
+}
+
 // Block every cell touched by a coastline, including thin headlands that lie
 // between scanlines. Player course markers use this stricter field so even a
 // simplified leg cannot clip a small protrusion of the actual land polygon.

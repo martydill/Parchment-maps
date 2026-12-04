@@ -4,8 +4,19 @@ import { unwrapPath } from "./routes.js";
 
 // Reuse the route between nearby frames, but only attach the moving ship when
 // its new first leg is still clear. Both map views consume this same planner.
-export function createCoursePlanner(field) {
+// `fallbackField` is consulted only when `field` yields no course: a planner
+// that avoids shoals can still fall back to a land-only route when shallows
+// close the only passage or surround the ship.
+export function createCoursePlanner(field, fallbackField = null) {
   let cached = null;
+  const planPoints = (origin, destination) => {
+    const points = findCoursePath(field, origin, destination);
+    if (points.length || !fallbackField) return { points, field };
+    return {
+      points: findCoursePath(fallbackField, origin, destination),
+      field: fallbackField,
+    };
+  };
   return (origin, destination) => {
     const reusable =
       cached &&
@@ -24,7 +35,7 @@ export function createCoursePlanner(field) {
       return unwrapPath(cached.points, origin.x, field.width);
     }
     const next = reusable && cached.points[1];
-    if (next && segmentClear(field, origin.x, origin.y, ...next)) {
+    if (next && segmentClear(cached.field, origin.x, origin.y, ...next)) {
       return unwrapPath(
         [[origin.x, origin.y], ...cached.points.slice(1)],
         origin.x,
@@ -35,7 +46,7 @@ export function createCoursePlanner(field) {
       cached = {
         origin: { x: origin.x, y: origin.y },
         destination: { x: destination.x, y: destination.y },
-        points: findCoursePath(field, origin, destination),
+        ...planPoints(origin, destination),
       };
     }
     return unwrapPath(cached.points, origin.x, field.width);

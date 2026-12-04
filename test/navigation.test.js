@@ -16,7 +16,11 @@ import {
   selectNearPort,
   shouldMoorOffPort,
 } from "../src/core/navigation.js";
-import { buildSeaField, segmentClear } from "../src/core/navfield.js";
+import {
+  blockSeaEllipses,
+  buildSeaField,
+  segmentClear,
+} from "../src/core/navfield.js";
 
 test("course planning follows a moving ship and changing destinations", () => {
   const field = buildSeaField([], { width: 1000, height: 800 });
@@ -314,4 +318,37 @@ test("routeGuidance measures across the world seam", () => {
   );
   assert.equal(guidance.distance, 20);
   assert.equal(guidance.angle, 0);
+});
+
+test("course planning falls back to a land-only field when shoals close every passage", () => {
+  const open = buildSeaField([], { width: 1000, height: 400 });
+  const shoaled = blockSeaEllipses(
+    buildSeaField([], { width: 1000, height: 400 }),
+    [
+      [500, 200, 40, 400],
+      [0, 200, 40, 400],
+    ],
+  );
+  const plan = createCoursePlanner(shoaled, open);
+  const origin = { x: 300, y: 200 };
+  const destination = { x: 700, y: 200 };
+  assert.deepEqual(plan(origin, destination), [
+    [300, 200],
+    [700, 200],
+  ]);
+  // The cached fallback course is reused while its first leg stays clear on
+  // the field that produced it.
+  origin.x += 5;
+  assert.deepEqual(plan(origin, destination), [
+    [305, 200],
+    [700, 200],
+  ]);
+  assert.deepEqual(createCoursePlanner(shoaled)(origin, destination), []);
+  const detour = createCoursePlanner(
+    blockSeaEllipses(buildSeaField([], { width: 1000, height: 800 }), [
+      [500, 400, 60, 100],
+    ]),
+    open,
+  )({ x: 300, y: 400 }, { x: 700, y: 400 });
+  assert.ok(detour.length > 2);
 });

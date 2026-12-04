@@ -1,12 +1,17 @@
 import { WATCHES_PER_DAY } from "./voyage-time.js";
 import { clamp } from "./math.js";
 
-export const MARKET_HALF_SPREAD = 0.12;
+// Each quote sits this share above (buy) or below (sell) the market's value,
+// so an immediate round trip in one harbor loses about twice this share.
+export const MARKET_HALF_SPREAD = 0.08;
 // Trade profit is the gap between a sell quote in one market and a buy quote
-// in another. Quotes are drawn toward the good's base value by this factor,
+// in another. Quotes are scaled about the good's base value by this factor,
 // which scales every such gap — and the loss on an immediate round trip — by
-// exactly the same factor.
-export const TRADE_PROFIT_SCALE = 0.7;
+// exactly the same factor. With the narrower spread above, buying where a
+// good is plentiful and selling where it is scarce pays about three quarters
+// more than it did with a 0.7 factor and 0.12 spread, while a round trip in
+// one harbor still loses about the same.
+export const TRADE_PROFIT_SCALE = 1;
 
 function dampedQuote(value, base) {
   return base + (value - base) * TRADE_PROFIT_SCALE;

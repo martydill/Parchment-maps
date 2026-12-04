@@ -879,6 +879,14 @@ body:is(.port-open, .combat-active) #message {
   transform: translateY(-50%) translateX(0);
   opacity: 1;
 }
+/* Touch screens cannot hover, and focus returned to a HUD button after a
+   panel closes would leave its tooltip stranded over the instruments. */
+@media (hover: none) {
+  .main-icon-button::after,
+  #dockButton::after {
+    display: none;
+  }
+}
 .main-icon-button:hover,
 #dockButton:hover,
 #exploreButton:hover {
@@ -5535,7 +5543,7 @@ body.port-open {
 #portPanel #market {
   flex: 1;
   display: grid;
-  grid-template-rows: repeat(6, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--market-rows, 6), minmax(0, 1fr));
   min-height: 0;
   padding: 0 12px;
 }
@@ -7383,7 +7391,9 @@ body.broadside-active #debugMenu {
   }
   #portPanel .port-identity {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    /* The port name breaks only between words; the officers button keeps
+       up to about eleven ems and wraps its own text within that. */
+    grid-template-columns: minmax(min-content, 1fr) minmax(0, max-content);
     align-items: center;
     column-gap: 10px;
   }
@@ -7392,10 +7402,15 @@ body.broadside-active #debugMenu {
   }
   #portPanel .port-header h2 {
     font-size: 24px;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    text-align: left;
   }
   #portPanel #portOfficersButton {
+    justify-self: end;
+    max-width: 11em;
     margin: 0;
+    white-space: normal;
+    text-align: center;
   }
   #portPanel .port-tabs {
     grid-template-columns: repeat(6, minmax(0, 1fr));

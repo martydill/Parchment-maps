@@ -449,25 +449,43 @@ export function pagedCollection(
   show();
 }
 
+// Market rows need about this many pixels to show a good's name and its two
+// lines of local and remembered prices without crowding.
+const MARKET_ROW_HEIGHT = 64;
+const marketResizeWatchers = new WeakMap();
+
+// Goods per market page: as many rows as the desktop list has room for (six
+// to twelve), or six where the list grows with its content, as on phones.
+export function marketPageSize(root) {
+  const view = root.ownerDocument?.defaultView;
+  const style = view?.getComputedStyle?.(root);
+  if (!style || style.gridTemplateRows === "none" || !root.clientHeight)
+    return 6;
+  return Math.max(
+    6,
+    Math.min(12, Math.floor(root.clientHeight / MARKET_ROW_HEIGHT)),
+  );
+}
+
 export function paginateMarket(root, selected, scope) {
   const rows = [...root.querySelectorAll(".exchange-row")];
   const key = `market:${scope}`;
   const state = collections.get(key) || { page: 0, selected: null };
   collections.set(key, state);
+  let pageSize = marketPageSize(root);
   if (state.selected !== selected) {
     const index = rows.findIndex((row) => row.dataset.good === selected);
-    if (index >= 0) state.page = Math.floor(index / 6);
+    if (index >= 0) state.page = Math.floor(index / pageSize);
     state.selected = selected;
   }
   const pager = byId("marketPager");
   pager.className = "collection-pager";
   function show() {
-    state.page = Math.max(
-      0,
-      Math.min(Math.ceil(rows.length / 6) - 1, state.page),
-    );
+    root.style.setProperty("--market-rows", String(pageSize));
+    const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+    state.page = Math.max(0, Math.min(pages - 1, state.page));
     rows.forEach((row, i) => {
-      row.hidden = Math.floor(i / 6) !== state.page;
+      row.hidden = Math.floor(i / pageSize) !== state.page;
     });
     const previous = button("←", () => {
       state.page--;
@@ -482,15 +500,11 @@ export function paginateMarket(root, selected, scope) {
     });
     next.setAttribute("aria-label", "Next goods page");
     previous.disabled = state.page === 0;
-    next.disabled = (state.page + 1) * 6 >= rows.length;
+    next.disabled = (state.page + 1) * pageSize >= rows.length;
     const controls = element("div");
     controls.append(
       previous,
-      element(
-        "span",
-        "",
-        `${state.page + 1} / ${Math.max(1, Math.ceil(rows.length / 6))}`,
-      ),
+      element("span", "", `${state.page + 1} / ${pages}`),
       next,
     );
     pager.replaceChildren(
@@ -499,6 +513,22 @@ export function paginateMarket(root, selected, scope) {
     );
   }
   show();
+  // The list is measured hidden when the market tab is not open, and the
+  // window can be resized; refit the page once the list's real height is
+  // known, keeping the selected good in view.
+  const Observer = root.ownerDocument?.defaultView?.ResizeObserver;
+  if (!Observer) return;
+  marketResizeWatchers.get(root)?.disconnect();
+  const watcher = new Observer(() => {
+    const size = marketPageSize(root);
+    if (size === pageSize) return;
+    const index = rows.findIndex((row) => row.dataset.good === state.selected);
+    pageSize = size;
+    if (index >= 0) state.page = Math.floor(index / pageSize);
+    show();
+  });
+  watcher.observe(root);
+  marketResizeWatchers.set(root, watcher);
 }
 
 export function refreshPortWorkspaces({
@@ -583,14 +613,14 @@ export function refreshPortWorkspaces({
   pagedCollection(intel, [
     ...intel.querySelectorAll(".intel-card,.port-opportunity"),
   ]);
-  pagedCollection(
-    byId("contractBoard"),
-    [...byId("contractBoard").querySelectorAll(".contract-card")],
-    {
-      empty:
-        "No commissions available. Return after the Guild refreshes its offers.",
-    },
-  );
+  const contractCards = [
+    ...byId("contractBoard").querySelectorAll(".contract-card"),
+  ];
+  pagedCollection(byId("contractBoard"), contractCards, {
+    metadata: contractCards.map((card) => card.dataset.summary),
+    empty:
+      "No commissions available. Return after the Guild refreshes its offers.",
+  });
   const cargo = byId("cargoPlan");
   const compartments = element("div", "workspace-toolbar");
   compartments.textContent = [

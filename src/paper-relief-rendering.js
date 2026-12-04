@@ -23,7 +23,13 @@ import {
 
 const CREASE_SEED = 6067;
 
-export function createPaperReliefRendering({ worldWidth, worldHeight }) {
+// `titleCartouche` is the cartouche's centre in world units, as placed on the
+// baked map; it defaults to the preferred corner.
+export function createPaperReliefRendering({
+  worldWidth,
+  worldHeight,
+  titleCartouche = null,
+}) {
   const heights = paperHeightField(PAPER_TILE_SIZE, 4211);
   const tileWorld = paperTileWorldSize(worldWidth, 72);
   const folds = [
@@ -44,9 +50,13 @@ export function createPaperReliefRendering({ worldWidth, worldHeight }) {
     hub: rose.radius * COMPASS_HUB_RATIO,
     radius: rose.radius,
   }));
+  const cartoucheCentre = titleCartouche || {
+    x: worldWidth * TITLE_CARTOUCHE.u,
+    y: worldHeight * TITLE_CARTOUCHE.v,
+  };
   const cartouche = {
-    x: worldWidth * TITLE_CARTOUCHE.u + TITLE_CARTOUCHE.gilt.x,
-    y: worldHeight * TITLE_CARTOUCHE.v + TITLE_CARTOUCHE.gilt.y,
+    x: cartoucheCentre.x + TITLE_CARTOUCHE.gilt.x,
+    y: cartoucheCentre.y + TITLE_CARTOUCHE.gilt.y,
     width: TITLE_CARTOUCHE.gilt.width,
     height: TITLE_CARTOUCHE.gilt.height,
     radius: TITLE_CARTOUCHE.gilt.radius,

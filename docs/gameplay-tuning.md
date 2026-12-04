@@ -117,3 +117,32 @@ voyages and combats stay within the spread between seeds (individual seeds
 moved between +17% and −15% in crowns). Shore leave is the deliberate change:
 each day ashore is twice as long and restores twice as much, so the merchant
 rests about half as often.
+
+## Trade over commissions, and a quiet start
+
+Playtesting found that one-day commissions paid far more than speculative
+trade, so cargo choices barely mattered, and that a new captain met officer
+favors, a market emergency, a world event and customs inspections on the
+first or second day.
+
+- Market quotes are no longer drawn toward base value (`TRADE_PROFIT_SCALE`
+  0.7 → 1) and the half spread narrows from 12% to 8%. Buying where a good is
+  plentiful and selling where it is scarce pays about three quarters more; an
+  immediate round trip in one harbor still loses about the same.
+- Delivery commissions pay about 40% less: 16 crowns base, 0.025 per unit of
+  distance, 3 per hold unit, 14 for a courier pouch. Survey commissions keep
+  their posted rewards.
+- Until the captain has made three deliveries or reached day 6, whichever
+  comes first, officers ask no favors, the iron emergency waits, and customs
+  waive inspection. The world-event schedule starts on day 6 instead of day 2.
+
+Three seeded 600-second `step` runs (remembered prices, rest on):
+
+| Seed    | Crowns before | Crowns after | Trade profit / commissions, last 12 voyages |
+| ------- | ------------: | -----------: | ------------------------------------------: |
+| alpha   |        12,186 |        9,559 |               2,250 / 2,193 → 2,905 / 1,188 |
+| bravo   |         6,732 |        3,937 |                 1,592 / 1,264 → 3,086 / 682 |
+| charlie |         6,973 |        6,172 |                   1,196 / 1,605 → 978 / 949 |
+
+No commission failed in either set. Trade now carries most of the profit, and
+the slower accumulation leaves ship purchases a goal for longer.
