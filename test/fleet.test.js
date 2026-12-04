@@ -16,6 +16,7 @@ import {
   fleetShipStats,
   loadDepartureCargo,
   normalizeFleetShip,
+  previousHullCost,
   normalizeFleetState,
   normalizeStatus,
   parseShipIdNumber,
@@ -32,7 +33,11 @@ import {
   FLEET_PROVISION_COST,
 } from "../src/core/fleet.js";
 import { createSpecialistState } from "../src/core/specialists.js";
-import { SHIP_CLASSES } from "../src/core/upgrades.js";
+import {
+  PREVIOUS_SHIP_PRICE_MULTIPLIER,
+  SHIP_CLASSES,
+  SHIP_PRICE_MULTIPLIER,
+} from "../src/core/upgrades.js";
 import { pointAlongPath } from "../src/core/routes.js";
 import { generateFleetShipName, RESERVED_SHIP_NAMES } from "../src/names.js";
 
@@ -345,14 +350,14 @@ test("normalizeFleetState round-trips through JSON", () => {
 });
 
 test("commissionFleetShip deducts cost, adds a laid-up vessel, and tracks ids", () => {
-  const game = makeGame(6000);
+  const game = makeGame(15_000);
   const result = commissionFleetShip(game, "sloop");
   assert.equal(result.ok, true);
   assert.equal(
     result.cost,
     SHIP_CLASSES.sloop.cost + FLEET_COMMISSION_FITTING_FEE,
   );
-  assert.equal(game.coins, 6000 - result.cost);
+  assert.equal(game.coins, 15_000 - result.cost);
   assert.equal(game.fleet.ships.length, 1);
   const ship = result.ship;
   assert.equal(ship.id, "F1");
@@ -424,6 +429,49 @@ test("decommissionFleetShip refunds a fraction and removes the vessel", () => {
   assert.equal(game.fleet.ships.length, 0);
 });
 
+test("commissioned vessels record the hull price they were bought at", () => {
+  const game = makeGame();
+  const { ship } = commissionFleetShip(game, "brig");
+  assert.equal(ship.hullCost, SHIP_CLASSES.brig.cost);
+  const restored = normalizeFleetShip(JSON.parse(JSON.stringify(ship)));
+  assert.equal(restored.hullCost, SHIP_CLASSES.brig.cost);
+});
+
+test("vessels from older saves are refunded at the price they were bought at", () => {
+  const legacyPrice = Math.round(
+    (SHIP_CLASSES.carrack.cost / SHIP_PRICE_MULTIPLIER) *
+      PREVIOUS_SHIP_PRICE_MULTIPLIER,
+  );
+  assert.equal(previousHullCost("carrack"), legacyPrice);
+  assert.equal(previousHullCost("missing"), 0);
+  assert.ok(legacyPrice < SHIP_CLASSES.carrack.cost);
+
+  for (const hullCost of [undefined, "lots", -5]) {
+    const ship = normalizeFleetShip({ id: "F1", classId: "carrack", hullCost });
+    assert.equal(ship.hullCost, legacyPrice);
+  }
+  assert.equal(
+    normalizeFleetShip({ id: "F1", classId: "carrack", hullCost: 99.7 })
+      .hullCost,
+    99,
+  );
+
+  const game = makeGame(0, {
+    ships: [{ id: "F1", classId: "carrack" }],
+    templates: [],
+    captainAssignments: {},
+    nextId: 2,
+  });
+  game.fleet = normalizeFleetState(game.fleet);
+  delete game.fleet.ships[0].hullCost;
+  const result = decommissionFleetShip(game, "F1");
+  assert.equal(
+    result.refund,
+    Math.round(legacyPrice * FLEET_DECOMMISSION_REFUND_FRACTION),
+  );
+  assert.equal(game.coins, result.refund);
+});
+
 test("decommissionFleetShip releases the captain assignment", () => {
   const game = makeGame();
   const { ship } = commissionFleetShip(game, "carrack");
@@ -466,7 +514,7 @@ test("assignCaptain assigns, reassigns, and releases officers", () => {
 });
 
 test("commissioned fleet vessels receive a generated registry name", () => {
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   const first = commissionFleetShip(game, "cutter", undefined, { seed: 11 });
   const second = commissionFleetShip(game, "cutter", undefined, { seed: 12 });
   assert.ok(first.ok && second.ok);
@@ -619,7 +667,7 @@ test("clearFleetRoute lays a vessel up and forgets its route", () => {
 
 test("clearFleetRoute empties a loaded hold as well as the route", () => {
   const ctx = makeEconomyCtx({ stock: 30 });
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   const { ship } = commissionFleetShip(game, "cutter");
   assignRoute(game, ship.id, ["A", "B"], ctx);
@@ -752,7 +800,7 @@ test("updateFleetShip moves sailing vessels and signals arrival", () => {
 
 test("loadDepartureCargo buys against the live market and the hold", () => {
   const ctx = makeEconomyCtx({ stock: 30 });
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   const { ship } = commissionFleetShip(game, "carrack");
   assignRoute(game, ship.id, ["A", "B"], ctx);
@@ -788,7 +836,7 @@ test("fleet cargo choice follows the stock-gap between ports", () => {
   ctx.economyState("A", "iron").stock = 10;
   ctx.economyState("B", "iron").stock = 30;
 
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   const { ship } = commissionFleetShip(game, "cutter");
   assignRoute(game, ship.id, ["A", "B"], ctx);
@@ -797,7 +845,7 @@ test("fleet cargo choice follows the stock-gap between ports", () => {
 
 test("resolveFleetArrival sells, books revenue, advances the leg, and reloads", () => {
   const ctx = makeEconomyCtx({ stock: 30 });
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   const { ship } = commissionFleetShip(game, "carrack");
   assignRoute(game, ship.id, ["A", "B", "C"], ctx);
@@ -830,7 +878,7 @@ test("resolveFleetArrival sells, books revenue, advances the leg, and reloads", 
 
 test("resolveFleetArrival unloads cargo into the destination market", () => {
   const ctx = makeEconomyCtx({ stock: 30 });
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   const { ship } = commissionFleetShip(game, "carrack");
   assignRoute(game, ship.id, ["A", "B"], ctx);
@@ -849,7 +897,7 @@ test("resolveFleetArrival unloads cargo into the destination market", () => {
 
 test("resolveFleetArrival advances empty vessels without selling", () => {
   const ctx = makeEconomyCtx({ stock: 30 });
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   const { ship } = commissionFleetShip(game, "cutter");
   assignRoute(game, ship.id, ["A", "B", "C"], ctx);
@@ -862,7 +910,7 @@ test("resolveFleetArrival advances empty vessels without selling", () => {
 
 test("resolveFleetArrival is a no-op for a vessel with no route", () => {
   const ctx = makeEconomyCtx();
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   const { ship } = commissionFleetShip(game, "cutter");
   // Freshly commissioned: no route, no cargo.
@@ -875,7 +923,7 @@ test("resolveFleetArrival is a no-op for a vessel with no route", () => {
 
 test("a factor captain increases sale proceeds", () => {
   const baselineCtx = makeEconomyCtx({ stock: 30 });
-  const baseline = makeGame(5000);
+  const baseline = makeGame(20_000);
   baseline.specialists = createSpecialistState();
   const baseShip = commissionFleetShip(baseline, "carrack").ship;
   assignRoute(baseline, baseShip.id, ["A", "B"], baselineCtx);
@@ -884,7 +932,7 @@ test("a factor captain increases sale proceeds", () => {
     .proceeds;
 
   const ctx = makeEconomyCtx({ stock: 30 });
-  const captained = makeGame(5000);
+  const captained = makeGame(20_000);
   captained.specialists = createSpecialistState();
   const capShip = commissionFleetShip(captained, "carrack").ship;
   capShip.captain = "factor";
@@ -1006,7 +1054,7 @@ test("pirates either are repelled or take cargo and coin", () => {
   const game1 = {
     specialists: specialistState,
     legacyProgress: {},
-    coins: 6000,
+    coins: 20_000,
   };
   const ship1 = freshShip(game1, "cutter");
   const coinsBefore = game1.coins;
@@ -1028,7 +1076,7 @@ test("pirates either are repelled or take cargo and coin", () => {
   const game2 = {
     specialists: specialistState,
     legacyProgress: {},
-    coins: 6000,
+    coins: 20_000,
   };
   const ship2 = freshShip(game2, "brig");
   ship2.legCount = repelled.leg;
@@ -1142,7 +1190,7 @@ test("a surgeon captain softens the morale loss from a pirate raid", () => {
 
 test("arrivals charge a provision cost", () => {
   const ctx = makeEconomyCtx({ hazards: false });
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   const { ship } = commissionFleetShip(game, "cutter");
   assignRoute(game, ship.id, ["A", "B"], ctx);
@@ -1154,7 +1202,7 @@ test("arrivals charge a provision cost", () => {
 
 test("a purser captain trims the per-leg provision cost", () => {
   const ctx = makeEconomyCtx({ hazards: false });
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   const { ship } = commissionFleetShip(game, "cutter");
   ship.captain = "purser";
@@ -1166,7 +1214,7 @@ test("a purser captain trims the per-leg provision cost", () => {
 });
 
 test("runFleetDay pays wages, handles repair, and discounts laid-up crews", () => {
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   game.fleet = { ships: [], templates: [], captainAssignments: {}, nextId: 1 };
 
@@ -1207,7 +1255,7 @@ test("runFleetDay pays wages, handles repair, and discounts laid-up crews", () =
 });
 
 test("runFleetDay returns a repaired vessel with no route to laid-up, not sailing", () => {
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.specialists = createSpecialistState();
   game.fleet = { ships: [], templates: [], captainAssignments: {}, nextId: 1 };
   const drydocked = freshShip(game, "cutter");
@@ -1242,7 +1290,7 @@ test("fleetRenderObject carries damage visuals and a persistent key", () => {
 });
 
 test("a fleet repair completes with fresh canvas patches nailed on", () => {
-  const game = makeGame(5000);
+  const game = makeGame(20_000);
   game.day = 30;
   game.fleet = { ships: [], templates: [], captainAssignments: {}, nextId: 1 };
   const wounded = freshShip(game, "cutter");
