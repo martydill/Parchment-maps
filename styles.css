@@ -373,6 +373,25 @@ body.encounter-active #hud {
 #skipMapOpening span {
   margin-left: 14px;
 }
+/* Startup progress, shown over the dark opening screen while the chart is
+   painted. It sits clear of the skip button and never takes pointer input. */
+#mapOpeningStatus {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  max-width: calc(100% - 48px);
+  color: #e6cda0;
+  font: italic 500 16px/1.4 var(--font-display);
+  letter-spacing: 0.04em;
+  text-align: center;
+  opacity: 0.85;
+  pointer-events: none;
+}
+#mapOpeningStatus:empty {
+  display: none;
+}
 #hud {
   transition: opacity 0.65s ease;
 }

@@ -202,7 +202,7 @@ test("seasonal weather renders over wilderness and open sea without any harbor d
   assert.equal(seam.fillCount(), still.fillCount());
 });
 
-test("the map refreshes only for changed seasonal pigments and retains rivers and canvas allocations", () => {
+test("the map refreshes only for changed seasonal pigments and retains rivers and canvas allocations", async () => {
   const previous = globalThis.document;
   const canvases = [];
   globalThis.document = {
@@ -215,7 +215,7 @@ test("the map refreshes only for changed seasonal pigments and retains rivers an
   };
   try {
     const game = { day: 1, regionalEconomy: {} };
-    const rendering = createMapRendering({
+    const rendering = await createMapRendering({
       WORLD: { w: 4800, h: 3200 },
       game,
       merchantRoutePaths: [],
@@ -255,7 +255,7 @@ test("the map refreshes only for changed seasonal pigments and retains rivers an
   }
 });
 
-test("the map bakes a parchment photograph passed up front into its first sheet", () => {
+test("the map bakes a parchment photograph passed up front into its first sheet", async () => {
   const previous = globalThis.document;
   const canvases = [];
   const texture = { naturalWidth: 1600, naturalHeight: 1200 };
@@ -277,7 +277,7 @@ test("the map bakes a parchment photograph passed up front into its first sheet"
     },
   };
   try {
-    createMapRendering({
+    await createMapRendering({
       WORLD: { w: 4800, h: 3200 },
       game: { day: 1, regionalEconomy: {} },
       merchantRoutePaths: [],
@@ -288,5 +288,242 @@ test("the map bakes a parchment photograph passed up front into its first sheet"
   } finally {
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;
+  }
+});
+
+// Stubs document.createElement with recording canvases for one map bake.
+async function bakeMap(options = {}) {
+  const previous = globalThis.document;
+  const canvases = [];
+  globalThis.document = {
+    createElement() {
+      const recorder = canvasRecorder();
+      const transforms = [];
+      const context = new Proxy(recorder.context, {
+        get: (target, property) =>
+          property === "setTransform"
+            ? (...args) => transforms.push(args)
+            : target[property],
+      });
+      const canvas = { getContext: () => context, recorder, transforms };
+      canvases.push(canvas);
+      return canvas;
+    },
+  };
+  try {
+    const rendering = await createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game: { day: 1, regionalEconomy: {} },
+      merchantRoutePaths: [],
+      ...options,
+    });
+    return { rendering, sheet: canvases[0] };
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+}
+
+test("a phone-scale chart bakes a smaller sheet drawn through a matching transform", async () => {
+  const { rendering, sheet } = await bakeMap({ chartScale: 0.6 });
+  assert.equal(sheet.width, 2880);
+  assert.equal(sheet.height, 1920);
+  assert.equal(rendering.chartScale, 0.6);
+  assert.deepEqual(sheet.transforms[0], [0.6, 0, 0, 0.6, 0, 0]);
+  // World-space geometry is unchanged: the transform alone shrinks it.
+  const full = await bakeMap();
+  assert.deepEqual(sheet.recorder.coordinates, full.sheet.recorder.coordinates);
+  assert.equal(full.sheet.width, 4800);
+  assert.equal(full.rendering.chartScale, 1);
+});
+
+test("an out-of-range chart scale falls back to the full-resolution sheet", async () => {
+  for (const chartScale of [0, -0.5, 1.5, Number.NaN, "0.5"]) {
+    const { rendering, sheet } = await bakeMap({ chartScale });
+    assert.equal(sheet.width, 4800);
+    assert.equal(sheet.height, 3200);
+    assert.equal(rendering.chartScale, 1);
+  }
+});
+
+test("a sliced first bake yields to the browser, reports progress, and draws the same sheet", async () => {
+  const realNow = performance.now;
+  let clock = 0;
+  // Every reading advances the clock past the slice budget, so the bake
+  // yields at every step boundary it offers.
+  performance.now = () => (clock += 50);
+  const progress = [];
+  let yields = 0;
+  try {
+    const sliced = await bakeMap({
+      yieldToBrowser: async () => {
+        yields++;
+      },
+      onProgress: (fraction) => progress.push(fraction),
+    });
+    assert.ok(yields > 10, `expected many slices, saw ${yields}`);
+    assert.equal(progress.at(-1), 1);
+    assert.ok(progress.every((value) => value > 0 && value <= 1));
+    assert.ok(
+      progress.every((value, i) => i === 0 || value >= progress[i - 1]),
+    );
+    performance.now = realNow;
+    const whole = await bakeMap();
+    assert.deepEqual(
+      sliced.sheet.recorder.coordinates,
+      whole.sheet.recorder.coordinates,
+    );
+    assert.equal(
+      sliced.sheet.recorder.fillCount(),
+      whole.sheet.recorder.fillCount(),
+    );
+  } finally {
+    performance.now = realNow;
+  }
+});
+
+test("a fast device finishes the sliced bake without yielding mid-sheet", async () => {
+  const realNow = performance.now;
+  performance.now = () => 0;
+  const progress = [];
+  let yields = 0;
+  try {
+    await bakeMap({
+      yieldToBrowser: async () => {
+        yields++;
+      },
+      onProgress: (fraction) => progress.push(fraction),
+    });
+  } finally {
+    performance.now = realNow;
+  }
+  // One yield after the sheet so the page can paint before shadows are built.
+  assert.equal(yields, 1);
+  assert.deepEqual(progress, [1]);
+});
+
+// Records fillRect calls with the fill style in force, plus pattern requests.
+function fillRecorder({ patterns = false } = {}) {
+  const rects = [];
+  const patternSources = [];
+  let clips = 0;
+  const state = { fillStyle: null, globalAlpha: 1 };
+  const context = new Proxy(state, {
+    get(target, property) {
+      if (property in target) return target[property];
+      if (property === "fillRect")
+        return (...args) => rects.push({ style: target.fillStyle, args });
+      if (property === "clip") return () => clips++;
+      if (property === "createPattern")
+        return patterns
+          ? (source) => {
+              patternSources.push(source);
+              return { pattern: patternSources.length, source };
+            }
+          : undefined;
+      if (
+        property === "createLinearGradient" ||
+        property === "createRadialGradient"
+      )
+        return () => ({ addColorStop() {} });
+      return () => {};
+    },
+    set(target, property, value) {
+      target[property] = value;
+      return true;
+    },
+  });
+  return { context, rects, patternSources, clips: () => clips };
+}
+
+test("tree crowns fill from a cached grain tile instead of painting each grain", () => {
+  const terrain = planTerrainIllustration(
+    [
+      [0, 0],
+      [700, 0],
+      [700, 600],
+      [0, 600],
+    ],
+    77,
+    { biome: "temperate" },
+  );
+  const trees = terrain.groves.reduce(
+    (sum, grove) => sum + grove.trees.length,
+    0,
+  );
+  assert.ok(trees > 20, `expected a forested island, got ${trees} trees`);
+  const previous = globalThis.OffscreenCanvas;
+  const tiles = [];
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+      this.recorder = fillRecorder();
+      tiles.push(this);
+    }
+    getContext() {
+      return this.recorder.context;
+    }
+  };
+  try {
+    const season = seasonalAppearance(13);
+    const plain = fillRecorder();
+    drawTerrainIllustration(plain.context, terrain, season);
+    assert.equal(tiles.length, 0, "no tile without pattern support");
+
+    const patterned = fillRecorder({ patterns: true });
+    drawTerrainIllustration(patterned.context, terrain, season);
+    const crownFills = patterned.rects.filter(
+      ({ style }) => style && typeof style === "object" && "pattern" in style,
+    );
+    assert.ok(crownFills.length >= trees, "every crown fills from the tile");
+    // Each crown's 65 grains become a single patterned fill; nothing else
+    // about the illustration changes.
+    assert.equal(
+      plain.rects.length - (patterned.rects.length - crownFills.length),
+      crownFills.length * 65,
+    );
+    assert.equal(
+      plain.clips() - patterned.clips(),
+      crownFills.length,
+      "one clip per crown instead of two",
+    );
+    // One tile per pigment pair, painted once with every cell's grains, and
+    // one pattern per pair for this context.
+    assert.ok(tiles.length >= 1);
+    assert.equal(patterned.patternSources.length, tiles.length);
+    for (const tile of tiles) {
+      assert.equal(tile.width, 240);
+      assert.equal(tile.height, 180);
+      assert.equal(tile.recorder.rects.length, 16 * 65);
+    }
+    // Each fill covers exactly one 20 x 15 crown cell of the 3x tile.
+    for (const { args } of crownFills) {
+      const [x, y, width, height] = args;
+      assert.equal(width, 60);
+      assert.equal(height, 45);
+      assert.equal(x % 60, 0);
+      assert.equal(y % 45, 0);
+      assert.ok(x >= 0 && x < 240 && y >= 0 && y < 180);
+    }
+    const cells = new Set(
+      crownFills.map(({ args }) => `${args[0]},${args[1]}`),
+    );
+    assert.ok(cells.size > 4, "neighboring trees use different cells");
+
+    // A second sheet in the same season reuses the painted tiles.
+    const again = fillRecorder({ patterns: true });
+    const tileCount = tiles.length;
+    drawTerrainIllustration(again.context, terrain, season);
+    drawTerrainIllustration(again.context, terrain, season);
+    assert.equal(tiles.length, tileCount, "tiles are painted once");
+    assert.equal(
+      again.patternSources.length,
+      tileCount,
+      "patterns are created once per context",
+    );
+  } finally {
+    if (previous === undefined) delete globalThis.OffscreenCanvas;
+    else globalThis.OffscreenCanvas = previous;
   }
 });

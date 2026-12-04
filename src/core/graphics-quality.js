@@ -69,6 +69,48 @@ export function normalizeWebglEffects(value) {
   return value === true || value === "true";
 }
 
+// What the game assumes about a device before it has timed a single frame.
+// Phones bake the 4800x3200 chart at reduced resolution (the full sheet costs
+// ~60 MB of canvas memory and many seconds of main-thread painting on a phone)
+// and start Auto on a lighter tier; the detector still climbs back up when the
+// device proves fast. Tablets get a middle profile. A browser that reports
+// very little memory is treated as a phone whatever its pointer or screen.
+export const DEVICE_STARTUP_PROFILES = {
+  phone: { device: "phone", chartScale: 0.6, initialTier: "low" },
+  tablet: { device: "tablet", chartScale: 0.8, initialTier: "medium" },
+  desktop: { device: "desktop", chartScale: 1, initialTier: "high" },
+};
+
+export function deviceStartupProfile({
+  coarsePointer = false,
+  finePointer = true,
+  screenWidth,
+  screenHeight,
+  deviceMemory,
+} = {}) {
+  const memory = Number.isFinite(deviceMemory) ? deviceMemory : Infinity;
+  if (memory <= 2) return DEVICE_STARTUP_PROFILES.phone;
+  const sides = [screenWidth, screenHeight].filter(
+    (side) => Number.isFinite(side) && side > 0,
+  );
+  const shortSide = sides.length === 2 ? Math.min(...sides) : Infinity;
+  // Touch-only screens: phones are narrow in both orientations, tablets are
+  // not. A touch laptop also reports a fine pointer and keeps full detail.
+  const touchOnly = coarsePointer === true && finePointer !== true;
+  if (touchOnly && shortSide < 600) return DEVICE_STARTUP_PROFILES.phone;
+  if (touchOnly || memory <= 4) return DEVICE_STARTUP_PROFILES.tablet;
+  return DEVICE_STARTUP_PROFILES.desktop;
+}
+
+// The chart is baked once at startup. An explicit High setting asks for the
+// full-resolution sheet even on a phone; every other setting uses the
+// device's default scale.
+export function chartBakeScale(setting, profile) {
+  if (normalizeGraphicsSetting(setting) === "high") return 1;
+  const scale = profile?.chartScale;
+  return Number.isFinite(scale) && scale > 0 && scale <= 1 ? scale : 1;
+}
+
 // A fixed setting names its tier directly; "auto" defers to the detector.
 export function resolveQualityTier(setting, detectedTier = "high") {
   if (setting === "low" || setting === "medium" || setting === "high")
@@ -94,8 +136,9 @@ export function createAutoQualityTier({
   compensateWindows = 6,
   raiseSoakWindows = 8,
   cooldownWindows = 4,
+  initialTier = "high",
 } = {}) {
-  let tier = "high";
+  let tier = QUALITY_TIERS.includes(initialTier) ? initialTier : "high";
   let elapsed = 0;
   let frames = 0;
   let longestFrame = 0;

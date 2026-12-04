@@ -4,6 +4,84 @@ import { LIGHT_DIRECTION } from "./core/lighting.js";
 import { mixSeasonColor } from "./core/seasons.js";
 import { drawSculptedRidge } from "./sculpted-terrain-rendering.js";
 import { drawPigmentGranulation } from "./shoreline-rendering.js";
+import { grainTileCell, planGrainTile } from "./core/shoreline.js";
+
+// Tree crowns share one pre-granulated tile per pigment pair. A world holds
+// thousands of trees; painting 65 grains under two clips for every crown
+// (five times over for a palm) dominated the chart bake on phones. Each crown
+// now fills one cell of a cached pattern: one clip and one fill.
+const TREE_GRAIN_TILE = planGrainTile({ size: 10, count: 65 });
+// Tile pixels per world unit: crisp for crowns up to twice the reference size
+// on the full-resolution sheet.
+const TREE_GRAIN_RESOLUTION = 3;
+const TREE_GRAIN_CACHE_LIMIT = 48;
+const treeGrainTiles = new Map();
+const treeGrainPatterns = new WeakMap();
+
+function createTileCanvas(width, height) {
+  const { OffscreenCanvas } = globalThis;
+  if (typeof OffscreenCanvas === "function")
+    return new OffscreenCanvas(width, height);
+  // Older Safari has no OffscreenCanvas; a detached DOM canvas works there.
+  if (typeof HTMLCanvasElement === "function") {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  }
+  return null;
+}
+
+function paintTreeGrainTile(ground, light) {
+  const tile = TREE_GRAIN_TILE;
+  const scale = TREE_GRAIN_RESOLUTION;
+  const canvas = createTileCanvas(
+    Math.ceil(tile.width * scale),
+    Math.ceil(tile.height * scale),
+  );
+  const c = canvas?.getContext("2d");
+  if (!c) return null;
+  c.scale(scale, scale);
+  for (const cell of tile.cells) {
+    // Grains near a box edge overhang it, as they did under the crown clip.
+    c.save();
+    c.beginPath();
+    c.rect(cell.x, cell.y, tile.cellWidth, tile.cellHeight);
+    c.clip();
+    for (const grain of cell.grains) {
+      c.globalAlpha = grain.alpha;
+      c.fillStyle = grain.light ? light : ground;
+      c.fillRect(grain.x, grain.y, grain.radius * 1.6, grain.radius);
+    }
+    c.restore();
+  }
+  return canvas;
+}
+
+// Returns null where patterns are unavailable (tests, very old browsers);
+// callers then granulate the crown grain by grain as before.
+function treeGrainPattern(c, ground, light) {
+  if (typeof c.createPattern !== "function") return null;
+  const key = `${ground}|${light}`;
+  let patterns = treeGrainPatterns.get(c);
+  if (!patterns) treeGrainPatterns.set(c, (patterns = new Map()));
+  if (patterns.has(key)) return patterns.get(key);
+  let tile = treeGrainTiles.get(key);
+  if (!tile) {
+    tile = paintTreeGrainTile(ground, light);
+    // Without a canvas to paint into, granulate grain by grain this time.
+    if (!tile) return null;
+    // Seasons shift pigments; keep only the most recent pairs.
+    if (treeGrainTiles.size >= TREE_GRAIN_CACHE_LIMIT)
+      treeGrainTiles.delete(treeGrainTiles.keys().next().value);
+    treeGrainTiles.set(key, tile);
+  }
+  const pattern = c.createPattern(tile, "no-repeat") ?? null;
+  if (patterns.size >= TREE_GRAIN_CACHE_LIMIT)
+    patterns.delete(patterns.keys().next().value);
+  patterns.set(key, pattern);
+  return pattern;
+}
 
 const palettes = {
   temperate: {
@@ -138,6 +216,29 @@ function granulateTree(c, size, variant, palette) {
   c.save();
   // The active crown path excludes gaps between fronds and fir tiers.
   c.clip();
+  const ground = `rgb(${palette.ground})`;
+  const pattern = treeGrainPattern(c, ground, palette.leafLight);
+  if (pattern) {
+    // Map the chosen cell onto this crown's box, scaled to the crown size.
+    const tile = TREE_GRAIN_TILE;
+    const cell = grainTileCell(tile, variant);
+    const pixels = TREE_GRAIN_RESOLUTION;
+    const scale = size / tile.size / pixels;
+    c.scale(scale, scale);
+    c.translate(
+      (-tile.size - cell.x) * pixels,
+      (-tile.size * 1.5 - cell.y) * pixels,
+    );
+    c.fillStyle = pattern;
+    c.fillRect(
+      cell.x * pixels,
+      cell.y * pixels,
+      tile.cellWidth * pixels,
+      tile.cellHeight * pixels,
+    );
+    c.restore();
+    return;
+  }
   drawPigmentGranulation(
     c,
     [
@@ -147,7 +248,7 @@ function granulateTree(c, size, variant, palette) {
       [-size, 0],
     ],
     Math.floor(variant * 65535),
-    `rgb(${palette.ground})`,
+    ground,
     palette.leafLight,
     65,
   );

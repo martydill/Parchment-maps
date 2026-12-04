@@ -1,8 +1,11 @@
-import { clamp, nearestWrapped } from "./math.js";
+import { clamp, nearestWrapped, wrap } from "./math.js";
 import { createPolygonContainment } from "./geometry.js";
 import { currentAtPosition } from "./maritime-hazards.js";
 
 const STEP = 1 / 20;
+// World units per containment bucket: coarse enough that most footprints
+// span a few cells, fine enough that a lookup checks a handful of them.
+const BOUND_CELL = 128;
 const noise = (seed) => {
   const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
   return value - Math.floor(value);
@@ -132,8 +135,33 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
       top: Math.min(...poly.map(([, y]) => y)),
       bottom: Math.max(...poly.map(([, y]) => y)),
     }));
-  const contains = (x, y) =>
-    bounds.some(({ inside, depth, left, right, top, bottom }) => {
+  // Bucket each footprint under every coarse cell its wrapped span touches,
+  // so a lookup tests only nearby footprints instead of the whole atlas. The
+  // buckets over-cover; the exact per-footprint test below is unchanged.
+  const boundColumns = Math.max(1, Math.ceil(worldWidth / BOUND_CELL));
+  const boundCell = worldWidth / boundColumns;
+  const boundGrid = new Map();
+  for (const bound of bounds) {
+    const { left, right, top, bottom, depth } = bound;
+    if (![left, right, top, bottom, depth].every(Number.isFinite)) continue;
+    const span = Math.floor((right - left) / boundCell) + 2;
+    const first = Math.floor(wrap(left, worldWidth) / boundCell);
+    const columns = Math.min(boundColumns, span);
+    const firstRow = Math.floor((top + depth) / boundCell);
+    const lastRow = Math.floor((bottom + depth) / boundCell);
+    for (let row = firstRow; row <= lastRow; row++)
+      for (let step = 0; step < columns; step++) {
+        const id = row * boundColumns + ((first + step) % boundColumns);
+        if (!boundGrid.has(id)) boundGrid.set(id, []);
+        boundGrid.get(id).push(bound);
+      }
+  }
+  const contains = (x, y) => {
+    const column = Math.floor(wrap(x, worldWidth) / boundCell);
+    const row = Math.floor(y / boundCell);
+    const nearby = boundGrid.get(row * boundColumns + column);
+    if (!nearby) return false;
+    return nearby.some(({ inside, depth, left, right, top, bottom }) => {
       const center = (left + right) / 2;
       const px = x - (nearestWrapped(center, x, worldWidth) - center),
         py = y - depth;
@@ -141,6 +169,7 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
         px >= left && px <= right && py >= top && py <= bottom && inside(px, py)
       );
     });
+  };
   const emitters = sources.filter(
     (s) => !contains(s.x + s.nx * 3, s.y + s.ny * 3),
   );

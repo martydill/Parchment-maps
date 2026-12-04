@@ -9,22 +9,36 @@ const foamInk = createAlphaPalette("250,247,221", 0, 0.65, 48);
 const waterInk = createAlphaPalette("30,90,91", 0, 0.14, 24);
 
 export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
-  let simulation;
+  const coastObstacles = coasts.flatMap(({ poly, depth, shoreline }) => [
+    {
+      poly,
+      depth,
+      kind: shoreline.every((s) => s.kind === "marsh") ? "marsh" : "rock",
+    },
+    { poly, kind: "solid" },
+  ]);
+  // The flow field covers every coast in the world and takes a noticeable
+  // share of startup on a phone. Build it when foam is first drawn, so the
+  // empty harbor list set at creation and the real one set moments later
+  // cost one build instead of two.
+  let simulation = null;
+  let harborObstacles = [];
   let masks = [];
   const shades = new Map();
-  function setHarbors(harbors) {
-    const obstacles = coasts.flatMap(({ poly, depth, shoreline }) => [
-      {
-        poly,
-        depth,
-        kind: shoreline.every((s) => s.kind === "marsh") ? "marsh" : "rock",
-      },
-      { poly, kind: "solid" },
-    ]);
-    simulation = createObstacleFoam(
-      createObstacleFlow([...obstacles, ...harbors], WORLD.w, currents),
+  function ensureSimulation() {
+    simulation ??= createObstacleFoam(
+      createObstacleFlow(
+        [...coastObstacles, ...harborObstacles],
+        WORLD.w,
+        currents,
+      ),
       WORLD.w,
     );
+    return simulation;
+  }
+  function setHarbors(harbors) {
+    harborObstacles = harbors;
+    simulation = null;
     masks = harbors.map(({ poly }) => {
       const mask = new Path2D();
       mask.rect(-WORLD.w, -WORLD.h, WORLD.w * 3, WORLD.h * 3);
@@ -35,14 +49,17 @@ export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
       return { mask, x: poly[0][0], y: poly[0][1] };
     });
   }
-  setHarbors([]);
   return {
     setHarbors,
+    // True once the flow field exists; it is built on the first draw.
+    get ready() {
+      return simulation !== null;
+    },
     draw(
       c,
       { camera, time, roughness, windAngle, detail, view, reducedMotion },
     ) {
-      const particles = simulation.update(reducedMotion ? 0 : time, {
+      const particles = ensureSimulation().update(reducedMotion ? 0 : time, {
         view,
         roughness,
         windAngle,

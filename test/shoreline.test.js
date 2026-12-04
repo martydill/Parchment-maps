@@ -5,6 +5,8 @@ import {
   planShoreline,
   shorelineEdge,
   shorelineOutline,
+  grainTileCell,
+  planGrainTile,
   planPigmentGrains,
   sampleShoreBreak,
   shorelineCliffFaces,
@@ -403,4 +405,75 @@ test("material areas join across vertices and the world seam without filling isl
       .flatMap((ribbon) => ribbon.points)
       .every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)),
   );
+});
+
+test("a grain tile granulates a grid of crown boxes like individual crowns", () => {
+  const tile = planGrainTile({ size: 10, count: 65, columns: 4, rows: 4 });
+  assert.equal(tile.cellWidth, 20);
+  assert.equal(tile.cellHeight, 15);
+  assert.equal(tile.width, 80);
+  assert.equal(tile.height, 60);
+  assert.equal(tile.cells.length, 16);
+  assert.deepEqual(tile, planGrainTile(), "the defaults describe this tile");
+  const layouts = new Set();
+  for (const [index, cell] of tile.cells.entries()) {
+    assert.equal(cell.x, (index % 4) * 20);
+    assert.equal(cell.y, Math.floor(index / 4) * 15);
+    assert.equal(cell.grains.length, 65);
+    for (const grain of cell.grains) {
+      // Each grain starts inside its own box, so cells never bleed.
+      assert.ok(grain.x >= cell.x && grain.x <= cell.x + tile.cellWidth);
+      assert.ok(grain.y >= cell.y && grain.y <= cell.y + tile.cellHeight);
+      assert.ok(grain.radius >= 0.22 && grain.radius <= 0.87);
+    }
+    layouts.add(
+      JSON.stringify(
+        cell.grains.map((grain) => [grain.x - cell.x, grain.y - cell.y]),
+      ),
+    );
+  }
+  assert.equal(layouts.size, 16, "every cell has its own grain layout");
+  // A cell matches planning a lone crown box of the same size: alpha still
+  // darkens toward the base of each crown.
+  const cell = tile.cells[5];
+  const box = [
+    [cell.x, cell.y],
+    [cell.x + 20, cell.y],
+    [cell.x + 20, cell.y + 15],
+    [cell.x, cell.y + 15],
+  ];
+  assert.deepEqual(cell.grains, planPigmentGrains(box, 9173 + 5 * 7919, 65));
+  assert.notDeepEqual(planGrainTile({ seed: 1 }).cells, tile.cells);
+});
+
+test("grain tiles normalize invalid dimensions and counts", () => {
+  const fallback = planGrainTile({
+    size: -3,
+    count: Number.NaN,
+    columns: 0,
+    rows: Number.NaN,
+  });
+  assert.equal(fallback.size, 10);
+  assert.equal(fallback.columns, 1);
+  assert.equal(fallback.rows, 1);
+  assert.deepEqual(fallback.cells[0].grains, []);
+  const fractional = planGrainTile({ count: 3.7, columns: 2.9, rows: 1.2 });
+  assert.equal(fractional.columns, 2);
+  assert.equal(fractional.rows, 1);
+  assert.ok(fractional.cells.every((cell) => cell.grains.length === 3));
+  assert.deepEqual(planGrainTile({ count: -5 }).cells[0].grains, []);
+});
+
+test("tree variants spread evenly over tile cells and clamp out-of-range values", () => {
+  const tile = planGrainTile({ count: 1 });
+  assert.equal(grainTileCell(tile, 0), tile.cells[0]);
+  assert.equal(grainTileCell(tile, 0.0624), tile.cells[0]);
+  assert.equal(grainTileCell(tile, 0.0626), tile.cells[1]);
+  assert.equal(grainTileCell(tile, 0.5), tile.cells[8]);
+  assert.equal(grainTileCell(tile, 0.9999), tile.cells[15]);
+  assert.equal(grainTileCell(tile, 1), tile.cells[15]);
+  assert.equal(grainTileCell(tile, 7), tile.cells[15]);
+  assert.equal(grainTileCell(tile, -1), tile.cells[0]);
+  assert.equal(grainTileCell(tile, Number.NaN), tile.cells[0]);
+  assert.equal(grainTileCell(tile, undefined), tile.cells[0]);
 });

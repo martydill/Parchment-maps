@@ -25,7 +25,11 @@ export function createMountainShadowRendering({
     const top = Math.min(...land.poly.map((p) => p[1])) - margin;
     const width = Math.max(...land.poly.map((p) => p[0])) - left + margin;
     const height = Math.max(...land.poly.map((p) => p[1])) - top + margin;
-    const buckets = SHADOW_PHASES.map((phase) => {
+    // Only the bounds are needed up front. Each sun-phase plate is painted
+    // the first time its island is on screen in that light, so startup and
+    // memory no longer pay for every island in the world.
+    const paintBucket = (bucketIndex) => {
+      const phase = SHADOW_PHASES[bucketIndex];
       const canvas = document.createElement("canvas");
       canvas.width = Math.ceil(width * 0.5);
       canvas.height = Math.ceil(height * 0.5);
@@ -171,8 +175,10 @@ export function createMountainShadowRendering({
         c.fill();
       }
       return canvas;
-    });
-    return { left, top, width, height, buckets };
+    };
+    const buckets = new Array(SHADOW_PHASES.length).fill(null);
+    const bucket = (index) => (buckets[index] ??= paintBucket(index));
+    return { left, top, width, height, bucket };
   });
   return {
     draw(c, { camera, vw, vh, lighting }) {
@@ -200,7 +206,7 @@ export function createMountainShadowRendering({
             if (sample.alpha <= 0.001) continue;
             c.globalAlpha = alpha * sample.alpha;
             c.drawImage(
-              plate.buckets[sample.bucket],
+              plate.bucket(sample.bucket),
               plate.left + copy * world.w,
               plate.top,
               plate.width,
