@@ -5,7 +5,7 @@ import { clamp, wrappedDelta } from "./math.js";
 // beacon burns on the night map and guides ships past nearby shoals, dredging
 // deepens a market, raised infrastructure grows a port's workshops, a trading
 // post pays a factor's share and sends its prices home, and a shipyard is the
-// only place an ocean indiaman can be laid down.
+// only place a merchant galleon can be laid down.
 
 export const PORT_PROJECTS = Object.freeze({
   lighthouse: Object.freeze({
@@ -36,7 +36,7 @@ export const PORT_PROJECTS = Object.freeze({
     id: "shipyard",
     name: "Build a shipyard",
     summary:
-      "Slipways that lay down ocean indiamen, repair ships at half cost, and draw timber, iron, and fittings into the market.",
+      "Slipways that lay down merchant galleons, repair ships at half cost, and draw timber, iron, and fittings into the market.",
   }),
 });
 

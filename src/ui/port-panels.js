@@ -1065,7 +1065,7 @@ const PROJECT_NEWS = {
   tradingPost: (port) =>
     `Your factor opens a trading post in ${port}: a daily share of its trade, a free warehouse, and daily price letters.`,
   shipyard: (port) =>
-    `Your slipways in ${port} are working. Ocean indiamen can be laid down here.`,
+    `Your slipways in ${port} are working. Merchant galleons can be laid down here.`,
 };
 
 export function renderPortProjects() {

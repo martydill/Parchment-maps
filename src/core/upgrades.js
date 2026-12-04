@@ -104,9 +104,9 @@ export const SHIP_CLASSES = Object.freeze({
   ),
   // The top of the line: only a shipyard the captain founded can lay one down,
   // and her deep keel pays lighterage at shallow, undredged harbors.
-  indiaman: shipClass(
-    "indiaman",
-    "Ocean indiaman",
+  galleon: shipClass(
+    "galleon",
+    "Merchant galleon",
     "The Sovereign Tide",
     1850,
     "A towering armed carrier for the long ocean trade: vast holds, heavy guns, and a deep keel that needs dredged berths.",

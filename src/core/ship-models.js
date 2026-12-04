@@ -81,7 +81,7 @@ const LIVERIES = {
     cabin: { top: "#b48a55", side: "#83552c" },
   },
   // Company blue topsides banded in ochre, a gilt rail, and bleached canvas.
-  indiaman: {
+  galleon: {
     bottom: "#2a2420",
     topside: "#2f4560",
     sheer: "#c99a4a",
@@ -217,8 +217,8 @@ export const SHIP_MODEL_PROFILES = Object.freeze({
     outrigger: true,
     pennantY: -10,
   }),
-  indiaman: freezeModel({
-    livery: LIVERIES.indiaman,
+  galleon: freezeModel({
+    livery: LIVERIES.galleon,
     bulwark: 1.4,
     forecastle: true,
     length: 46,

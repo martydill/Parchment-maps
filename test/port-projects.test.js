@@ -384,14 +384,14 @@ test("projects refuse unknown ids and short purses without charging", () => {
 });
 
 test("a deep keel pays lighterage only at shallow, undredged harbors", () => {
-  const indiaman = SHIP_CLASSES.indiaman;
-  assert.equal(lighterageFee(indiaman, null, regional()), LIGHTERAGE_FEE);
-  assert.equal(lighterageFee(indiaman, { dredged: true }, regional()), 0);
+  const galleon = SHIP_CLASSES.galleon;
+  assert.equal(lighterageFee(galleon, null, regional()), LIGHTERAGE_FEE);
+  assert.equal(lighterageFee(galleon, { dredged: true }, regional()), 0);
   assert.equal(
-    lighterageFee(indiaman, null, regional({ infrastructure: 3 })),
+    lighterageFee(galleon, null, regional({ infrastructure: 3 })),
     0,
   );
-  assert.equal(lighterageFee(indiaman, null, null), LIGHTERAGE_FEE);
+  assert.equal(lighterageFee(galleon, null, null), LIGHTERAGE_FEE);
   assert.equal(lighterageFee(SHIP_CLASSES.brig, null, regional()), 0);
   assert.equal(lighterageFee(undefined), 0);
 });
