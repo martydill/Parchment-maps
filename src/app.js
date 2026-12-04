@@ -40,6 +40,12 @@ import {
   recordVoyageEntry,
   voyageProfit,
 } from "./core/voyage-ledger.js";
+import {
+  averageVoyageRoughness,
+  createVoyageWeather,
+  normalizeVoyageWeather,
+  recordVoyageWeather,
+} from "./core/voyage-weather.js";
 import { harborSuggestion } from "./core/harbor-suggestion.js";
 import { harborFoamObstacles } from "./core/obstacle-foam.js";
 import { createCartographicRendering } from "./cartographic-rendering.js";
@@ -69,7 +75,7 @@ import {
   refreshPortWorkspaces,
   readingPages,
   selectCollectionEntry,
-} from "./ui/port-workspace.js?v=7";
+} from "./ui/port-workspace.js?v=8";
 import { createSeaRendering } from "./sea-rendering.js?v=11";
 import {
   advanceEncounter,
@@ -110,6 +116,17 @@ import {
 } from "./atmosphere-rendering.js?v=3";
 import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
 import { harborHasBeacon } from "./core/harbors.js";
+import {
+  collectTradingPostIncome,
+  guardedShoalExposure,
+  harborWorks,
+  lighterageFee,
+  normalizePortProjectState,
+  portProjectsAt,
+  projectBeacon,
+  shipyardDemand,
+  tradingPostPorts,
+} from "./core/port-projects.js";
 import {
   GAME_NAME,
   PORT_NAMES,
@@ -169,7 +186,17 @@ import {
   changeStanding as adjustStanding,
   createGameState,
   normalizeCampaignCounters,
-} from "./core/state.js?v=2";
+} from "./core/state.js?v=3";
+import {
+  createMerchantScenario,
+  legacyScenarioInProgress,
+  LEGACY_SCENARIO,
+  normalizeMerchantScenario,
+  SCENARIO_LAW_COST,
+  scenarioDailyTransfer,
+  scenarioLawPriceMultiplier,
+  scenarioShortagePriceMultiplier,
+} from "./core/merchant-scenario.js";
 import {
   createSaveData,
   parseSave,
@@ -244,6 +271,7 @@ import {
   crisisAtPort,
   crisisEconomyModifiers,
   normalizeCrisisState,
+  LIGHTHOUSE_CONDITIONS,
   portAftermath,
 } from "./core/crises.js";
 import {
@@ -423,8 +451,10 @@ import {
 import {
   advanceRaider,
   createSeaRaidState,
+  earlyRaidShelter,
   normalizeSeaRaidState,
   raidChance,
+  rollRaiderStrength,
   spawnRaider,
 } from "./core/sea-raiders.js";
 import {
@@ -462,8 +492,10 @@ import { generateWorldMap } from "./core/world-generation.js";
 import { placeTitleCartouche } from "./core/chart-decor.js";
 import {
   deferPastEarlyGrace,
+  EARLY_GRACE_DAYS,
   gracefulCustomsClearance,
   inEarlyVoyageGrace,
+  storylineOpen,
 } from "./core/early-voyage.js";
 import { createWakeSystem } from "./core/wake-crossings.js";
 import {
@@ -510,6 +542,7 @@ import { renderRivalDossier } from "./ui/rival-dossier.js";
 import {
   configureUiPanels,
   openMarketGood,
+  resetMarketSelection,
   openExploration,
   renderDiscoveryPanel,
   renderLedger,
@@ -517,10 +550,10 @@ import {
   renderShipPanel,
   tradeAtPort,
   updateHud,
-} from "./ui/panels.js?v=27";
+} from "./ui/panels.js?v=28";
 import { closeExpeditionPanel } from "./ui/expedition-panel.js?v=2";
 import { activateLedgerReport, activateSectionTabs } from "./ui/tabs.js?v=2";
-import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=14";
+import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=15";
 import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
@@ -1085,6 +1118,68 @@ function shipDamageState() {
   return shipDamageVisuals(game.operations, { seed: 0, day: game.day });
 }
 
+// The wear, stores and crew strain of the passage so far, priced as docking
+// will settle them. Pure: the HUD previews it at sea without changing state.
+function passageWear(distance, watches) {
+  const routePlan = routePlanEffects(game.operations.routePlan);
+  const stats = operationalShipStats();
+  const crewModifiers = crewVoyageModifiers(game.operations.crew);
+  stats.stormResistance *= crewModifiers.stormResistance;
+  stats.defense += crewModifiers.defense;
+  // Wear reflects the whole passage, not the weather over the harbor.
+  const roughness = weatherRoughness(
+    {
+      roughness: averageVoyageRoughness(
+        game.voyageWeather,
+        currentWeather().roughness,
+      ),
+    },
+    stats.stormResistance,
+  );
+  const specialistModifiers = specialistVoyageModifiers(game.specialists);
+  const operations = resolveVoyageOperations(game.operations, {
+    distance: distance * specialistModifiers.distanceMultiplier,
+    watches,
+    roughness,
+    routePlan: routePlan.id,
+    stats: {
+      ...stats,
+      provisionMultiplier: specialistModifiers.provisionMultiplier,
+      crewProvisionMultiplier: crewModifiers.provisionMultiplier,
+      damageMultiplier: specialistModifiers.damageMultiplier,
+      moraleLossMultiplier: specialistModifiers.moraleLossMultiplier,
+    },
+  });
+  return { operations, roughness };
+}
+
+// Docking settles a passage only past this distance, so a ship that weighs
+// anchor and returns pays no voyage costs.
+const PASSAGE_SETTLE_DISTANCE = 35;
+
+// Hull as it will stand on arrival, once the passage's wear is settled, so the
+// sea HUD does not read healthier than the ship will be at the quay. Sampled a
+// few times a second: the projection changes only with distance and weather.
+const PASSAGE_HULL_SAMPLE_MS = 400;
+let passageHullSample = { at: -Infinity, hull: null };
+function projectedPassageHull() {
+  if (
+    currentPort ||
+    game.departedFromPort === null ||
+    game.voyageDistance <= PASSAGE_SETTLE_DISTANCE
+  )
+    return null;
+  const now = performance.now();
+  if (now - passageHullSample.at < PASSAGE_HULL_SAMPLE_MS)
+    return passageHullSample.hull;
+  const { operations } = passageWear(
+    game.voyageDistance,
+    settledVoyageWatches(),
+  );
+  passageHullSample = { at: now, hull: operations.operations.components.hull };
+  return passageHullSample.hull;
+}
+
 // Hull percentage for the sea HUD, honoring any debug damage override.
 function hullConditionReadout() {
   if (debugDamagePreset) return debugDamagePreset.components.hull;
@@ -1093,12 +1188,10 @@ function hullConditionReadout() {
   const duelLoss = broadside
     ? Math.max(0, broadside.player.maxHull - broadside.player.hull)
     : 0;
-  return Math.round(
-    Math.max(
-      0,
-      Math.min(100, (Number(game.operations.components?.hull) || 0) - duelLoss),
-    ),
-  );
+  // At sea, include the wear the passage will settle on arrival.
+  const hull =
+    projectedPassageHull() ?? (Number(game.operations.components?.hull) || 0);
+  return Math.round(Math.max(0, Math.min(100, hull - duelLoss)));
 }
 
 function activeShipClass() {
@@ -1251,18 +1344,40 @@ const contractCargoNames = [
   "minted trade bars",
   "weatherproof sailcloth",
 ];
+// The Merchant Prince shortage. Its port, good and text come from the
+// seeded scenario (game.scenario); only its progress is saved here.
 const worldEvents = {
-  ironShortage: {
-    id: "goldhaven-iron-shortage",
-    active: false,
-    title: `${PORT_NAMES.orvessaQuay} Iron Emergency`,
-    port: PORT_NAMES.orvessaQuay,
-    good: "iron",
-    multiplier: 1.72,
-    startDay: 0,
-    description: `A collapse at the northern foundries has emptied the crown shipyards. ${PORT_NAMES.orvessaQuay} is paying exceptional prices for dwarf-forged iron.`,
-  },
+  shortage: { active: false, startDay: 0 },
 };
+function scenario() {
+  return game.scenario || LEGACY_SCENARIO;
+}
+function generateScenario(seed) {
+  return createMerchantScenario(seed, {
+    ports: ports.map((port) => ({
+      name: port.name,
+      x: port.x,
+      y: port.y,
+      factions: port.factions,
+      routes: port.routes,
+      demand: port.bias,
+      market: game.regionalEconomy?.[port.name]
+        ? [
+            ...availableMarketGoods(
+              game.regionalEconomy[port.name],
+              productionChains,
+              Object.keys(goods),
+              port.industries,
+            ),
+          ]
+        : undefined,
+    })),
+    goods,
+    links: merchantRoutePaths,
+    homePortName: HOME_PORT.name,
+    distance: (a, b) => wrappedDistance(a.x, a.y, b.x, b.y),
+  });
+}
 
 const eventTemplates = {
   loomStrike: {
@@ -1979,7 +2094,7 @@ function changeStanding(faction, amount) {
   return adjustStanding(game, faction, amount);
 }
 function guildStanding() {
-  return game.factionStanding[FACTION_NAMES.syrrelwakeOarwrightPact] || 0;
+  return game.factionStanding[scenario().faction] || 0;
 }
 function dominantFaction(port) {
   return port.factions.slice().sort((a, b) => b.influence - a.influence)[0];
@@ -2201,8 +2316,50 @@ function processFactionWarsForDay() {
 function harborEvolution(port) {
   return {
     ...portEvolution(game.regionalEconomy[port.name]),
+    ...harborWorks(game.portProjects, port.name),
     scar: portAftermath(game.regionalCrises, port.name).scar,
   };
+}
+// The captain's house flag over a trading post they founded.
+function drawTradingPostFlag(c, time) {
+  const flutter = Math.sin(time * 3.1) * 1.4;
+  c.save();
+  c.translate(18, -8);
+  c.strokeStyle = "#3a2618";
+  c.lineWidth = 1.4;
+  c.beginPath();
+  c.moveTo(0, 0);
+  c.lineTo(0, -26);
+  c.stroke();
+  c.fillStyle = "#8a2f24";
+  c.strokeStyle = "#e0bd6e";
+  c.lineWidth = 0.9;
+  c.beginPath();
+  c.moveTo(0, -26);
+  c.quadraticCurveTo(7, -24 + flutter, 14, -21 + flutter);
+  c.lineTo(0, -16);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.restore();
+}
+// The beacon a harbor shows: its own lighthouse as crises left it, or one the
+// captain relit or raised, which always burns renewed.
+function harborBeacon(port) {
+  const aftermath = portAftermath(game.regionalCrises, port.name);
+  const { lit, lighthouse } = projectBeacon(
+    game.portProjects,
+    port.name,
+    harborHasBeacon(port.name),
+    aftermath,
+  );
+  return { lit, lighthouse, beacon: LIGHTHOUSE_CONDITIONS[lighthouse] };
+}
+// Lights the captain paid for; their pilots guard the shoals around them.
+function fundedLighthousePositions() {
+  return ports.filter(
+    (port) => portProjectsAt(game.portProjects, port.name).lighthouse,
+  );
 }
 function initializeEconomy() {
   configurePortIndustries();
@@ -2218,6 +2375,7 @@ function initializeEconomy() {
   game.economy[PORT_NAMES.mirravel].spice.stock = 47;
   game.economy[PORT_NAMES.orvessaQuay].iron.stock = 15;
   game.economy[PORT_NAMES.kavrenQuay].silk.stock = 9;
+  game.scenario = generateScenario(mapSeed);
 }
 function prosperityInfrastructure(port) {
   if (port.prosperity.includes("Very high") || port.prosperity === "Booming")
@@ -2291,27 +2449,23 @@ function economyCondition(port, key) {
   return classifyEconomy(economyState(port, key));
 }
 function eventPriceMultiplier(port, key) {
-  const e = worldEvents.ironShortage;
-  let multiplier =
-    e.active && port.name === e.port && key === e.good ? e.multiplier : 1;
+  let multiplier = scenarioShortagePriceMultiplier(
+    scenario(),
+    worldEvents.shortage.active,
+    port.name,
+    key,
+  );
   multiplier *= dynamicEventModifiers(port, key).price;
   multiplier *= rivalPriceMultiplier(game.rivals, port.name, key, game.day);
   return multiplier;
 }
 function lawPriceMultiplier(port, key) {
-  if (
-    game.laws.amberConvoy &&
-    key === "iron" &&
-    port.name === PORT_NAMES.orvessaQuay
-  )
-    return 0.82;
-  if (
-    game.laws.amberConvoy &&
-    key === "iron" &&
-    port.name === PORT_NAMES.drazhOvek
-  )
-    return 1.06;
-  return 1;
+  return scenarioLawPriceMultiplier(
+    scenario(),
+    game.laws.charter,
+    port.name,
+    key,
+  );
 }
 function runEconomyDay() {
   for (const port of ports) {
@@ -2321,12 +2475,13 @@ function runEconomyDay() {
       game.economy[port.name],
       productionChains,
     );
+    const yardDemand = shipyardDemand(game.portProjects, port.name);
     for (const key of Object.keys(goods)) {
       const state = economyState(port, key),
         mods = dynamicEventModifiers(port, key);
       advanceEconomyState(state, {
         production: mods.production + (resourceModifiers[key]?.production || 0),
-        consumption: mods.consumption,
+        consumption: mods.consumption + (yardDemand?.[key] || 0),
       });
     }
     game.productionReports[port.name] = runRegionalIndustries(
@@ -2336,10 +2491,11 @@ function runEconomyDay() {
       regional,
     );
   }
-  if (game.laws.amberConvoy) {
-    const source = economyState(getPortByName(PORT_NAMES.drazhOvek), "iron");
-    const dest = economyState(getPortByName(PORT_NAMES.orvessaQuay), "iron");
-    const moved = Math.min(2.6, Math.max(0, source.stock - 10));
+  if (game.laws.charter) {
+    const plan = scenario();
+    const source = economyState(getPortByName(plan.supplier), plan.good);
+    const dest = economyState(getPortByName(plan.port), plan.good);
+    const moved = scenarioDailyTransfer(plan, source.stock);
     source.stock -= moved;
     dest.stock = clampNumber(dest.stock + moved, 0, 70);
   }
@@ -2367,24 +2523,25 @@ function runEconomyDay() {
   }
 }
 function maybeStartShortage() {
-  const e = worldEvents.ironShortage;
+  const e = worldEvents.shortage;
+  const plan = scenario();
   if (
     !e.active &&
-    !game.laws.amberConvoy &&
+    !game.laws.charter &&
     game.completedContracts >= 2 &&
     !inEarlyVoyageGrace(game)
   ) {
     e.active = true;
     e.startDay = game.day;
-    const stock = economyState(getPortByName(e.port), e.good);
+    const stock = economyState(getPortByName(plan.port), plan.good);
     stock.stock = Math.min(stock.stock, 3);
     addNews(
-      e.title,
-      e.description +
-        ` The ${FACTION_NAMES.syrrelwakeOarwrightPact} is seeking captains who can reopen the Amber Run.`,
+      plan.title,
+      plan.description +
+        ` The ${plan.faction} is seeking captains who can bring ${plan.goodName} from ${plan.suppliers.join(" or ")}.`,
     );
     showMessage(
-      `PORT NEWS: ${PORT_NAMES.orvessaQuay} is suffering a shortage of Dwarf-forged Iron. The crown shipyards are paying a premium.`,
+      `PORT NEWS: ${plan.port} is suffering a shortage of ${plan.goodName}. Its buyers are paying a premium.`,
       4.5,
     );
   }
@@ -2410,7 +2567,7 @@ function updateMilestoneCompletion() {
 }
 function processOfficerAmbitions() {
   // Officers wait until the captain has found their feet before asking favors.
-  if (inEarlyVoyageGrace(game)) return;
+  if (!storylineOpen("officerFavors", game)) return;
   const result = advanceOfficerAmbitions(
     game.specialists,
     game.day,
@@ -2551,6 +2708,15 @@ function runCalendarDay() {
         100,
       );
       addNews(crewEvent.incident.title, crewEvent.incident.body);
+    }
+    const postIncome = collectTradingPostIncome(
+      game.portProjects,
+      game.regionalEconomy,
+    );
+    game.coins += postIncome.total;
+    for (const portName of tradingPostPorts(game.portProjects)) {
+      const port = getPortByName(portName);
+      if (port) rememberMarket(port);
     }
     const specialistEvent = resolveSpecialistEvent(game.specialists, game.day);
     game.specialists = specialistEvent.state;
@@ -2770,7 +2936,9 @@ function acceptContract(id) {
   if (cargoCount() + contract.cargoUnits > game.holdMax)
     return showMessage("Not enough hold space for the sealed contract cargo.");
   contract.acceptedDay = game.day;
-  contract.deadline = contractDeadline(contract, game.day);
+  contract.deadline = contractDeadline(contract, game.day, {
+    newCaptain: inEarlyVoyageGrace(game),
+  });
   game.activeContracts.push(contract);
   offers.splice(index, 1);
   let coursePlotted = false;
@@ -2879,13 +3047,14 @@ function resolveContractsAtPort(port, arrivalDay = game.day) {
     if (outcome.completed) {
       game.completedContracts++;
       playCue("contract");
+      const patron = scenario().faction;
       if (
-        contract.origin === PORT_NAMES.orvessaQuay &&
-        contract.faction !== FACTION_NAMES.syrrelwakeOarwrightPact
+        (contract.origin === scenario().port ||
+          contract.origin === PORT_NAMES.orvessaQuay) &&
+        contract.faction !== patron
       ) {
-        changeStanding(FACTION_NAMES.syrrelwakeOarwrightPact, 4);
-        influenceGains[FACTION_NAMES.syrrelwakeOarwrightPact] =
-          (influenceGains[FACTION_NAMES.syrrelwakeOarwrightPact] || 0) + 4;
+        changeStanding(patron, 4);
+        influenceGains[patron] = (influenceGains[patron] || 0) + 4;
       }
       addNews(
         "Contract fulfilled",
@@ -2957,8 +3126,13 @@ function routeRisk(route) {
     const t = eventTemplates[event.templateId];
     return t.routeRisk + " · " + t.title;
   }
-  return game.laws.amberConvoy && route.name === "The Amber Run"
-    ? "Low · Crown convoy"
+  const plan = scenario();
+  return game.laws.charter &&
+    plan.law.protectsRoute &&
+    plan.routeName &&
+    route.name.replace(/^the\s+/i, "") ===
+      plan.routeName.replace(/^the\s+/i, "")
+    ? "Low · Charter convoy"
     : route.risk;
 }
 function hostileRiskBetween(originName, destinationName) {
@@ -2988,10 +3162,11 @@ function hostileRiskBetween(originName, destinationName) {
   return 0.2;
 }
 function currentLawText(port) {
-  if (port.name === PORT_NAMES.orvessaQuay)
-    return game.laws.amberConvoy
-      ? `Royal Amber Convoy Charter — protected iron convoys now run between ${PORT_NAMES.orvessaQuay} and ${PORT_NAMES.drazhOvek}.`
-      : "Private Shipping Ordinance — the Amber Run lacks a permanent escort and crown shipyards depend on irregular iron imports.";
+  const plan = scenario();
+  if (port.name === plan.port)
+    return game.laws.charter
+      ? `${plan.law.title} — ${plan.law.effect}`
+      : `${plan.law.previousTitle} — ${plan.law.previousText}`;
   const ruler = dominantFaction(port);
   return (
     ruler.name +
@@ -3003,30 +3178,31 @@ function currentLawText(port) {
 function canPassConvoyLaw() {
   return (
     currentPort &&
-    currentPort.name === PORT_NAMES.orvessaQuay &&
+    currentPort.name === scenario().port &&
     game.completedContracts >= 3 &&
     game.milestone.shortageExploited &&
-    guildStanding() >= 20 &&
-    !game.laws.amberConvoy
+    guildStanding() >= SCENARIO_LAW_COST &&
+    !game.laws.charter
   );
 }
 function passConvoyLaw() {
   if (!canPassConvoyLaw())
     return showMessage(
-      "You have not yet secured enough contracts, proof of trade, and Guild influence.",
+      `You have not yet secured enough contracts, proof of trade, and influence with the ${scenario().faction}.`,
     );
-  changeStanding(FACTION_NAMES.syrrelwakeOarwrightPact, -20);
-  game.laws.amberConvoy = true;
+  const plan = scenario();
+  changeStanding(plan.faction, -SCENARIO_LAW_COST);
+  game.laws.charter = true;
   game.milestone.lawChanged = true;
-  worldEvents.ironShortage.active = false;
-  const gold = economyState(getPortByName(PORT_NAMES.orvessaQuay), "iron");
-  gold.stock = clampNumber(gold.stock + 16, 0, 70);
+  worldEvents.shortage.active = false;
+  const relief = economyState(getPortByName(plan.port), plan.good);
+  relief.stock = clampNumber(relief.stock + plan.law.stockRelief, 0, 70);
   addNews(
-    "Royal Amber Convoy Chartered",
-    `Your petition passed. Crown escorts now carry iron from ${PORT_NAMES.drazhOvek}, lowering ${PORT_NAMES.orvessaQuay} prices and reducing risk on the Amber Run.`,
+    `${plan.law.title} Passed`,
+    `Your petition passed with the backing of the ${plan.faction}. ${plan.law.effect}`,
   );
   showMessage(
-    "LAW CHANGED · The Royal Amber Convoy is now active. Regional iron trade has shifted.",
+    `LAW CHANGED · The ${plan.law.title} is now in force. Regional ${plan.goodName} trade has shifted.`,
     5,
   );
   updateMilestoneCompletion();
@@ -3047,6 +3223,12 @@ function routeBetween(origin, destination) {
       (route.a === origin && route.b === destination) ||
       (route.a === destination && route.b === origin),
   );
+}
+// The lane the passed Merchant Prince law protects, from supplier to port.
+function scenarioCharterPath() {
+  const plan = scenario();
+  const route = routeBetween(plan.supplier, plan.port);
+  return route ? orientRoute(route, plan.supplier, plan.port) : null;
 }
 function routeDistanceBetween(origin, destination) {
   const route = routeBetween(origin, destination);
@@ -3258,6 +3440,8 @@ function applyRivalEvents(events = []) {
   }
 }
 function runRivalDay() {
+  // Rival houses notice a new captain only once the opening days are past.
+  if (!storylineOpen("rivalSchemes", game)) return;
   const result = advanceRivalDay(game.rivals, { day: game.day, goodName });
   game.rivals = result.state;
   applyRivalEvents(result.events);
@@ -4140,6 +4324,17 @@ function loadGameState() {
     Object.keys(goods),
   );
   game.mapSeed = mapSeed;
+  // Saves from before seeded scenarios keep the iron emergency they began.
+  game.scenario = normalizeMerchantScenario(saved.game.scenario, {
+    portNames: ports.map((port) => port.name),
+    goodKeys: Object.keys(goods),
+    fallback: legacyScenarioInProgress(saved.game, saved.worldEvents)
+      ? LEGACY_SCENARIO
+      : generateScenario(mapSeed),
+  });
+  game.laws = {
+    charter: Boolean(saved.game.laws?.charter ?? saved.game.laws?.amberConvoy),
+  };
   game.clock = normalizeClock({
     ...game.clock,
     timeOfDay: normalizeTimeOfDay(game.timeOfDay),
@@ -4174,6 +4369,7 @@ function loadGameState() {
   game.rivals = normalizeRivalState(game.rivals);
   game.maritimeHazards = normalizeMaritimeHazardState(game.maritimeHazards);
   game.seaRaid = normalizeSeaRaidState(game.seaRaid);
+  game.voyageWeather = normalizeVoyageWeather(game.voyageWeather);
   game.legacy = normalizeLegacyState(game.legacy);
   game.quests = normalizeQuestState(saved.game.quests);
   game.legacyProgress ||= { piratesRepelled: 0 };
@@ -4202,6 +4398,7 @@ function loadGameState() {
   );
   game.legal = normalizeLegalState(game.legal);
   game.warehouses = normalizeWarehouseState(game.warehouses);
+  game.portProjects = normalizePortProjectState(game.portProjects);
   game.regionalEconomy = normalizeRegionalState(
     game.regionalEconomy,
     regionalPortSpecifications(),
@@ -4294,7 +4491,12 @@ function loadGameState() {
         Math.max(0, (Number(merchant.id?.slice(1)) || 1) - 1),
       );
   }
-  Object.assign(worldEvents, saved.worldEvents);
+  const savedShortage =
+    saved.worldEvents?.shortage ?? saved.worldEvents?.ironShortage ?? {};
+  worldEvents.shortage = {
+    active: Boolean(savedShortage.active),
+    startDay: Number(savedShortage.startDay) || 0,
+  };
   gameStarted = saved.gameStarted;
   if (savedMapSeed) restoreExploredMap(saved.exploredMap);
   visibility.lastRadius = -1;
@@ -4741,6 +4943,7 @@ const panelContext = {
   ports,
   startFleetRoute,
   fleetRouteSuggestions,
+  harborBeacon,
 };
 configureUiPanels(panelContext);
 configurePortPanels(panelContext);
@@ -5021,7 +5224,7 @@ function renderHarborBrief() {
   const suggestion = harborSuggestion(
     game,
     currentPort.name,
-    worldEvents.ironShortage.active,
+    worldEvents.shortage.active,
   );
   if (suggestion) {
     const button = document.createElement("button");
@@ -5691,7 +5894,15 @@ function openTownDetails(port) {
   document.getElementById("townDominantFaction").textContent =
     dominantFaction(port).name + " (" + dominantFaction(port).influence + "%)";
   const aftermath = portAftermath(game.regionalCrises, port.name);
-  document.getElementById("townBeacon").textContent = aftermath.beacon.label;
+  const harborLight = harborBeacon(port);
+  document.getElementById("townBeacon").textContent = portProjectsAt(
+    game.portProjects,
+    port.name,
+  ).lighthouse
+    ? `${harborLight.beacon.label} · your endowment`
+    : harborLight.lit
+      ? harborLight.beacon.label
+      : "No lighthouse";
   const consequences = [
     ...aftermath.scars.map(
       (scar) =>
@@ -6122,6 +6333,8 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
         lighting,
         portSeason(port),
       );
+      if (evolution.tradingPost)
+        drawTradingPostFlag(c, reducedMotion.matches ? 0 : time);
       c.restore();
     }
     if (!isWorldCircleInViewport(port.x, port.y, 100, z)) continue;
@@ -6213,8 +6426,10 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
     });
     c.restore();
   }
-  if (game.laws.amberConvoy) {
-    const off = Math.round((camera.x - 650) / WORLD.w) * WORLD.w;
+  const charterPath = game.laws.charter ? scenarioCharterPath() : null;
+  if (charterPath) {
+    const mid = charterPath[Math.floor(charterPath.length / 2)];
+    const off = Math.round((camera.x - mid[0]) / WORLD.w) * WORLD.w;
     c.save();
     c.translate(off, 0);
     c.strokeStyle = "rgba(190,132,45,.92)";
@@ -6222,14 +6437,14 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
     c.setLineDash([18 / z, 10 / z]);
     c.lineDashOffset = -(time * 0.025) % (28 / z);
     c.beginPath();
-    c.moveTo(650, 485);
-    c.bezierCurveTo(850, 570, 1070, 780, 1190, 1050);
-    c.lineTo(1450, 1185);
+    charterPath.forEach(([x, y], index) =>
+      index ? c.lineTo(x, y) : c.moveTo(x, y),
+    );
     c.stroke();
     c.setLineDash([]);
     c.fillStyle = "rgba(61,38,18,.9)";
     c.font = "700 16px Georgia";
-    c.fillText("ROYAL AMBER CONVOY", 1110, 940);
+    c.fillText(scenario().law.title.toUpperCase(), mid[0] + 12, mid[1] - 12);
     c.restore();
   }
   for (const contract of game.activeContracts) {
@@ -6861,12 +7076,12 @@ function render() {
     );
     for (let index = 0; index < ports.length; index++) {
       const port = ports[index];
-      if (!harborHasBeacon(port.name)) continue;
       const y = vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS;
       if (y < -MAX_LIGHTHOUSE_REACH || y > vh + MAX_LIGHTHOUSE_REACH) continue;
-      // An unresolved crisis leaves the beacon guttering or dark.
-      const { beacon } = portAftermath(game.regionalCrises, port.name);
-      if (beacon.strength <= 0) continue;
+      // An unresolved crisis leaves the beacon guttering or dark, unless the
+      // captain paid to relight it.
+      const { lit, beacon } = harborBeacon(port);
+      if (!lit || beacon.strength <= 0) continue;
       for (const copy of beaconCopies) {
         const x = vw / 2 + (port.x + copy - camera.x) * z;
         if (x > -MAX_LIGHTHOUSE_REACH && x < vw + MAX_LIGHTHOUSE_REACH)
@@ -7329,6 +7544,11 @@ function updateSeaRaid(dt) {
       cargoValue: combatCargoValue(),
       deterrence: routePlanEffects(game.operations.routePlan)
         .hostileRiskMultiplier,
+      shelter: earlyRaidShelter({
+        day: game.day,
+        completedContracts: game.completedContracts,
+        graceDays: EARLY_GRACE_DAYS,
+      }),
     });
     if (encounterRollLike(seed) < chance) {
       game.seaRaid.raider = spawnRaider({
@@ -7336,7 +7556,10 @@ function updateSeaRaid(dt) {
         worldWidth: WORLD.w,
         isOpen: raiderOpenWater,
         seed,
-        attackStrength: 1 + Math.floor(encounterRollLike(seed + 1) * 3),
+        attackStrength: rollRaiderStrength(encounterRollLike(seed + 1), {
+          day: game.day,
+          completedContracts: game.completedContracts,
+        }),
       });
       if (game.seaRaid.raider)
         showMessage(
@@ -7520,9 +7743,10 @@ function updateSeaWarning() {
     lines.push(
       `STORES RUNNING LOW · rations for about ${stores.watchesLeft} more watch${stores.watchesLeft === 1 ? "" : "es"}`,
     );
-  if (!currentPort && game.operations.components.hull <= HULL_CRITICAL)
+  const hullReading = hullConditionReadout();
+  if (!currentPort && hullReading <= HULL_CRITICAL)
     lines.push(
-      `HULL CRITICAL · ${Math.round(game.operations.components.hull)}% · she will founder if the hull gives out; make port for repairs`,
+      `HULL CRITICAL · ${hullReading}% · she will founder if the hull gives out; make port for repairs`,
     );
   const raider = game.seaRaid.raider;
   if (raider) {
@@ -7713,6 +7937,7 @@ function update(dt) {
       newCycle = Math.floor(nx / WORLD.w);
     const d = Math.hypot(nx - ship.x, ny - ship.y);
     game.voyageDistance += d;
+    recordVoyageWeather(game.voyageWeather, d, currentWeather().roughness);
     if (d > 0.1) advanceUnderwayTime(dt);
     ship.x = nx;
     ship.y = ny;
@@ -7729,6 +7954,13 @@ function update(dt) {
     game.weatherVisibilityKm = weather.visibilityKm;
 
     const shoal = shoalAtPosition(ship, worldShoals, WORLD.w);
+    if (shoal)
+      shoal.exposure = guardedShoalExposure(
+        ship,
+        shoal.exposure,
+        fundedLighthousePositions(),
+        WORLD.w,
+      );
     if (
       shoal &&
       game.voyageDistance - game.maritimeHazards.lastShoalDistance > 180 &&
@@ -8225,24 +8457,24 @@ function sellPriceFor(port, key) {
   return sellPrice(pricingOptions(port, key));
 }
 function rememberLocalMarket() {
-  if (!currentPort) return;
-  game.marketNotes[currentPort.name] = {
+  if (currentPort) rememberMarket(currentPort);
+}
+// Records a harbor's sale quotes in the ledger: on a visit, or daily from a
+// trading post's factor.
+function rememberMarket(port) {
+  game.marketNotes[port.name] = {
     day: game.day,
     prices: Object.fromEntries(
       [
         ...availableMarketGoods(
-          game.regionalEconomy[currentPort.name],
+          game.regionalEconomy[port.name],
           productionChains,
           Object.keys(goods),
-          currentPort.industries,
+          port.industries,
         ),
       ].map((key) => [
         key,
-        tradeQuote(
-          sellPriceFor(currentPort, key),
-          legalStatusAt(currentPort, key),
-          "sell",
-        ),
+        tradeQuote(sellPriceFor(port, key), legalStatusAt(port, key), "sell"),
       ]),
     ),
   };
@@ -8333,6 +8565,9 @@ function openPort() {
   minimapWrap.style.display = "none";
   currentPort = nearPort;
   game.dockedPortName = currentPort.name;
+  // Each visit opens the exchange on all goods, not a filter left from an
+  // earlier call at this harbor.
+  resetMarketSelection();
   recordQuestPort(game, currentPort.name);
   document.body.classList.add("port-open");
   game.seaRaid.raider = null;
@@ -8348,8 +8583,16 @@ function openPort() {
   // Commissions are judged on the day the ship actually tied up, before the
   // voyage clock settles any partial day.
   const arrivalDay = game.day;
-  if (game.departedFromPort !== null && game.voyageDistance > 35) {
-    const fee = dockingFee(game.regionalEconomy[currentPort.name]);
+  if (
+    game.departedFromPort !== null &&
+    game.voyageDistance > PASSAGE_SETTLE_DISTANCE
+  ) {
+    const lighterage = lighterageFee(
+      activeShipClass(),
+      portProjectsAt(game.portProjects, currentPort.name),
+      game.regionalEconomy[currentPort.name],
+    );
+    const fee = dockingFee(game.regionalEconomy[currentPort.name]) + lighterage;
     const paid = Math.min(game.coins, fee);
     game.coins -= paid;
     recordVoyageEntry(game.voyageLedger, "harbor", paid);
@@ -8361,31 +8604,12 @@ function openPort() {
       );
     addNews(
       `Docked at ${currentPort.name}`,
-      `${paid} crown${paid === 1 ? "" : "s"} paid in harbor dues.${paid < fee ? " The unpaid balance angered local officials." : ""}`,
+      `${paid} crown${paid === 1 ? "" : "s"} paid in harbor dues${lighterage ? `, including ${lighterage} for lighters to work a deep keel in shallow berths` : ""}.${paid < fee ? " The unpaid balance angered local officials." : ""}`,
     );
-    const routePlan = routePlanEffects(game.operations.routePlan);
     const watches = settledVoyageWatches();
     const distance = game.voyageDistance;
     settleClockAtDocking();
-    const stats = operationalShipStats();
-    const crewModifiers = crewVoyageModifiers(game.operations.crew);
-    stats.stormResistance *= crewModifiers.stormResistance;
-    stats.defense += crewModifiers.defense;
-    const roughness = weatherRoughness(currentWeather(), stats.stormResistance);
-    const specialistModifiers = specialistVoyageModifiers(game.specialists);
-    const operations = resolveVoyageOperations(game.operations, {
-      distance: distance * specialistModifiers.distanceMultiplier,
-      watches,
-      roughness,
-      routePlan: routePlan.id,
-      stats: {
-        ...stats,
-        provisionMultiplier: specialistModifiers.provisionMultiplier,
-        crewProvisionMultiplier: crewModifiers.provisionMultiplier,
-        damageMultiplier: specialistModifiers.damageMultiplier,
-        moraleLossMultiplier: specialistModifiers.moraleLossMultiplier,
-      },
-    });
+    const { operations, roughness } = passageWear(distance, watches);
     game.operations = operations.operations;
     const outcome = resolveVoyageCargo(game.cargoLots, {
       distance,
@@ -8480,7 +8704,7 @@ function openPort() {
       distance,
       roughness,
       shortage: operations.shortage,
-      routePlan: routePlan.id,
+      routePlan: operations.routePlan,
       specialistId: leadingVoyageMentor(game.specialists),
       seed: `${game.departedFromPort}:${currentPort.name}:${game.day}:${Math.round(distance)}`,
     });
@@ -8501,6 +8725,7 @@ function openPort() {
       }),
     );
     game.voyageDistance = 0;
+    game.voyageWeather = createVoyageWeather();
     resetVoyageTimeState();
     game.departedFromPort = null;
   }
@@ -8806,13 +9031,13 @@ function describeCombatPreview(action) {
   const settled = failure ? (success ? null : failure) : success;
   if (settled)
     return {
-      description: settled.description,
+      description: settled.preview,
       consequence: describeCombatConsequence(action, settled),
     };
   const percent = Math.round(chance * 100);
   const goal = action === "flee" ? "break pursuit" : "repel the raiders";
   return {
-    description: `About a ${percent}% chance to ${goal}. If it fails: ${failure.description}`,
+    description: `About a ${percent}% chance to ${goal}. If it fails: ${failure.preview}`,
     consequence: `${percent}%: ${describeCombatConsequence(action, success, false)}  ·  ${100 - percent}%: ${describeCombatConsequence(action, failure)}`,
   };
 }
@@ -9063,17 +9288,32 @@ function openCombatReport(aftermath, accuracyNote = "") {
     list.append(term, value);
   }
   combatReport.hidden = false;
-  document.getElementById("closeCombatReport").focus({ preventScroll: true });
+  combatReportOpenedAt = performance.now();
+  // Focus the heading, not a button: a captain still hammering Space or a
+  // fire key from the duel must not dismiss the report unread.
+  document.getElementById("combatReportTitle").focus({ preventScroll: true });
+}
+// Clicks and key presses this soon after the report opens are carry-over from
+// the fight, not a decision to move on.
+const COMBAT_REPORT_INPUT_GUARD_MS = 700;
+let combatReportOpenedAt = -Infinity;
+function combatReportGuarded() {
+  return (
+    performance.now() - combatReportOpenedAt < COMBAT_REPORT_INPUT_GUARD_MS
+  );
 }
 function closeCombatReport() {
   if (combatReport.hidden) return;
   combatReport.hidden = true;
-  document.getElementById("mapButton").focus({ preventScroll: true });
+  // Return focus to the chart itself. A HUD button would turn the next Space
+  // or Enter into an unintended action, such as opening the chart.
+  canvas.focus({ preventScroll: true });
 }
-document
-  .getElementById("closeCombatReport")
-  .addEventListener("click", closeCombatReport);
+document.getElementById("closeCombatReport").addEventListener("click", () => {
+  if (!combatReportGuarded()) closeCombatReport();
+});
 document.getElementById("combatReportLedger").addEventListener("click", () => {
+  if (combatReportGuarded()) return;
   closeCombatReport();
   openShipRegister("logbook");
 });
@@ -10142,6 +10382,7 @@ function departPort() {
   game.seaRaid = createSeaRaidState();
   encounters.seen.clear();
   game.voyageDistance = 0;
+  game.voyageWeather = createVoyageWeather();
   resetVoyageTimeState();
   revealCurrentView(true);
   showMessage(
@@ -10280,6 +10521,11 @@ shipPanel.addEventListener("click", (e) => {
 const menuButton = document.getElementById("menuButton"),
   menuPanel = document.getElementById("menuPanel");
 const newGameConfirm = document.getElementById("newGameConfirm");
+// The menu sits over the toast's usual spot, so toasts move up while it shows.
+function setMenuOpen(open) {
+  menuPanel.style.display = open ? "grid" : "none";
+  document.body.classList.toggle("menu-open", open);
+}
 function setNewGameConfirm(open) {
   newGameConfirm.hidden = !open;
   document.querySelector("#menuPanel .menu-options").hidden = open;
@@ -10288,15 +10534,15 @@ function setNewGameConfirm(open) {
 menuButton.addEventListener("click", () => {
   newGameConfirm.hidden = true;
   document.querySelector("#menuPanel .menu-options").hidden = false;
-  menuPanel.style.display = "grid";
+  setMenuOpen(true);
   // Reduced motion can flip outside the session; read it fresh each open.
   updateGraphicsStatus();
 });
 document
   .getElementById("closeMenu")
-  .addEventListener("click", () => (menuPanel.style.display = "none"));
+  .addEventListener("click", () => setMenuOpen(false));
 menuPanel.addEventListener("click", (e) => {
-  if (e.target === menuPanel) menuPanel.style.display = "none";
+  if (e.target === menuPanel) setMenuOpen(false);
 });
 function beginNewVoyage() {
   suppressSaving = true;
@@ -10320,13 +10566,13 @@ document
 document.getElementById("saveGameButton").addEventListener("click", () => {
   saveGameState();
   showMessage("Voyage progress saved.");
-  menuPanel.style.display = "none";
+  setMenuOpen(false);
 });
 document.getElementById("loadGameButton").addEventListener("click", () => {
   if (loadGameState()) {
     updateHud();
     if (gameStarted) resumeSavedVoyage();
-    menuPanel.style.display = "none";
+    setMenuOpen(false);
     showMessage(`Voyage restored · Day ${game.day}.`);
   } else showMessage("No saved voyage to load.");
 });
@@ -10730,6 +10976,7 @@ function chartTerritories() {
 }
 function renderChart() {
   renderChartPanel({
+    charterPath: game.laws.charter ? scenarioCharterPath() : null,
     territories: chartTerritories(),
     warFronts: warFronts(game.factionWars, portsByName, WORLD.w),
     activeRumorLeads,

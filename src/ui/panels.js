@@ -1,9 +1,15 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
-import { goodsIllustration } from "./port-art.js?v=5";
+import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
+import { goodsIllustration } from "./port-art.js?v=6";
 import { bestKnownSale } from "../core/market-memory.js";
-import { paginateMarket } from "./port-workspace.js?v=7";
-import { planMarketOrder, purseReserveWarning } from "../core/market-order.js";
+import { paginateMarket } from "./port-workspace.js?v=8";
+import {
+  MAX_ORDER_UNITS,
+  planMarketOrder,
+  purseReserveWarning,
+} from "../core/market-order.js";
 import { contractDeadline, surveyContractBrief } from "../core/contracts.js";
+import { inEarlyVoyageGrace } from "../core/early-voyage.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { compassBearingDegrees } from "../core/navigation.js";
@@ -17,12 +23,13 @@ import {
   renderPolitics,
   renderPortEvent,
   renderPortOpportunities,
+  renderPortProjects,
   renderProductionChains,
   renderReadiness,
   renderShipyard,
   renderWarehouse,
   upgradeEffects,
-} from "./port-panels.js?v=14";
+} from "./port-panels.js?v=15";
 import {
   assignCaptain,
   clearFleetRoute,
@@ -83,7 +90,6 @@ let acceptContract,
   economyCondition,
   economyState,
   ensureContractOffers,
-  FACTION_NAMES,
   factionPrivilege,
   game,
   getPortByName,
@@ -99,7 +105,6 @@ let acceptContract,
   localCurrent,
   hullConditionReadout,
   operationalShipStats,
-  PORT_NAMES,
   portEvolution,
   productionChains,
   regionalSummary,
@@ -180,7 +185,6 @@ function syncPanelContext() {
     economyCondition,
     economyState,
     ensureContractOffers,
-    FACTION_NAMES,
     factionPrivilege,
     game,
     getPortByName,
@@ -196,7 +200,6 @@ function syncPanelContext() {
     localCurrent,
     hullConditionReadout,
     operationalShipStats,
-    PORT_NAMES,
     portEvolution,
     productionChains,
     regionalSummary,
@@ -364,9 +367,10 @@ export function updateHud() {
                   : "Open chart →";
   updateElementProperty(ui.courseAction, "textContent", objectiveAction);
   let destination = getPortByName(game.navigation.destination);
-  if (destination && nearPort?.name === destination.name) {
+  // Keep the course until the ship ties up: a ship that merely brushes the
+  // docking radius can carry on past it and still needs the way back.
+  if (destination && currentPort?.name === destination.name) {
     clearCourse(game.navigation);
-    showMessage(`Course complete · ${destination.name} reached.`);
     saveGameState();
     destination = null;
   }
@@ -391,8 +395,10 @@ export function updateHud() {
     updateElementProperty(
       ui.plottedCourseDetail,
       "textContent",
-      `${worldDistanceToLeagues(bearing.distance)} leagues by route · ` +
-        `steer ${compassBearingDegrees(bearing.angle)}°`,
+      nearPort?.name === destination.name
+        ? "In docking range · drop sail and dock"
+        : `${worldDistanceToLeagues(bearing.distance)} leagues by route · ` +
+            `steer ${compassBearingDegrees(bearing.angle)}°`,
     );
   }
 }
@@ -401,6 +407,7 @@ export function renderMilestone(root) {
   syncPanelContext();
 
   root.innerHTML = "";
+  const plan = scenarioOf(game);
   const steps = [
     {
       done: game.completedContracts >= 3,
@@ -409,30 +416,32 @@ export function renderMilestone(root) {
     },
     {
       done: game.milestone.shortageExploited,
-      title: `Exploit ${PORT_NAMES.orvessaQuay}’s forged-iron shortage`,
+      title:
+        worldEvents.shortage.active || game.milestone.shortageExploited
+          ? `Exploit ${plan.port}’s ${plan.goodName} shortage`
+          : "Exploit a regional shortage",
       detail: game.milestone.shortageExploited
         ? Math.round(game.milestone.shortageProfit) +
           " crowns of shortage profit"
-        : worldEvents.ironShortage.active
-          ? `Buy cheap Dwarf-forged Iron in ${PORT_NAMES.narthkel} or ${PORT_NAMES.drazhOvek}, then sell it in ${PORT_NAMES.orvessaQuay} · ` +
+        : worldEvents.shortage.active
+          ? `Buy cheap ${plan.goodName} in ${plan.suppliers.join(" or ")}, then sell it in ${plan.port} · ` +
             Math.round(game.milestone.shortageProfit) +
-            "/50 profit"
+            `/${plan.profitTarget} profit`
           : "Complete two contracts to trigger a regional market event",
     },
     {
-      done: guildStanding() >= 20 || game.laws.amberConvoy,
-      title: "Build Guild influence",
-      detail: game.laws.amberConvoy
-        ? "Influence spent to pass the charter"
-        : guildStanding() +
-          `/20 with the ${FACTION_NAMES.syrrelwakeOarwrightPact}`,
+      done: guildStanding() >= SCENARIO_LAW_COST || game.laws.charter,
+      title: `Build influence with the ${plan.faction}`,
+      detail: game.laws.charter
+        ? "Influence spent to pass the law"
+        : guildStanding() + `/${SCENARIO_LAW_COST} with the ${plan.faction}`,
     },
     {
       done: game.milestone.lawChanged,
       title: "Change regional trade law",
       detail: game.milestone.lawChanged
-        ? "Royal Amber Convoy is active"
-        : `Petition available in ${PORT_NAMES.orvessaQuay} when prior steps are complete`,
+        ? `The ${plan.law.title} is in force`
+        : `Petition for the ${plan.law.title} in ${plan.port} when prior steps are complete`,
     },
   ];
   steps.forEach((step, i) => {
@@ -608,7 +617,9 @@ export function renderContractList(root, contracts, active = false) {
         (contract.urgent ? "Urgent · no late delivery · " : "") +
         (contract.perishable ? "Perishable · no late delivery · " : "") +
         "Due Day " +
-        contractDeadline(contract, game.day) +
+        contractDeadline(contract, game.day, {
+          newCaptain: inEarlyVoyageGrace(game),
+        }) +
         " if accepted today</span><span>" +
         contractRewardFor(contract) +
         " crowns</span><span>+" +
@@ -619,7 +630,9 @@ export function renderContractList(root, contracts, active = false) {
     if (!active)
       card.dataset.summary = [
         `${contractRewardFor(contract)} crowns`,
-        `due Day ${contractDeadline(contract, game.day)}`,
+        `due Day ${contractDeadline(contract, game.day, {
+          newCaptain: inEarlyVoyageGrace(game),
+        })}`,
         survey ? "survey" : `${contract.cargoUnits} hold`,
         contract.destination && `to ${contract.destination}`,
         contract.urgent && "urgent",
@@ -685,6 +698,7 @@ export function renderPortSystems() {
   renderCustomsOffice();
   renderCargoPlan();
   renderWarehouse();
+  renderPortProjects();
   renderProductionChains();
   renderPortEvent();
   renderIntelOffice();
@@ -707,6 +721,11 @@ let marketSelection = {
   quantity: 1,
   filter: "all",
 };
+
+// Forget the exchange's filter and selection so the next visit starts fresh.
+export function resetMarketSelection() {
+  marketSelection.port = null;
+}
 
 export function renderMarket() {
   syncPanelContext();
@@ -794,9 +813,14 @@ export function renderMarket() {
     };
     row.append(label);
     for (const direction of ["buy", "sell"]) {
-      const plan = marketOrder(key, direction, 1);
+      // Lots differ in quality, provenance and freshness, so the sell column
+      // quotes the average a unit of the cargo aboard would fetch, matching
+      // what selling it all returns rather than the first lot alone.
+      const aboard = Math.min(game.cargo[key] || 0, MAX_ORDER_UNITS);
+      const units = direction === "sell" && aboard > 0 ? aboard : 1;
+      const plan = marketOrder(key, direction, units);
       const price =
-        plan.total ??
+        (Number.isFinite(plan.total) ? Math.round(plan.total / units) : null) ??
         tradeQuote(
           direction === "buy"
             ? buyPriceFor(currentPort, key)
@@ -1047,24 +1071,28 @@ export function tradeAtPort(key, direction, quantity) {
     const sold = new Set(plan.soldLots);
     game.cargoLots = game.cargoLots.filter((lot) => !sold.has(lot));
     panelContext.recordRivalSale(currentPort, key, plan.soldLots.length);
-    const event = worldEvents.ironShortage;
-    if (event.active && currentPort.name === event.port && key === event.good) {
+    const campaign = scenarioOf(game);
+    if (
+      worldEvents.shortage.active &&
+      currentPort.name === campaign.port &&
+      key === campaign.good
+    ) {
       game.milestone.shortageProfit += plan.soldLots.reduce(
         (sum, lot, index) =>
           sum + Math.max(0, plan.prices[index] - (lot.cost ?? goods[key].base)),
         0,
       );
       if (
-        game.milestone.shortageProfit >= 50 &&
+        game.milestone.shortageProfit >= campaign.profitTarget &&
         !game.milestone.shortageExploited
       ) {
         game.milestone.shortageExploited = true;
         addNews(
           "A timely market coup",
-          `Your iron sales into ${PORT_NAMES.orvessaQuay}’s emergency proved the value of a protected route.`,
+          `Your ${campaign.goodName} sales into ${campaign.port}’s shortage proved the case for the ${campaign.law.title}.`,
         );
         showMessage(
-          "SHORTAGE EXPLOITED · Your sales strengthened the Guild’s petition.",
+          `SHORTAGE EXPLOITED · Your sales strengthened the ${campaign.faction}’s petition.`,
           4,
         );
       }

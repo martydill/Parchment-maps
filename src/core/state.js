@@ -16,12 +16,18 @@ import { createLegacyState } from "./legacies.js";
 import { createQuestState } from "./quests.js";
 import { createVoyageLedger } from "./voyage-ledger.js";
 import { createShipIdentity } from "./ship-identity.js";
+import { createPortProjectState } from "./port-projects.js";
+import { createVoyageWeather } from "./voyage-weather.js";
+
+// A new captain's purse: enough for stores, a first cargo and one repair
+// after a rough passage.
+export const STARTING_COINS = 180;
 
 export function createGameState() {
   return {
     mapSeed: null,
     day: 1,
-    coins: 120,
+    coins: STARTING_COINS,
     holdMax: 18,
     shipUpgrades: createShipUpgradeState(),
     cargo: { spice: 0, iron: 0, silk: 0 },
@@ -41,7 +47,8 @@ export function createGameState() {
     contractSerial: 1,
     factionStanding: {},
     factionCharter: null,
-    laws: { amberConvoy: false },
+    laws: { charter: false },
+    scenario: null,
     milestone: {
       shortageProfit: 0,
       shortageExploited: false,
@@ -61,6 +68,8 @@ export function createGameState() {
     factionWars: createFactionWarState(),
     merchantSightings: {},
     voyageDistance: 0,
+    // The weather the current passage has crossed, for wear at docking.
+    voyageWeather: createVoyageWeather(),
     timeOfDay: 0.5,
     // The calendar clock: watch 0 runs dawn to dusk, watch 1 dusk to dawn.
     clock: { watch: 0, progress: 0.5 },
@@ -74,6 +83,8 @@ export function createGameState() {
     regionalEconomy: {},
     legal: createLegalState(),
     warehouses: createWarehouseState(),
+    // Captain-funded harbor works, keyed by port name.
+    portProjects: createPortProjectState(),
     specialists: createSpecialistState(),
     navigation: createNavigationState(),
     rivals: createRivalState(),

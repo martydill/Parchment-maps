@@ -1,5 +1,6 @@
 import { renderVesselInspection } from "./vessel-inspection.js?v=6";
 import { productionPreview } from "../core/production-preview.js";
+import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
 import {
   CARGO_COMPARTMENTS,
   cargoLotDescription,
@@ -56,6 +57,15 @@ import {
 } from "../core/fleet.js";
 import { shipSpeedKnots } from "../core/sailing.js";
 import {
+  portProjectOptions,
+  portProjectsAt,
+  repairCostScale,
+  shipyardAt,
+  undertakePortProject,
+} from "../core/port-projects.js";
+import { shipClassBuildable } from "../core/upgrades.js";
+import { harborHasBeacon } from "../core/harbors.js";
+import {
   crisisAtPort,
   interveneInCrisis,
   interveneInCrisisWithCargo,
@@ -67,7 +77,6 @@ import { previewShoreLeave } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { RUMOR_COST } from "../core/rumors.js";
 import { goods, productionChains } from "../world-data.js";
-import { PORT_NAMES } from "../names.js";
 import { activateSectionTabs } from "./tabs.js";
 
 let panelContext;
@@ -154,6 +163,14 @@ function upgradeAffinities(item) {
   return item.affinities.map((id) => SHIP_IDENTITIES[id].name).join(" · ");
 }
 
+// Repairs at a shipyard the captain founded cost half: the yard's own
+// carpenters refund the difference on the full-price bill.
+function shipyardRepairCharge(fullPrice) {
+  return Math.ceil(
+    fullPrice * repairCostScale(game.portProjects, currentPort.name),
+  );
+}
+
 function localWarehouseStanding() {
   return Math.max(
     0,
@@ -236,7 +253,8 @@ export function renderPortEvent() {
   syncPortPanelContext();
   const root = document.getElementById("portEvent");
   root.innerHTML = "";
-  const e = worldEvents.ironShortage;
+  const e = worldEvents.shortage;
+  const plan = scenarioOf(game);
   if (currentPort)
     for (const arc of crisisAtPort(
       game.regionalCrises,
@@ -325,20 +343,19 @@ export function renderPortEvent() {
         t.description;
       root.append(box);
     }
-  if (e.active && currentPort && currentPort.name === e.port) {
+  if (e.active && currentPort && currentPort.name === plan.port) {
     const box = document.createElement("div");
     box.className = "event-banner";
-    box.innerHTML = "<b>" + e.title + "</b>" + e.description;
+    box.innerHTML = "<b>" + plan.title + "</b>" + plan.description;
     root.append(box);
   } else if (
-    game.laws.amberConvoy &&
+    game.laws.charter &&
     currentPort &&
-    (currentPort.name === PORT_NAMES.orvessaQuay ||
-      currentPort.name === PORT_NAMES.drazhOvek)
+    (currentPort.name === plan.port || currentPort.name === plan.supplier)
   ) {
     const box = document.createElement("div");
     box.className = "event-banner";
-    box.innerHTML = `<b>Protected Amber Run</b>Crown escorts are moving iron between ${PORT_NAMES.drazhOvek} and ${PORT_NAMES.orvessaQuay} each day. Route risk and ${PORT_NAMES.orvessaQuay} prices have fallen.`;
+    box.innerHTML = `<b>${plan.law.title}</b>${plan.goodName} now moves from ${plan.supplier} to ${plan.port} each day. ${plan.port} prices have fallen.`;
     root.append(box);
   }
 }
@@ -365,18 +382,18 @@ export function renderPolitics() {
   const law = document.getElementById("localLaw");
   law.innerHTML =
     '<div class="law-head"><b>Current law</b><span class="contract-tag">' +
-    (currentPort.name === PORT_NAMES.orvessaQuay
-      ? game.laws.amberConvoy
-        ? "Chartered"
-        : "Unprotected"
+    (currentPort.name === scenarioOf(game).port
+      ? game.laws.charter
+        ? "Reformed"
+        : "Petitionable"
       : "Local") +
     '</span></div><div class="law-effect">' +
     currentLawText(currentPort) +
     "</div>";
   const button = document.getElementById("politicsAction");
-  if (currentPort.name === PORT_NAMES.orvessaQuay && !game.laws.amberConvoy) {
+  if (currentPort.name === scenarioOf(game).port && !game.laws.charter) {
     button.style.display = "block";
-    button.textContent = "Charter the Royal Amber Convoy · 20 influence";
+    button.textContent = `Pass the ${scenarioOf(game).law.title} · ${SCENARIO_LAW_COST} influence`;
     button.disabled = !canPassConvoyLaw();
     button.onclick = passConvoyLaw;
   } else {
@@ -775,7 +792,7 @@ export function renderReadiness() {
     estimates
       .map((estimate) => {
         const warnings = voyageWarnings(ops, estimate);
-        return `<div class="standing-row"><span><b>${estimate.destination}</b> <span class="small readiness-estimate">${estimate.days}d · arrive Day ${estimate.arrivalDay} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
+        return `<div class="standing-row"><span><b>${estimate.destination}</b> <span class="small readiness-estimate">${estimate.days}d · sail now, arrive Day ${estimate.arrivalDay} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
       })
       .join("");
   renderVesselInspection(document.getElementById("vesselInspection"), {
@@ -786,13 +803,9 @@ export function renderReadiness() {
       const result = repairShipComponent(game.operations, game.coins, key);
       if (!result.ok || !result.repaired) return;
       game.operations = result.operations;
-      game.coins = result.coins;
-      recordVoyageEntry(
-        game.voyageLedger,
-        "repairs",
-        result.repaired * SHIP_COMPONENTS[key].repairCost,
-        currentPort.name,
-      );
+      const spent = shipyardRepairCharge(game.coins - result.coins);
+      game.coins -= spent;
+      recordVoyageEntry(game.voyageLedger, "repairs", spent, currentPort.name);
       // Fresh canvas patches show on the hull at sea after a yard repair.
       game.operations.patchedDay = game.day;
       applyShipUpgrades();
@@ -853,16 +866,11 @@ export function renderReadiness() {
   repairAll.textContent = "Repair weakest systems · 2 per point";
   repairAll.disabled = game.coins < 2 || ops.condition >= 100;
   repairAll.onclick = () => {
-    const before = game.coins;
     const result = repairOperations(game.operations, game.coins);
     game.operations = result.operations;
-    game.coins = result.coins;
-    recordVoyageEntry(
-      game.voyageLedger,
-      "repairs",
-      before - result.coins,
-      currentPort.name,
-    );
+    const spent = shipyardRepairCharge(game.coins - result.coins);
+    game.coins -= spent;
+    recordVoyageEntry(game.voyageLedger, "repairs", spent, currentPort.name);
     if (result.repaired > 0) game.operations.patchedDay = game.day;
     applyShipUpgrades();
     showMessage(
@@ -890,7 +898,7 @@ export function renderReadiness() {
   const leavePreview = document.createElement("p");
   leavePreview.id = "shoreLeavePreview";
   leavePreview.className = "shore-leave-preview";
-  leavePreview.textContent = `After rest: ${Math.round(preview.moraleAfter)} morale · ${Math.round(preview.fatigueAfter)} fatigue. ${preview.wages ? `${preview.wages} crowns in wages also fall due. ` : ""}${preview.unpaidWages ? `${preview.unpaidWages} crowns of wages would go unpaid. ` : ""}${game.activeContracts.length ? "Uses 1 day of commission time. " : ""}${preview.urgentContracts.length ? `Deadline warning: ${preview.urgentContracts.join(", ")}. ` : ""}${!preview.ok ? "Not enough crowns for shore leave." : ""}`;
+  leavePreview.textContent = `With a day of shore leave: ${Math.round(preview.moraleAfter)} morale · ${Math.round(preview.fatigueAfter)} fatigue. ${preview.wages ? `${preview.wages} crowns in wages also fall due. ` : ""}${preview.unpaidWages ? `${preview.unpaidWages} crowns of wages would go unpaid. ` : ""}${game.activeContracts.length ? "Uses 1 day of commission time. " : ""}${preview.urgentContracts.length ? `Deadline warning: ${preview.urgentContracts.join(", ")}. ` : ""}${!preview.ok ? "Not enough crowns for shore leave." : ""}`;
   root.append(leavePreview);
   actions.append(leave);
   root.append(actions);
@@ -1045,6 +1053,90 @@ export function renderProductionChains() {
   }
 }
 
+const PROJECT_NEWS = {
+  lighthouse: (port, option) =>
+    option.title.startsWith("Raise")
+      ? `A new light now burns over ${port}. Its pilots guide ships clear of the nearby shoals.`
+      : `${port}'s lighthouse burns again at your expense. Its pilots guide ships clear of the nearby shoals.`,
+  dredge: (port) =>
+    `Dredgers have deepened ${port}'s berths. More shipping calls, and its markets hold deeper stock.`,
+  infrastructure: (port) =>
+    `New quays and cranes raise ${port}'s infrastructure; its workshops can produce more.`,
+  tradingPost: (port) =>
+    `Your factor opens a trading post in ${port}: a daily share of its trade, a free warehouse, and daily price letters.`,
+  shipyard: (port) =>
+    `Your slipways in ${port} are working. Merchant galleons can be laid down here.`,
+};
+
+export function renderPortProjects() {
+  syncPortPanelContext();
+  const root = document.getElementById("portProjects");
+  if (!root) return;
+  root.innerHTML = "";
+  const regional = game.regionalEconomy[currentPort.name];
+  const { lighthouse } = panelContext.harborBeacon(currentPort);
+  const options = portProjectOptions({
+    state: game.portProjects,
+    portName: currentPort.name,
+    regional,
+    hasBeacon: harborHasBeacon(currentPort.name),
+    beaconCondition: lighthouse,
+    coins: game.coins,
+  });
+  const heading = document.createElement("div");
+  heading.className = "port-projects-heading";
+  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4><p class="small">Capital works that change the chart or the harbor's trade for good.</p>`;
+  root.append(heading);
+  const grid = document.createElement("div");
+  grid.className = "port-project-grid";
+  for (const option of options) {
+    const card = document.createElement("div");
+    card.className = "port-project" + (option.done ? " complete" : "");
+    card.dataset.project = option.id;
+    card.innerHTML = `<b>${option.title}</b><span class="small">${option.summary}</span>${option.status ? `<span class="port-project-status">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "parchment";
+    button.textContent = option.done
+      ? "Complete"
+      : `Fund · ${option.cost.toLocaleString()} crowns`;
+    button.disabled = !option.available;
+    button.onclick = () => {
+      const result = undertakePortProject({
+        state: game.portProjects,
+        portName: currentPort.name,
+        projectId: option.id,
+        coins: game.coins,
+        regional,
+        hasBeacon: harborHasBeacon(currentPort.name),
+        beaconCondition: lighthouse,
+        market: game.economy[currentPort.name],
+        warehouses: game.warehouses,
+        day: game.day,
+      });
+      if (!result.ok) return showMessage(result.reason);
+      game.coins = result.coins;
+      addNews(option.title, PROJECT_NEWS[option.id](currentPort.name, option));
+      recordMilestone(game.flagship, {
+        day: game.day,
+        title: `${option.title} at ${currentPort.name}`,
+        detail: `Funded with ${result.cost.toLocaleString()} crowns.`,
+      });
+      showMessage(`${option.title}: funded.`, 4);
+      renderPortSystems();
+      updateHud();
+      saveGameState();
+    };
+    card.append(button);
+    grid.append(card);
+  }
+  root.append(grid);
+  const works = portProjectsAt(game.portProjects, currentPort.name);
+  if (works.dredged || works.shipyard || works.tradingPost || works.lighthouse)
+    root.dataset.funded = "true";
+  else delete root.dataset.funded;
+}
+
 export function renderShipyard() {
   syncPortPanelContext();
   const root = document.getElementById("shipyard");
@@ -1081,6 +1173,7 @@ export function renderShipyard() {
     '<h4>Vessels</h4><p class="small">Purchase ships once, then change vessels freely while docked. Fittings transfer between your owned ships.</p>';
   const classGrid = document.createElement("div");
   classGrid.className = "ship-class-grid";
+  const site = { shipyard: shipyardAt(game.portProjects, currentPort.name) };
   for (const item of Object.values(SHIP_CLASSES)) {
     const active = game.shipUpgrades.activeClass === item.id;
     const owned = game.shipUpgrades.ownedClasses.includes(item.id);
@@ -1098,7 +1191,9 @@ export function renderShipyard() {
       ? "Active vessel"
       : owned
         ? "Owned"
-        : `${item.cost} crowns`;
+        : shipClassBuildable(item, site)
+          ? `${item.cost} crowns`
+          : `${item.cost} crowns · built only at your shipyard`;
     const details = document.createElement("div");
     details.innerHTML =
       `<b>${item.name}</b><span class="ship-name">${active ? "" : "Would sail as "}${game.flagship?.name || item.vesselName}</span>` +
@@ -1106,15 +1201,19 @@ export function renderShipyard() {
       (upgradeEffects(item)
         ? `<span class="upgrade-effects">${upgradeEffects(item)}</span>`
         : "");
+    const buildable = shipClassBuildable(item, site);
     const button = document.createElement("button");
     button.textContent = active
       ? "Active"
       : owned
         ? "Select"
-        : `Buy ${item.cost}`;
-    button.disabled = active || (!owned && game.coins < item.cost);
+        : buildable
+          ? `Buy ${item.cost}`
+          : "Needs your shipyard";
+    button.disabled =
+      active || (!owned && (!buildable || game.coins < item.cost));
     button.onclick = () => {
-      const result = buyOrSelectShipClass(game, item.id, cargoCount());
+      const result = buyOrSelectShipClass(game, item.id, cargoCount(), site);
       if (!result.ok) return showMessage(result.reason);
       applyShipUpgrades();
       normalizeCargoCompartments(game.cargoLots, cargoCapacities());
@@ -1156,14 +1255,19 @@ export function renderShipyard() {
     });
     row.dataset.hold = preview.holdMax;
     row.dataset.speed = shipSpeedKnots(preview.maxSpeed).toFixed(1);
-    row.dataset.availability = `${cost} crowns`;
+    const buildable = shipClassBuildable(item, site);
+    row.dataset.availability = buildable
+      ? `${cost} crowns`
+      : `${cost} crowns · built only at your shipyard`;
     const details = document.createElement("div");
     details.innerHTML = `<b>${item.name}</b><span class="small">Fleet trader · ${item.description}</span>`;
     const button = document.createElement("button");
-    button.textContent = `Commission · ${cost}`;
-    button.disabled = game.coins < cost;
+    button.textContent = buildable
+      ? `Commission · ${cost}`
+      : "Needs your shipyard";
+    button.disabled = !buildable || game.coins < cost;
     button.onclick = () => {
-      const result = commissionFleetShip(game, item.id);
+      const result = commissionFleetShip(game, item.id, undefined, site);
       if (!result.ok) return showMessage(result.reason);
       addNews(
         "Fleet vessel commissioned",

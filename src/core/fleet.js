@@ -7,6 +7,7 @@ import {
   calculateShipStats,
   createShipUpgradeState,
   normalizeShipUpgradeState,
+  shipClassBuildable,
 } from "./upgrades.js";
 import {
   applyComponentDamage,
@@ -288,6 +289,11 @@ function buildFleetShip({ id, classId, name, color, hullCost }) {
 export function commissionFleetShip(game, classId, name, options = {}) {
   const shipClass = SHIP_CLASSES[classId];
   if (!shipClass) return { ok: false, reason: "Unknown ship class." };
+  if (!shipClassBuildable(shipClass, options))
+    return {
+      ok: false,
+      reason: "Only a shipyard you founded can lay down this hull.",
+    };
 
   const state = ensureFleetState(game);
   const cost = shipClass.cost + FLEET_COMMISSION_FITTING_FEE;

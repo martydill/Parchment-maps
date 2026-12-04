@@ -1,4 +1,4 @@
-import { illustrationMarkup, menuGlyph, heraldry } from "./port-art.js?v=5";
+import { illustrationMarkup, menuGlyph, heraldry } from "./port-art.js?v=6";
 import { distinctBlocks, sentenceChunks } from "../core/reading-text.js";
 // Presentation state belongs to the port visit, never to the persisted voyage.
 const collections = new Map();
@@ -72,6 +72,7 @@ export function openPortWorkspace(tab, target) {
     voyageReadiness: "passage",
     market: "goods",
     productionChains: "workshops",
+    portProjects: "works",
     contractBoard: "contracts",
     intelOffice: "rumors",
     shipyard: "vessels",

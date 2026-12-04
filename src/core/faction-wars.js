@@ -12,7 +12,8 @@ export const FACTION_WARS = Object.freeze({
     title: "The Sythren Succession",
     ports: [PORT_NAMES.heliovar, PORT_NAMES.pearlveinBay],
     factions: ["Temple of Noon", "Pearl Houses"],
-    startDay: 14,
+    // Brews a few days after the opening grace period, not on its last day.
+    startDay: 20,
     days: 28,
     bias: 0.012,
     cause:

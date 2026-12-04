@@ -15,6 +15,7 @@ test("every ship class has a distinct, immutable 3D rig and hull profile", () =>
     "barque",
     "brig",
     "dhow",
+    "galleon",
   ]);
   for (const id of SHIP_MODEL_IDS) {
     const profile = SHIP_MODEL_PROFILES[id];

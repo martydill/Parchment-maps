@@ -55,8 +55,59 @@ function normalizeSavedDuel(duel) {
   };
 }
 
-export function raidChance({ risk = 0.2, cargoValue = 0, deterrence = 1 }) {
-  return clamp((0.12 + risk * 1.15 + cargoValue / 600) * deterrence, 0.08, 0.7);
+export function raidChance({
+  risk = 0.2,
+  cargoValue = 0,
+  deterrence = 1,
+  shelter = 1,
+}) {
+  const chance = clamp(
+    (0.12 + risk * 1.15 + cargoValue / 600) * deterrence,
+    0.08,
+    0.7,
+  );
+  return chance * clamp(Number(shelter) || 0, 0, 1);
+}
+
+// Raiders grow bolder as a captain's name spreads. A new captain meets only
+// light raiders; armed corsairs follow after a week or a few deliveries, and
+// heavy boarding ships once the captain is established.
+export const RAIDER_STRENGTH_RAMP = Object.freeze([
+  Object.freeze({ strength: 3, day: 16, deliveries: 10 }),
+  Object.freeze({ strength: 2, day: 8, deliveries: 4 }),
+]);
+
+export function maxRaiderStrength({ day = 1, completedContracts = 0 } = {}) {
+  const today = Number(day) || 1;
+  const deliveries = Number(completedContracts) || 0;
+  for (const step of RAIDER_STRENGTH_RAMP)
+    if (today >= step.day || deliveries >= step.deliveries)
+      return step.strength;
+  return 1;
+}
+
+// Turn a roll from 0 to 1 into a raider strength the captain's progress
+// allows, spread evenly across the allowed strengths.
+export function rollRaiderStrength(roll, progress = {}) {
+  const max = maxRaiderStrength(progress);
+  const value = clamp(Number(roll) || 0, 0, 0.999999);
+  return 1 + Math.floor(value * max);
+}
+
+// How much of the ordinary raid chance applies. The first passage, before
+// any delivery, is left alone so a new captain can learn to sail; the rest of
+// the opening days see raiders half as often.
+export const FIRST_DAYS_RAID_SHELTER = 0.5;
+export function earlyRaidShelter({
+  day = 1,
+  completedContracts = 0,
+  graceDays = 6,
+} = {}) {
+  const today = Number(day) || 1;
+  const deliveries = Number(completedContracts) || 0;
+  if (today >= graceDays) return 1;
+  if (deliveries < 1) return 0;
+  return FIRST_DAYS_RAID_SHELTER;
 }
 
 export function spawnRaider({

@@ -22,7 +22,7 @@ test("harbor suggestions expose relevant story steps even with active commission
     harborSuggestion(g, PORT_NAMES.orvessaQuay, false).tab,
     "politics",
   );
-  g.laws.amberConvoy = true;
+  g.laws.charter = true;
   assert.equal(harborSuggestion(g, PORT_NAMES.orvessaQuay, false), null);
 });
 

@@ -15,6 +15,7 @@ import {
   SHIP_IDENTITIES,
   SHIP_UPGRADES,
   UPGRADE_SLOTS,
+  shipClassBuildable,
 } from "../src/core/upgrades.js";
 
 test("the catalog provides a baseline and multiple tradeoff choices for every slot", () => {
@@ -68,7 +69,7 @@ test("ship classes provide distinct baseline tradeoffs", () => {
   assert.equal(barque.holdMax, 15);
   assert.ok(barque.crewComfort > 1);
 
-  assert.equal(Object.keys(SHIP_CLASSES).length, 6);
+  assert.equal(Object.keys(SHIP_CLASSES).length, 7);
   assert.ok(
     Object.values(SHIP_CLASSES).every(
       (item) => item.vesselName && item.description,
@@ -238,6 +239,42 @@ test("ship prices are seven times the catalogue base", () => {
       barque: 6720,
       brig: 8820,
       dhow: 6300,
+      galleon: 12950,
     },
   );
+});
+
+test("the ocean galleon tops the line and is laid down only at the captain's shipyard", () => {
+  const galleon = SHIP_CLASSES.galleon;
+  const others = Object.values(SHIP_CLASSES).filter(
+    (item) => item.id !== "galleon",
+  );
+  assert.ok(others.every((item) => item.cost < galleon.cost));
+  assert.equal(galleon.requires, "shipyard");
+  assert.equal(galleon.deepDraft, true);
+  assert.equal(SHIP_CLASSES.brig.requires, null);
+  assert.equal(shipClassBuildable(SHIP_CLASSES.brig), true);
+  assert.equal(shipClassBuildable(galleon), false);
+  assert.equal(shipClassBuildable(galleon, { shipyard: true }), true);
+
+  const state = createShipUpgradeState();
+  state.activeClass = "galleon";
+  const stats = calculateShipStats(state);
+  state.activeClass = "carrack";
+  const carrack = calculateShipStats(state);
+  assert.ok(stats.holdMax > carrack.holdMax);
+  assert.ok(stats.defense > SHIP_CLASSES.brig.modifiers.defense);
+
+  const game = createGameState();
+  game.coins = galleon.cost;
+  const refused = buyOrSelectShipClass(game, "galleon", 0);
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /shipyard/);
+  assert.equal(game.coins, galleon.cost);
+  const bought = buyOrSelectShipClass(game, "galleon", 0, { shipyard: true });
+  assert.equal(bought.ok, true);
+  assert.equal(game.coins, 0);
+  // Once owned she can be selected anywhere.
+  buyOrSelectShipClass(game, "cutter", 0);
+  assert.equal(buyOrSelectShipClass(game, "galleon", 0).ok, true);
 });

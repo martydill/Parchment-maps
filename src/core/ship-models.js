@@ -80,6 +80,17 @@ const LIVERIES = {
     sail: "#ede2c7",
     cabin: { top: "#b48a55", side: "#83552c" },
   },
+  // Company blue topsides banded in ochre, a gilt rail, and bleached canvas.
+  galleon: {
+    bottom: "#2a2420",
+    topside: "#2f4560",
+    sheer: "#c99a4a",
+    deck: "#a88d64",
+    bulwark: "#7a3527",
+    cap: "#e0bd6e",
+    sail: "#f1e8d4",
+    cabin: { top: "#a4865c", side: "#2f4560" },
+  },
 };
 
 // Five deterministic plank shades around one base pigment, so neighbouring
@@ -205,6 +216,26 @@ export const SHIP_MODEL_PROFILES = Object.freeze({
     cargo: 1,
     outrigger: true,
     pennantY: -10,
+  }),
+  galleon: freezeModel({
+    livery: LIVERIES.galleon,
+    bulwark: 1.4,
+    forecastle: true,
+    length: 46,
+    beam: 13.4,
+    deckHeight: 6.2,
+    sternRise: 4.4,
+    bowRise: 2.2,
+    rig: "square",
+    masts: [
+      { y: -13, height: 34, yard: 16, sails: 3 },
+      { y: -1, height: 41, yard: 19, sails: 3 },
+      { y: 11, height: 31, yard: 14, sails: 2 },
+    ],
+    cabin: "high",
+    cargo: 5,
+    guns: true,
+    pennantY: -14,
   }),
 });
 

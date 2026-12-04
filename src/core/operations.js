@@ -576,6 +576,7 @@ export function resolveCombatAction({
             componentDamage: { rigging: 1 + strength },
             moraleChange: -1,
           },
+          "The ship would find open water and break pursuit, at some strain to the rigging and crew.",
         )
       : combatResult(
           "caught",
@@ -589,6 +590,7 @@ export function resolveCombatAction({
             coinsLost: fleeCaughtCoins(availableCoins, strength),
             cargoLossRisk: cargoValue ? 0.4 + strength * 0.12 : 0,
           },
+          "The raiders would run the ship down, rake her and plunder the strongbox.",
         );
   }
 
@@ -609,6 +611,9 @@ export function resolveCombatAction({
             moraleChange: -5,
             cargoLossRisk: cargoValue ? 0.55 : 0,
           },
+      demand
+        ? `The raiders would take ${demand} crowns and sheer away.`
+        : "With no coin aboard, the raiders would take their payment from the ship.",
     );
   }
 
@@ -635,6 +640,7 @@ export function resolveCombatAction({
               Math.round(4 + strength * 6 + cargoValue * 0.08),
             ),
           },
+          "Disciplined fire would drive the raiders off before they could board.",
         )
       : combatResult(
           "boarded",
@@ -649,22 +655,32 @@ export function resolveCombatAction({
             coinsLost: Math.min(availableCoins, 10 + strength * 8),
             cargoLossRisk: cargoValue ? 0.45 + strength * 0.1 : 0,
           },
+          "The raiders would sweep across the deck and plunder the ship.",
         );
   }
 
+  // Striking the colors yields the prize the raiders came for. With cargo
+  // aboard they take a share of it and leave the strongbox; with an empty
+  // hold they settle for a smaller purse than a parley would cost.
+  const laden = Boolean(cargoValue);
   return combatResult(
     "surrendered",
-    "You struck your colors. The raiders took a measured prize and spared the crew.",
+    laden
+      ? "You struck your colors. The raiders took a share of the cargo and spared the crew and the strongbox."
+      : "You struck your colors. Finding the hold empty, the raiders took a small purse and spared the crew.",
     {
       componentDamage: { fittings: 2 + strength },
       moraleChange: -4,
-      coinsLost: Math.min(availableCoins, 7 + strength * 6),
-      cargoLossRisk: cargoValue ? 0.35 + strength * 0.08 : 0,
+      coinsLost: laden ? 0 : Math.min(availableCoins, 7 + strength * 6),
+      cargoLossRisk: laden ? 0.35 + strength * 0.08 : 0,
     },
+    laden
+      ? "You would strike your colors; the raiders take a share of the cargo but leave the strongbox."
+      : "You would strike your colors; with an empty hold, the raiders take a small purse.",
   );
 }
 
-function combatResult(outcome, description, effects) {
+function combatResult(outcome, description, effects, preview = description) {
   return Object.assign(
     {
       componentDamage: {},
@@ -677,6 +693,8 @@ function combatResult(outcome, description, effects) {
     {
       outcome,
       description,
+      // The same outcome told as a possibility, for previews before choosing.
+      preview,
     },
   );
 }
