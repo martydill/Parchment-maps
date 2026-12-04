@@ -728,7 +728,7 @@ const OUTCOME_TEXT = Object.freeze({
   holed:
     "The raider's broadsides holed your hull below the waterline and she began to settle.",
   surrendered:
-    "You struck your colors. The raiders took a measured prize and spared the crew.",
+    "You struck your colors. The raiders took a share of the cargo and spared the crew and the strongbox.",
 });
 
 // Convert a finished duel into the same consequence shape the rest of the
@@ -789,9 +789,14 @@ export function broadsideResult(
     base.coinsLost = Math.min(availableCoins, 10 + strength * 8);
     base.cargoLossRisk = value ? 0.45 + strength * 0.1 : 0;
   } else {
+    // Striking the colors: as at the encounter's opening, raiders take a
+    // share of any cargo and leave the strongbox, or a small purse instead.
     base.moraleChange = -4 - casualtyMorale;
-    base.coinsLost = Math.min(availableCoins, 7 + strength * 6);
+    base.coinsLost = value ? 0 : Math.min(availableCoins, 7 + strength * 6);
     base.cargoLossRisk = value ? 0.35 + strength * 0.08 : 0;
+    if (!value)
+      base.description =
+        "You struck your colors. Finding the hold empty, the raiders took a small purse and spared the crew.";
   }
   return base;
 }

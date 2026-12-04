@@ -8,6 +8,7 @@ import {
   compassDirection,
   courseBearing,
   createNavigationState,
+  coursePathLength,
   createCoursePlanner,
   normalizeNavigationState,
   plotCourse,
@@ -351,4 +352,46 @@ test("course planning falls back to a land-only field when shoals close every pa
     open,
   )({ x: 300, y: 400 }, { x: 700, y: 400 });
   assert.ok(detour.length > 2);
+});
+
+test("a long detour around shoals gives way to the direct course", () => {
+  const open = buildSeaField([], { width: 1000, height: 800 });
+  const wall = blockSeaEllipses(
+    buildSeaField([], { width: 1000, height: 800 }),
+    [[500, 400, 40, 330]],
+  );
+  const plan = createCoursePlanner(wall, open);
+  const points = plan({ x: 300, y: 400 }, { x: 700, y: 400 });
+  assert.deepEqual(points, [
+    [300, 400],
+    [700, 400],
+  ]);
+  // Without a fallback field the planner still detours.
+  const detour = createCoursePlanner(wall)(
+    { x: 300, y: 400 },
+    { x: 700, y: 400 },
+  );
+  assert.ok(coursePathLength(detour, 1000) > 600);
+});
+
+test("course length follows the wrapped world", () => {
+  assert.equal(coursePathLength([], 1000), 0);
+  assert.equal(coursePathLength(undefined), 0);
+  assert.equal(
+    coursePathLength(
+      [
+        [990, 0],
+        [10, 0],
+      ],
+      1000,
+    ),
+    20,
+  );
+  assert.equal(
+    coursePathLength([
+      [0, 0],
+      [3, 4],
+    ]),
+    5,
+  );
 });

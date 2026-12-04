@@ -775,3 +775,48 @@ test("fleeing is costly: escapes strain the ship and capture takes a share of th
   });
   assert.ok(starter.chance > 0.4 && starter.chance < 0.55, starter.chance);
 });
+
+test("surrender gives up cargo before the strongbox and costs less than a parley", () => {
+  const laden = resolveCombatAction({
+    action: "surrender",
+    attackStrength: 2,
+    coins: 200,
+    cargoValue: 120,
+  });
+  assert.equal(laden.coinsLost, 0);
+  assert.ok(laden.cargoLossRisk > 0);
+  const empty = resolveCombatAction({
+    action: "surrender",
+    attackStrength: 2,
+    coins: 200,
+  });
+  const parley = resolveCombatAction({
+    action: "parley",
+    attackStrength: 2,
+    coins: 200,
+  });
+  assert.equal(empty.cargoLossRisk, 0);
+  assert.ok(empty.coinsLost > 0);
+  assert.ok(empty.coinsLost < parley.coinsLost);
+  assert.match(empty.description, /hold empty/);
+});
+
+test("combat previews describe outcomes as possibilities", () => {
+  for (const action of ["flee", "parley", "fight", "surrender"]) {
+    const { success, failure } = combatActionOdds({
+      action,
+      attackStrength: 2,
+      coins: 100,
+      cargoValue: action === "surrender" ? 50 : 0,
+    });
+    for (const result of [success, failure].filter(Boolean)) {
+      assert.match(result.preview, /would/);
+      assert.notEqual(result.preview, result.description);
+    }
+  }
+  const penniless = resolveCombatAction({
+    action: "parley",
+    attackStrength: 1,
+  });
+  assert.match(penniless.preview, /would take their payment/);
+});
