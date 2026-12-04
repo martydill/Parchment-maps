@@ -137,3 +137,53 @@ test("harbor masks follow the same world copy and distant walls are culled", () 
     else globalThis.Path2D = original;
   }
 });
+
+test("the flow field is built once on first draw and again after harbors change", () => {
+  const original = globalThis.Path2D;
+  globalThis.Path2D = class {
+    rect() {}
+    moveTo() {}
+    lineTo() {}
+    closePath() {}
+  };
+  try {
+    const renderer = make();
+    assert.equal(renderer.ready, false, "creation builds nothing");
+    renderer.setHarbors([]);
+    renderer.setHarbors([
+      {
+        poly: [
+          [500, 500],
+          [540, 500],
+          [540, 540],
+        ],
+      },
+    ]);
+    assert.equal(renderer.ready, false, "setting harbors defers the build");
+    const first = target();
+    renderer.draw(first.context, { ...options, time: 2000 });
+    assert.equal(renderer.ready, true);
+    // A rebuilt field draws the same foam as a fresh renderer given the same
+    // harbors, so deferring changes nothing visible.
+    const fresh = make();
+    fresh.setHarbors([
+      {
+        poly: [
+          [500, 500],
+          [540, 500],
+          [540, 540],
+        ],
+      },
+    ]);
+    const second = target();
+    fresh.draw(second.context, { ...options, time: 2000 });
+    assert.deepEqual(second.calls, first.calls);
+    renderer.setHarbors([]);
+    assert.equal(renderer.ready, false, "new harbors discard the old field");
+    renderer.draw(target().context, { ...options, time: 2100 });
+    assert.equal(renderer.ready, true);
+  } finally {
+    if (original === undefined) delete globalThis.Path2D;
+    else globalThis.Path2D = original;
+  }
+});

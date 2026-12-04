@@ -138,7 +138,7 @@ test("winter rim and floe plates are cached, cull offscreen, and repeat across t
     );
   }));
 
-test("mountain shading bakes four plates and draws only adjacent sun buckets without rebaking", () =>
+test("mountain shading paints sun buckets on first use and draws only adjacent ones without rebaking", () =>
   withCanvases((canvases) => {
     const terrainPlans = new Map([
       [
@@ -155,9 +155,22 @@ test("mountain shading bakes four plates and draws only adjacent sun buckets wit
       terrainPlans,
       ports: [{ x: 450, y: 300 }],
     });
-    assert.equal(canvases.length, 4);
+    assert.equal(canvases.length, 0, "nothing is painted before it is seen");
+    const night = recorder();
+    renderer.draw(night.c, { ...options, lighting: sceneLighting(0) });
+    assert.equal(night.calls.length, 0);
+    assert.equal(canvases.length, 0, "a night view paints no plates");
+    const distant = recorder();
+    renderer.draw(distant.c, {
+      ...options,
+      camera: { x: 400, y: -1000, zoom: 1 },
+      lighting: sceneLighting(0.5),
+    });
+    assert.equal(distant.calls.length, 0);
+    assert.equal(canvases.length, 0, "an offscreen island paints no plates");
     const day = recorder();
     renderer.draw(day.c, { ...options, lighting: sceneLighting(0.5) });
+    assert.equal(canvases.length, 2, "midday paints its two sun buckets");
     assert.equal(
       day.calls.filter((call) => call.key === "drawImage").length,
       2,
@@ -166,7 +179,9 @@ test("mountain shading bakes four plates and draws only adjacent sun buckets wit
     const dawn = recorder();
     renderer.draw(dawn.c, { ...options, lighting: sceneLighting(0.3) });
     assert.notDeepEqual(dawn.calls, day.calls);
-    assert.equal(canvases.length, 4);
+    assert.equal(canvases.length, 3, "dawn reuses one bucket and adds one");
+    renderer.draw(recorder().c, { ...options, lighting: sceneLighting(0.5) });
+    assert.equal(canvases.length, 3, "plates are never rebaked");
     const seam = recorder();
     renderer.draw(seam.c, {
       ...options,
@@ -174,14 +189,5 @@ test("mountain shading bakes four plates and draws only adjacent sun buckets wit
       lighting: sceneLighting(0.5),
     });
     assert.equal(seam.calls[0].args[1], day.calls[0].args[1] + world.w);
-    const night = recorder();
-    renderer.draw(night.c, { ...options, lighting: sceneLighting(0) });
-    assert.equal(night.calls.length, 0);
-    const distant = recorder();
-    renderer.draw(distant.c, {
-      ...options,
-      camera: { x: 400, y: -1000, zoom: 1 },
-      lighting: sceneLighting(0.5),
-    });
-    assert.equal(distant.calls.length, 0);
+    assert.equal(canvases.length, 3, "another world copy reuses the plates");
   }));

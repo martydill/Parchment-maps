@@ -27,6 +27,37 @@ test("wrap canonicalizes positive and negative coordinates", () => {
   assert.equal(wrap(10, 10), 0);
 });
 
+test("wrap's in-range fast path is bit-identical to the general formula", () => {
+  const general = (value, size) => ((value % size) + size) % size;
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (const size of [10, 4800, 0.5, 3.7, 1e-300]) {
+    const values = [0, -0, 1e-9, 5e-324, size, -size, 2.5 * size, -1e-9];
+    // Just below the size, where value + size can round up to 2 * size.
+    values.push(size * (1 - Number.EPSILON), size - size * 1e-17);
+    for (let i = 0; i < 2000; i++)
+      values.push(random() * size, (random() - 0.5) * 6 * size);
+    for (const value of values) {
+      assert.ok(
+        Object.is(wrap(value, size), general(value, size)),
+        `wrap(${value}, ${size})`,
+      );
+      // Every horizontal copy of a point wraps to the same coordinate.
+      assert.ok(
+        Object.is(wrap(value + size, size), wrap(value, size)) ||
+          !Object.is(general(value + size, size), general(value, size)),
+      );
+    }
+  }
+  for (const size of [0, -10, Number.NaN])
+    for (const value of [0, 3, -3, Number.NaN, Infinity])
+      assert.ok(Object.is(wrap(value, size), general(value, size)));
+  assert.ok(Object.is(wrap(-0, 10), 0));
+});
+
 test("wrappedDelta takes the shortest direction across a seam", () => {
   assert.equal(wrappedDelta(1, 9, 10), 2);
   assert.equal(wrappedDelta(9, 1, 10), -2);

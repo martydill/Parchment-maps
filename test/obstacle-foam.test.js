@@ -5,6 +5,8 @@ import {
   createObstacleFoam,
   harborFoamObstacles,
 } from "../src/core/obstacle-foam.js";
+import { createPolygonContainment } from "../src/core/geometry.js";
+import { nearestWrapped } from "../src/core/math.js";
 
 const square = [
   [200, 200],
@@ -296,4 +298,71 @@ test("frozen water seeds newly visible coasts when the camera pans", () => {
   assert.ok(next.every((p) => p.x > 600));
   assert.deepEqual(foam.update(0, farView), next);
   assert.deepEqual(foam.update(0, environment), first);
+});
+
+test("indexed containment matches testing every footprint, across seams and copies", () => {
+  const width = 1000;
+  let seed = 11;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const polygon = (x, y, w, h) => [
+    [x, y],
+    [x + w, y + h * 0.2],
+    [x + w * 0.8, y + h],
+    [x - w * 0.1, y + h * 0.7],
+  ];
+  const obstacles = [
+    { poly: polygon(970, 100, 80, 60), depth: 6 }, // straddles the seam
+    { poly: polygon(-40, 300, 90, 50) }, // west of the first copy
+    { poly: polygon(1200, 500, 60, 60), depth: 3 }, // a later copy
+    { poly: polygon(100, 700, 700, 40) }, // wider than half the world
+    { poly: polygon(0, 850, 1300, 30) }, // wider than the world
+    { poly: polygon(400, -60, 50, 40) }, // above the sheet
+  ];
+  for (let i = 0; i < 40; i++)
+    obstacles.push({
+      poly: polygon(
+        random() * 1200 - 100,
+        random() * 900,
+        10 + random() * 150,
+        10 + random() * 150,
+      ),
+      depth: random() < 0.5 ? 0 : random() * 12,
+      kind: random() < 0.2 ? "marsh" : "rock",
+    });
+  const flow = createObstacleFlow(obstacles, width);
+  // The pre-index search: every footprint, at the copy nearest the point.
+  const containment = new Map(
+    obstacles.map(({ poly }) => [poly, createPolygonContainment(poly)]),
+  );
+  const reference = (x, y) =>
+    obstacles.some(({ poly, depth = 0 }) => {
+      const xs = poly.map(([px]) => px);
+      const ys = poly.map(([, py]) => py);
+      const left = Math.min(...xs);
+      const right = Math.max(...xs);
+      const center = (left + right) / 2;
+      const px = x - (nearestWrapped(center, x, width) - center);
+      const py = y - depth;
+      return (
+        px >= left &&
+        px <= right &&
+        py >= Math.min(...ys) &&
+        py <= Math.max(...ys) &&
+        containment.get(poly)(px, py)
+      );
+    });
+  let hits = 0;
+  for (let i = 0; i < 20000; i++) {
+    const x = random() * 3000 - 1000;
+    const y = random() * 1100 - 100;
+    const expected = reference(x, y);
+    hits += Number(expected);
+    assert.equal(flow.contains(x, y), expected, `contains(${x}, ${y})`);
+  }
+  assert.ok(hits > 1000, "the sample reaches inside many footprints");
+  assert.equal(flow.contains(Number.NaN, 100), false);
+  assert.equal(flow.contains(100, Number.NaN), false);
 });
