@@ -401,3 +401,129 @@ test("a fast device finishes the sliced bake without yielding mid-sheet", async 
   assert.equal(yields, 1);
   assert.deepEqual(progress, [1]);
 });
+
+// Records fillRect calls with the fill style in force, plus pattern requests.
+function fillRecorder({ patterns = false } = {}) {
+  const rects = [];
+  const patternSources = [];
+  let clips = 0;
+  const state = { fillStyle: null, globalAlpha: 1 };
+  const context = new Proxy(state, {
+    get(target, property) {
+      if (property in target) return target[property];
+      if (property === "fillRect")
+        return (...args) => rects.push({ style: target.fillStyle, args });
+      if (property === "clip") return () => clips++;
+      if (property === "createPattern")
+        return patterns
+          ? (source) => {
+              patternSources.push(source);
+              return { pattern: patternSources.length, source };
+            }
+          : undefined;
+      if (
+        property === "createLinearGradient" ||
+        property === "createRadialGradient"
+      )
+        return () => ({ addColorStop() {} });
+      return () => {};
+    },
+    set(target, property, value) {
+      target[property] = value;
+      return true;
+    },
+  });
+  return { context, rects, patternSources, clips: () => clips };
+}
+
+test("tree crowns fill from a cached grain tile instead of painting each grain", () => {
+  const terrain = planTerrainIllustration(
+    [
+      [0, 0],
+      [700, 0],
+      [700, 600],
+      [0, 600],
+    ],
+    77,
+    { biome: "temperate" },
+  );
+  const trees = terrain.groves.reduce(
+    (sum, grove) => sum + grove.trees.length,
+    0,
+  );
+  assert.ok(trees > 20, `expected a forested island, got ${trees} trees`);
+  const previous = globalThis.OffscreenCanvas;
+  const tiles = [];
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+      this.recorder = fillRecorder();
+      tiles.push(this);
+    }
+    getContext() {
+      return this.recorder.context;
+    }
+  };
+  try {
+    const season = seasonalAppearance(13);
+    const plain = fillRecorder();
+    drawTerrainIllustration(plain.context, terrain, season);
+    assert.equal(tiles.length, 0, "no tile without pattern support");
+
+    const patterned = fillRecorder({ patterns: true });
+    drawTerrainIllustration(patterned.context, terrain, season);
+    const crownFills = patterned.rects.filter(
+      ({ style }) => style && typeof style === "object" && "pattern" in style,
+    );
+    assert.ok(crownFills.length >= trees, "every crown fills from the tile");
+    // Each crown's 65 grains become a single patterned fill; nothing else
+    // about the illustration changes.
+    assert.equal(
+      plain.rects.length - (patterned.rects.length - crownFills.length),
+      crownFills.length * 65,
+    );
+    assert.equal(
+      plain.clips() - patterned.clips(),
+      crownFills.length,
+      "one clip per crown instead of two",
+    );
+    // One tile per pigment pair, painted once with every cell's grains, and
+    // one pattern per pair for this context.
+    assert.ok(tiles.length >= 1);
+    assert.equal(patterned.patternSources.length, tiles.length);
+    for (const tile of tiles) {
+      assert.equal(tile.width, 240);
+      assert.equal(tile.height, 180);
+      assert.equal(tile.recorder.rects.length, 16 * 65);
+    }
+    // Each fill covers exactly one 20 x 15 crown cell of the 3x tile.
+    for (const { args } of crownFills) {
+      const [x, y, width, height] = args;
+      assert.equal(width, 60);
+      assert.equal(height, 45);
+      assert.equal(x % 60, 0);
+      assert.equal(y % 45, 0);
+      assert.ok(x >= 0 && x < 240 && y >= 0 && y < 180);
+    }
+    const cells = new Set(
+      crownFills.map(({ args }) => `${args[0]},${args[1]}`),
+    );
+    assert.ok(cells.size > 4, "neighboring trees use different cells");
+
+    // A second sheet in the same season reuses the painted tiles.
+    const again = fillRecorder({ patterns: true });
+    const tileCount = tiles.length;
+    drawTerrainIllustration(again.context, terrain, season);
+    drawTerrainIllustration(again.context, terrain, season);
+    assert.equal(tiles.length, tileCount, "tiles are painted once");
+    assert.equal(
+      again.patternSources.length,
+      tileCount,
+      "patterns are created once per context",
+    );
+  } finally {
+    if (previous === undefined) delete globalThis.OffscreenCanvas;
+    else globalThis.OffscreenCanvas = previous;
+  }
+});

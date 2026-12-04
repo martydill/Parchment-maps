@@ -3,6 +3,14 @@ export function clamp(value, min, max) {
 }
 
 export function wrap(value, size) {
+  // Most callers pass coordinates already on the sheet. For them the general
+  // formula reduces to (value + size) % size, and because that sum lies in
+  // [size, 2 * size) the remainder is an exact subtraction. Rounding stays
+  // bit-identical, so every world copy of a point still wraps to one value.
+  if (value >= 0 && value < size) {
+    const shifted = value + size;
+    return shifted < size * 2 ? shifted - size : 0;
+  }
   return ((value % size) + size) % size;
 }
 

@@ -159,6 +159,63 @@ export function planPigmentGrains(poly, seed, count = 100) {
   return grains;
 }
 
+// A sheet of tree-crown cells, each granulated exactly like one crown box
+// [-size, size] x [-1.5 size, 0]. Renderers paint it once per pigment pair and
+// fill every crown from a cell, instead of planning and painting dozens of
+// grains per tree. Grains keep their absolute radii, matching a crown of
+// `size`; each cell's grains stay inside its own box.
+export function planGrainTile({
+  size = 10,
+  count = 65,
+  columns = 4,
+  rows = 4,
+  seed = 9173,
+} = {}) {
+  const valid = (value) => Number.isFinite(value) && value > 0;
+  const cellSize = valid(size) ? size : 10;
+  const cellCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  const across = valid(columns) ? Math.max(1, Math.floor(columns)) : 1;
+  const down = valid(rows) ? Math.max(1, Math.floor(rows)) : 1;
+  const cellWidth = cellSize * 2;
+  const cellHeight = cellSize * 1.5;
+  const cells = [];
+  for (let row = 0; row < down; row++)
+    for (let column = 0; column < across; column++) {
+      const x = column * cellWidth;
+      const y = row * cellHeight;
+      const box = [
+        [x, y],
+        [x + cellWidth, y],
+        [x + cellWidth, y + cellHeight],
+        [x, y + cellHeight],
+      ];
+      const index = cells.length;
+      cells.push({
+        x,
+        y,
+        grains: planPigmentGrains(box, seed + index * 7919, cellCount),
+      });
+    }
+  return {
+    size: cellSize,
+    columns: across,
+    rows: down,
+    cellWidth,
+    cellHeight,
+    width: across * cellWidth,
+    height: down * cellHeight,
+    cells,
+  };
+}
+
+// Picks a tile cell from a tree's 0..1 variant, so neighboring trees differ.
+export function grainTileCell(tile, variant) {
+  const total = tile.columns * tile.rows;
+  const value = Number.isFinite(variant) ? variant : 0;
+  const index = Math.min(total - 1, Math.max(0, Math.floor(value * total)));
+  return tile.cells[index];
+}
+
 export function sampleShoreBreak(segment, time, roughness = 0) {
   if (segment.kind === "marsh") return null;
   const energy = Math.max(0, Math.min(1, roughness));

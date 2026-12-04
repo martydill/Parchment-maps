@@ -149,6 +149,16 @@ test("coastal glazes and mountain penumbras share cached sun phases and wrap wit
       coastDepths: [20],
       ports: [{ x: 50, y: 40 }],
     });
+    assert.equal(canvases.length, 0, "plates are painted on first use");
+    // Dawn and dusk views between them paint all four sun phases.
+    const warm = recorder().context;
+    for (const time of [0.3, 0.7])
+      renderer.draw(warm, {
+        camera: { x: 100, y: 100, zoom: 1 },
+        vw: 600,
+        vh: 500,
+        lighting: sceneLighting(time),
+      });
     assert.equal(canvases.length, 4);
     assert.ok(
       canvases.some((canvas) =>
