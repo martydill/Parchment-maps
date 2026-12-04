@@ -681,3 +681,10 @@ test("delivery deadlines assume a brisker pace than the shown estimate; surveys 
     assert.ok(standard <= Math.ceil((watches + 2) / 2));
   }
 });
+
+test("a new captain's commissions carry an extra day", () => {
+  const offer = { estimatedWatches: 2, kind: "delivery" };
+  const ordinary = contractDeadline(offer, 3);
+  assert.equal(contractDeadline(offer, 3, { newCaptain: true }), ordinary + 1);
+  assert.equal(contractDeadline(offer, 3, { newCaptain: false }), ordinary);
+});

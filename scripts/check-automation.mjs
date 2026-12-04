@@ -3,6 +3,7 @@ import { mkdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { runAutomation, serveGame } from "./automate.mjs";
+import { STARTING_COINS } from "../src/core/state.js";
 
 const output = resolve(".context/automation-tests");
 await mkdir(output, { recursive: true });
@@ -47,7 +48,7 @@ try {
   assert.deepEqual(before, stored);
   assert.equal(
     await page.evaluate(() => window.parchmentAutomation.snapshot().game.coins),
-    120,
+    STARTING_COINS,
   );
   assert.equal(
     await page.evaluate(

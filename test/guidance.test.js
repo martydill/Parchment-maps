@@ -2,7 +2,11 @@ import { PORT_NAMES, FACTION_NAMES } from "../src/names.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { currentObjective, voyageWarnings } from "../src/core/guidance.js";
+import {
+  currentObjective,
+  overdueDelivery,
+  voyageWarnings,
+} from "../src/core/guidance.js";
 import { QUESTS } from "../src/core/quests.js";
 
 function game(overrides = {}) {
@@ -378,4 +382,32 @@ test("currentObjective follows the commission on the plotted course", () => {
   assert.equal(currentObjective({ game: contracted }).id, "survey-contract");
   contracted.navigation = { destination: null };
   assert.equal(currentObjective({ game: contracted }).id, "survey-contract");
+});
+
+test("an overdue delivery says so instead of naming a passed deadline", () => {
+  const contract = {
+    title: "Ledgers",
+    cargoName: "ledgers",
+    destination: PORT_NAMES.orvessaQuay,
+    deadline: 5,
+    reward: 100,
+  };
+  assert.equal(overdueDelivery(contract, 5), null);
+  assert.match(overdueDelivery(contract, 6), /pays about half through Day 6/);
+  assert.match(overdueDelivery(contract, 7), /lapsed/);
+  assert.match(
+    overdueDelivery({ ...contract, urgent: true }, 6),
+    /lapsed and will be cancelled/,
+  );
+  const atSea = currentObjective({
+    game: game({ day: 6, activeContracts: [contract] }),
+  });
+  assert.equal(atSea.id, "overdue-contract");
+  assert.equal(atSea.urgency, "danger");
+  assert.equal(atSea.action, "map");
+  const offPort = currentObjective({
+    game: game({ day: 6, activeContracts: [contract] }),
+    nearPortName: PORT_NAMES.orvessaQuay,
+  });
+  assert.equal(offPort.action, "dock");
 });

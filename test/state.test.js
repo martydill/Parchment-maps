@@ -7,6 +7,7 @@ import {
   changeStanding,
   createGameState,
   normalizeCampaignCounters,
+  STARTING_COINS,
 } from "../src/core/state.js";
 import {
   createSaveData,
@@ -114,7 +115,7 @@ test("normalizeCampaignCounters repairs damaged counters and keeps valid ones", 
     completedContracts: 2.9,
     failedContracts: null,
   });
-  assert.equal(broken.coins, 120);
+  assert.equal(broken.coins, STARTING_COINS);
   assert.equal(broken.day, 1);
   assert.equal(broken.completedContracts, 2);
   assert.equal(broken.failedContracts, 0);

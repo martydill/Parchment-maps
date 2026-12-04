@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  FIRST_DAYS_RAID_SHELTER,
   RAIDER_CHASE_SPEED,
   RAIDER_GIVE_UP_DISTANCE,
   advanceRaider,
   createSeaRaidState,
+  earlyRaidShelter,
+  maxRaiderStrength,
   normalizeSeaRaidState,
   raidChance,
+  rollRaiderStrength,
   spawnRaider,
 } from "../src/core/sea-raiders.js";
 
@@ -182,4 +186,41 @@ test("a broadside duel saved mid-fight survives normalization", () => {
     { state, seed: 1, stats: "bad" },
   ])
     assert.equal(normalizeSeaRaidState({ duel }).duel, null);
+});
+
+test("raiders grow stronger with the captain's progress", () => {
+  assert.equal(maxRaiderStrength(), 1);
+  assert.equal(maxRaiderStrength({ day: 7, completedContracts: 3 }), 1);
+  assert.equal(maxRaiderStrength({ day: 8 }), 2);
+  assert.equal(maxRaiderStrength({ day: 2, completedContracts: 4 }), 2);
+  assert.equal(maxRaiderStrength({ day: 16 }), 3);
+  assert.equal(maxRaiderStrength({ day: 9, completedContracts: 10 }), 3);
+  assert.equal(maxRaiderStrength({ day: "x", completedContracts: null }), 1);
+});
+
+test("raider strength rolls stay within the allowed range", () => {
+  assert.equal(rollRaiderStrength(0.99, { day: 1 }), 1);
+  assert.equal(rollRaiderStrength(0, { day: 10 }), 1);
+  assert.equal(rollRaiderStrength(0.6, { day: 10 }), 2);
+  assert.equal(rollRaiderStrength(1, { day: 30 }), 3);
+  assert.equal(rollRaiderStrength(0.4, { day: 30 }), 2);
+  assert.equal(rollRaiderStrength(-1, { day: 30 }), 1);
+  assert.equal(rollRaiderStrength(Number.NaN), 1);
+});
+
+test("the opening voyages are sheltered from raiders", () => {
+  assert.equal(earlyRaidShelter(), 0);
+  assert.equal(earlyRaidShelter({ day: 3, completedContracts: 0 }), 0);
+  assert.equal(
+    earlyRaidShelter({ day: 3, completedContracts: 1 }),
+    FIRST_DAYS_RAID_SHELTER,
+  );
+  assert.equal(earlyRaidShelter({ day: 6, completedContracts: 0 }), 1);
+  assert.equal(earlyRaidShelter({ day: 4, graceDays: 4 }), 1);
+  assert.equal(earlyRaidShelter({ day: "x", completedContracts: "y" }), 0);
+  const ordinary = raidChance({ risk: 0.2 });
+  assert.equal(raidChance({ risk: 0.2, shelter: 0 }), 0);
+  assert.equal(raidChance({ risk: 0.2, shelter: 0.5 }), ordinary / 2);
+  assert.equal(raidChance({ risk: 0.2, shelter: 4 }), ordinary);
+  assert.equal(raidChance({ risk: 0.2, shelter: "x" }), 0);
 });

@@ -853,3 +853,15 @@ test("raider broadsides grow with strength and match the duel", () => {
   for (const strength of [1, 2, 3])
     assert.equal(duel({ strength }).enemy.guns, enemyBroadsideGuns(strength));
 });
+
+test("striking colors with an empty hold costs a small purse instead", () => {
+  const state = duel({ strength: 2 });
+  state.outcome = "surrendered";
+  const empty = broadsideResult(state, { coins: 200, cargoValue: 0 });
+  assert.ok(empty.coinsLost > 0);
+  assert.equal(empty.cargoLossRisk, 0);
+  assert.match(empty.description, /hold empty/);
+  const laden = broadsideResult(state, { coins: 200, cargoValue: 80 });
+  assert.equal(laden.coinsLost, 0);
+  assert.ok(laden.cargoLossRisk > 0);
+});

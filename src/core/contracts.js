@@ -121,7 +121,11 @@ export function contractDeadlineSlack(contract) {
 // rounded up to the end of a calendar day, so a commission's window keeps
 // its length in play time. Offers saved before watch estimates use their
 // day estimate.
-export function contractDeadline(contract, day) {
+//
+// A new captain, still in the opening grace period, gets an extra day on every
+// commission while learning to sail, dock and read the chart.
+export const NEW_CAPTAIN_DEADLINE_SLACK = WATCHES_PER_DAY;
+export function contractDeadline(contract, day, { newCaptain = false } = {}) {
   const watches = Number(contract?.estimatedWatches);
   const cruise = Number.isFinite(watches)
     ? Math.max(0, watches)
@@ -134,7 +138,12 @@ export function contractDeadline(contract, day) {
   const estimate = Math.ceil(cruise * share);
   return (
     day +
-    Math.ceil((estimate + contractDeadlineSlack(contract)) / WATCHES_PER_DAY)
+    Math.ceil(
+      (estimate +
+        contractDeadlineSlack(contract) +
+        (newCaptain ? NEW_CAPTAIN_DEADLINE_SLACK : 0)) /
+        WATCHES_PER_DAY,
+    )
   );
 }
 
