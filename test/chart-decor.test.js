@@ -5,6 +5,7 @@ import {
   COMPASS_HUB_RATIO,
   COMPASS_ROSES,
   TITLE_CARTOUCHE,
+  placeTitleCartouche,
   WIND_ROSE_NAMES,
   cartoucheInscription,
   createRhumbWeb,
@@ -273,4 +274,28 @@ test("gilded furniture placements stay on the sheet and are frozen", () => {
   assert.ok(gilt.radius < gilt.height / 2);
   assert.ok(WORLD.width * TITLE_CARTOUCHE.u + gilt.x >= 0);
   assert.ok(WORLD.height * TITLE_CARTOUCHE.v + gilt.y >= 0);
+});
+
+test("the title cartouche keeps its corner on open water and moves off land", () => {
+  const { width, height } = WORLD;
+  const corner = {
+    x: width * TITLE_CARTOUCHE.u,
+    y: height * TITLE_CARTOUCHE.v,
+  };
+  assert.deepEqual(
+    placeTitleCartouche(() => true, width, height),
+    corner,
+  );
+  // Land covering the western third pushes the cartouche east along the top.
+  const west = placeTitleCartouche((x) => x > width / 3, width, height);
+  assert.ok(west.x - 155 > width / 3);
+  assert.equal(west.y, corner.y);
+  // Land along the whole top margin sends it to the bottom margin.
+  const south = placeTitleCartouche((x, y) => y > height / 2, width, height);
+  assert.ok(south.y - 52 > height / 2);
+  // A chart with no clear water keeps the preferred corner.
+  assert.deepEqual(
+    placeTitleCartouche(() => false, width, height),
+    corner,
+  );
 });

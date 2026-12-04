@@ -961,6 +961,8 @@ export function createMapRendering({
   portMiniaturePlacements = new Map(),
   // The weathered-skin photograph, passed up front so the sheet is baked once.
   parchmentTexture = null,
+  // Centre of the title cartouche in world units (see placeTitleCartouche).
+  titleCartouche = null,
 }) {
   // Bounds reject distant islands first; the bake tests thousands of points.
   const onLand = createWrappedPolygonLookup(
@@ -2036,7 +2038,10 @@ export function createMapRendering({
 
     // title cartouche in the empty northwestern sea
     m.save();
-    m.translate(WORLD.w * TITLE_CARTOUCHE.u, WORLD.h * TITLE_CARTOUCHE.v);
+    m.translate(
+      titleCartouche?.x ?? WORLD.w * TITLE_CARTOUCHE.u,
+      titleCartouche?.y ?? WORLD.h * TITLE_CARTOUCHE.v,
+    );
     m.strokeStyle = "rgba(56,34,17,.55)";
     m.fillStyle = "rgba(222,195,135,.25)";
     m.lineWidth = 2;

@@ -346,9 +346,7 @@ export function updateHud() {
   updateElementProperty(ui.course, "className", objective.urgency);
   updateElementProperty(ui.courseTitle, "textContent", objective.title);
   updateElementProperty(ui.courseDetail, "textContent", objective.detail);
-  updateElementProperty(
-    ui.courseAction,
-    "textContent",
+  const objectiveAction =
     objective.action === "dock"
       ? "Dock now →"
       : objective.action === "trade"
@@ -363,8 +361,8 @@ export function updateHud() {
                 ? "Open quests & goals →"
                 : objective.action === "ledger"
                   ? "Open ledger →"
-                  : "Open chart →",
-  );
+                  : "Open chart →";
+  updateElementProperty(ui.courseAction, "textContent", objectiveAction);
   let destination = getPortByName(game.navigation.destination);
   if (destination && nearPort?.name === destination.name) {
     clearCourse(game.navigation);
@@ -373,6 +371,12 @@ export function updateHud() {
     destination = null;
   }
   updateElementProperty(ui.plottedCourse, "hidden", !destination);
+  // The objective card above already opens the chart; one button is enough.
+  updateElementProperty(
+    ui.plottedCourseOpen,
+    "hidden",
+    objectiveAction === "Open chart →",
+  );
   if (destination) {
     // Steer for the next waypoint of the drawn route; the straight line to
     // the harbor can run across headlands.
@@ -610,6 +614,19 @@ export function renderContractList(root, contracts, active = false) {
         " crowns</span><span>+" +
         contract.influence +
         " influence</span>";
+    // A one-line comparison for the board's list rows: pay first, then the
+    // deadline it would carry and the space it takes.
+    if (!active)
+      card.dataset.summary = [
+        `${contractRewardFor(contract)} crowns`,
+        `due Day ${contractDeadline(contract, game.day)}`,
+        survey ? "survey" : `${contract.cargoUnits} hold`,
+        contract.destination && `to ${contract.destination}`,
+        contract.urgent && "urgent",
+        contract.perishable && "perishable",
+      ]
+        .filter(Boolean)
+        .join(" · ");
     card.append(head);
     if (survey) {
       for (const text of [

@@ -577,7 +577,9 @@ function advanceBoarding(state, dt, events) {
   const { distance } = vectorBetween(state.player, state.enemy, state.width);
   const relative = Math.abs(state.player.speed - state.enemy.speed);
   if (distance > BOARDING_RANGE || relative > 70) {
+    const wasGrappled = state.boarding > 0;
     state.boarding = Math.max(0, state.boarding - dt * 0.6);
+    if (wasGrappled && state.boarding === 0) events.push({ type: "cutFree" });
     return;
   }
   if (state.boarding === 0) events.push({ type: "grapple" });

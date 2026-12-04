@@ -5,7 +5,37 @@ import {
   chartViewport,
   wrapPan,
 } from "../core/chart.js";
-import { layoutMapLabels, placeCallout } from "../core/label-layout.js";
+import {
+  CALLOUT_OFFSETS,
+  layoutMapLabels,
+  placeCallout,
+} from "../core/label-layout.js";
+
+// Rival callouts try a wider ring than map pennants elsewhere, because a
+// captain is usually sighted right beside a harbor's name.
+const CHART_CALLOUT_OFFSETS = Object.freeze([
+  ...CALLOUT_OFFSETS,
+  [-13, 4],
+  [-13, -34],
+  [13, 42],
+  [-13, 23],
+  [-13, -53],
+  [13, -72],
+]);
+
+function boxesOverlap(a, b) {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
+
+// The "you are here" rings and their tag, as a box other labels keep clear of.
+function playerLocatorBox(x, y) {
+  return { x: x - 40, y: y - 60, width: 80, height: 100 };
+}
 import { drawShip } from "../rendering.js?v=5";
 import { drawExplorationSite } from "../exploration-rendering.js";
 import { drawCourseLine } from "../course-rendering.js";
@@ -169,6 +199,9 @@ export function renderChartPanel({
     y: sighting.y * sy,
   }));
   drawRivalPennants(c, sightingAnchors);
+  // The player's locator is drawn last and on top, so port names and rival
+  // callouts are laid out around it instead of disappearing beneath it.
+  const playerBox = playerLocatorBox(wrapX(ship.x) * sx, ship.y * sy);
   // Port names sit above passing merchant markers so they stay legible.
   const portLabelBoxes = drawChartPortLabels(
     c,
@@ -178,6 +211,7 @@ export function renderChartPanel({
     sy,
     w,
     h,
+    [playerBox],
   );
   // Port markers are HTML buttons layered above this canvas, so rival labels
   // are routed around them (and the port names) rather than drawn beneath.
@@ -192,7 +226,7 @@ export function renderChartPanel({
   drawRivalCallouts(
     c,
     sightingAnchors,
-    [...portMarkerBoxes, ...portLabelBoxes],
+    [...portMarkerBoxes, ...portLabelBoxes, playerBox],
     { width: w, height: h },
   );
   renderRivalSightingList(rivalSightingList, rivalSightings);
@@ -255,7 +289,16 @@ function presentChart() {
   renderChartedCities(presentation, chartView);
 }
 
-function drawChartPortLabels(c, ports, isWorldPointExplored, sx, sy, w, h) {
+function drawChartPortLabels(
+  c,
+  ports,
+  isWorldPointExplored,
+  sx,
+  sy,
+  w,
+  h,
+  blockers = [],
+) {
   c.save();
   c.font = "700 15px Georgia";
   const labels = ports
@@ -270,7 +313,7 @@ function drawChartPortLabels(c, ports, isWorldPointExplored, sx, sy, w, h) {
     }));
   c.textAlign = "center";
   c.textBaseline = "middle";
-  const placed = layoutMapLabels(labels, [], w, h);
+  const placed = layoutMapLabels(labels, blockers, w, h);
   for (const label of placed) {
     c.fillStyle = "rgba(250,236,201,.96)";
     c.strokeStyle = "rgba(88,61,34,.7)";
@@ -497,9 +540,12 @@ function drawRivalCallouts(c, anchors, blockers, bounds) {
       { x, y },
       { width, height: 15 },
       occupied,
-      undefined,
+      CHART_CALLOUT_OFFSETS,
       bounds,
     );
+    // With every nearby spot taken, the pennant stands unlabelled rather than
+    // printing over a harbor name; the sighting list still names the captain.
+    if (occupied.some((other) => boxesOverlap(box, other))) continue;
     occupied.push(box);
     c.fillStyle = "rgba(250,236,201,.88)";
     c.fillRect(box.x, box.y, width, 15);

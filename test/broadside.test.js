@@ -338,9 +338,12 @@ test("separating ships slip the grapnels", () => {
   stepBroadside(state, { power: 0 }, STEP);
   assert.ok(state.boarding > 0);
   state.enemy.y = 400;
+  const events = [];
   for (let frame = 0; frame < 60; frame++)
-    stepBroadside(state, { power: 0 }, STEP);
+    events.push(...stepBroadside(state, { power: 0 }, STEP).events);
   assert.equal(state.boarding, 0);
+  // Cutting free is announced once, when the grapple fully lets go.
+  assert.equal(events.filter((event) => event.type === "cutFree").length, 1);
 });
 
 test("a raider strikes once its hull is shattered, or sinks at zero", () => {

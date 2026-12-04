@@ -65,17 +65,20 @@ export function createContractOffer({
 // Crowns a delivery commission pays: a base fee, the distance sailed and
 // the cargo carried, with premiums for urgent dispatches and perishables.
 export const PERISHABLE_REWARD_PREMIUM = 1.5;
+export const COMMISSION_BASE_REWARD = 16;
 export function commissionReward({
   distance = 0,
   cargoUnits = 0,
   courier = false,
   perishable = false,
 }) {
+  // Commissions are steady, low-risk pay; most of a merchant's profit is
+  // meant to come from the cargo bought and sold around them.
   const base =
-    26 +
-    Math.max(0, Number(distance) || 0) * 0.04 +
-    Math.max(0, Number(cargoUnits) || 0) * 5 +
-    (courier ? 22 : 0);
+    COMMISSION_BASE_REWARD +
+    Math.max(0, Number(distance) || 0) * 0.025 +
+    Math.max(0, Number(cargoUnits) || 0) * 3 +
+    (courier ? 14 : 0);
   return Math.round(base * (perishable ? PERISHABLE_REWARD_PREMIUM : 1));
 }
 

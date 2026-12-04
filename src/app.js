@@ -459,8 +459,15 @@ import {
   separateWrappedPoints,
 } from "./core/map-generation.js";
 import { generateWorldMap } from "./core/world-generation.js";
+import { placeTitleCartouche } from "./core/chart-decor.js";
+import {
+  deferPastEarlyGrace,
+  gracefulCustomsClearance,
+  inEarlyVoyageGrace,
+} from "./core/early-voyage.js";
 import { createWakeSystem } from "./core/wake-crossings.js";
 import {
+  blockSeaEllipses,
   buildSeaField,
   findSeaPath,
   routeLaneAroundLand,
@@ -1726,12 +1733,17 @@ for (const route of merchantRoutePaths) {
 const seaField = buildSeaField(lands, { width: WORLD.w, height: WORLD.h });
 const passagePlanner = createPassagePlanner(seaField);
 const passageDistances = new Map();
-const planCourse = createCoursePlanner(
+// Player courses steer around charted shoals as well as land; where shallows
+// close the only passage, the land-only field still yields a course.
+const courseField = () =>
   buildSeaField(lands, {
     width: WORLD.w,
     height: WORLD.h,
     conservative: true,
-  }),
+  });
+const planCourse = createCoursePlanner(
+  blockSeaEllipses(courseField(), worldShoals),
+  courseField(),
 );
 for (const route of merchantRoutePaths) {
   route.points = routeLaneAroundLand(seaField, route.points);
@@ -1814,6 +1826,13 @@ function loadParchmentTexture(url) {
   });
 }
 
+// Seeded worlds can raise land under the title cartouche's preferred corner.
+const titleCartouche = placeTitleCartouche(
+  (x, y) =>
+    !lands.some((land) => pointInWrappedPolygon(x, y, land.poly, WORLD.w)),
+  WORLD.w,
+  WORLD.h,
+);
 const {
   exploredCtx,
   exploredMask,
@@ -1831,6 +1850,7 @@ const {
 } = createMapRendering({
   WORLD,
   game,
+  titleCartouche,
   merchantRoutePaths,
   portMiniaturePlacements,
   // Wait for the weathered-skin photograph so the chart is baked once. Baking
@@ -1853,6 +1873,7 @@ document.fonts?.addEventListener("loadingdone", () =>
 const paperRelief = createPaperReliefRendering({
   worldWidth: WORLD.w,
   worldHeight: WORLD.h,
+  titleCartouche,
 });
 let typographyZoom = camera.zoom;
 let typographyFrameTime = null;
@@ -1986,8 +2007,13 @@ function initializeWorldSchedule() {
     ["tunnelCollapse", 18],
     ["fenEmbargo", 22],
   ];
+  // A new captain's first days stay quiet; the schedule starts after them.
+  const firstStartDay = watchesToDays(plan[0][1]);
   game.scheduledEvents = plan.map(([templateId, watchDay]) => {
-    const startDay = watchesToDays(watchDay);
+    const startDay = deferPastEarlyGrace(
+      watchesToDays(watchDay),
+      firstStartDay,
+    );
     return {
       id: "E" + game.worldEventSerial++,
       templateId,
@@ -2342,7 +2368,12 @@ function runEconomyDay() {
 }
 function maybeStartShortage() {
   const e = worldEvents.ironShortage;
-  if (!e.active && !game.laws.amberConvoy && game.completedContracts >= 2) {
+  if (
+    !e.active &&
+    !game.laws.amberConvoy &&
+    game.completedContracts >= 2 &&
+    !inEarlyVoyageGrace(game)
+  ) {
     e.active = true;
     e.startDay = game.day;
     const stock = economyState(getPortByName(e.port), e.good);
@@ -2378,6 +2409,8 @@ function updateMilestoneCompletion() {
   }
 }
 function processOfficerAmbitions() {
+  // Officers wait until the captain has found their feet before asking favors.
+  if (inEarlyVoyageGrace(game)) return;
   const result = advanceOfficerAmbitions(
     game.specialists,
     game.day,
@@ -4969,8 +5002,9 @@ function renderHarborPresentation() {
   });
   document.getElementById("portStores").textContent =
     `${game.operations.provisions}/30`;
+  // The same hull figure the sea HUD shows, so the two never disagree.
   document.getElementById("portCondition").textContent =
-    `${Math.round(game.operations.condition)}%`;
+    `${Math.round(Math.max(0, Math.min(100, Number(game.operations.components?.hull) || 0)))}%`;
   renderPortCity();
   renderDepartureReadiness();
   renderHarborBrief();
@@ -8389,16 +8423,19 @@ function openPort() {
     const laws = Object.fromEntries(
       Object.keys(goods).map((key) => [key, legalStatusAt(currentPort, key)]),
     );
-    const customs = resolveCustoms({
-      state: game.legal,
-      portName: currentPort.name,
-      lots: game.cargoLots,
-      day: game.day,
-      reputation: game.factionStanding[dominantFaction(currentPort).name] || 0,
-      laws,
-      seed: `${game.departedFromPort}:${distance}`,
-      scrutinyRelief: specialistCustomsRelief(game.specialists),
-    });
+    const customs = inEarlyVoyageGrace(game)
+      ? gracefulCustomsClearance(game.legal)
+      : resolveCustoms({
+          state: game.legal,
+          portName: currentPort.name,
+          lots: game.cargoLots,
+          day: game.day,
+          reputation:
+            game.factionStanding[dominantFaction(currentPort).name] || 0,
+          laws,
+          seed: `${game.departedFromPort}:${distance}`,
+          scrutinyRelief: specialistCustomsRelief(game.specialists),
+        });
     if (!customs.admitted) {
       addNews("Entry refused at " + currentPort.name, customs.reason);
       showMessage("PORT BAN · Registered trade is unavailable.", 4);
@@ -8418,7 +8455,7 @@ function openPort() {
     }
     if (customs.standingChange)
       changeStanding(dominantFaction(currentPort).name, customs.standingChange);
-    if (customs.admitted)
+    if (customs.admitted && !customs.waived)
       addNews(
         customs.inspected ? "Customs inspection" : "Customs clearance",
         customs.inspected
@@ -9265,6 +9302,9 @@ function handleBroadsideEvents(events) {
         3,
       );
       announceBroadside("Grappled. Boarding fight under way.");
+    } else if (event.type === "cutFree") {
+      showMessage("Grapnels cut · the ships drift apart.", 2);
+      announceBroadside("Cut free. The ships are no longer grappled.");
     } else if (event.type === "aground") {
       if (edgeMessageCooldown <= 0) {
         showMessage("Shoal water — bear away from the coast.", 1.8);

@@ -59,8 +59,9 @@ test("marketReferenceValue responds to scarcity and multipliers", () => {
   assert.ok(Math.abs(event / normal - 1.5) < 1e-12);
 });
 
-test("quotes are drawn toward base value so trade margins shrink by the profit factor", () => {
-  assert.equal(TRADE_PROFIT_SCALE, 0.7);
+test("quotes are scaled about base value so trade margins follow the profit factor", () => {
+  assert.equal(TRADE_PROFIT_SCALE, 1);
+  assert.equal(MARKET_HALF_SPREAD, 0.08);
   const base = 1000; // a large base keeps whole-crown rounding negligible
   const market = (stock) => ({
     ...baseOptions,

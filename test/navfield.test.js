@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  blockSeaEllipses,
   buildSeaField,
   findCoursePath,
   findSeaPath,
@@ -457,4 +458,34 @@ test("routeLaneAroundLand never leaves a waypoint joined across land to a smooth
     assert.deepEqual(baked.at(-1), [100, 700]);
     assert.equal(everySegmentClear(field, baked), true);
   }
+});
+
+test("shoal ellipses block their shallows, wrap the seam, and skip degenerate radii", () => {
+  const field = blockSeaEllipses(fieldFrom([]), [
+    [500, 400, 100, 40, "Bank"],
+    [5, 100, 40, 20],
+    [300, 300, 0, 20],
+  ]);
+  assert.equal(isBlocked(field, 500, 400), true);
+  assert.equal(isBlocked(field, 560, 400), true);
+  // Beyond three quarters of the radius the water stays open.
+  assert.equal(isBlocked(field, 590, 400), false);
+  assert.equal(isBlocked(field, 500, 435), false);
+  // A shoal straddling x = 0 blocks water on both sides of the seam.
+  assert.equal(isBlocked(field, 995, 100), true);
+  assert.equal(isBlocked(field, 20, 100), true);
+  assert.equal(isBlocked(field, 300, 300), false);
+  assert.equal(blockSeaEllipses(field, undefined), field);
+  const reach = blockSeaEllipses(fieldFrom([]), [[500, 400, 100, 40]], {
+    reach: 1,
+  });
+  assert.equal(isBlocked(reach, 590, 400), true);
+});
+
+test("player courses detour around charted shoals", () => {
+  const field = blockSeaEllipses(fieldFrom([]), [[500, 400, 80, 120]]);
+  const path = findCoursePath(field, { x: 300, y: 400 }, { x: 700, y: 400 });
+  assert.ok(path.length > 2);
+  assert.equal(everySegmentClear(field, path), true);
+  assert.ok(path.some(([, y]) => Math.abs(y - 400) > 80));
 });

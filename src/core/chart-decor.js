@@ -289,3 +289,31 @@ export const TITLE_CARTOUCHE = Object.freeze({
   v: 0.08,
   gilt: Object.freeze({ x: -149, y: -46, width: 298, height: 100, radius: 15 }),
 });
+
+// Seeded worlds can raise land under the preferred northwestern corner, so
+// the cartouche moves to the nearest candidate spot along the chart's top and
+// bottom margins whose whole frame (−155…155 × −52…60 around its centre) lies
+// on open water. With no such spot it keeps the preferred corner.
+export function placeTitleCartouche(isOpenWater, width, height) {
+  const preferred = {
+    x: width * TITLE_CARTOUCHE.u,
+    y: height * TITLE_CARTOUCHE.v,
+  };
+  const candidates = [];
+  for (const v of [TITLE_CARTOUCHE.v, 0.14, 1 - TITLE_CARTOUCHE.v, 0.86])
+    for (let u = TITLE_CARTOUCHE.u; u < 1; u += 0.06)
+      candidates.push({ x: width * u, y: height * v });
+  candidates.sort(
+    (a, b) =>
+      Math.hypot(a.x - preferred.x, a.y - preferred.y) -
+      Math.hypot(b.x - preferred.x, b.y - preferred.y),
+  );
+  const clear = ({ x, y }) => {
+    for (let i = 0; i <= 6; i++)
+      for (let j = 0; j <= 3; j++)
+        if (!isOpenWater(x - 155 + (310 * i) / 6, y - 52 + (112 * j) / 3))
+          return false;
+    return true;
+  };
+  return candidates.find(clear) || preferred;
+}
