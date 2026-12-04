@@ -1,5 +1,6 @@
 import { renderVesselInspection } from "./vessel-inspection.js?v=6";
 import { productionPreview } from "../core/production-preview.js";
+import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
 import {
   CARGO_COMPARTMENTS,
   cargoLotDescription,
@@ -67,7 +68,6 @@ import { previewShoreLeave } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { RUMOR_COST } from "../core/rumors.js";
 import { goods, productionChains } from "../world-data.js";
-import { PORT_NAMES } from "../names.js";
 import { activateSectionTabs } from "./tabs.js";
 
 let panelContext;
@@ -236,7 +236,8 @@ export function renderPortEvent() {
   syncPortPanelContext();
   const root = document.getElementById("portEvent");
   root.innerHTML = "";
-  const e = worldEvents.ironShortage;
+  const e = worldEvents.shortage;
+  const plan = scenarioOf(game);
   if (currentPort)
     for (const arc of crisisAtPort(
       game.regionalCrises,
@@ -325,20 +326,19 @@ export function renderPortEvent() {
         t.description;
       root.append(box);
     }
-  if (e.active && currentPort && currentPort.name === e.port) {
+  if (e.active && currentPort && currentPort.name === plan.port) {
     const box = document.createElement("div");
     box.className = "event-banner";
-    box.innerHTML = "<b>" + e.title + "</b>" + e.description;
+    box.innerHTML = "<b>" + plan.title + "</b>" + plan.description;
     root.append(box);
   } else if (
-    game.laws.amberConvoy &&
+    game.laws.charter &&
     currentPort &&
-    (currentPort.name === PORT_NAMES.orvessaQuay ||
-      currentPort.name === PORT_NAMES.drazhOvek)
+    (currentPort.name === plan.port || currentPort.name === plan.supplier)
   ) {
     const box = document.createElement("div");
     box.className = "event-banner";
-    box.innerHTML = `<b>Protected Amber Run</b>Crown escorts are moving iron between ${PORT_NAMES.drazhOvek} and ${PORT_NAMES.orvessaQuay} each day. Route risk and ${PORT_NAMES.orvessaQuay} prices have fallen.`;
+    box.innerHTML = `<b>${plan.law.title}</b>${plan.goodName} now moves from ${plan.supplier} to ${plan.port} each day. ${plan.port} prices have fallen.`;
     root.append(box);
   }
 }
@@ -365,18 +365,18 @@ export function renderPolitics() {
   const law = document.getElementById("localLaw");
   law.innerHTML =
     '<div class="law-head"><b>Current law</b><span class="contract-tag">' +
-    (currentPort.name === PORT_NAMES.orvessaQuay
-      ? game.laws.amberConvoy
-        ? "Chartered"
-        : "Unprotected"
+    (currentPort.name === scenarioOf(game).port
+      ? game.laws.charter
+        ? "Reformed"
+        : "Petitionable"
       : "Local") +
     '</span></div><div class="law-effect">' +
     currentLawText(currentPort) +
     "</div>";
   const button = document.getElementById("politicsAction");
-  if (currentPort.name === PORT_NAMES.orvessaQuay && !game.laws.amberConvoy) {
+  if (currentPort.name === scenarioOf(game).port && !game.laws.charter) {
     button.style.display = "block";
-    button.textContent = "Charter the Royal Amber Convoy · 20 influence";
+    button.textContent = `Pass the ${scenarioOf(game).law.title} · ${SCENARIO_LAW_COST} influence`;
     button.disabled = !canPassConvoyLaw();
     button.onclick = passConvoyLaw;
   } else {

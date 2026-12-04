@@ -171,6 +171,16 @@ import {
   normalizeCampaignCounters,
 } from "./core/state.js?v=2";
 import {
+  createMerchantScenario,
+  legacyScenarioInProgress,
+  LEGACY_SCENARIO,
+  normalizeMerchantScenario,
+  SCENARIO_LAW_COST,
+  scenarioDailyTransfer,
+  scenarioLawPriceMultiplier,
+  scenarioShortagePriceMultiplier,
+} from "./core/merchant-scenario.js";
+import {
   createSaveData,
   parseSave,
   serializeSave,
@@ -1251,18 +1261,40 @@ const contractCargoNames = [
   "minted trade bars",
   "weatherproof sailcloth",
 ];
+// The Merchant Prince shortage. Its port, good and text come from the
+// seeded scenario (game.scenario); only its progress is saved here.
 const worldEvents = {
-  ironShortage: {
-    id: "goldhaven-iron-shortage",
-    active: false,
-    title: `${PORT_NAMES.orvessaQuay} Iron Emergency`,
-    port: PORT_NAMES.orvessaQuay,
-    good: "iron",
-    multiplier: 1.72,
-    startDay: 0,
-    description: `A collapse at the northern foundries has emptied the crown shipyards. ${PORT_NAMES.orvessaQuay} is paying exceptional prices for dwarf-forged iron.`,
-  },
+  shortage: { active: false, startDay: 0 },
 };
+function scenario() {
+  return game.scenario || LEGACY_SCENARIO;
+}
+function generateScenario(seed) {
+  return createMerchantScenario(seed, {
+    ports: ports.map((port) => ({
+      name: port.name,
+      x: port.x,
+      y: port.y,
+      factions: port.factions,
+      routes: port.routes,
+      demand: port.bias,
+      market: game.regionalEconomy?.[port.name]
+        ? [
+            ...availableMarketGoods(
+              game.regionalEconomy[port.name],
+              productionChains,
+              Object.keys(goods),
+              port.industries,
+            ),
+          ]
+        : undefined,
+    })),
+    goods,
+    links: merchantRoutePaths,
+    homePortName: HOME_PORT.name,
+    distance: (a, b) => wrappedDistance(a.x, a.y, b.x, b.y),
+  });
+}
 
 const eventTemplates = {
   loomStrike: {
@@ -1979,7 +2011,7 @@ function changeStanding(faction, amount) {
   return adjustStanding(game, faction, amount);
 }
 function guildStanding() {
-  return game.factionStanding[FACTION_NAMES.syrrelwakeOarwrightPact] || 0;
+  return game.factionStanding[scenario().faction] || 0;
 }
 function dominantFaction(port) {
   return port.factions.slice().sort((a, b) => b.influence - a.influence)[0];
@@ -2218,6 +2250,7 @@ function initializeEconomy() {
   game.economy[PORT_NAMES.mirravel].spice.stock = 47;
   game.economy[PORT_NAMES.orvessaQuay].iron.stock = 15;
   game.economy[PORT_NAMES.kavrenQuay].silk.stock = 9;
+  game.scenario = generateScenario(mapSeed);
 }
 function prosperityInfrastructure(port) {
   if (port.prosperity.includes("Very high") || port.prosperity === "Booming")
@@ -2291,27 +2324,23 @@ function economyCondition(port, key) {
   return classifyEconomy(economyState(port, key));
 }
 function eventPriceMultiplier(port, key) {
-  const e = worldEvents.ironShortage;
-  let multiplier =
-    e.active && port.name === e.port && key === e.good ? e.multiplier : 1;
+  let multiplier = scenarioShortagePriceMultiplier(
+    scenario(),
+    worldEvents.shortage.active,
+    port.name,
+    key,
+  );
   multiplier *= dynamicEventModifiers(port, key).price;
   multiplier *= rivalPriceMultiplier(game.rivals, port.name, key, game.day);
   return multiplier;
 }
 function lawPriceMultiplier(port, key) {
-  if (
-    game.laws.amberConvoy &&
-    key === "iron" &&
-    port.name === PORT_NAMES.orvessaQuay
-  )
-    return 0.82;
-  if (
-    game.laws.amberConvoy &&
-    key === "iron" &&
-    port.name === PORT_NAMES.drazhOvek
-  )
-    return 1.06;
-  return 1;
+  return scenarioLawPriceMultiplier(
+    scenario(),
+    game.laws.charter,
+    port.name,
+    key,
+  );
 }
 function runEconomyDay() {
   for (const port of ports) {
@@ -2336,10 +2365,11 @@ function runEconomyDay() {
       regional,
     );
   }
-  if (game.laws.amberConvoy) {
-    const source = economyState(getPortByName(PORT_NAMES.drazhOvek), "iron");
-    const dest = economyState(getPortByName(PORT_NAMES.orvessaQuay), "iron");
-    const moved = Math.min(2.6, Math.max(0, source.stock - 10));
+  if (game.laws.charter) {
+    const plan = scenario();
+    const source = economyState(getPortByName(plan.supplier), plan.good);
+    const dest = economyState(getPortByName(plan.port), plan.good);
+    const moved = scenarioDailyTransfer(plan, source.stock);
     source.stock -= moved;
     dest.stock = clampNumber(dest.stock + moved, 0, 70);
   }
@@ -2367,24 +2397,25 @@ function runEconomyDay() {
   }
 }
 function maybeStartShortage() {
-  const e = worldEvents.ironShortage;
+  const e = worldEvents.shortage;
+  const plan = scenario();
   if (
     !e.active &&
-    !game.laws.amberConvoy &&
+    !game.laws.charter &&
     game.completedContracts >= 2 &&
     !inEarlyVoyageGrace(game)
   ) {
     e.active = true;
     e.startDay = game.day;
-    const stock = economyState(getPortByName(e.port), e.good);
+    const stock = economyState(getPortByName(plan.port), plan.good);
     stock.stock = Math.min(stock.stock, 3);
     addNews(
-      e.title,
-      e.description +
-        ` The ${FACTION_NAMES.syrrelwakeOarwrightPact} is seeking captains who can reopen the Amber Run.`,
+      plan.title,
+      plan.description +
+        ` The ${plan.faction} is seeking captains who can bring ${plan.goodName} from ${plan.suppliers.join(" or ")}.`,
     );
     showMessage(
-      `PORT NEWS: ${PORT_NAMES.orvessaQuay} is suffering a shortage of Dwarf-forged Iron. The crown shipyards are paying a premium.`,
+      `PORT NEWS: ${plan.port} is suffering a shortage of ${plan.goodName}. Its buyers are paying a premium.`,
       4.5,
     );
   }
@@ -2879,13 +2910,14 @@ function resolveContractsAtPort(port, arrivalDay = game.day) {
     if (outcome.completed) {
       game.completedContracts++;
       playCue("contract");
+      const patron = scenario().faction;
       if (
-        contract.origin === PORT_NAMES.orvessaQuay &&
-        contract.faction !== FACTION_NAMES.syrrelwakeOarwrightPact
+        (contract.origin === scenario().port ||
+          contract.origin === PORT_NAMES.orvessaQuay) &&
+        contract.faction !== patron
       ) {
-        changeStanding(FACTION_NAMES.syrrelwakeOarwrightPact, 4);
-        influenceGains[FACTION_NAMES.syrrelwakeOarwrightPact] =
-          (influenceGains[FACTION_NAMES.syrrelwakeOarwrightPact] || 0) + 4;
+        changeStanding(patron, 4);
+        influenceGains[patron] = (influenceGains[patron] || 0) + 4;
       }
       addNews(
         "Contract fulfilled",
@@ -2957,8 +2989,13 @@ function routeRisk(route) {
     const t = eventTemplates[event.templateId];
     return t.routeRisk + " · " + t.title;
   }
-  return game.laws.amberConvoy && route.name === "The Amber Run"
-    ? "Low · Crown convoy"
+  const plan = scenario();
+  return game.laws.charter &&
+    plan.law.protectsRoute &&
+    plan.routeName &&
+    route.name.replace(/^the\s+/i, "") ===
+      plan.routeName.replace(/^the\s+/i, "")
+    ? "Low · Charter convoy"
     : route.risk;
 }
 function hostileRiskBetween(originName, destinationName) {
@@ -2988,10 +3025,11 @@ function hostileRiskBetween(originName, destinationName) {
   return 0.2;
 }
 function currentLawText(port) {
-  if (port.name === PORT_NAMES.orvessaQuay)
-    return game.laws.amberConvoy
-      ? `Royal Amber Convoy Charter — protected iron convoys now run between ${PORT_NAMES.orvessaQuay} and ${PORT_NAMES.drazhOvek}.`
-      : "Private Shipping Ordinance — the Amber Run lacks a permanent escort and crown shipyards depend on irregular iron imports.";
+  const plan = scenario();
+  if (port.name === plan.port)
+    return game.laws.charter
+      ? `${plan.law.title} — ${plan.law.effect}`
+      : `${plan.law.previousTitle} — ${plan.law.previousText}`;
   const ruler = dominantFaction(port);
   return (
     ruler.name +
@@ -3003,30 +3041,31 @@ function currentLawText(port) {
 function canPassConvoyLaw() {
   return (
     currentPort &&
-    currentPort.name === PORT_NAMES.orvessaQuay &&
+    currentPort.name === scenario().port &&
     game.completedContracts >= 3 &&
     game.milestone.shortageExploited &&
-    guildStanding() >= 20 &&
-    !game.laws.amberConvoy
+    guildStanding() >= SCENARIO_LAW_COST &&
+    !game.laws.charter
   );
 }
 function passConvoyLaw() {
   if (!canPassConvoyLaw())
     return showMessage(
-      "You have not yet secured enough contracts, proof of trade, and Guild influence.",
+      `You have not yet secured enough contracts, proof of trade, and influence with the ${scenario().faction}.`,
     );
-  changeStanding(FACTION_NAMES.syrrelwakeOarwrightPact, -20);
-  game.laws.amberConvoy = true;
+  const plan = scenario();
+  changeStanding(plan.faction, -SCENARIO_LAW_COST);
+  game.laws.charter = true;
   game.milestone.lawChanged = true;
-  worldEvents.ironShortage.active = false;
-  const gold = economyState(getPortByName(PORT_NAMES.orvessaQuay), "iron");
-  gold.stock = clampNumber(gold.stock + 16, 0, 70);
+  worldEvents.shortage.active = false;
+  const relief = economyState(getPortByName(plan.port), plan.good);
+  relief.stock = clampNumber(relief.stock + plan.law.stockRelief, 0, 70);
   addNews(
-    "Royal Amber Convoy Chartered",
-    `Your petition passed. Crown escorts now carry iron from ${PORT_NAMES.drazhOvek}, lowering ${PORT_NAMES.orvessaQuay} prices and reducing risk on the Amber Run.`,
+    `${plan.law.title} Passed`,
+    `Your petition passed with the backing of the ${plan.faction}. ${plan.law.effect}`,
   );
   showMessage(
-    "LAW CHANGED · The Royal Amber Convoy is now active. Regional iron trade has shifted.",
+    `LAW CHANGED · The ${plan.law.title} is now in force. Regional ${plan.goodName} trade has shifted.`,
     5,
   );
   updateMilestoneCompletion();
@@ -3047,6 +3086,12 @@ function routeBetween(origin, destination) {
       (route.a === origin && route.b === destination) ||
       (route.a === destination && route.b === origin),
   );
+}
+// The lane the passed Merchant Prince law protects, from supplier to port.
+function scenarioCharterPath() {
+  const plan = scenario();
+  const route = routeBetween(plan.supplier, plan.port);
+  return route ? orientRoute(route, plan.supplier, plan.port) : null;
 }
 function routeDistanceBetween(origin, destination) {
   const route = routeBetween(origin, destination);
@@ -4140,6 +4185,17 @@ function loadGameState() {
     Object.keys(goods),
   );
   game.mapSeed = mapSeed;
+  // Saves from before seeded scenarios keep the iron emergency they began.
+  game.scenario = normalizeMerchantScenario(saved.game.scenario, {
+    portNames: ports.map((port) => port.name),
+    goodKeys: Object.keys(goods),
+    fallback: legacyScenarioInProgress(saved.game, saved.worldEvents)
+      ? LEGACY_SCENARIO
+      : generateScenario(mapSeed),
+  });
+  game.laws = {
+    charter: Boolean(saved.game.laws?.charter ?? saved.game.laws?.amberConvoy),
+  };
   game.clock = normalizeClock({
     ...game.clock,
     timeOfDay: normalizeTimeOfDay(game.timeOfDay),
@@ -4294,7 +4350,12 @@ function loadGameState() {
         Math.max(0, (Number(merchant.id?.slice(1)) || 1) - 1),
       );
   }
-  Object.assign(worldEvents, saved.worldEvents);
+  const savedShortage =
+    saved.worldEvents?.shortage ?? saved.worldEvents?.ironShortage ?? {};
+  worldEvents.shortage = {
+    active: Boolean(savedShortage.active),
+    startDay: Number(savedShortage.startDay) || 0,
+  };
   gameStarted = saved.gameStarted;
   if (savedMapSeed) restoreExploredMap(saved.exploredMap);
   visibility.lastRadius = -1;
@@ -5021,7 +5082,7 @@ function renderHarborBrief() {
   const suggestion = harborSuggestion(
     game,
     currentPort.name,
-    worldEvents.ironShortage.active,
+    worldEvents.shortage.active,
   );
   if (suggestion) {
     const button = document.createElement("button");
@@ -6213,8 +6274,10 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
     });
     c.restore();
   }
-  if (game.laws.amberConvoy) {
-    const off = Math.round((camera.x - 650) / WORLD.w) * WORLD.w;
+  const charterPath = game.laws.charter ? scenarioCharterPath() : null;
+  if (charterPath) {
+    const mid = charterPath[Math.floor(charterPath.length / 2)];
+    const off = Math.round((camera.x - mid[0]) / WORLD.w) * WORLD.w;
     c.save();
     c.translate(off, 0);
     c.strokeStyle = "rgba(190,132,45,.92)";
@@ -6222,14 +6285,14 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
     c.setLineDash([18 / z, 10 / z]);
     c.lineDashOffset = -(time * 0.025) % (28 / z);
     c.beginPath();
-    c.moveTo(650, 485);
-    c.bezierCurveTo(850, 570, 1070, 780, 1190, 1050);
-    c.lineTo(1450, 1185);
+    charterPath.forEach(([x, y], index) =>
+      index ? c.lineTo(x, y) : c.moveTo(x, y),
+    );
     c.stroke();
     c.setLineDash([]);
     c.fillStyle = "rgba(61,38,18,.9)";
     c.font = "700 16px Georgia";
-    c.fillText("ROYAL AMBER CONVOY", 1110, 940);
+    c.fillText(scenario().law.title.toUpperCase(), mid[0] + 12, mid[1] - 12);
     c.restore();
   }
   for (const contract of game.activeContracts) {
@@ -10730,6 +10793,7 @@ function chartTerritories() {
 }
 function renderChart() {
   renderChartPanel({
+    charterPath: game.laws.charter ? scenarioCharterPath() : null,
     territories: chartTerritories(),
     warFronts: warFronts(game.factionWars, portsByName, WORLD.w),
     activeRumorLeads,
