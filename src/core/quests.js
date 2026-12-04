@@ -57,7 +57,7 @@ export const QUESTS = Object.freeze([
     "Invest two industry levels in port production chains through Market → Workshops.",
     "industries",
     2,
-    90,
+    250,
     "cargo-profit",
   ),
   quest(

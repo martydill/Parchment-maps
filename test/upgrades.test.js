@@ -9,6 +9,8 @@ import {
   calculateShipIdentity,
   calculateShipStats,
   createShipUpgradeState,
+  findUpgrade,
+  FITTING_PRICE_MULTIPLIER,
   normalizeShipUpgradeState,
   SHIP_CLASSES,
   SHIP_PRICE_MULTIPLIER,
@@ -132,13 +134,25 @@ test("buying deducts coins while owned upgrades can be refitted for free", () =>
   const purchase = buyOrEquipUpgrade(game, "sails", "lateen-sails");
   assert.equal(purchase.ok, true);
   assert.equal(purchase.purchased, true);
-  assert.equal(game.coins, 175);
+  assert.equal(game.coins, 50);
   assert.equal(game.shipUpgrades.equipped.sails, "lateen-sails");
 
   buyOrEquipUpgrade(game, "sails", "patched-sails");
   const refit = buyOrEquipUpgrade(game, "sails", "lateen-sails");
   assert.equal(refit.purchased, false);
-  assert.equal(game.coins, 175);
+  assert.equal(game.coins, 50);
+});
+
+test("fittings cost twice their catalogue price and starter fittings stay free", () => {
+  assert.equal(FITTING_PRICE_MULTIPLIER, 2);
+  const prices = Object.values(SHIP_UPGRADES).map((slot) =>
+    slot.map((item) => item.cost),
+  );
+  for (const slot of prices) assert.equal(slot[0], 0);
+  const paid = prices.flatMap((slot) => slot.slice(1));
+  assert.equal(Math.min(...paid), 210);
+  assert.equal(Math.max(...paid), 480);
+  assert.equal(findUpgrade("culverin-battery").cost, 480);
 });
 
 test("purchase failures do not mutate coins or equipment", () => {

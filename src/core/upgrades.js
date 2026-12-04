@@ -21,6 +21,9 @@ export const SHIP_PRICE_MULTIPLIER = 7;
 // The multiplier before the late-game price rise; fleet vessels commissioned
 // in older saves were paid for at this scale.
 export const PREVIOUS_SHIP_PRICE_MULTIPLIER = 3;
+// Fittings are priced the same way. Doubled, the dearest fitting costs a few
+// days of trade rather than an afternoon's, and a full refit is a real outlay.
+export const FITTING_PRICE_MULTIPLIER = 2;
 
 export const SHIP_CLASSES = Object.freeze({
   cutter: shipClass(
@@ -412,7 +415,7 @@ function upgrade(id, name, cost, description, modifiers = {}) {
   return Object.freeze({
     id,
     name,
-    cost,
+    cost: cost * FITTING_PRICE_MULTIPLIER,
     description,
     modifiers,
     affinities: Object.freeze(UPGRADE_AFFINITIES[id] || []),

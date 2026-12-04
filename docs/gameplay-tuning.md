@@ -168,6 +168,12 @@ industry level soon after. Prices were raised so that money remains a goal:
 - Industry levels cost `300 + 250 × level`: 300, 550 and 800 crowns, or 1,650
   to develop one chain (previously 90, 160 and 230).
 - The Trade Magnate reserve rises from 900 to 10,000 crowns.
+- `FITTING_PRICE_MULTIPLIER` doubles ship fittings to 210–480 crowns, so a
+  full refit of all seven slots is a few thousand crowns rather than a few
+  days of income. Starter fittings stay free, and owned fittings still refit
+  at no charge.
+- The "Tools of the trade" quest, which asks for two industry levels (850
+  crowns), pays 250 crowns instead of 90.
 
 Fleet vessels now record the hull price they were bought at, and decommission
 refunds 40% of that price. Vessels from older saves carry no record, so they
