@@ -41,7 +41,8 @@ export function createGameState() {
     contractSerial: 1,
     factionStanding: {},
     factionCharter: null,
-    laws: { amberConvoy: false },
+    laws: { charter: false },
+    scenario: null,
     milestone: {
       shortageProfit: 0,
       shortageExploited: false,

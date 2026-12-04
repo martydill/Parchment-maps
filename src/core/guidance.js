@@ -1,4 +1,5 @@
-import { PORT_NAMES, FACTION_NAMES } from "../names.js";
+import { PORT_NAMES } from "../names.js";
+import { SCENARIO_LAW_COST, scenarioOf } from "./merchant-scenario.js";
 import { questObjective } from "./quests.js";
 import { surveyContractBrief } from "./contracts.js";
 import { crewReadiness } from "./crew-readiness.js";
@@ -111,39 +112,38 @@ export function currentObjective({
     };
   }
 
+  const plan = scenarioOf(game);
   if (!game.milestone.shortageExploited) {
+    // Dwarf-forged Iron is easily confused with Iron Ore on the market board.
+    const goodLabel =
+      plan.good === "iron" ? `${plan.goodName} (not Iron Ore)` : plan.goodName;
     return {
       id: "exploit-shortage",
       title: game.milestone.shortageProfit
-        ? "Continue the Dwarf-forged Iron trade"
-        : `Exploit ${PORT_NAMES.orvessaQuay}’s forged-iron shortage`,
-      detail: `Buy Dwarf-forged Iron (not Iron Ore) cheaply in ${PORT_NAMES.narthkel} or ${PORT_NAMES.drazhOvek}, then sell it in ${PORT_NAMES.orvessaQuay} until you earn 50 crowns of shortage profit.`,
+        ? `Continue the ${plan.goodName} trade`
+        : `Exploit ${plan.port}’s ${plan.goodName} shortage`,
+      detail: `Buy ${goodLabel} cheaply in ${plan.suppliers.join(" or ")}, then sell it in ${plan.port} until you earn ${plan.profitTarget} crowns of shortage profit.`,
       action: "map",
       destination: game.milestone.shortageProfit
-        ? PORT_NAMES.orvessaQuay
-        : PORT_NAMES.narthkel,
+        ? plan.port
+        : plan.suppliers[0],
       urgency: "normal",
     };
   }
 
-  const guildStanding =
-    game.factionStanding?.[FACTION_NAMES.syrrelwakeOarwrightPact] || 0;
+  const patronStanding = game.factionStanding?.[plan.faction] || 0;
   if (!game.milestone.lawChanged) {
+    const ready = patronStanding >= SCENARIO_LAW_COST;
     return {
       id: "change-law",
-      title:
-        guildStanding >= 20
-          ? "Charter the Royal Amber Convoy"
-          : "Build Guild influence",
-      detail:
-        guildStanding >= 20
-          ? `Dock at ${PORT_NAMES.orvessaQuay} and open Council → Factions & law to spend 20 influence on the convoy charter.`
-          : "Complete Guild commissions until your standing reaches 20.",
-      action:
-        currentPortName === homePortName && guildStanding >= 20
-          ? "politics"
-          : "map",
-      destination: homePortName,
+      title: ready
+        ? `Pass the ${plan.law.title}`
+        : `Build influence with the ${plan.faction}`,
+      detail: ready
+        ? `Dock at ${plan.port} and open Council → Factions & law to spend ${SCENARIO_LAW_COST} influence on the ${plan.law.title}.`
+        : `Complete commissions for the ${plan.faction}, or from ${plan.port}, until your standing reaches ${SCENARIO_LAW_COST}.`,
+      action: currentPortName === plan.port && ready ? "politics" : "map",
+      destination: plan.port,
       urgency: "normal",
     };
   }

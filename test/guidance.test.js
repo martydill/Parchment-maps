@@ -107,7 +107,7 @@ test("currentObjective warns under-provisioned captains and advances milestones"
         },
       }),
     }).title,
-    "Build Guild influence",
+    `Build influence with the ${FACTION_NAMES.syrrelwakeOarwrightPact}`,
   );
   assert.equal(
     currentObjective({

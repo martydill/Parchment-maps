@@ -81,6 +81,7 @@ export function chartWorldPoint(clientX, clientY, rect, world) {
 
 export function renderChartPanel({
   activeRumorLeads,
+  charterPath = null,
   buildVisibilityPolygon,
   chartedCities,
   planCourse,
@@ -165,7 +166,7 @@ export function renderChartPanel({
   f.restore();
   f.globalCompositeOperation = "source-over";
   c.drawImage(minimapFog, 0, 0, w, h);
-  drawAmberConvoyRoute(c, sx, sy, game);
+  drawCharterRoute(c, sx, sy, charterPath, world);
   drawActiveContracts(c, sx, sy, game, getPortByName);
   drawObjective(c, sx, sy, {
     currentObjective,
@@ -329,23 +330,21 @@ function drawChartPortLabels(
   return placed;
 }
 
-function drawAmberConvoyRoute(c, sx, sy, game) {
-  if (!game.laws.amberConvoy) return;
+// The lane protected by the passed Merchant Prince law, on every wrapped copy.
+function drawCharterRoute(c, sx, sy, path, world) {
+  if (!path?.length) return;
   c.strokeStyle = "rgba(190,132,45,.95)";
   c.lineWidth = 3;
   c.setLineDash([9, 6]);
-  c.beginPath();
-  c.moveTo(650 * sx, 485 * sy);
-  c.bezierCurveTo(
-    850 * sx,
-    570 * sy,
-    1070 * sx,
-    780 * sy,
-    1190 * sx,
-    1050 * sy,
-  );
-  c.lineTo(1450 * sx, 1185 * sy);
-  c.stroke();
+  for (const offset of [-world.w, 0, world.w]) {
+    c.beginPath();
+    path.forEach(([x, y], index) =>
+      index
+        ? c.lineTo((x + offset) * sx, y * sy)
+        : c.moveTo((x + offset) * sx, y * sy),
+    );
+    c.stroke();
+  }
   c.setLineDash([]);
 }
 

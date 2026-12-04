@@ -1,4 +1,4 @@
-import { PORT_NAMES, FACTION_NAMES } from "../names.js";
+import { SCENARIO_LAW_COST, scenarioOf } from "./merchant-scenario.js";
 import {
   calculateShipStats,
   normalizeShipUpgradeState,
@@ -7,27 +7,28 @@ import {
 import { contractCargoCount } from "./contracts.js";
 
 export function harborSuggestion(game, portName, shortageActive) {
-  if (portName === PORT_NAMES.orvessaQuay) {
+  const plan = scenarioOf(game);
+  if (portName === plan.port) {
     if (
       shortageActive &&
       !game.milestone.shortageExploited &&
-      game.cargo.iron > 0
+      game.cargo[plan.good] > 0
     )
       return {
-        title: "Sell Dwarf-forged Iron toward the convoy charter",
-        detail: `${game.milestone.shortageProfit}/50 crowns of shortage profit earned.`,
+        title: `Sell ${plan.goodName} toward the ${plan.law.title}`,
+        detail: `${game.milestone.shortageProfit}/${plan.profitTarget} crowns of shortage profit earned.`,
         tab: "market",
-        good: "iron",
+        good: plan.good,
       };
     if (
       game.completedContracts >= 3 &&
       game.milestone.shortageExploited &&
-      !game.laws.amberConvoy &&
-      (game.factionStanding[FACTION_NAMES.syrrelwakeOarwrightPact] || 0) >= 20
+      !game.laws.charter &&
+      (game.factionStanding[plan.faction] || 0) >= SCENARIO_LAW_COST
     )
       return {
-        title: "Charter the Royal Amber Convoy",
-        detail: "Spend 20 Guild influence for protected iron shipments.",
+        title: `Pass the ${plan.law.title}`,
+        detail: `Spend ${SCENARIO_LAW_COST} influence with the ${plan.faction} for steady ${plan.goodName} shipments.`,
         tab: "politics",
       };
     if (
@@ -36,11 +37,10 @@ export function harborSuggestion(game, portName, shortageActive) {
       !game.milestone.shortageExploited
     )
       return {
-        title: "Supply the home port’s forged-iron shortage",
-        detail:
-          "Buy Dwarf-forged Iron (not Iron Ore) in Narthkel or Drazh Ovek, then sell it here toward the convoy charter.",
+        title: `Supply ${plan.port}’s ${plan.goodName} shortage`,
+        detail: `Buy ${plan.good === "iron" ? `${plan.goodName} (not Iron Ore)` : plan.goodName} in ${plan.suppliers.join(" or ")}, then sell it here toward the ${plan.law.title}.`,
         tab: "chart",
-        port: PORT_NAMES.narthkel,
+        port: plan.suppliers[0],
       };
   }
   const state = normalizeShipUpgradeState(game.shipUpgrades);
