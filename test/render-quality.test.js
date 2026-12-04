@@ -171,3 +171,120 @@ test("soft-layer cadence reuses nearby frames and refreshes on time or state cha
   assert.equal(custom.shouldRender(100, frame), true);
   assert.equal(custom.shouldRender(101, { ...frame, x: 10.1 }), true);
 });
+
+test("phased cadences share 60 Hz frames instead of refreshing together", () => {
+  const frame = { x: 0, y: 0, width: 800, height: 600, key: "view" };
+  for (const fps of [50, 60, 64]) {
+    const even = createRenderCadence(1000 / 30, 2, 0);
+    const odd = createRenderCadence(1000 / 30, 2, 1);
+    const plain = createRenderCadence();
+    const renders = { even: [], odd: [], plain: [] };
+    for (let tick = 0; tick <= fps * 10; tick++) {
+      // Render timestamps jitter around the display interval.
+      const time = 5000 + (tick * 1000) / fps + Math.sin(tick * 1.7) * 1.5;
+      const view = { ...frame, tick };
+      if (even.shouldRender(time, view)) renders.even.push(tick);
+      if (odd.shouldRender(time, view)) renders.odd.push(tick);
+      if (plain.shouldRender(time, frame)) renders.plain.push(tick);
+    }
+    const together = renders.even.filter(
+      (tick) => tick > 2 && renders.odd.includes(tick),
+    );
+    assert.equal(together.length, 0, `${fps} FPS layers never share a frame`);
+    for (const [name, list] of Object.entries(renders)) {
+      if (name === "plain") continue;
+      // Every second frame, exactly as often as the unphased layer at 60 Hz.
+      assert.ok(list.length >= (fps * 10) / 2 - 1, `${fps} ${name}`);
+      assert.ok(list.length <= (fps * 10) / 2 + 2, `${fps} ${name}`);
+      for (let i = 2; i < list.length; i++)
+        assert.equal(list[i] - list[i - 1], 2);
+    }
+  }
+});
+
+test("phased cadences match unphased ones outside the two-frame band", () => {
+  const frame = { x: 0, y: 0, width: 800, height: 600, key: "view" };
+  for (const fps of [20, 30, 45, 72, 90, 120]) {
+    for (const phase of [0, 1]) {
+      const phased = createRenderCadence(1000 / 30, 2, phase);
+      const plain = createRenderCadence();
+      for (let tick = 0; tick < 200; tick++) {
+        const time = 1234 + (tick * 1000) / fps;
+        assert.equal(
+          phased.shouldRender(time, { ...frame, tick }),
+          plain.shouldRender(time, frame),
+          `${fps} FPS frame ${tick}`,
+        );
+      }
+    }
+  }
+  // Frames without a tick are never phased.
+  const phased = createRenderCadence(1000 / 30, 2, 1);
+  const plain = createRenderCadence();
+  for (let index = 0; index < 120; index++) {
+    const time = (index * 1000) / 60;
+    assert.equal(
+      phased.shouldRender(time, frame),
+      plain.shouldRender(time, frame),
+    );
+  }
+});
+
+test("phased cadences still redraw at once for real changes", () => {
+  const frame = { x: 0, y: 0, width: 800, height: 600, key: "view", drift: 1 };
+  const cadence = createRenderCadence(1000 / 30, 2, 1);
+  const at = (tick, change = {}) =>
+    cadence.shouldRender((tick * 1000) / 60, { ...frame, tick, ...change });
+  assert.equal(at(0), true);
+  assert.equal(at(1), false);
+  // Due on an even tick, the odd layer waits one frame for its own.
+  assert.equal(at(2), false);
+  assert.equal(at(3), true);
+  assert.equal(at(4), false);
+  assert.equal(at(5), true);
+  for (const change of [
+    { x: 3 },
+    { y: -3 },
+    { width: 801 },
+    { height: 601 },
+    { key: "zoom" },
+  ]) {
+    assert.equal(at(6, change), true);
+    assert.equal(at(7, change), false);
+    // Back to the original view is itself a change.
+    assert.equal(at(8), true);
+    assert.equal(at(9), false);
+    cadence.reset();
+    assert.equal(at(10), true);
+  }
+  // A layer whose own ticks never come round still refreshes within 1.6
+  // intervals (here the renderer reports only even ticks).
+  assert.equal(at(11), false);
+  assert.equal(at(12), false);
+  assert.equal(at(13), true);
+  for (const [tick, slot, expected] of [
+    [14, 14, false],
+    [16, 15, false],
+    [18, 16, false],
+    [20, 17, true],
+  ])
+    assert.equal(
+      cadence.shouldRender((slot * 1000) / 60, { ...frame, tick }),
+      expected,
+    );
+  // A frozen clock never waits for a phase.
+  cadence.reset();
+  assert.equal(cadence.shouldRender(100, { ...frame, tick: 0 }), true);
+  assert.equal(
+    cadence.shouldRender(100, { ...frame, tick: 1, drift: 2 }),
+    true,
+  );
+  // Negative ticks keep a valid parity.
+  const early = createRenderCadence(1000 / 30, 2, 1);
+  assert.equal(early.shouldRender(0, { ...frame, tick: -4 }), true);
+  for (let tick = -3; tick <= 0; tick++)
+    assert.equal(
+      early.shouldRender(((tick + 4) * 1000) / 60, { ...frame, tick }),
+      tick === -1,
+    );
+});

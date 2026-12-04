@@ -151,6 +151,28 @@ test("steady glitter reuses its layer between updates and freezes at time zero",
   assert.equal(env.allocations, 1);
 });
 
+test("at 60 FPS glitter refreshes on odd render ticks, but changes redraw at once", (t) => {
+  const env = setup(t);
+  const frame = (tick, change = {}) => {
+    const before = env.paints.length;
+    env.renderer.draw(env.target, {
+      ...options,
+      time: 1000 + (tick * 1000) / 60,
+      tick,
+      ...change,
+    });
+    return env.paints.length > before;
+  };
+  const refreshed = [];
+  for (let tick = 0; tick <= 12; tick++) if (frame(tick)) refreshed.push(tick);
+  // The first draw has no cache; after that only odd ticks, two apart.
+  assert.deepEqual(refreshed, [0, 3, 5, 7, 9, 11]);
+  assert.equal(frame(13), true);
+  assert.equal(frame(14, { windAngle: 0.5 }), true);
+  assert.equal(frame(15, { windAngle: 0.5 }), false);
+  assert.equal(env.blits.length, 16);
+});
+
 test("sun cache refreshes for viewport, projection, weather, alpha, and buffer edges", (t) => {
   const env = setup(t);
   const overrides = [

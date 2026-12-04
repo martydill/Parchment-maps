@@ -137,6 +137,76 @@ test("neighborhood eviction and negative latitude preserve the same flow", () =>
   }
 });
 
+test("skipping distant waterline entries keeps the exact nearest face", () => {
+  // A jagged coast straddling the seam: every sample must still find the true
+  // closest point on any edge within the 42-unit deflection range.
+  const width = 1000;
+  const poly = [
+    [960, 300],
+    [1010, 280],
+    [1040, 330],
+    [1015, 352],
+    [1030, 410],
+    [975, 395],
+    [990, 350],
+  ];
+  const flow = createObstacleFlow([{ poly, kind: "solid" }], width);
+  const closest = (x, y) => {
+    let best = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, ay] = poly[i];
+      const [bx, by] = poly[(i + 1) % poly.length];
+      const length = Math.hypot(bx - ax, by - ay);
+      const tx = (bx - ax) / length,
+        ty = (by - ay) / length;
+      for (const shift of [-width, 0, width]) {
+        const along = Math.max(
+          0,
+          Math.min(length, (x - ax - shift) * tx + (y - ay) * ty),
+        );
+        best = Math.min(
+          best,
+          Math.hypot(x - ax - shift - tx * along, y - ay - ty * along),
+        );
+      }
+    }
+    return best;
+  };
+  let near = 0,
+    far = 0;
+  for (let x = 880; x <= 1120; x += 7)
+    for (let y = 220; y <= 470; y += 7) {
+      const expected = closest(x, y);
+      const { nearest } = flow.sample(x % width, y, 0.4, 0.5);
+      if (expected < 41.999) {
+        near++;
+        assert.ok(nearest, `(${x}, ${y}) is ${expected} from the coast`);
+        assert.ok(Math.abs(nearest.distance - expected) < 1e-9);
+      } else if (expected > 42.001) {
+        far++;
+        assert.equal(nearest, null);
+      }
+    }
+  assert.ok(near > 100 && far > 100);
+});
+
+test("lee eddies act to the edge of their range and no further", () => {
+  // The top-right corner's eddy reaches 2.6 radii past a center offset 1.35
+  // radii along its outward diagonal; the square's radius clamps to 24.
+  const flow = make();
+  const open = make([]);
+  const wind = -Math.PI / 4;
+  const along = (distance) => [
+    280 + (distance * 24) / Math.SQRT2,
+    200 - (distance * 24) / Math.SQRT2,
+  ];
+  const inside = flow.sample(...along(1.35 + 2.59), wind, 0.5);
+  const outside = flow.sample(...along(1.35 + 2.61), wind, 0.5);
+  assert.equal(inside.nearest, null);
+  assert.notEqual(inside.vx, open.sample(...along(3.94), wind, 0.5).vx);
+  assert.deepEqual(outside, open.sample(...along(3.96), wind, 0.5));
+});
+
 test("convex headlands shed opposite circulating lee eddies and currents steer water", () => {
   const flow = make();
   const above = flow.sample(300, 190, 0, 0.5);

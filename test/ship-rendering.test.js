@@ -14,6 +14,28 @@ import { sampleWaterReflection } from "../src/core/seascape.js";
 import { parchmentGrade } from "../src/core/ship-materials.js";
 import { litPigment, sceneLighting } from "../src/core/lighting.js";
 
+// Reflections trace their silhouette into a Path2D; keep its commands so the
+// geometry can be inspected and compared like direct context calls.
+globalThis.Path2D ??= class {
+  commands = [];
+  moveTo(...args) {
+    this.commands.push(["moveTo", ...args]);
+  }
+  lineTo(...args) {
+    this.commands.push(["lineTo", ...args]);
+  }
+  closePath() {
+    this.commands.push(["closePath"]);
+  }
+};
+
+// Context calls with the commands of each filled path spliced in place.
+function traced(calls) {
+  return calls.flatMap((call) =>
+    call[0] === "fill" && call[1]?.commands ? call[1].commands : [call],
+  );
+}
+
 function canvasContext() {
   const calls = [];
   const context = new Proxy(
@@ -480,7 +502,7 @@ test("hull reflections mirror model height across the water for every heading", 
       const expectedY =
         x * Math.sin(heading) + y * Math.cos(heading) + height * MAP_TILT_TAN;
       assert.ok(
-        context.calls.some(
+        traced(context.calls).some(
           ([method, px, py]) =>
             (method === "moveTo" || method === "lineTo") &&
             Math.abs(px - expectedX) < 1e-10 &&
@@ -489,7 +511,7 @@ test("hull reflections mirror model height across the water for every heading", 
         `${vesselClass} at ${heading}`,
       );
       assert.ok(
-        context.calls
+        traced(context.calls)
           .flat()
           .filter((value) => typeof value === "number")
           .every(Number.isFinite),
@@ -509,7 +531,11 @@ test("eight separate reflection slices shift the ink after clipping and fade out
   const offsets = context.calls.filter(([method]) => method === "translate");
   assert.equal(slices.length, 8);
   assert.equal(offsets.length, 8);
-  assert.equal(context.calls.filter(([method]) => method === "fill").length, 8);
+  const fills = context.calls.filter(([method]) => method === "fill");
+  assert.equal(fills.length, 8);
+  // The silhouette is traced once and every slice fills that same path.
+  assert.ok(fills.every(([, path]) => path === fills[0][1]));
+  assert.ok(fills[0][1].commands.length > 8);
   for (let row = 0; row < 8; row++) {
     assert.deepEqual(offsets[row], [
       "translate",
@@ -823,10 +849,10 @@ test("hull reflections lean with a damaged hull", () => {
     heel: 0.12,
     settle: 1.4,
   });
-  assert.notDeepEqual(
-    level.calls.filter(([method]) => method === "lineTo"),
-    heeled.calls.filter(([method]) => method === "lineTo"),
-  );
+  const lines = (context) =>
+    traced(context.calls).filter(([method]) => method === "lineTo");
+  assert.ok(lines(level).length > 0);
+  assert.notDeepEqual(lines(level), lines(heeled));
   assert.equal(
     callCount(level, "rect"),
     callCount(heeled, "rect"),
@@ -1204,7 +1230,7 @@ test("profiles without a livery or bulwark fall back to oak timber", () => {
   // The default bulwark still raises the stem head above the deck.
   const height = plain.deckHeight + plain.bowRise + 0.95;
   assert.ok(
-    reflection.calls.some(
+    traced(reflection.calls).some(
       ([method, , py]) =>
         (method === "moveTo" || method === "lineTo") &&
         Math.abs(py - (-plain.length / 2 + height * MAP_TILT_TAN)) < 1e-10,

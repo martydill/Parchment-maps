@@ -24,6 +24,7 @@ export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
   let simulation = null;
   let harborObstacles = [];
   let masks = [];
+  const shades = new Map();
   function ensureSimulation() {
     simulation ??= createObstacleFoam(
       createObstacleFlow(
@@ -82,27 +83,41 @@ export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
       c.lineJoin = "round";
       // A quiet blue trough seats the luminous broken filaments in the water.
       // Both passes follow retained world-space history, including old gusts.
+      // Each pass uses one pigment at quantized opacities, so filaments that
+      // share an opacity are stroked together: one stroke per shade rather
+      // than per particle. Same-colored source-over strokes commute, so the
+      // regrouping keeps the layering.
       for (const underpaint of [true, false]) {
         c.lineWidth = underpaint ? 2.4 : clamp(0.65 / camera.zoom, 0.5, 1.15);
+        shades.clear();
         for (const p of particles) {
           if (p.trail.length < 2) continue;
           const fade = Math.min(1, p.age / 0.6) * (1 - p.age / p.life) ** 1.4;
-          c.strokeStyle = underpaint
+          const style = underpaint
             ? waterInk(fade * 0.12)
             : foamInk(fade * (0.35 + p.grain * 0.3));
-          const offset = nearestWrapped(p.x, camera.x, WORLD.w) - p.x;
+          let shade = shades.get(style);
+          if (!shade) shades.set(style, (shade = []));
+          shade.push(p);
+        }
+        for (const [style, group] of shades) {
+          c.strokeStyle = style;
           c.beginPath();
-          for (let i = 0; i < p.trail.length; i++) {
-            const point = p.trail[i];
-            // Broken tails keep the effect organic instead of drawing contours.
-            if (i === 0 || (!underpaint && i === 3 && p.grain > 0.45))
-              c.moveTo(point.x + offset, point.y);
-            else c.lineTo(point.x + offset, point.y);
+          for (const p of group) {
+            const offset = nearestWrapped(p.x, camera.x, WORLD.w) - p.x;
+            for (let i = 0; i < p.trail.length; i++) {
+              const point = p.trail[i];
+              // Broken tails keep the effect organic instead of drawing contours.
+              if (i === 0 || (!underpaint && i === 3 && p.grain > 0.45))
+                c.moveTo(point.x + offset, point.y);
+              else c.lineTo(point.x + offset, point.y);
+            }
+            c.lineTo(p.x + offset, p.y);
           }
-          c.lineTo(p.x + offset, p.y);
           c.stroke();
         }
       }
+      shades.clear();
       c.restore();
     },
   };

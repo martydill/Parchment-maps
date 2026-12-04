@@ -79,23 +79,64 @@ export function createRenderQuality() {
 // roughness, wind). While the clock runs the interval refresh already picks
 // them up, so they must not force extra redraws; on a frozen clock (reduced
 // motion) nothing else would refresh the layer, so a change redraws at once.
-export function createRenderCadence(interval = 1000 / 30, tolerance = 2) {
+//
+// `phase` (0 or 1) staggers layers that share an interval. Left alone, every
+// 30 Hz layer refreshes on the same display frame at 60 Hz, so frames alternate
+// between all of them and none of them: the heavy frame misses its deadline
+// while the light one idles. When about two frames arrive per interval (48 to
+// 66 FPS for 30 Hz layers) and each carries a running `tick` (one per rendered
+// frame), a phased layer whose refresh falls due only because time passed
+// refreshes on ticks of its own parity instead, still once per two frames.
+// Other frame rates, frames without a tick, and real changes keep the behavior
+// above.
+export function createRenderCadence(
+  interval = 1000 / 30,
+  tolerance = 2,
+  phase = null,
+) {
   let previous = null;
+  let lastCall = null;
+  // Smoothed frame interval: render timestamps jitter by milliseconds, which
+  // must not flip a 60 FPS display in and out of the phased band.
+  let pace = null;
   return {
+    // Forgets the last image; the observed frame pacing still holds.
     reset() {
       previous = null;
     },
     shouldRender(time, frame) {
-      if (
+      const gap = lastCall === null ? NaN : time - lastCall;
+      lastCall = time;
+      if (gap > 0 && gap < 1000)
+        pace = pace === null ? gap : pace + (gap - pace) * 0.25;
+      const steady =
         previous &&
         time >= previous.time &&
-        time - previous.time < interval &&
         frame.key === previous.key &&
-        (time !== previous.time || frame.drift === previous.drift) &&
         frame.width === previous.width &&
         frame.height === previous.height &&
         Math.abs(frame.x - previous.x) <= tolerance &&
-        Math.abs(frame.y - previous.y) <= tolerance
+        Math.abs(frame.y - previous.y) <= tolerance;
+      const elapsed = steady ? time - previous.time : 0;
+      if (
+        steady &&
+        phase !== null &&
+        Number.isInteger(frame.tick) &&
+        gap > 0 &&
+        pace >= interval * 0.45 &&
+        pace <= interval * 0.625
+      ) {
+        // Allow a quarter interval early so the matching tick two frames on
+        // is never missed through timestamp jitter; never lag past 1.6x.
+        if (
+          elapsed < interval * 1.6 &&
+          (elapsed < interval * 0.75 || ((frame.tick % 2) + 2) % 2 !== phase)
+        )
+          return false;
+      } else if (
+        steady &&
+        elapsed < interval &&
+        (time !== previous.time || frame.drift === previous.drift)
       )
         return false;
       previous = { ...frame, time };

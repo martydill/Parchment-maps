@@ -113,6 +113,68 @@ test("port activity skips unknown ports and distant miniatures", () => {
   assert.deepEqual(fills, []);
 });
 
+test("a frame refreshes one stale harbor plate, and none stays stale for long", () => {
+  const originalDocument = globalThis.document;
+  const bakes = [];
+  globalThis.document = {
+    createElement: () => {
+      const canvas = {
+        getContext: () => {
+          bakes.push(canvas);
+          return canvasContext().context;
+        },
+      };
+      return canvas;
+    },
+  };
+  try {
+    const ports = [
+      PORT_NAMES.velquorin,
+      PORT_NAMES.drazhOvek,
+      PORT_NAMES.vesperport,
+    ];
+    const cache = createPortMiniatureCache();
+    const { context } = canvasContext();
+    const frame = (time) => {
+      const before = bakes.length;
+      cache.beginFrame(1);
+      for (const name of ports)
+        cache.draw(context, name, {}, undefined, sceneLighting(time));
+      return bakes.length - before;
+    };
+    // New plates always bake, whatever the budget.
+    assert.equal(frame(0.3), 3);
+    // A light step refreshes the plates one per frame.
+    assert.equal(frame(0.33), 1);
+    assert.equal(frame(0.33), 1);
+    assert.equal(frame(0.33), 1);
+    assert.equal(frame(0.33), 0);
+    // Light that changes every frame still reaches each plate within
+    // three stale frames.
+    const plates = bakes.slice(0, 3);
+    const refreshed = new Map(plates.map((plate) => [plate, 0]));
+    for (let index = 1; index <= 24; index++) {
+      const start = bakes.length;
+      frame(0.36 + index * 0.02);
+      for (const plate of bakes.slice(start)) {
+        assert.ok(index - refreshed.get(plate) <= 4);
+        refreshed.set(plate, index);
+      }
+    }
+    for (const index of refreshed.values()) assert.ok(index >= 21);
+    // A cache that never begins a frame keeps every plate current.
+    const menu = createPortMiniatureCache(4);
+    const before = bakes.length;
+    for (const time of [0.3, 0.33, 0.36])
+      for (const name of ports)
+        menu.draw(context, name, {}, undefined, sceneLighting(time));
+    assert.equal(bakes.length - before, 9);
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
+
 test("cached roof and dock accents follow the harbor heading and stay selective at night", () => {
   const originalDocument = globalThis.document;
   globalThis.document = {

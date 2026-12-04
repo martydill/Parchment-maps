@@ -13,9 +13,10 @@ export function createShallowCausticsRendering({
   visibleCoasts,
   clipWater,
 }) {
-  const cadence = createRenderCadence(1000 / 30, 48);
+  // Odd render ticks, opposite the sea surface (see createRenderCadence).
+  const cadence = createRenderCadence(1000 / 30, 48, 1);
   const maskCadence = createRenderCadence(Infinity, 48);
-  let layer, composite, depthLayer, mask, lace, web, feather, anchor;
+  let layer, composite, depthLayer, mask, feather, anchor;
   // Tiles of the layer the depth mask can light; null when none.
   let coverage = null;
   let maskRevision = 0;
@@ -76,10 +77,8 @@ export function createShallowCausticsRendering({
         maskRevision++;
         layer ||= document.createElement("canvas");
         depthLayer ||= document.createElement("canvas");
-        lace ||= document.createElement("canvas");
         composite ||= layer.getContext("2d");
         mask ||= depthLayer.getContext("2d");
-        web ||= lace.getContext("2d");
         feather ||= createRadialStamp({
           stops: [
             [0, "#fff"],
@@ -87,27 +86,22 @@ export function createShallowCausticsRendering({
             [1, "rgba(255,255,255,0)"],
           ],
         });
-        for (const [canvas, context] of [
-          [depthLayer, mask],
-          [lace, web],
-        ]) {
-          if (canvas.width !== width || canvas.height !== height) {
-            canvas.width = width;
-            canvas.height = height;
-          }
-          context.setTransform(1, 0, 0, 1, 0, 0);
-          context.globalCompositeOperation = "source-over";
-          context.globalAlpha = 1;
-          context.clearRect(0, 0, width, height);
-          context.setTransform(
-            z * scale,
-            0,
-            0,
-            z * MAP_TILT_COS * scale,
-            width / 2 - anchor.x * z * scale,
-            height / 2 - anchor.y * z * MAP_TILT_COS * scale,
-          );
+        if (depthLayer.width !== width || depthLayer.height !== height) {
+          depthLayer.width = width;
+          depthLayer.height = height;
         }
+        mask.setTransform(1, 0, 0, 1, 0, 0);
+        mask.globalCompositeOperation = "source-over";
+        mask.globalAlpha = 1;
+        mask.clearRect(0, 0, width, height);
+        mask.setTransform(
+          z * scale,
+          0,
+          0,
+          z * MAP_TILT_COS * scale,
+          width / 2 - anchor.x * z * scale,
+          height / 2 - anchor.y * z * MAP_TILT_COS * scale,
+        );
         // Track what the mask can light: the surf band along each shoreline
         // (the widest stroke reaches 60 units past it) and the shoal plates.
         const lit = [];
@@ -219,18 +213,9 @@ export function createShallowCausticsRendering({
           width,
           height,
           key,
+          tick: options.tick,
         })
       ) {
-        web.setTransform(1, 0, 0, 1, 0, 0);
-        web.clearRect(0, 0, width, height);
-        web.setTransform(
-          z * scale,
-          0,
-          0,
-          z * MAP_TILT_COS * scale,
-          width / 2 - anchor.x * z * scale,
-          height / 2 - anchor.y * z * MAP_TILT_COS * scale,
-        );
         const ribbons = causticContours(
           {
             left: anchor.x - halfW,
@@ -242,44 +227,56 @@ export function createShallowCausticsRendering({
           WORLD.w,
           detail,
         );
-        web.beginPath();
+        if (layer.width !== width || layer.height !== height) {
+          layer.width = width;
+          layer.height = height;
+        }
+        // Stroke the lace straight into the composite, then keep it only
+        // where the depth mask allows: destination-in by the mask equals the
+        // former source-in of a separate lace canvas over a copy of the mask,
+        // with one full-layer blit and one canvas fewer. Pixels outside the
+        // clip keep stale light; nothing ever shows them.
+        composite.save();
+        composite.setTransform(1, 0, 0, 1, 0, 0);
+        clipRuns(composite);
+        composite.clearRect(0, 0, width, height);
+        composite.setTransform(
+          z * scale,
+          0,
+          0,
+          z * MAP_TILT_COS * scale,
+          width / 2 - anchor.x * z * scale,
+          height / 2 - anchor.y * z * MAP_TILT_COS * scale,
+        );
+        composite.beginPath();
         for (const points of ribbons) {
-          web.moveTo(points[0].x, points[0].y);
+          composite.moveTo(points[0].x, points[0].y);
           for (let i = 1; i < points.length - 1; i++) {
-            web.quadraticCurveTo(
+            composite.quadraticCurveTo(
               points[i].x,
               points[i].y,
               (points[i].x + points[i + 1].x) / 2,
               (points[i].y + points[i + 1].y) / 2,
             );
           }
-          web.lineTo(points.at(-1).x, points.at(-1).y);
+          composite.lineTo(points.at(-1).x, points.at(-1).y);
         }
-        web.lineJoin = "round";
-        web.lineCap = "round";
+        composite.lineJoin = "round";
+        composite.lineCap = "round";
         const moonlit = (lighting?.daylight ?? 1) < 0.3;
-        web.strokeStyle = moonlit
+        composite.strokeStyle = moonlit
           ? "rgba(170,218,255,0.12)"
           : "rgba(211,255,214,0.12)";
-        web.lineWidth = 4 / Math.sqrt(z);
-        web.stroke();
-        web.strokeStyle = moonlit
+        composite.lineWidth = 4 / Math.sqrt(z);
+        composite.stroke();
+        composite.strokeStyle = moonlit
           ? "rgba(225,244,255,0.48)"
           : "rgba(250,255,218,0.5)";
-        web.lineWidth = 1.24 / Math.sqrt(z);
-        web.stroke();
-        if (layer.width !== width || layer.height !== height) {
-          layer.width = width;
-          layer.height = height;
-        }
-        // Pixels outside the clip keep stale light; nothing ever shows them.
-        composite.save();
+        composite.lineWidth = 1.24 / Math.sqrt(z);
+        composite.stroke();
         composite.setTransform(1, 0, 0, 1, 0, 0);
-        clipRuns(composite);
-        composite.globalCompositeOperation = "copy";
+        composite.globalCompositeOperation = "destination-in";
         composite.drawImage(depthLayer, 0, 0);
-        composite.globalCompositeOperation = "source-in";
-        composite.drawImage(lace, 0, 0);
         composite.restore();
       }
       c.save();

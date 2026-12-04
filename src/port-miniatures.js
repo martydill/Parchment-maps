@@ -191,9 +191,20 @@ export function hasPortMiniature(name) {
 
 // Architecture is costly to trace, but changes only when the harbor develops.
 // Keep one transparent plate per port; live workers, flags and boats stay separate.
+//
+// The sun's angle is quantized finely, so every harbor in view would retrace
+// its plate on the same frame several times a second. A caller that renders
+// frames can call `beginFrame(limit)` to refresh at most `limit` existing
+// plates per frame; the rest keep their previous light step for a frame or
+// two, and never for more than MAX_STALE_FRAMES. Missing plates always bake.
+const MAX_STALE_FRAMES = 3;
 export function createPortMiniatureCache(resolution = 2) {
   const plates = new Map();
+  let refreshes = Infinity;
   return {
+    beginFrame(limit = 1) {
+      refreshes = limit;
+    },
     draw(
       c,
       name,
@@ -212,7 +223,15 @@ export function createPortMiniatureCache(resolution = 2) {
         season?.key,
       ]);
       let plate = plates.get(name);
-      if (!plate || plate.key !== key) {
+      if (
+        plate &&
+        plate.key !== key &&
+        refreshes <= 0 &&
+        plate.staleFrames < MAX_STALE_FRAMES
+      )
+        plate.staleFrames++;
+      else if (!plate || plate.key !== key) {
+        if (plate) refreshes--;
         const canvas = plate?.canvas ?? document.createElement("canvas");
         canvas.width = 224 * resolution;
         canvas.height = 224 * resolution;
@@ -243,7 +262,7 @@ export function createPortMiniatureCache(resolution = 2) {
         art.fillStyle = `rgba(63,96,128,${plateLighting.storm * 0.15})`;
         art.fillRect(-112, -136, 224, 224);
         art.restore();
-        plate = { key, canvas, lightEdges };
+        plate = { key, canvas, lightEdges, staleFrames: 0 };
         plates.set(name, plate);
       }
       drawTidalPierSupports(c, name, time, evolution, heading, lighting);

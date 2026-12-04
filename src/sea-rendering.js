@@ -196,16 +196,6 @@ export function createSeaRendering({
       top: Math.min(...ys),
       bottom: Math.max(...ys) + depth,
     };
-    // Exclude both the land top and its raised cliff face from moving water.
-    const masks = [0, depth].map((drop) => {
-      const path = new Path2D();
-      path.rect(-WORLD.w, -WORLD.h, WORLD.w * 3, WORLD.h * 3);
-      poly.forEach(([x, y], i) =>
-        i ? path.lineTo(x, y + drop) : path.moveTo(x, y + drop),
-      );
-      path.closePath();
-      return path;
-    });
     const land = new Path2D();
     poly.forEach(([x, y], i) => (i ? land.lineTo(x, y) : land.moveTo(x, y)));
     land.closePath();
@@ -278,7 +268,6 @@ export function createSeaRendering({
           .filter(Boolean);
     return {
       bounds,
-      masks,
       land,
       surf,
       shoreline,
@@ -441,6 +430,62 @@ export function createSeaRendering({
     return visible;
   }
 
+  // Water excludes both the land top and its raised cliff face. Every clip
+  // rasterizes a mask across the clipped area, so coasts whose bounds do not
+  // touch share one inverse mask per face: their outlines cannot overlap, so
+  // an even-odd hole for each gives the same water as one mask per coast.
+  const waterMaskCache = new Map();
+  function waterMasks(visible) {
+    const key = visible
+      .map(({ index, offset }) => `${index}:${offset}`)
+      .join(",");
+    let masks = waterMaskCache.get(key);
+    if (masks) return masks;
+    // Each coast's mask used to span three world widths around its own copy.
+    // Keep exactly the overlap of those spans so the clipped area is unchanged.
+    const offsets = visible.map(({ offset }) => offset);
+    const left = Math.max(...offsets) - WORLD.w;
+    const right = Math.min(...offsets) + WORLD.w * 2;
+    const groups = [];
+    for (const coast of visible) {
+      const box = {
+        left: coast.bounds.left + coast.offset,
+        right: coast.bounds.right + coast.offset,
+        top: coast.bounds.top,
+        bottom: coast.bounds.bottom,
+      };
+      const apart = (other) =>
+        other.box.right < box.left ||
+        other.box.left > box.right ||
+        other.box.bottom < box.top ||
+        other.box.top > box.bottom;
+      let group = groups.find((members) => members.every(apart));
+      if (!group) groups.push((group = []));
+      group.push({ coast, box });
+    }
+    masks = groups.flatMap((members) =>
+      [false, true].map((cliff) => {
+        const path = new Path2D();
+        path.rect(left, -WORLD.h, right - left, WORLD.h * 3);
+        for (const { coast } of members) {
+          const drop = cliff ? coast.depth : 0;
+          coast.poly.forEach(([x, y], i) =>
+            i
+              ? path.lineTo(x + coast.offset, y + drop)
+              : path.moveTo(x + coast.offset, y + drop),
+          );
+          path.closePath();
+        }
+        return path;
+      }),
+    );
+    // The visible set changes only as coasts cross the view edge.
+    if (waterMaskCache.size >= 16)
+      waterMaskCache.delete(waterMaskCache.keys().next().value);
+    waterMaskCache.set(key, masks);
+    return masks;
+  }
+
   function clipWater(c, visible, region) {
     // A wake or reflection occupies a small part of the screen. Scissor first
     // so inverse coastline masks do not rasterize the entire Retina viewport.
@@ -453,20 +498,18 @@ export function createSeaRendering({
         region.bottom - region.top,
       );
       c.clip();
+      visible = visible.filter(
+        ({ offset, bounds }) =>
+          !(
+            bounds.right + offset < region.left ||
+            bounds.left + offset > region.right ||
+            bounds.bottom < region.top ||
+            bounds.top > region.bottom
+          ),
+      );
     }
-    for (const { masks, offset, bounds } of visible) {
-      if (
-        region &&
-        (bounds.right + offset < region.left ||
-          bounds.left + offset > region.right ||
-          bounds.bottom < region.top ||
-          bounds.top > region.bottom)
-      )
-        continue;
-      c.translate(offset, 0);
-      for (const mask of masks) c.clip(mask, "evenodd");
-      c.translate(-offset, 0);
-    }
+    if (!visible.length) return;
+    for (const mask of waterMasks(visible)) c.clip(mask, "evenodd");
   }
 
   function drawCurrentFlow(c, camera, time, roughness, halfW, halfH) {

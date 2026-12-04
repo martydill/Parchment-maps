@@ -42,6 +42,7 @@ export function harborFoamObstacles(layout, placement) {
 // Static spatial index of waterline segments and convex separation points.
 // Subdivision bounds each lookup to nine small cells, even on the full atlas.
 export function createObstacleFlow(obstacles, worldWidth, currents = []) {
+  const halfWidth = worldWidth / 2;
   const columns = Math.max(1, Math.ceil(worldWidth / 64));
   const cell = worldWidth / columns;
   const grid = new Map();
@@ -80,17 +81,21 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
       const turn = (previous.tx * edge.ty - previous.ty * edge.tx) * facing;
       if (turn > 0.12 && kind !== "solid") {
         const length = Math.hypot(previous.nx + edge.nx, previous.ny + edge.ny);
+        const radius = clamp(
+          Math.min(previous.length, edge.length) * 0.65,
+          6,
+          kind === "harbor" ? 10 : 24,
+        );
         insert({
           x: edge.x,
           y: edge.y,
           vortex: true,
           nx: (previous.nx + edge.nx) / length,
           ny: (previous.ny + edge.ny) / length,
-          radius: clamp(
-            Math.min(previous.length, edge.length) * 0.65,
-            6,
-            kind === "harbor" ? 10 : 24,
-          ),
+          radius,
+          // The swirl center sits 1.35 radii off the corner and acts within
+          // 2.6 radii of it; one unit of slack absorbs wrapping round-off.
+          reach: radius * (1.35 + 2.6) + 1,
         });
       }
       const count = Math.ceil(edge.length / 16);
@@ -109,6 +114,9 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
             Math.sign(
               (ax - center[0]) * edge.tx + (ay - center[1]) * edge.ty,
             ) || 1,
+          // Deflection acts within 42 units of the segment, which extends
+          // half its length either side of the midpoint (x, y).
+          reach: 42 + length / 2 + 1,
         };
         insert(entry);
         if (part % 2 === 0 && kind !== "marsh" && kind !== "solid")
@@ -172,6 +180,10 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
     if (entries) return entries;
     entries = [];
     const visited = new Set();
+    // Every particle in this cell lies within half a cell of its center, so
+    // an entry whose reach falls short of the whole cell can never act here.
+    const centerX = (column + 0.5) * cell,
+      centerY = (row + 0.5) * cell;
     // Geometry is static, so particles in the same cell share these nine
     // buckets. Preserve their order and deduplicate narrow wrapped worlds.
     for (let ix = column - 1; ix <= column + 1; ix++) {
@@ -179,7 +191,16 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
         const neighbor = key(ix, iy);
         if (visited.has(neighbor)) continue;
         visited.add(neighbor);
-        for (const entry of grid.get(neighbor) ?? []) entries.push(entry);
+        for (const entry of grid.get(neighbor) ?? []) {
+          let offsetX = Math.abs(entry.x - centerX) % worldWidth;
+          if (offsetX > halfWidth) offsetX = worldWidth - offsetX;
+          if (
+            offsetX - cell / 2 > entry.reach ||
+            Math.abs(entry.y - centerY) - cell / 2 > entry.reach
+          )
+            continue;
+          entries.push(entry);
+        }
       }
     }
     // Keep the cache bounded as voyages move through new coastlines.
@@ -201,6 +222,15 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
     const column = Math.floor(x / cell),
       row = Math.floor(y / cell);
     for (const s of neighborhood(column, row)) {
+      // Most of the nine cells' entries are out of reach. A conservative box
+      // test skips them before the exact wrapped geometry below; an entry it
+      // keeps contributes exactly as before.
+      let reachX = Math.abs(x - s.x);
+      if (reachX > halfWidth) {
+        reachX %= worldWidth;
+        if (reachX > halfWidth) reachX = worldWidth - reachX;
+      }
+      if (reachX > s.reach || Math.abs(y - s.y) > s.reach) continue;
       const px = nearestWrapped(s.x, x, worldWidth);
       if (s.vortex) {
         const downstream = (flowX * s.nx + flowY * s.ny) / magnitude;

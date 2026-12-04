@@ -10,7 +10,8 @@ export function createSeaSurfaceRendering(drawSurface, worldWidth = 0) {
   let context;
   let anchor;
   const padding = 64;
-  const cadence = createRenderCadence(1000 / 30, padding);
+  // Even render ticks; shallow caustics and the fog take the odd ones.
+  const cadence = createRenderCadence(1000 / 30, padding, 0);
   return {
     draw(c, options) {
       const {
@@ -72,6 +73,7 @@ export function createSeaSurfaceRendering(drawSurface, worldWidth = 0) {
           height: viewHeight,
           key,
           drift,
+          tick: options.tick,
         })
       ) {
         layer ||= document.createElement("canvas");

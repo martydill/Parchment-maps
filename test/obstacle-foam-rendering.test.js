@@ -64,6 +64,33 @@ test("foam draws retained broken filaments over troughs and keeps inherited opac
   assert.equal(recording.calls.at(-1)[0], "restore");
 });
 
+test("foam strokes each shade once per pass with every filament still drawn", () => {
+  const renderer = make(),
+    recording = target();
+  // Let the parcels age so their fades spread across several shades.
+  for (let time = 0; time <= 6; time += 0.25)
+    renderer.draw(target().context, { ...options, time });
+  renderer.draw(recording.context, { ...options, time: 6.25 });
+  const passes = [[], []];
+  let pass = -1;
+  let style = null;
+  let filaments = 0;
+  for (const [name, value] of recording.calls) {
+    if (name === "lineWidth") pass++;
+    else if (name === "strokeStyle") style = value;
+    else if (name === "stroke") passes[pass].push(style);
+    else if (name === "moveTo" && pass === 0) filaments++;
+  }
+  for (const shades of passes) {
+    assert.ok(shades.length > 1);
+    assert.equal(new Set(shades).size, shades.length);
+  }
+  assert.ok(passes[0].every((shade) => shade.startsWith("rgba(30,90,91,")));
+  assert.ok(passes[1].every((shade) => shade.startsWith("rgba(250,247,221,")));
+  // The underpaint moves to the start of each filament exactly once.
+  assert.ok(filaments > passes[0].length);
+});
+
 test("foam freezes under reduced motion and follows horizontally wrapped cameras", () => {
   const renderer = make(),
     first = target(),
