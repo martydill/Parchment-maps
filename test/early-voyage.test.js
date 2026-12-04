@@ -7,6 +7,8 @@ import {
   deferPastEarlyGrace,
   gracefulCustomsClearance,
   inEarlyVoyageGrace,
+  STORYLINE_ONSET_DAYS,
+  storylineOpen,
 } from "../src/core/early-voyage.js";
 
 test("the early grace ends after a few deliveries or a few days", () => {
@@ -48,4 +50,35 @@ test("world events are deferred past the grace period, keeping their spacing", (
   assert.equal(deferPastEarlyGrace(5, 2), EARLY_GRACE_DAYS + 3);
   // A schedule that already starts after the grace period is unchanged.
   assert.equal(deferPastEarlyGrace(9, EARLY_GRACE_DAYS + 1), 9);
+});
+
+test("storylines held by the grace period open on staggered days", () => {
+  assert.equal(storylineOpen("officerFavors", { day: 1 }), false);
+  assert.equal(
+    storylineOpen("officerFavors", { day: EARLY_GRACE_DAYS }),
+    false,
+  );
+  assert.equal(
+    storylineOpen("officerFavors", { day: STORYLINE_ONSET_DAYS.officerFavors }),
+    true,
+  );
+  assert.ok(
+    STORYLINE_ONSET_DAYS.rivalSchemes > STORYLINE_ONSET_DAYS.officerFavors,
+  );
+  assert.equal(
+    storylineOpen("rivalSchemes", { day: STORYLINE_ONSET_DAYS.officerFavors }),
+    false,
+  );
+  // Unknown storylines open with the end of the grace period.
+  assert.equal(storylineOpen("other", { day: EARLY_GRACE_DAYS }), true);
+  // Deliveries end the grace early, but not the onset day.
+  assert.equal(
+    storylineOpen("officerFavors", { day: 3, completedContracts: 5 }),
+    false,
+  );
+  assert.equal(
+    storylineOpen("other", { day: 3, completedContracts: 5 }),
+    false,
+  );
+  assert.equal(storylineOpen("other"), false);
 });

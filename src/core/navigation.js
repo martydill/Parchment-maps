@@ -7,15 +7,42 @@ import { unwrapPath } from "./routes.js";
 // `fallbackField` is consulted only when `field` yields no course: a planner
 // that avoids shoals can still fall back to a land-only route when shallows
 // close the only passage or surround the ship.
+//
+// Shoals only slow a careful ship, so a shoal-free course is not worth any
+// price: when it runs more than SHOAL_DETOUR_LIMIT times the land-only course
+// (and by a real distance), the land-only course is used instead. A ship that
+// is already inside a shoal patch near its harbor is then not sent back the
+// way it came to go around it.
+export const SHOAL_DETOUR_LIMIT = 1.5;
+export const SHOAL_DETOUR_CELLS = 8;
+
+export function coursePathLength(points, width = Infinity) {
+  let length = 0;
+  for (let index = 1; index < (points?.length ?? 0); index++) {
+    const [ax, ay] = points[index - 1];
+    const [bx, by] = points[index];
+    const dx = Number.isFinite(width) ? wrappedDelta(bx, ax, width) : bx - ax;
+    length += Math.hypot(dx, by - ay);
+  }
+  return length;
+}
+
 export function createCoursePlanner(field, fallbackField = null) {
   let cached = null;
   const planPoints = (origin, destination) => {
     const points = findCoursePath(field, origin, destination);
-    if (points.length || !fallbackField) return { points, field };
-    return {
-      points: findCoursePath(fallbackField, origin, destination),
-      field: fallbackField,
-    };
+    if (!fallbackField) return { points, field };
+    const direct = findCoursePath(fallbackField, origin, destination);
+    if (!points.length) return { points: direct, field: fallbackField };
+    const detour = coursePathLength(points, field.width);
+    const shortest = coursePathLength(direct, fallbackField.width);
+    if (
+      direct.length &&
+      detour > shortest * SHOAL_DETOUR_LIMIT &&
+      detour - shortest > field.cellSize * SHOAL_DETOUR_CELLS
+    )
+      return { points: direct, field: fallbackField };
+    return { points, field };
   };
   return (origin, destination) => {
     const reusable =

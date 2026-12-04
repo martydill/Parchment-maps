@@ -1,8 +1,19 @@
 import { PORT_NAMES } from "../names.js";
 import { SCENARIO_LAW_COST, scenarioOf } from "./merchant-scenario.js";
 import { questObjective } from "./quests.js";
-import { surveyContractBrief } from "./contracts.js";
+import { lateDeliveryGraceDays, surveyContractBrief } from "./contracts.js";
 import { crewReadiness } from "./crew-readiness.js";
+// How a delivery past its deadline stands: still payable at a reduced rate
+// for a short grace, or lost. Null while the delivery is on time.
+export function overdueDelivery(contract, day) {
+  const late = day - contract.deadline;
+  if (late <= 0) return null;
+  const lastDay = contract.deadline + lateDeliveryGraceDays(contract);
+  return day <= lastDay
+    ? `Overdue since Day ${contract.deadline} · a late delivery pays about half through Day ${lastDay}.`
+    : `Overdue since Day ${contract.deadline} · the commission has lapsed and will be cancelled.`;
+}
+
 export function currentObjective({
   game,
   currentPortName = null,
@@ -35,6 +46,16 @@ export function currentObjective({
         urgency: daysLeft <= 1 ? "danger" : "normal",
       };
     }
+    const overdue = overdueDelivery(contract, game.day);
+    if (overdue)
+      return {
+        id: "overdue-contract",
+        title: `Overdue: ${contract.destination}`,
+        detail: overdue,
+        action: nearPortName === contract.destination ? "dock" : "map",
+        destination: contract.destination,
+        urgency: "danger",
+      };
     if (nearPortName === contract.destination) {
       return {
         id: "deliver-contract",

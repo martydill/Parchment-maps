@@ -3,8 +3,13 @@ import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
 import { goodsIllustration } from "./port-art.js?v=5";
 import { bestKnownSale } from "../core/market-memory.js";
 import { paginateMarket } from "./port-workspace.js?v=7";
-import { planMarketOrder, purseReserveWarning } from "../core/market-order.js";
+import {
+  MAX_ORDER_UNITS,
+  planMarketOrder,
+  purseReserveWarning,
+} from "../core/market-order.js";
 import { contractDeadline, surveyContractBrief } from "../core/contracts.js";
+import { inEarlyVoyageGrace } from "../core/early-voyage.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { compassBearingDegrees } from "../core/navigation.js";
@@ -23,7 +28,7 @@ import {
   renderShipyard,
   renderWarehouse,
   upgradeEffects,
-} from "./port-panels.js?v=14";
+} from "./port-panels.js?v=15";
 import {
   assignCaptain,
   clearFleetRoute,
@@ -361,9 +366,10 @@ export function updateHud() {
                   : "Open chart →";
   updateElementProperty(ui.courseAction, "textContent", objectiveAction);
   let destination = getPortByName(game.navigation.destination);
-  if (destination && nearPort?.name === destination.name) {
+  // Keep the course until the ship ties up: a ship that merely brushes the
+  // docking radius can carry on past it and still needs the way back.
+  if (destination && currentPort?.name === destination.name) {
     clearCourse(game.navigation);
-    showMessage(`Course complete · ${destination.name} reached.`);
     saveGameState();
     destination = null;
   }
@@ -388,8 +394,10 @@ export function updateHud() {
     updateElementProperty(
       ui.plottedCourseDetail,
       "textContent",
-      `${worldDistanceToLeagues(bearing.distance)} leagues by route · ` +
-        `steer ${compassBearingDegrees(bearing.angle)}°`,
+      nearPort?.name === destination.name
+        ? "In docking range · drop sail and dock"
+        : `${worldDistanceToLeagues(bearing.distance)} leagues by route · ` +
+            `steer ${compassBearingDegrees(bearing.angle)}°`,
     );
   }
 }
@@ -608,7 +616,9 @@ export function renderContractList(root, contracts, active = false) {
         (contract.urgent ? "Urgent · no late delivery · " : "") +
         (contract.perishable ? "Perishable · no late delivery · " : "") +
         "Due Day " +
-        contractDeadline(contract, game.day) +
+        contractDeadline(contract, game.day, {
+          newCaptain: inEarlyVoyageGrace(game),
+        }) +
         " if accepted today</span><span>" +
         contractRewardFor(contract) +
         " crowns</span><span>+" +
@@ -619,7 +629,9 @@ export function renderContractList(root, contracts, active = false) {
     if (!active)
       card.dataset.summary = [
         `${contractRewardFor(contract)} crowns`,
-        `due Day ${contractDeadline(contract, game.day)}`,
+        `due Day ${contractDeadline(contract, game.day, {
+          newCaptain: inEarlyVoyageGrace(game),
+        })}`,
         survey ? "survey" : `${contract.cargoUnits} hold`,
         contract.destination && `to ${contract.destination}`,
         contract.urgent && "urgent",
@@ -708,6 +720,11 @@ let marketSelection = {
   filter: "all",
 };
 
+// Forget the exchange's filter and selection so the next visit starts fresh.
+export function resetMarketSelection() {
+  marketSelection.port = null;
+}
+
 export function renderMarket() {
   syncPanelContext();
   if (marketSelection.port !== currentPort.name) {
@@ -794,9 +811,14 @@ export function renderMarket() {
     };
     row.append(label);
     for (const direction of ["buy", "sell"]) {
-      const plan = marketOrder(key, direction, 1);
+      // Lots differ in quality, provenance and freshness, so the sell column
+      // quotes the average a unit of the cargo aboard would fetch, matching
+      // what selling it all returns rather than the first lot alone.
+      const aboard = Math.min(game.cargo[key] || 0, MAX_ORDER_UNITS);
+      const units = direction === "sell" && aboard > 0 ? aboard : 1;
+      const plan = marketOrder(key, direction, units);
       const price =
-        plan.total ??
+        (Number.isFinite(plan.total) ? Math.round(plan.total / units) : null) ??
         tradeQuote(
           direction === "buy"
             ? buyPriceFor(currentPort, key)

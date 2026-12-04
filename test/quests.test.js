@@ -13,7 +13,7 @@ import {
   trackQuest,
   updateQuestProgress,
 } from "../src/core/quests.js";
-import { createGameState } from "../src/core/state.js";
+import { createGameState, STARTING_COINS } from "../src/core/state.js";
 import {
   createSaveData,
   parseSave,
@@ -168,7 +168,7 @@ test("new voyages expose one quest per chain and starter fittings earn no progre
   );
   assert.equal(first.ready, true);
   assert.equal(first.completed, false);
-  assert.equal(game.coins, 120, "rewards require an explicit claim");
+  assert.equal(game.coins, STARTING_COINS, "rewards require an explicit claim");
 });
 
 test("existing achievements count for every quest, including locked steps", () => {
@@ -206,7 +206,7 @@ test("incomplete, unknown, and locked rewards cannot be collected", () => {
     claimQuestReward(game, "first-warehouse").reason,
     "Complete the previous quest in this chain first.",
   );
-  assert.equal(game.coins, 120);
+  assert.equal(game.coins, STARTING_COINS);
   assert.deepEqual(game.quests.completed, []);
 });
 
@@ -216,13 +216,13 @@ test("claiming grants a reward exactly once and unlocks the next step", () => {
   const result = claimQuestReward(game, "first-commission");
   assert.equal(result.ok, true);
   assert.equal(result.quest.reward, 20);
-  assert.equal(game.coins, 140);
+  assert.equal(game.coins, STARTING_COINS + 20);
   assert.equal(game.quests.tracked, null);
   assert.equal(
     claimQuestReward(game, "first-commission").reason,
     "This reward has already been collected.",
   );
-  assert.equal(game.coins, 140);
+  assert.equal(game.coins, STARTING_COINS + 20);
   assert.equal(
     questJournal(game).find((item) => item.id === "first-warehouse").ready,
     true,
@@ -269,7 +269,7 @@ test("all chains can be finished and rewards survive save and load without dupli
   for (const quest of QUESTS)
     assert.equal(claimQuestReward(game, quest.id).ok, true, quest.id);
   const totalReward = QUESTS.reduce((sum, item) => sum + item.reward, 0);
-  assert.equal(game.coins, 120 + totalReward);
+  assert.equal(game.coins, STARTING_COINS + totalReward);
   assert.equal(game.quests.completed.length, 15);
   assert.equal(questObjective(game, true), null);
   const restored = parseSave(
@@ -286,7 +286,7 @@ test("all chains can be finished and rewards survive save and load without dupli
   restored.quests = normalizeQuestState(restored.quests);
   assert.equal(restored.quests.completed.length, 15);
   assert.equal(claimQuestReward(restored, "two-routes").ok, false);
-  assert.equal(restored.coins, 120 + totalReward);
+  assert.equal(restored.coins, STARTING_COINS + totalReward);
   assert.equal(
     questJournal(restored).filter((item) => item.completed).length,
     15,
@@ -302,7 +302,7 @@ test("older voyages receive quests and credit for achievements without altering 
   assert.equal(game.quests.progress["trading-house"], 3);
   assert.equal(game.quests.progress["six-discoveries"], 6);
   assert.equal(game.quests.progress["cargo-profit"], 0);
-  assert.equal(game.coins, 120);
+  assert.equal(game.coins, STARTING_COINS);
   assert.deepEqual(game.milestone, milestone);
 });
 

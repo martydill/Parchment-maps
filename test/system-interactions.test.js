@@ -16,6 +16,7 @@ import {
   cargoCount,
   changeStanding,
   createGameState,
+  STARTING_COINS,
 } from "../src/core/state.js";
 import {
   depositCargo,
@@ -59,7 +60,7 @@ test("contract completion feeds faction standing, obligations, and rival conflic
 
   assert.equal(obligation.obligation.faction, contract.faction);
   assert.equal(obligation.obligation.dueDay, 5);
-  assert.equal(game.coins, 230);
+  assert.equal(game.coins, STARTING_COINS + 110);
   assert.equal(
     contractConflict(
       { faction: "Free Keel Brotherhood" },
@@ -123,5 +124,5 @@ test("warehouse transfers stay synchronized with ship cargo counts and hold spac
   assert.equal(cargoCount(game), 3);
   assert.equal(game.cargo.spice, 2);
   assert.equal(game.warehouses[PORT_NAMES.orvessaQuay].lots.length, 0);
-  assert.equal(game.coins, 90);
+  assert.equal(game.coins, STARTING_COINS - 30);
 });

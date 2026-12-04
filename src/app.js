@@ -40,6 +40,12 @@ import {
   recordVoyageEntry,
   voyageProfit,
 } from "./core/voyage-ledger.js";
+import {
+  averageVoyageRoughness,
+  createVoyageWeather,
+  normalizeVoyageWeather,
+  recordVoyageWeather,
+} from "./core/voyage-weather.js";
 import { harborSuggestion } from "./core/harbor-suggestion.js";
 import { harborFoamObstacles } from "./core/obstacle-foam.js";
 import { createCartographicRendering } from "./cartographic-rendering.js";
@@ -169,7 +175,7 @@ import {
   changeStanding as adjustStanding,
   createGameState,
   normalizeCampaignCounters,
-} from "./core/state.js?v=2";
+} from "./core/state.js?v=3";
 import {
   createMerchantScenario,
   legacyScenarioInProgress,
@@ -433,8 +439,10 @@ import {
 import {
   advanceRaider,
   createSeaRaidState,
+  earlyRaidShelter,
   normalizeSeaRaidState,
   raidChance,
+  rollRaiderStrength,
   spawnRaider,
 } from "./core/sea-raiders.js";
 import {
@@ -472,8 +480,10 @@ import { generateWorldMap } from "./core/world-generation.js";
 import { placeTitleCartouche } from "./core/chart-decor.js";
 import {
   deferPastEarlyGrace,
+  EARLY_GRACE_DAYS,
   gracefulCustomsClearance,
   inEarlyVoyageGrace,
+  storylineOpen,
 } from "./core/early-voyage.js";
 import { createWakeSystem } from "./core/wake-crossings.js";
 import {
@@ -520,6 +530,7 @@ import { renderRivalDossier } from "./ui/rival-dossier.js";
 import {
   configureUiPanels,
   openMarketGood,
+  resetMarketSelection,
   openExploration,
   renderDiscoveryPanel,
   renderLedger,
@@ -527,10 +538,10 @@ import {
   renderShipPanel,
   tradeAtPort,
   updateHud,
-} from "./ui/panels.js?v=27";
+} from "./ui/panels.js?v=28";
 import { closeExpeditionPanel } from "./ui/expedition-panel.js?v=2";
 import { activateLedgerReport, activateSectionTabs } from "./ui/tabs.js?v=2";
-import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=14";
+import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=15";
 import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
@@ -1095,6 +1106,68 @@ function shipDamageState() {
   return shipDamageVisuals(game.operations, { seed: 0, day: game.day });
 }
 
+// The wear, stores and crew strain of the passage so far, priced as docking
+// will settle them. Pure: the HUD previews it at sea without changing state.
+function passageWear(distance, watches) {
+  const routePlan = routePlanEffects(game.operations.routePlan);
+  const stats = operationalShipStats();
+  const crewModifiers = crewVoyageModifiers(game.operations.crew);
+  stats.stormResistance *= crewModifiers.stormResistance;
+  stats.defense += crewModifiers.defense;
+  // Wear reflects the whole passage, not the weather over the harbor.
+  const roughness = weatherRoughness(
+    {
+      roughness: averageVoyageRoughness(
+        game.voyageWeather,
+        currentWeather().roughness,
+      ),
+    },
+    stats.stormResistance,
+  );
+  const specialistModifiers = specialistVoyageModifiers(game.specialists);
+  const operations = resolveVoyageOperations(game.operations, {
+    distance: distance * specialistModifiers.distanceMultiplier,
+    watches,
+    roughness,
+    routePlan: routePlan.id,
+    stats: {
+      ...stats,
+      provisionMultiplier: specialistModifiers.provisionMultiplier,
+      crewProvisionMultiplier: crewModifiers.provisionMultiplier,
+      damageMultiplier: specialistModifiers.damageMultiplier,
+      moraleLossMultiplier: specialistModifiers.moraleLossMultiplier,
+    },
+  });
+  return { operations, roughness };
+}
+
+// Docking settles a passage only past this distance, so a ship that weighs
+// anchor and returns pays no voyage costs.
+const PASSAGE_SETTLE_DISTANCE = 35;
+
+// Hull as it will stand on arrival, once the passage's wear is settled, so the
+// sea HUD does not read healthier than the ship will be at the quay. Sampled a
+// few times a second: the projection changes only with distance and weather.
+const PASSAGE_HULL_SAMPLE_MS = 400;
+let passageHullSample = { at: -Infinity, hull: null };
+function projectedPassageHull() {
+  if (
+    currentPort ||
+    game.departedFromPort === null ||
+    game.voyageDistance <= PASSAGE_SETTLE_DISTANCE
+  )
+    return null;
+  const now = performance.now();
+  if (now - passageHullSample.at < PASSAGE_HULL_SAMPLE_MS)
+    return passageHullSample.hull;
+  const { operations } = passageWear(
+    game.voyageDistance,
+    settledVoyageWatches(),
+  );
+  passageHullSample = { at: now, hull: operations.operations.components.hull };
+  return passageHullSample.hull;
+}
+
 // Hull percentage for the sea HUD, honoring any debug damage override.
 function hullConditionReadout() {
   if (debugDamagePreset) return debugDamagePreset.components.hull;
@@ -1103,12 +1176,10 @@ function hullConditionReadout() {
   const duelLoss = broadside
     ? Math.max(0, broadside.player.maxHull - broadside.player.hull)
     : 0;
-  return Math.round(
-    Math.max(
-      0,
-      Math.min(100, (Number(game.operations.components?.hull) || 0) - duelLoss),
-    ),
-  );
+  // At sea, include the wear the passage will settle on arrival.
+  const hull =
+    projectedPassageHull() ?? (Number(game.operations.components?.hull) || 0);
+  return Math.round(Math.max(0, Math.min(100, hull - duelLoss)));
 }
 
 function activeShipClass() {
@@ -2441,7 +2512,7 @@ function updateMilestoneCompletion() {
 }
 function processOfficerAmbitions() {
   // Officers wait until the captain has found their feet before asking favors.
-  if (inEarlyVoyageGrace(game)) return;
+  if (!storylineOpen("officerFavors", game)) return;
   const result = advanceOfficerAmbitions(
     game.specialists,
     game.day,
@@ -2801,7 +2872,9 @@ function acceptContract(id) {
   if (cargoCount() + contract.cargoUnits > game.holdMax)
     return showMessage("Not enough hold space for the sealed contract cargo.");
   contract.acceptedDay = game.day;
-  contract.deadline = contractDeadline(contract, game.day);
+  contract.deadline = contractDeadline(contract, game.day, {
+    newCaptain: inEarlyVoyageGrace(game),
+  });
   game.activeContracts.push(contract);
   offers.splice(index, 1);
   let coursePlotted = false;
@@ -3303,6 +3376,8 @@ function applyRivalEvents(events = []) {
   }
 }
 function runRivalDay() {
+  // Rival houses notice a new captain only once the opening days are past.
+  if (!storylineOpen("rivalSchemes", game)) return;
   const result = advanceRivalDay(game.rivals, { day: game.day, goodName });
   game.rivals = result.state;
   applyRivalEvents(result.events);
@@ -4230,6 +4305,7 @@ function loadGameState() {
   game.rivals = normalizeRivalState(game.rivals);
   game.maritimeHazards = normalizeMaritimeHazardState(game.maritimeHazards);
   game.seaRaid = normalizeSeaRaidState(game.seaRaid);
+  game.voyageWeather = normalizeVoyageWeather(game.voyageWeather);
   game.legacy = normalizeLegacyState(game.legacy);
   game.quests = normalizeQuestState(saved.game.quests);
   game.legacyProgress ||= { piratesRepelled: 0 };
@@ -7392,6 +7468,11 @@ function updateSeaRaid(dt) {
       cargoValue: combatCargoValue(),
       deterrence: routePlanEffects(game.operations.routePlan)
         .hostileRiskMultiplier,
+      shelter: earlyRaidShelter({
+        day: game.day,
+        completedContracts: game.completedContracts,
+        graceDays: EARLY_GRACE_DAYS,
+      }),
     });
     if (encounterRollLike(seed) < chance) {
       game.seaRaid.raider = spawnRaider({
@@ -7399,7 +7480,10 @@ function updateSeaRaid(dt) {
         worldWidth: WORLD.w,
         isOpen: raiderOpenWater,
         seed,
-        attackStrength: 1 + Math.floor(encounterRollLike(seed + 1) * 3),
+        attackStrength: rollRaiderStrength(encounterRollLike(seed + 1), {
+          day: game.day,
+          completedContracts: game.completedContracts,
+        }),
       });
       if (game.seaRaid.raider)
         showMessage(
@@ -7583,9 +7667,10 @@ function updateSeaWarning() {
     lines.push(
       `STORES RUNNING LOW · rations for about ${stores.watchesLeft} more watch${stores.watchesLeft === 1 ? "" : "es"}`,
     );
-  if (!currentPort && game.operations.components.hull <= HULL_CRITICAL)
+  const hullReading = hullConditionReadout();
+  if (!currentPort && hullReading <= HULL_CRITICAL)
     lines.push(
-      `HULL CRITICAL · ${Math.round(game.operations.components.hull)}% · she will founder if the hull gives out; make port for repairs`,
+      `HULL CRITICAL · ${hullReading}% · she will founder if the hull gives out; make port for repairs`,
     );
   const raider = game.seaRaid.raider;
   if (raider) {
@@ -7776,6 +7861,7 @@ function update(dt) {
       newCycle = Math.floor(nx / WORLD.w);
     const d = Math.hypot(nx - ship.x, ny - ship.y);
     game.voyageDistance += d;
+    recordVoyageWeather(game.voyageWeather, d, currentWeather().roughness);
     if (d > 0.1) advanceUnderwayTime(dt);
     ship.x = nx;
     ship.y = ny;
@@ -8396,6 +8482,9 @@ function openPort() {
   minimapWrap.style.display = "none";
   currentPort = nearPort;
   game.dockedPortName = currentPort.name;
+  // Each visit opens the exchange on all goods, not a filter left from an
+  // earlier call at this harbor.
+  resetMarketSelection();
   recordQuestPort(game, currentPort.name);
   document.body.classList.add("port-open");
   game.seaRaid.raider = null;
@@ -8411,7 +8500,10 @@ function openPort() {
   // Commissions are judged on the day the ship actually tied up, before the
   // voyage clock settles any partial day.
   const arrivalDay = game.day;
-  if (game.departedFromPort !== null && game.voyageDistance > 35) {
+  if (
+    game.departedFromPort !== null &&
+    game.voyageDistance > PASSAGE_SETTLE_DISTANCE
+  ) {
     const fee = dockingFee(game.regionalEconomy[currentPort.name]);
     const paid = Math.min(game.coins, fee);
     game.coins -= paid;
@@ -8426,29 +8518,10 @@ function openPort() {
       `Docked at ${currentPort.name}`,
       `${paid} crown${paid === 1 ? "" : "s"} paid in harbor dues.${paid < fee ? " The unpaid balance angered local officials." : ""}`,
     );
-    const routePlan = routePlanEffects(game.operations.routePlan);
     const watches = settledVoyageWatches();
     const distance = game.voyageDistance;
     settleClockAtDocking();
-    const stats = operationalShipStats();
-    const crewModifiers = crewVoyageModifiers(game.operations.crew);
-    stats.stormResistance *= crewModifiers.stormResistance;
-    stats.defense += crewModifiers.defense;
-    const roughness = weatherRoughness(currentWeather(), stats.stormResistance);
-    const specialistModifiers = specialistVoyageModifiers(game.specialists);
-    const operations = resolveVoyageOperations(game.operations, {
-      distance: distance * specialistModifiers.distanceMultiplier,
-      watches,
-      roughness,
-      routePlan: routePlan.id,
-      stats: {
-        ...stats,
-        provisionMultiplier: specialistModifiers.provisionMultiplier,
-        crewProvisionMultiplier: crewModifiers.provisionMultiplier,
-        damageMultiplier: specialistModifiers.damageMultiplier,
-        moraleLossMultiplier: specialistModifiers.moraleLossMultiplier,
-      },
-    });
+    const { operations, roughness } = passageWear(distance, watches);
     game.operations = operations.operations;
     const outcome = resolveVoyageCargo(game.cargoLots, {
       distance,
@@ -8543,7 +8616,7 @@ function openPort() {
       distance,
       roughness,
       shortage: operations.shortage,
-      routePlan: routePlan.id,
+      routePlan: operations.routePlan,
       specialistId: leadingVoyageMentor(game.specialists),
       seed: `${game.departedFromPort}:${currentPort.name}:${game.day}:${Math.round(distance)}`,
     });
@@ -8564,6 +8637,7 @@ function openPort() {
       }),
     );
     game.voyageDistance = 0;
+    game.voyageWeather = createVoyageWeather();
     resetVoyageTimeState();
     game.departedFromPort = null;
   }
@@ -8869,13 +8943,13 @@ function describeCombatPreview(action) {
   const settled = failure ? (success ? null : failure) : success;
   if (settled)
     return {
-      description: settled.description,
+      description: settled.preview,
       consequence: describeCombatConsequence(action, settled),
     };
   const percent = Math.round(chance * 100);
   const goal = action === "flee" ? "break pursuit" : "repel the raiders";
   return {
-    description: `About a ${percent}% chance to ${goal}. If it fails: ${failure.description}`,
+    description: `About a ${percent}% chance to ${goal}. If it fails: ${failure.preview}`,
     consequence: `${percent}%: ${describeCombatConsequence(action, success, false)}  ·  ${100 - percent}%: ${describeCombatConsequence(action, failure)}`,
   };
 }
@@ -9126,17 +9200,32 @@ function openCombatReport(aftermath, accuracyNote = "") {
     list.append(term, value);
   }
   combatReport.hidden = false;
-  document.getElementById("closeCombatReport").focus({ preventScroll: true });
+  combatReportOpenedAt = performance.now();
+  // Focus the heading, not a button: a captain still hammering Space or a
+  // fire key from the duel must not dismiss the report unread.
+  document.getElementById("combatReportTitle").focus({ preventScroll: true });
+}
+// Clicks and key presses this soon after the report opens are carry-over from
+// the fight, not a decision to move on.
+const COMBAT_REPORT_INPUT_GUARD_MS = 700;
+let combatReportOpenedAt = -Infinity;
+function combatReportGuarded() {
+  return (
+    performance.now() - combatReportOpenedAt < COMBAT_REPORT_INPUT_GUARD_MS
+  );
 }
 function closeCombatReport() {
   if (combatReport.hidden) return;
   combatReport.hidden = true;
-  document.getElementById("mapButton").focus({ preventScroll: true });
+  // Return focus to the chart itself. A HUD button would turn the next Space
+  // or Enter into an unintended action, such as opening the chart.
+  canvas.focus({ preventScroll: true });
 }
-document
-  .getElementById("closeCombatReport")
-  .addEventListener("click", closeCombatReport);
+document.getElementById("closeCombatReport").addEventListener("click", () => {
+  if (!combatReportGuarded()) closeCombatReport();
+});
 document.getElementById("combatReportLedger").addEventListener("click", () => {
+  if (combatReportGuarded()) return;
   closeCombatReport();
   openShipRegister("logbook");
 });
@@ -10205,6 +10294,7 @@ function departPort() {
   game.seaRaid = createSeaRaidState();
   encounters.seen.clear();
   game.voyageDistance = 0;
+  game.voyageWeather = createVoyageWeather();
   resetVoyageTimeState();
   revealCurrentView(true);
   showMessage(
@@ -10343,6 +10433,11 @@ shipPanel.addEventListener("click", (e) => {
 const menuButton = document.getElementById("menuButton"),
   menuPanel = document.getElementById("menuPanel");
 const newGameConfirm = document.getElementById("newGameConfirm");
+// The menu sits over the toast's usual spot, so toasts move up while it shows.
+function setMenuOpen(open) {
+  menuPanel.style.display = open ? "grid" : "none";
+  document.body.classList.toggle("menu-open", open);
+}
 function setNewGameConfirm(open) {
   newGameConfirm.hidden = !open;
   document.querySelector("#menuPanel .menu-options").hidden = open;
@@ -10351,15 +10446,15 @@ function setNewGameConfirm(open) {
 menuButton.addEventListener("click", () => {
   newGameConfirm.hidden = true;
   document.querySelector("#menuPanel .menu-options").hidden = false;
-  menuPanel.style.display = "grid";
+  setMenuOpen(true);
   // Reduced motion can flip outside the session; read it fresh each open.
   updateGraphicsStatus();
 });
 document
   .getElementById("closeMenu")
-  .addEventListener("click", () => (menuPanel.style.display = "none"));
+  .addEventListener("click", () => setMenuOpen(false));
 menuPanel.addEventListener("click", (e) => {
-  if (e.target === menuPanel) menuPanel.style.display = "none";
+  if (e.target === menuPanel) setMenuOpen(false);
 });
 function beginNewVoyage() {
   suppressSaving = true;
@@ -10383,13 +10478,13 @@ document
 document.getElementById("saveGameButton").addEventListener("click", () => {
   saveGameState();
   showMessage("Voyage progress saved.");
-  menuPanel.style.display = "none";
+  setMenuOpen(false);
 });
 document.getElementById("loadGameButton").addEventListener("click", () => {
   if (loadGameState()) {
     updateHud();
     if (gameStarted) resumeSavedVoyage();
-    menuPanel.style.display = "none";
+    setMenuOpen(false);
     showMessage(`Voyage restored · Day ${game.day}.`);
   } else showMessage("No saved voyage to load.");
 });

@@ -14,6 +14,20 @@ export function inEarlyVoyageGrace({ completedContracts = 0, day = 1 } = {}) {
   );
 }
 
+// When each storyline may first reach the captain. The grace period ends all
+// at once, so the storylines it holds back are spread over the days after it
+// rather than arriving in a single crowded morning.
+export const STORYLINE_ONSET_DAYS = Object.freeze({
+  officerFavors: EARLY_GRACE_DAYS + 2,
+  rivalSchemes: EARLY_GRACE_DAYS + 4,
+});
+
+export function storylineOpen(kind, game = {}) {
+  if (inEarlyVoyageGrace(game)) return false;
+  const onset = STORYLINE_ONSET_DAYS[kind] ?? EARLY_GRACE_DAYS;
+  return Number(game.day) >= onset;
+}
+
 // Customs waived during the grace period: the manifest clears unread.
 export function gracefulCustomsClearance(state) {
   return {
