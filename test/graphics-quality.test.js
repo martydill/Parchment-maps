@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  chartBakeScale,
   createAutoQualityTier,
+  DEVICE_STARTUP_PROFILES,
+  deviceStartupProfile,
   graphicsQualityProfile,
   GRAPHICS_PROFILES,
   GRAPHICS_SETTINGS,
@@ -224,4 +227,116 @@ test("WebGL effects default off and are independent of every tier", () => {
   assert.equal(normalizeWebglEffects("true"), true);
   for (const tier of QUALITY_TIERS)
     assert.equal("compositor" in GRAPHICS_PROFILES[tier], false);
+});
+
+test("an auto detector can start on a lighter tier and still climb back to high", () => {
+  const detector = createAutoQualityTier({ initialTier: "low" });
+  assert.equal(detector.tier, "low");
+  // Each step up needs a full healthy soak, so low reaches high in two steps.
+  assert.equal(feed(detector, 10, 4000), 2);
+  assert.equal(detector.tier, "high");
+  assert.equal(createAutoQualityTier({ initialTier: "medium" }).tier, "medium");
+  for (const value of ["ultra", undefined, null, 3])
+    assert.equal(createAutoQualityTier({ initialTier: value }).tier, "high");
+});
+
+test("touch-only narrow screens are phones and start light", () => {
+  for (const [w, h] of [
+    [390, 844],
+    [844, 390],
+    [360, 780],
+  ]) {
+    const profile = deviceStartupProfile({
+      coarsePointer: true,
+      finePointer: false,
+      screenWidth: w,
+      screenHeight: h,
+    });
+    assert.equal(profile.device, "phone");
+    assert.equal(profile.initialTier, "low");
+    assert.ok(profile.chartScale < 1);
+  }
+});
+
+test("touch-only wide screens are tablets and keep a middle profile", () => {
+  for (const [w, h] of [
+    [600, 960],
+    [820, 1180],
+    [1024, 1366],
+  ]) {
+    const profile = deviceStartupProfile({
+      coarsePointer: true,
+      finePointer: false,
+      screenWidth: w,
+      screenHeight: h,
+    });
+    assert.equal(profile.device, "tablet");
+    assert.equal(profile.initialTier, "medium");
+  }
+  // A touch-only device whose screen size is unknown is not assumed a phone.
+  assert.equal(
+    deviceStartupProfile({ coarsePointer: true, finePointer: false }).device,
+    "tablet",
+  );
+});
+
+test("desktops and touch laptops keep the full chart and high tier", () => {
+  for (const input of [
+    {},
+    undefined,
+    { screenWidth: 1280, screenHeight: 800 },
+    {
+      coarsePointer: true,
+      finePointer: true,
+      screenWidth: 400,
+      screenHeight: 800,
+    },
+    { deviceMemory: 8, screenWidth: 1920, screenHeight: 1080 },
+    { deviceMemory: Number.NaN, screenWidth: 0, screenHeight: -1 },
+  ]) {
+    const profile = deviceStartupProfile(input);
+    assert.equal(profile.device, "desktop");
+    assert.equal(profile.chartScale, 1);
+    assert.equal(profile.initialTier, "high");
+  }
+});
+
+test("reported low memory overrides pointer and screen size", () => {
+  assert.equal(
+    deviceStartupProfile({
+      deviceMemory: 2,
+      screenWidth: 1920,
+      screenHeight: 1080,
+    }).device,
+    "phone",
+  );
+  assert.equal(deviceStartupProfile({ deviceMemory: 0.5 }).device, "phone");
+  assert.equal(
+    deviceStartupProfile({
+      deviceMemory: 4,
+      screenWidth: 1920,
+      screenHeight: 1080,
+    }).device,
+    "tablet",
+  );
+});
+
+test("chart bake scale follows the device unless High is chosen explicitly", () => {
+  const phone = DEVICE_STARTUP_PROFILES.phone;
+  assert.equal(chartBakeScale("auto", phone), phone.chartScale);
+  assert.equal(chartBakeScale("low", phone), phone.chartScale);
+  assert.equal(chartBakeScale("medium", phone), phone.chartScale);
+  assert.equal(chartBakeScale("high", phone), 1);
+  assert.equal(chartBakeScale(" HIGH ", phone), 1);
+  assert.equal(chartBakeScale("auto", DEVICE_STARTUP_PROFILES.desktop), 1);
+  for (const profile of [
+    undefined,
+    null,
+    {},
+    { chartScale: 0 },
+    { chartScale: -1 },
+    { chartScale: 2 },
+    { chartScale: Number.NaN },
+  ])
+    assert.equal(chartBakeScale("auto", profile), 1);
 });

@@ -93,7 +93,9 @@ import {
   renderPixelRatio,
 } from "./core/render-quality.js?v=1";
 import {
+  chartBakeScale,
   createAutoQualityTier,
+  deviceStartupProfile,
   graphicsQualityProfile,
   normalizeAdaptiveResolution,
   normalizeWebglEffects,
@@ -573,6 +575,60 @@ import {
 const automationConfig = automationOptions(window.location.search);
 let automation = null;
 let automationTime = 0;
+
+// Startup builds the whole chart before the opening scene can play, which
+// takes many seconds on a phone. The work is sliced so the page keeps
+// painting and answering input: the opening screen reports progress, and
+// "Skip intro" pressed meanwhile is honored the moment the chart is ready.
+const mapOpeningSkip = document.getElementById("skipMapOpening");
+const mapOpeningStatus = document.getElementById("mapOpeningStatus");
+let introSkipRequested = false;
+function requestIntroSkip() {
+  if (introSkipRequested) return;
+  introSkipRequested = true;
+  mapOpeningSkip.disabled = true;
+  mapOpeningStatus.textContent = "Skipping the intro once the chart is ready…";
+}
+function handleEarlyIntroKey(event) {
+  if (["Escape", "Enter", " "].includes(event.key)) requestIntroSkip();
+}
+mapOpeningSkip.addEventListener("click", requestIntroSkip);
+document.addEventListener("keydown", handleEarlyIntroKey);
+function showChartProgress(fraction) {
+  if (introSkipRequested) return;
+  mapOpeningStatus.textContent = `Drawing your chart… ${Math.round(
+    fraction * 100,
+  )}%`;
+}
+// Resolves once the browser has painted a frame, or shortly after even when
+// a background tab gets no animation frames, so startup never stalls there.
+function yieldToBrowser() {
+  return new Promise((resolve) => {
+    const fallback = setTimeout(resolve, 100);
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        clearTimeout(fallback);
+        resolve();
+      }, 0),
+    );
+  });
+}
+showChartProgress(0);
+await yieldToBrowser();
+// Phones bake a smaller chart and start Auto on a lighter tier before any
+// frame has been timed. Automated runs keep the desktop profile so their
+// results do not depend on the emulated device.
+const startupProfile = deviceStartupProfile(
+  automationConfig
+    ? {}
+    : {
+        coarsePointer: matchMedia("(pointer: coarse)").matches,
+        finePointer: matchMedia("(any-pointer: fine)").matches,
+        screenWidth: window.screen.width,
+        screenHeight: window.screen.height,
+        deviceMemory: navigator.deviceMemory,
+      },
+);
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 // Optionally post-processes the finished 2D frame on the GPU (WebGL effects).
@@ -593,12 +649,14 @@ let graphicsSetting = normalizeGraphicsSetting(storage.getItem(GRAPHICS_KEY));
 let adaptiveResolution = normalizeAdaptiveResolution(
   storage.getItem(ADAPTIVE_RESOLUTION_KEY),
 );
-let detectedTier = "high";
+let detectedTier = startupProfile.initialTier;
 let graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
 // GPU post-processing is its own toggle, independent of the quality tier.
 let webglEffects = normalizeWebglEffects(storage.getItem(WEBGL_EFFECTS_KEY));
 compositor.setEnabled(webglEffects);
-const autoGraphicsTier = createAutoQualityTier();
+const autoGraphicsTier = createAutoQualityTier({
+  initialTier: startupProfile.initialTier,
+});
 // Opting in lets the frame-time controller lower resolution below the tier.
 // Otherwise Auto adjusts effects while keeping the full-resolution target.
 function resolutionQuality() {
@@ -717,6 +775,9 @@ function transformWorldData() {
 }
 
 const mapWorldPoint = transformWorldData();
+// Each startup phase below costs up to a second on a phone; pausing between
+// them keeps the opening screen painting and "Skip intro" responsive.
+await yieldToBrowser();
 const MIN_ZOOM = 0.7;
 const MAX_ZOOM = 1.5;
 const ZOOM_STEP = 1.12;
@@ -733,6 +794,7 @@ const seaRendering = createSeaRendering({
   creatures: worldMonsters,
   shoals: worldShoals,
 });
+await yieldToBrowser();
 let viewportZoom = 1;
 let userZoom = 1;
 const keys = new Set();
@@ -1890,6 +1952,7 @@ const portMiniaturePlacements = new Map(
     .filter((port) => hasPortMiniature(port.name))
     .map((port) => [port.name, planPortIllustration(port, lands, WORLD.w)]),
 );
+await yieldToBrowser();
 seaRendering.setHarborObstacles(
   ports.flatMap((port) =>
     harborFoamObstacles(
@@ -1898,6 +1961,7 @@ seaRendering.setHarborObstacles(
     ),
   ),
 );
+await yieldToBrowser();
 const chartPortArt = createPortMiniatureCache();
 const menuPortArt = createPortMiniatureCache(4);
 const seasonalWorldRendering = createSeasonalWorldRendering({
@@ -1922,9 +1986,8 @@ const offshoreFleetPlans = new Map();
 let offshoreFleetDay;
 
 // The weathered-skin photograph that the opening scroll multiplies over the
-// chart, fetched out of band so module evaluation never awaits (top-level
-// await is unavailable at the es2020 bundle target). When it lands, the map
-// layer re-bakes with it; until then the procedural parchment stands in.
+// chart. The chart bake waits for it (bounded by the timeout below) so the
+// sheet is painted once.
 function loadParchmentTexture(url) {
   return new Promise((resolve) => {
     const image = new Image();
@@ -1955,6 +2018,7 @@ const {
   fogCanvas,
   fogCtx,
   mapLayer,
+  chartScale: mapLayerScale,
   drawTerrainDetails,
   mountainShadows,
   riverPaths,
@@ -1962,7 +2026,7 @@ const {
   minimapFog,
   minimapFogCtx,
   updateSeason,
-} = createMapRendering({
+} = await createMapRendering({
   WORLD,
   game,
   titleCartouche,
@@ -1975,6 +2039,9 @@ const {
   parchmentTexture: await loadParchmentTexture(
     "./assets/map-opening/parchment-weathered.jpg",
   ),
+  chartScale: chartBakeScale(graphicsSetting, startupProfile),
+  yieldToBrowser,
+  onProgress: showChartProgress,
 });
 
 const mapTypography = createCartographicRendering({
@@ -6842,7 +6909,19 @@ function render() {
     const sw = right - sx;
     const sh = bottom - sy;
     if (sw > 0 && sh > 0) {
-      ctx.drawImage(mapLayer, sx, sy, sw, sh, offset + sx, sy, sw, sh);
+      // A phone's sheet is baked below world resolution; read the same
+      // world rectangle out of it and let drawImage scale it back up.
+      ctx.drawImage(
+        mapLayer,
+        sx * mapLayerScale,
+        sy * mapLayerScale,
+        sw * mapLayerScale,
+        sh * mapLayerScale,
+        offset + sx,
+        sy,
+        sw,
+        sh,
+      );
     }
   }
   drawTerrainDetails(ctx, {
@@ -11155,7 +11234,13 @@ if (restoredSavedGame && gameStarted) {
 
 // Capture the actual starting view so the cinematic lands on the same ship,
 // chart, camera, and weather for both new games and restored voyages.
+await yieldToBrowser();
 render();
+await yieldToBrowser();
+mapOpeningSkip.removeEventListener("click", requestIntroSkip);
+document.removeEventListener("keydown", handleEarlyIntroKey);
+mapOpeningSkip.disabled = false;
+mapOpeningStatus.hidden = true;
 mapOpening = createMapOpening({
   source: canvas,
   overlay: document.getElementById("mapOpening"),
@@ -11175,6 +11260,8 @@ addEventListener("resize", () => {
   render();
   mapOpening.resize();
 });
+
+if (introSkipRequested && mapOpening.active) mapOpening.finish();
 
 if (automationConfig) {
   mapOpening.finish();

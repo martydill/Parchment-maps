@@ -954,7 +954,7 @@ export function drawSceneLightWash(c, lighting, width, height) {
   c.restore();
 }
 
-export function createMapRendering({
+export async function createMapRendering({
   WORLD,
   game,
   merchantRoutePaths,
@@ -963,6 +963,15 @@ export function createMapRendering({
   parchmentTexture = null,
   // Centre of the title cartouche in world units (see placeTitleCartouche).
   titleCartouche = null,
+  // Resolution of the baked sheet relative to world units. Phones bake a
+  // smaller sheet; every caller maps world coordinates through `chartScale`.
+  chartScale = 1,
+  // Called between slices of the first bake so the page can paint and handle
+  // input; resolves when the browser has had a turn. Without it the first
+  // bake runs to completion in one task, as seasonal re-bakes still do.
+  yieldToBrowser = null,
+  // Receives the first bake's completed fraction (0..1) between slices.
+  onProgress = null,
 }) {
   // Bounds reject distant islands first; the bake tests thousands of points.
   const onLand = createWrappedPolygonLookup(
@@ -975,8 +984,12 @@ export function createMapRendering({
     return Math.hypot(dx, y1 - y2);
   };
   const mapLayer = document.createElement("canvas");
-  mapLayer.width = WORLD.w;
-  mapLayer.height = WORLD.h;
+  const bakeScale =
+    Number.isFinite(chartScale) && chartScale > 0 && chartScale <= 1
+      ? chartScale
+      : 1;
+  mapLayer.width = Math.max(1, Math.round(WORLD.w * bakeScale));
+  mapLayer.height = Math.max(1, Math.round(WORLD.h * bakeScale));
   const m = mapLayer.getContext("2d");
   const riverPaths = [];
   const riverBridges = [];
@@ -1688,8 +1701,24 @@ export function createMapRendering({
     c.restore();
   }
 
+  // The bake is a generator so the first, startup bake can pause between
+  // sections and islands. Each `yield` marks a point where nothing is half
+  // drawn outside a balanced save/restore on the sheet's own context.
   function buildMapLayer() {
+    for (const step of mapLayerSteps()) void step;
+  }
+
+  function* mapLayerSteps() {
+    m.setTransform(
+      mapLayer.width / WORLD.w,
+      0,
+      0,
+      mapLayer.height / WORLD.h,
+      0,
+      0,
+    );
     drawParchmentBase(m);
+    yield;
     const rnd = mulberry32(91);
 
     // Broad, translucent soundings make the open sea read as a set of basins
@@ -1732,6 +1761,8 @@ export function createMapRendering({
       }
     });
 
+    yield;
+
     // sea glyphs and tiny ink specks
     for (let y = 55; y < WORLD.h - 40; y += 31) {
       for (
@@ -1749,6 +1780,7 @@ export function createMapRendering({
           );
       }
     }
+    yield;
     roughSeas.forEach((sea, seaIndex) => {
       const seaRnd = mulberry32(8200 + seaIndex * 97);
       for (let i = 0; i < 155 * sea.strength; i++) {
@@ -1768,6 +1800,8 @@ export function createMapRendering({
         }
       }
     });
+
+    yield;
 
     // The portolan rhumb web: fine bearing lines radiating from the great
     // roses and from blind centers hidden out at sea, alternating vermillion
@@ -1790,6 +1824,8 @@ export function createMapRendering({
       ),
     );
 
+    yield;
+
     // Trade routes are generated with the same transform as their ports.
     merchantRoutePaths.forEach((route) => drawRoute(m, route.points, null));
 
@@ -1797,6 +1833,8 @@ export function createMapRendering({
     worldShoals.forEach((values) => drawShoal(m, ...values));
     worldCurrents.forEach((values) => drawCurrent(m, ...values));
     worldMonsters.forEach((values) => drawSeaMonster(m, ...values));
+
+    yield;
 
     // small islets and reefs, visually rich but not collision obstacles
     for (let i = 0; i < 210; i++) {
@@ -1813,6 +1851,8 @@ export function createMapRendering({
       }
       if (!onLand(x, y)) drawRock(m, x, y, 4 + rnd() * 8);
     }
+
+    yield;
 
     // Latitude and longitude lines reinforce that this is an encircling world.
     m.save();
@@ -1887,7 +1927,8 @@ export function createMapRendering({
 
     // Plan once, then lay sediment beneath every island so a plume can never
     // paint over a neighboring coast. Seasonal rebakes reuse the geometry.
-    lands.forEach((l, li) => {
+    yield;
+    for (const [li, l] of lands.entries()) {
       const center = polygonCentroid(l.poly);
       const clearings = ports.map((port) => ({
         x: port.x + Math.round((center.x - port.x) / WORLD.w) * WORLD.w,
@@ -1919,8 +1960,9 @@ export function createMapRendering({
         };
       riverPaths[li] = [...terrain.rivers, ...terrain.tributaries];
       riverBridges[li] = terrain.riverDetails.bridges;
-    });
-    lands.forEach((land, li) => {
+      yield;
+    }
+    for (const [li, land] of lands.entries()) {
       const coastDepth = terrainIslands[li].depth;
       for (const offset of polygonWorldOffsets(land.poly, 100)) {
         m.save();
@@ -1928,8 +1970,9 @@ export function createMapRendering({
         drawCoastalWater(m, coastOutlines[li], shorePlans[li], coastDepth);
         m.restore();
       }
-    });
-    lands.forEach((land, li) => {
+      yield;
+    }
+    for (const [li, land] of lands.entries()) {
       for (const offset of polygonWorldOffsets(land.poly, 150)) {
         m.save();
         m.translate(offset, 0);
@@ -1940,10 +1983,11 @@ export function createMapRendering({
         );
         m.restore();
       }
-    });
+      yield;
+    }
 
     // Eroded shore silhouettes, material relief, and internal parchment texture
-    lands.forEach((l, li) => {
+    for (const [li, l] of lands.entries()) {
       const coastDepth = terrainIslands[li].depth;
       const shoreline = shorePlans[li];
       const outline = coastOutlines[li];
@@ -2028,7 +2072,8 @@ export function createMapRendering({
         drawRiverMouths(m, terrain.riverDetails, coastDepth);
         m.restore();
       }
-    });
+      yield;
+    }
 
     ports.forEach((p) => drawPortIcon(m, p));
 
@@ -2070,6 +2115,8 @@ export function createMapRendering({
       40,
     );
     m.restore();
+
+    yield;
 
     // Physical wear sits over the ink: foxing blooms in the damp margins,
     // tide stains from an old soaking, drips of candle wax. Seeded so the
@@ -2146,6 +2193,24 @@ export function createMapRendering({
     drawTatteredEdges(m);
   }
 
+  // Steps the generator yields: the fixed sections plus four per island.
+  const MAP_LAYER_FIXED_STEPS = 9;
+  async function bakeInSlices() {
+    const total = MAP_LAYER_FIXED_STEPS + lands.length * 4;
+    const budgetMs = 40;
+    let done = 0;
+    let sliceStart = performance.now();
+    for (const step of mapLayerSteps()) {
+      void step;
+      done++;
+      if (performance.now() - sliceStart < budgetMs) continue;
+      onProgress?.(Math.min(1, done / total));
+      await yieldToBrowser();
+      sliceStart = performance.now();
+    }
+    onProgress?.(1);
+  }
+
   // Torn, deckled north and south sheet edges — the vellum ends even though
   // the world it charts wraps east to west.
   function drawTatteredEdges(c) {
@@ -2196,7 +2261,10 @@ export function createMapRendering({
     c.restore();
   }
 
-  buildMapLayer();
+  if (yieldToBrowser) {
+    await bakeInSlices();
+    await yieldToBrowser();
+  } else buildMapLayer();
   const mountainShadows = createMountainShadowRendering({
     world: WORLD,
     lands: lands.map((land, index) => ({
@@ -2218,6 +2286,9 @@ export function createMapRendering({
     fogCanvas,
     fogCtx,
     mapLayer,
+    // Sheet pixels per world unit; map a world rectangle through it before
+    // reading a source rectangle out of `mapLayer`.
+    chartScale: mapLayer.width / WORLD.w,
     drawTerrainDetails: (c, options) => terrainDetailRendering.draw(c, options),
     riverPaths,
     riverBridges,
