@@ -579,7 +579,10 @@ const ctx = canvas.getContext("2d");
 const compositor = createWebglCompositor(canvas);
 let DPR = 1;
 let renderQuality = createRenderQuality();
-const fogCadence = createRenderCadence();
+// At 60 FPS the 30 Hz soft layers share out display frames (see
+// createRenderCadence): the sea surface and depth wash refresh on even render
+// ticks; shallow caustics, sea glitter, and the fog on odd ones.
+const fogCadence = createRenderCadence(1000 / 30, 2, 1);
 // Graphics quality: a user setting (auto/low/medium/high) persisted next to
 // the map seed, with "auto" tracking a frame-time detector. The resolved
 // profile scales particles, screen-space masks, grain, and lightning.
@@ -1992,6 +1995,8 @@ const paperRelief = createPaperReliefRendering({
 });
 let typographyZoom = camera.zoom;
 let typographyFrameTime = null;
+// Counts rendered frames so staggered layers can share them out.
+let renderTick = 0;
 
 seaRendering.setRivers(riverPaths, riverBridges);
 const explorationSampler = createExplorationSampler(exploredMask, exploredCtx);
@@ -6151,6 +6156,7 @@ function renderFog(time, lighting) {
       height: vh,
       key: `${camera.zoom}:${visibility.revision}:${revealedVisibilityRevision}:${season.key}`,
       drift: Math.round(lighting.daylight * 100),
+      tick: renderTick,
     })
   ) {
     ctx.drawImage(fogCanvas, 0, 0, vw, vh);
@@ -6213,6 +6219,7 @@ function renderFog(time, lighting) {
     vw,
     vh,
     time: reducedMotion.matches ? 0 : time,
+    scale: fogCanvas.width / vw,
   });
   if (
     blurredHorizonMask.width !== width ||
@@ -6261,6 +6268,7 @@ function renderFog(time, lighting) {
 }
 
 function drawDynamicTradeWorld(c, z, time, lighting) {
+  chartPortArt.beginFrame(1);
   c.save();
   const seasonDay = debugSeasonDay ?? game.day;
   if (offshoreFleetDay !== seasonDay) {
@@ -6792,6 +6800,7 @@ const activeLighthouses = [];
 const siteMarkerRendering = createSiteMarkerRendering();
 
 function render() {
+  renderTick++;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, vw, vh);
   if (updateSeason(debugSeasonDay ?? game.day)) {
@@ -6865,6 +6874,7 @@ function render() {
       detail: effectDetail(),
     });
   seaRendering.drawSurface(ctx, {
+    tick: renderTick,
     bufferSurface: !encounters.active,
     surfaceScale: graphics.surfaceScale,
     deferLighting: true,
@@ -6890,6 +6900,7 @@ function render() {
   drawNavigationalHazards(ctx, z);
   if (graphics.ambientEffects)
     seaRendering.drawCaustics(ctx, {
+      tick: renderTick,
       focus: { x: ship.x, y: ship.y, radius: 480 },
       camera,
       vw,
@@ -7055,6 +7066,7 @@ function render() {
   shipScreen.angle = ship.angle;
   if (graphics.ambientEffects)
     depthRendering.draw(ctx, {
+      tick: renderTick,
       time,
       camera,
       width: vw,
@@ -7122,6 +7134,7 @@ function render() {
     );
     ctx.clip();
     seaRendering.drawLighting(ctx, {
+      tick: renderTick,
       camera,
       vw,
       vh,

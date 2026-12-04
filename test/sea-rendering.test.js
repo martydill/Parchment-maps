@@ -1241,19 +1241,23 @@ test("caustic lace blends once through shoal masks, caches, and freezes with red
   const draws = first.calls.filter(([name]) => name === "drawImage");
   assert.equal(draws.length, 1);
   const mask = draws[0][1];
-  const depth = mask.calls.find(([name]) => name === "drawImage")[1];
+  // The lace is stroked into the composite itself, then trimmed once by the
+  // depth mask; no separate lace plate is copied in.
+  const composed = mask.calls.filter(([name]) => name === "drawImage");
+  assert.equal(composed.length, 1);
+  const depth = composed[0][1];
   assert.ok(
     depth.calls.some(([name, path]) => name === "clip" && path === shelf),
   );
-  assert.ok(
-    mask.calls.some(
-      ([name, value]) =>
-        name === "globalCompositeOperation" && value === "source-in",
-    ),
+  const order = mask.calls.map(([name, value]) =>
+    name === "globalCompositeOperation" ? value : name,
   );
-  const web = mask.calls.filter(([name]) => name === "drawImage").at(-1)[1];
-  assert.ok(web.calls.some(([name]) => name === "quadraticCurveTo"));
-  assert.equal(web.calls.filter(([name]) => name === "stroke").length, 2);
+  assert.ok(order.includes("quadraticCurveTo"));
+  assert.equal(order.filter((name) => name === "stroke").length, 2);
+  assert.ok(order.lastIndexOf("stroke") < order.indexOf("destination-in"));
+  assert.ok(order.indexOf("destination-in") < order.indexOf("drawImage"));
+  assert.ok(order.indexOf("clip") < order.indexOf("clearRect"));
+  assert.ok(!order.includes("source-in") && !order.includes("copy"));
   assert.equal(first.context.globalAlpha, 0.4);
   const depthCount = depth.calls.length;
   const count = mask.calls.length;

@@ -7,7 +7,8 @@ import { MAP_TILT_COS } from "./core/projection.js";
 export function createDepthRendering() {
   const layer = document.createElement("canvas");
   const wash = layer.getContext("2d");
-  const cadence = createRenderCadence();
+  // Even render ticks, beside the sea surface (see createRenderCadence).
+  const cadence = createRenderCadence(1000 / 30, 2, 0);
   let focus = null;
   function paint(c, { width, height, ship, zoom, lighting, maskScale = 0.5 }) {
     const scale = Math.min(0.3, maskScale);
@@ -92,6 +93,7 @@ export function createDepthRendering() {
           y: camera.y * zoom * MAP_TILT_COS,
           key: `${zoom}:${maskScale}`,
           drift: `${lighting.night}:${lighting.storm}`,
+          tick: options.tick,
         })
       ) {
         paint(c, options);

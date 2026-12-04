@@ -2,6 +2,9 @@ import { MAP_TILT_COS } from "./core/projection.js";
 
 // The banks only translate: keep a padded screen-sized image and move it until
 // the viewport reaches its edge. This also follows the camera while sailing.
+// `scale` paints the image at the resolution of the surface it is composited
+// into (the fog canvas is a fraction of CSS size), so soft banks are never
+// painted at full resolution only to be shrunk again on every fog refresh.
 export function createMistRendering(worldWidth, stamp) {
   const layer = document.createElement("canvas");
   const context = layer.getContext("2d");
@@ -9,18 +12,20 @@ export function createMistRendering(worldWidth, stamp) {
   let cachedX = NaN;
   let cachedY = NaN;
   let cachedZoom = NaN;
+  let cachedScale = NaN;
 
   return {
-    draw(c, { camera, vw, vh, time }) {
+    draw(c, { camera, vw, vh, time, scale = 1 }) {
       const z = camera.zoom;
       const centerX = camera.x - time * 0.003;
       const centerY = camera.y;
-      const width = vw + padding * 2;
-      const height = vh + padding * 2;
+      const width = Math.ceil((vw + padding * 2) * scale);
+      const height = Math.ceil((vh + padding * 2) * scale);
       if (
         layer.width !== width ||
         layer.height !== height ||
         cachedZoom !== z ||
+        cachedScale !== scale ||
         Math.abs(centerX - cachedX) * z > padding ||
         Math.abs(centerY - cachedY) * z * MAP_TILT_COS > padding
       ) {
@@ -29,16 +34,17 @@ export function createMistRendering(worldWidth, stamp) {
         cachedX = centerX;
         cachedY = centerY;
         cachedZoom = z;
+        cachedScale = scale;
         context.setTransform(
-          z,
+          z * scale,
           0,
           0,
-          z * MAP_TILT_COS,
-          width / 2 - centerX * z,
-          height / 2 - centerY * z * MAP_TILT_COS,
+          z * MAP_TILT_COS * scale,
+          width / 2 - centerX * z * scale,
+          height / 2 - centerY * z * MAP_TILT_COS * scale,
         );
-        const halfW = width / (2 * z);
-        const halfH = height / (2 * z * MAP_TILT_COS);
+        const halfW = width / (2 * z * scale);
+        const halfH = height / (2 * z * MAP_TILT_COS * scale);
         const columns = Math.ceil(worldWidth / 240);
         const spacing = worldWidth / columns;
         const left = Math.floor((centerX - halfW - 325) / spacing);
@@ -61,11 +67,24 @@ export function createMistRendering(worldWidth, stamp) {
           }
         }
       }
-      c.drawImage(
-        layer,
-        (cachedX - centerX) * z - padding,
-        (cachedY - centerY) * z * MAP_TILT_COS - padding,
-      );
+      if (scale === 1)
+        c.drawImage(
+          layer,
+          (cachedX - centerX) * z - padding,
+          (cachedY - centerY) * z * MAP_TILT_COS - padding,
+        );
+      // The layer's center stays on the cached bank center; rounding its
+      // size up to whole pixels must not shift the banks.
+      else
+        c.drawImage(
+          layer,
+          vw / 2 + (cachedX - centerX) * z - width / (2 * scale),
+          vh / 2 +
+            (cachedY - centerY) * z * MAP_TILT_COS -
+            height / (2 * scale),
+          width / scale,
+          height / scale,
+        );
     },
   };
 }

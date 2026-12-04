@@ -1,5 +1,6 @@
 import { MAP_TILT_COS } from "./core/projection.js";
 import { seaLightSources } from "./core/sea-optics.js";
+import { createRenderCadence } from "./core/render-quality.js";
 
 // Sun reflections move slowly, but screen blending every individual stamp
 // through coastline clips is costly. Blend their padded image once instead.
@@ -9,10 +10,23 @@ export function createSeaLightRendering(drawBands) {
   let cached;
   const padding = 64;
   const scale = 0.5;
+  // The 30 Hz refresh takes odd render ticks, beside shallow caustics and the
+  // fog (see createRenderCadence); any other change still redraws at once.
+  const cadence = createRenderCadence(1000 / 30, Infinity, 1);
   return {
     draw(
       c,
-      { camera, vw, vh, time, lighting, windAngle, roughness = 0, detail = 1 },
+      {
+        camera,
+        vw,
+        vh,
+        time,
+        lighting,
+        windAngle,
+        roughness = 0,
+        detail = 1,
+        tick,
+      },
     ) {
       const sources = seaLightSources(lighting);
       if (sources.every(({ strength }) => strength < 0.003)) return;
@@ -38,10 +52,21 @@ export function createSeaLightRendering(drawBands) {
         cached.lightKey !== lightKey ||
         Math.abs(cached.roughness - roughness) > 0.01 ||
         cached.detail !== detail ||
-        time < cached.time ||
-        time - cached.time >= 1000 / 30 ||
         Math.abs(camera.x - cached.x) * z > 2 ||
         Math.abs(camera.y - cached.y) * z * MAP_TILT_COS > 2
+      )
+        cadence.reset();
+      // A reset cadence always draws; otherwise it waits out the interval
+      // (redrawing at once if the clock runs backwards).
+      if (
+        cadence.shouldRender(time, {
+          x: 0,
+          y: 0,
+          width: 0,
+          height: 0,
+          key: "",
+          tick,
+        })
       ) {
         if (layer.width !== width || layer.height !== height) {
           layer.width = width;
