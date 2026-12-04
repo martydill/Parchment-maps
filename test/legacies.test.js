@@ -10,6 +10,7 @@ import {
   legacyMetrics,
   legacyReadyForCapstone,
   normalizeLegacyState,
+  TRADE_MAGNATE_RESERVE,
 } from "../src/core/legacies.js";
 import { createGameState } from "../src/core/state.js";
 
@@ -50,7 +51,7 @@ test("legacy state is created and old saves normalize safely", () => {
 
 test("trade magnate checklist combines warehouses, industries, and reserves", () => {
   const game = merchantPrince("tradeMagnate");
-  game.coins = 900;
+  game.coins = TRADE_MAGNATE_RESERVE - 1;
   game.legacyProgress.fleetRevenue = 600;
   game.warehouses = {
     [PORT_NAMES.orvessaQuay]: { leased: true },
@@ -65,6 +66,12 @@ test("trade magnate checklist combines warehouses, industries, and reserves", ()
     [PORT_NAMES.narthkel]: { industries: { timber: { investment: 3 } } },
   };
 
+  const reserve = () => legacyChecklist(game).find((s) => s.id === "capital");
+  assert.equal(legacyReadyForCapstone(game), false);
+  assert.equal(reserve().title, "Hold 10,000 crowns in reserve");
+  assert.equal(reserve().detail, "9,999/10,000");
+
+  game.coins = TRADE_MAGNATE_RESERVE;
   assert.equal(legacyReadyForCapstone(game), true);
   assert.deepEqual(
     legacyChecklist(game).map((step) => step.done),
@@ -137,7 +144,7 @@ test("capstone completion requires a chosen and ready legacy, then unlocks sandb
     "Finish the legacy checklist first.",
   );
 
-  game.coins = 1000;
+  game.coins = TRADE_MAGNATE_RESERVE;
   game.warehouses = Object.fromEntries(
     ["A", "B", "C", "D"].map((port) => [port, { leased: true }]),
   );

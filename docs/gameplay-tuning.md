@@ -146,3 +146,29 @@ Three seeded 600-second `step` runs (remembered prices, rest on):
 
 No commission failed in either set. Trade now carries most of the profit, and
 the slower accumulation leaves ship purchases a goal for longer.
+
+## Crowns stay scarce into the late game
+
+Two seeded 900-second `step` runs (remembered prices, rest on) showed how fast
+a steady trader accumulates crowns. The merchant policy buys no ships or
+industry, so this is income before any of those purchases:
+
+| Seed     | Day 10 | Day 20 | Day 30 | Day 40 | Day 50 | Final (day) |
+| -------- | -----: | -----: | -----: | -----: | -----: | ----------: |
+| baseline |  2,408 |  3,993 |  6,980 |  8,589 | 11,626 | 12,840 (59) |
+| north    |    998 |  3,058 |  4,703 |  8,298 | 10,031 |  8,795 (58) |
+
+Income settles near 200 crowns a day after the first week, so the first new
+hull (2,340 crowns) was in reach by about day 12 and every legacy reserve and
+industry level soon after. Prices were raised so that money remains a goal:
+
+- `SHIP_PRICE_MULTIPLIER` 3 → 7. Ships now cost 5,460 (sloop) to 8,820
+  (brig) crowns, about a month of steady trading for the first one. Fleet
+  commissions follow the same scale.
+- Industry levels cost `300 + 250 × level`: 300, 550 and 800 crowns, or 1,650
+  to develop one chain (previously 90, 160 and 230).
+- The Trade Magnate reserve rises from 900 to 10,000 crowns.
+
+Fleet vessels now record the hull price they were bought at, and decommission
+refunds 40% of that price. Vessels from older saves carry no record, so they
+are valued at the earlier ×3 price rather than refunded at the new one.

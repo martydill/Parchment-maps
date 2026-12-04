@@ -156,7 +156,7 @@ test("purchase failures do not mutate coins or equipment", () => {
 
 test("ships are purchased once and owned classes can be selected freely", () => {
   const game = createGameState();
-  game.coins = 2580;
+  game.coins = 5700;
   const purchase = buyOrSelectShipClass(game, "sloop");
   assert.equal(purchase.ok, true);
   assert.equal(purchase.purchased, true);
@@ -184,13 +184,13 @@ test("ship class changes reject invalid, unaffordable, active, and undersized ve
   );
   assert.equal(buyOrSelectShipClass(game, "brig").reason, "Not enough crowns.");
 
-  game.coins = 3000;
+  game.coins = 6000;
   const tooSmall = buyOrSelectShipClass(game, "sloop", 18);
   assert.equal(
     tooSmall.reason,
     "Unload cargo before changing to this ship class.",
   );
-  assert.equal(game.coins, 3000);
+  assert.equal(game.coins, 6000);
   assert.equal(game.shipUpgrades.ownedClasses.includes("sloop"), false);
 });
 
@@ -225,19 +225,19 @@ test("normalization repairs missing and invalid saved upgrade data", () => {
   assert.deepEqual(fleet.ownedClasses, ["barque", "brig"]);
 });
 
-test("ship prices are three times the catalogue base", () => {
-  assert.equal(SHIP_PRICE_MULTIPLIER, 3);
+test("ship prices are seven times the catalogue base", () => {
+  assert.equal(SHIP_PRICE_MULTIPLIER, 7);
   assert.deepEqual(
     Object.fromEntries(
       Object.values(SHIP_CLASSES).map((entry) => [entry.id, entry.cost]),
     ),
     {
       cutter: 0,
-      sloop: 2340,
-      carrack: 3240,
-      barque: 2880,
-      brig: 3780,
-      dhow: 2700,
+      sloop: 5460,
+      carrack: 7560,
+      barque: 6720,
+      brig: 8820,
+      dhow: 6300,
     },
   );
 });

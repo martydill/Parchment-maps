@@ -49,6 +49,8 @@ export const LEGACY_PATHS = Object.freeze({
   ),
 });
 
+export const TRADE_MAGNATE_RESERVE = 10000;
+
 export function createLegacyState() {
   return {
     selected: null,
@@ -102,9 +104,9 @@ export function legacyChecklist(game) {
       ),
       step(
         "capital",
-        "Hold 900 crowns in reserve",
-        metrics.coins >= 900,
-        `${metrics.coins}/900`,
+        `Hold ${TRADE_MAGNATE_RESERVE.toLocaleString("en-US")} crowns in reserve`,
+        metrics.coins >= TRADE_MAGNATE_RESERVE,
+        `${metrics.coins.toLocaleString("en-US")}/${TRADE_MAGNATE_RESERVE.toLocaleString("en-US")}`,
       ),
     ],
     factionKingmaker: [

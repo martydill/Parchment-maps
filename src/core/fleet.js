@@ -1,7 +1,9 @@
 import { clamp } from "./math.js";
 import { shipDamageVisuals } from "./ship-damage.js";
 import {
+  PREVIOUS_SHIP_PRICE_MULTIPLIER,
   SHIP_CLASSES,
+  SHIP_PRICE_MULTIPLIER,
   calculateShipStats,
   createShipUpgradeState,
   normalizeShipUpgradeState,
@@ -133,7 +135,25 @@ export function normalizeFleetShip(raw) {
     homePort: typeof raw.homePort === "string" ? raw.homePort : null,
     status: route ? normalizeStatus(raw.status) : "laidUp",
     repairDaysLeft: Math.max(0, Math.floor(Number(raw.repairDaysLeft) || 0)),
+    hullCost: normalizeHullCost(raw.hullCost, classId),
   };
+}
+
+// The hull price paid when a vessel was commissioned. Vessels from saves made
+// before ship prices rose carry no record and were bought at the earlier scale,
+// so they are valued at that price rather than refunded at today's.
+export function previousHullCost(classId) {
+  const shipClass = SHIP_CLASSES[classId] ?? SHIP_CLASSES.cutter;
+  return Math.round(
+    (shipClass.cost / SHIP_PRICE_MULTIPLIER) * PREVIOUS_SHIP_PRICE_MULTIPLIER,
+  );
+}
+
+function normalizeHullCost(value, classId) {
+  const cost = Number(value);
+  return Number.isFinite(cost) && cost >= 0
+    ? Math.floor(cost)
+    : previousHullCost(classId);
 }
 
 export function normalizeStatus(value) {
@@ -225,7 +245,7 @@ function ensureFleetState(game) {
   return game.fleet;
 }
 
-function buildFleetShip({ id, classId, name, color }) {
+function buildFleetShip({ id, classId, name, color, hullCost }) {
   const shipClass = SHIP_CLASSES[classId];
   const shipUpgrades = createShipUpgradeState();
   shipUpgrades.activeClass = shipClass.id;
@@ -254,6 +274,7 @@ function buildFleetShip({ id, classId, name, color }) {
     cargoUnits: 0,
     legCount: 0,
     color,
+    hullCost,
     totalRevenue: 0,
     totalCosts: 0,
     deliveries: 0,
@@ -293,6 +314,7 @@ export function commissionFleetShip(game, classId, name, options = {}) {
     classId: shipClass.id,
     name: shipName,
     color,
+    hullCost: shipClass.cost,
   });
   // A vessel commissioned mid-game must not be back-charged wages for the weeks
   // before it was launched: align its first wage day to one week from today.
@@ -308,10 +330,10 @@ export function decommissionFleetShip(game, shipId) {
   if (index === -1) return { ok: false, reason: "No such fleet vessel." };
 
   const ship = state.ships[index];
-  const shipClass = SHIP_CLASSES[ship.classId] ?? SHIP_CLASSES.cutter;
-  const refund = Math.round(
-    shipClass.cost * FLEET_DECOMMISSION_REFUND_FRACTION,
-  );
+  const hullCost = Number.isFinite(ship.hullCost)
+    ? ship.hullCost
+    : previousHullCost(ship.classId);
+  const refund = Math.round(hullCost * FLEET_DECOMMISSION_REFUND_FRACTION);
   game.coins += refund;
   state.ships.splice(index, 1);
 
