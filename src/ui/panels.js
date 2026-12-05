@@ -238,22 +238,12 @@ export function updateHud() {
     "textContent",
     `Crew: ${Math.round(readiness.morale)} morale · ${Math.round(readiness.fatigue)} fatigue · Shore leave →`,
   );
-  const request = game.specialists.officers.find((officer) =>
-    ["offered", "accepted"].includes(officer.ambition.status),
-  );
   const actionable = officerRequestNeedingAction(
     game.specialists,
     currentPort?.name ?? null,
   );
   const requestBadge = document.getElementById("officerRequestBadge");
   updateElementProperty(requestBadge, "hidden", !actionable);
-  updateElementProperty(
-    document.getElementById("portOfficersButton"),
-    "textContent",
-    request
-      ? `Officers · request due Day ${request.ambition.deadline}`
-      : "Officers",
-  );
   const shipButton = document.getElementById("shipButton");
   updateElementProperty(
     shipButton,
@@ -868,7 +858,7 @@ export function openMarketGood(key) {
   renderMarket();
   if (marketSelection.key !== key) {
     const root = document.getElementById("marketOrder");
-    root.innerHTML = `<div class="town-kicker">Exchange listing</div><h3>${goods[key].name}</h3><p class="small">This manufactured good is not listed here yet. Invest in its workshop to unlock exchange listings.</p><button class="parchment" type="button">View local workshops →</button>`;
+    root.innerHTML = `<h3>${goods[key].name}</h3><p class="small">This manufactured good is not listed here yet. Invest in its workshop to unlock exchange listings.</p><button class="parchment" type="button">View local workshops →</button>`;
     const workshop = root.querySelector("button");
     workshop.onclick = () =>
       panelContext.openHarborService("market", "productionChains");
@@ -903,7 +893,7 @@ function renderMarketOrder() {
     return;
   }
   const status = legalStatusAt(currentPort, key);
-  root.innerHTML = `<div class="town-kicker">Transaction preview</div><div class="order-good"><span class="exchange-illustration">${goodsIllustration(key)}</span><h3>${goods[key].name}</h3></div><div class="order-directions" role="group" aria-label="Transaction direction"><button type="button" data-direction="buy" aria-pressed="${direction === "buy"}">Buy</button><button type="button" data-direction="sell" aria-pressed="${direction === "sell"}">Sell</button></div><label class="quantity-label" for="orderQuantity">Quantity</label><div class="order-quantity"><button type="button" id="orderLess" aria-label="Decrease quantity">−</button><input id="orderQuantity" type="number" min="1" max="70" step="1" value="${quantity}" inputmode="numeric"><button type="button" id="orderMore" aria-label="Increase quantity">+</button><button type="button" id="orderMax">Max</button></div><div id="orderSummary" class="order-summary" aria-live="polite"></div><button class="parchment order-confirm" type="button" id="confirmOrder"></button><div id="orderReason" class="order-reason" role="status"></div><div class="order-manifest"></div>`;
+  root.innerHTML = `<div class="order-good"><span class="exchange-illustration">${goodsIllustration(key)}</span><h3>${goods[key].name}</h3></div><div class="order-directions" role="group" aria-label="Transaction direction"><button type="button" data-direction="buy" aria-pressed="${direction === "buy"}">Buy</button><button type="button" data-direction="sell" aria-pressed="${direction === "sell"}">Sell</button></div><label class="quantity-label" for="orderQuantity">Quantity</label><div class="order-quantity"><button type="button" id="orderLess" aria-label="Decrease quantity">−</button><input id="orderQuantity" type="number" min="1" max="70" step="1" value="${quantity}" inputmode="numeric"><button type="button" id="orderMore" aria-label="Increase quantity">+</button><button type="button" id="orderMax">Max</button></div><div id="orderSummary" class="order-summary" aria-live="polite"></div><button class="parchment order-confirm" type="button" id="confirmOrder"></button><div id="orderReason" class="order-reason" role="status"></div><div class="order-manifest"></div>`;
   root.querySelectorAll("[data-direction]").forEach((button) => {
     button.onclick = () => {
       marketSelection.direction = button.dataset.direction;

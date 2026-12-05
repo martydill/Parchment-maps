@@ -2709,9 +2709,10 @@ function plotOfficerCourse(officerId) {
   );
   updateHud();
   saveGameState();
-  document
-    .getElementById(currentPort ? "portOfficersButton" : "shipButton")
-    .focus();
+  (currentPort
+    ? document.querySelector("#portPanel .port-tab.active")
+    : document.getElementById("shipButton")
+  )?.focus();
 }
 
 // Rate processes (spoilage, markets, industry) run once per watch, at the
@@ -4833,6 +4834,7 @@ const ui = {
   plottedCourseClear: document.getElementById("plottedCourseClear"),
 };
 const panelContext = {
+  openHarborService,
   playerShipLook,
   renameFlagship,
   refitFlagship,
@@ -10599,12 +10601,12 @@ function openShipRegister(tab = null) {
   document.querySelector("#shipPanel .port-tab.active").focus();
 }
 shipButton.addEventListener("click", () => openShipRegister());
-document
-  .getElementById("portOfficersButton")
-  .addEventListener("click", () => openShipRegister("officers"));
 document.getElementById("closeShip").addEventListener("click", () => {
   shipPanel.style.display = "none";
-  (currentPort ? document.getElementById("portOfficersButton") : canvas).focus({
+  (
+    (currentPort && document.querySelector("#portPanel .port-tab.active")) ||
+    canvas
+  ).focus({
     preventScroll: true,
   });
 });

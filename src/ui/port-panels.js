@@ -56,6 +56,7 @@ import {
   FLEET_COMMISSION_FITTING_FEE,
 } from "../core/fleet.js";
 import { shipSpeedKnots } from "../core/sailing.js";
+import { compareShipStats } from "../core/ship-comparison.js";
 import {
   portProjectOptions,
   portProjectsAt,
@@ -97,7 +98,7 @@ let routesFrom,
   getPortByName,
   applyShipUpgrades,
   currentVisibilityKm;
-let ensureIntelOffers, buyIntel, showIntelReport;
+let ensureIntelOffers, buyIntel, showIntelReport, openHarborService;
 
 export function configurePortPanels(context) {
   panelContext = context;
@@ -134,6 +135,7 @@ function syncPortPanelContext() {
     ensureIntelOffers,
     buyIntel,
     showIntelReport,
+    openHarborService,
   } = panelContext);
 }
 
@@ -158,6 +160,47 @@ export function upgradeEffects(item) {
     ([key, value]) => signed(value) + " " + (labels[key] || key),
   );
   return effects.join(" · ");
+}
+// A stat-by-stat table of the current vessel against a candidate, each new
+// value colored by whether the change helps or hurts.
+function shipComparison(rows) {
+  const table = document.createElement("div");
+  table.className = "ship-comparison";
+  table.setAttribute("role", "table");
+  table.setAttribute("aria-label", "Compared with your current vessel");
+  const row = (className, cells, roles) => {
+    const line = document.createElement("div");
+    line.className = className;
+    line.setAttribute("role", "row");
+    cells.forEach((text, i) => {
+      const cell = document.createElement("span");
+      cell.setAttribute("role", roles[i]);
+      cell.textContent = text;
+      line.append(cell);
+    });
+    return line;
+  };
+  table.append(
+    row(
+      "ship-comparison-head",
+      ["", "Current", "New"],
+      ["columnheader", "columnheader", "columnheader"],
+    ),
+  );
+  for (const stat of rows) {
+    const line = row(
+      `ship-comparison-row ${stat.outcome}`,
+      [stat.label, stat.current, stat.next],
+      ["rowheader", "cell", "cell"],
+    );
+    if (stat.outcome !== "same")
+      line.lastChild.setAttribute(
+        "aria-label",
+        `${stat.next}, ${stat.outcome}`,
+      );
+    table.append(line);
+  }
+  return table;
 }
 function upgradeAffinities(item) {
   return item.affinities.map((id) => SHIP_IDENTITIES[id].name).join(" · ");
@@ -413,6 +456,7 @@ export function renderPortOpportunities() {
       title: `${offers.length} contract${offers.length === 1 ? "" : "s"} available`,
       detail: "Pay, deadlines and sponsors at the guildhall.",
       tab: "trade",
+      target: "contractBoard",
     },
     {
       title:
@@ -428,6 +472,7 @@ export function renderPortOpportunities() {
             ? `Bought in ${opportunity.buy} · ~${opportunity.margin} crowns/unit`
             : "Buy local surpluses to sell elsewhere.",
       tab: "market",
+      target: "market",
     },
     {
       title: "Buy a rumor lead",
@@ -442,6 +487,7 @@ export function renderPortOpportunities() {
         ? `${Math.round(game.operations.condition)}% condition · repair at the dock`
         : `${game.operations.provisions}/30 provisions aboard`,
       tab: "harbor",
+      target: damaged ? "vesselInspection" : "voyageReadiness",
     },
   ];
   if (damaged) rows.unshift(rows.pop());
@@ -462,8 +508,13 @@ export function renderPortOpportunities() {
           : "Prepare";
     button.onclick = row.action
       ? row.action
-      : () =>
-          activateSectionTabs(document.getElementById("portPanel"), row.tab);
+      : () => {
+          // Always land on the sub-tab the row describes, not the last one
+          // the player happened to leave open.
+          if (openHarborService) openHarborService(row.tab, row.target);
+          else
+            activateSectionTabs(document.getElementById("portPanel"), row.tab);
+        };
     item.append(button);
     root.append(item);
   }
@@ -1174,6 +1225,8 @@ export function renderShipyard() {
   const classGrid = document.createElement("div");
   classGrid.className = "ship-class-grid";
   const site = { shipyard: shipyardAt(game.portProjects, currentPort.name) };
+  const currentStats = calculateShipStats(game.shipUpgrades);
+  const currentClass = SHIP_CLASSES[game.shipUpgrades.activeClass];
   for (const item of Object.values(SHIP_CLASSES)) {
     const active = game.shipUpgrades.activeClass === item.id;
     const owned = game.shipUpgrades.ownedClasses.includes(item.id);
@@ -1197,10 +1250,16 @@ export function renderShipyard() {
     const details = document.createElement("div");
     details.innerHTML =
       `<b>${item.name}</b><span class="ship-name">${active ? "" : "Would sail as "}${game.flagship?.name || item.vesselName}</span>` +
-      `<span class="small">${item.description}</span>` +
-      (upgradeEffects(item)
-        ? `<span class="upgrade-effects">${upgradeEffects(item)}</span>`
-        : "");
+      `<span class="small">${item.description}</span>`;
+    if (!active)
+      details.append(
+        shipComparison(
+          compareShipStats(currentStats, preview, [
+            ...Object.keys(currentClass?.modifiers || {}),
+            ...Object.keys(item.modifiers),
+          ]),
+        ),
+      );
     const buildable = shipClassBuildable(item, site);
     const button = document.createElement("button");
     button.textContent = active

@@ -1845,6 +1845,43 @@ button.parchment {
   font-size: 11px;
   font-weight: 700;
 }
+/* Current vessel against a candidate: one stat per line, the new value
+   green when it helps and red when it hurts. */
+.ship-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  margin: 4px 0 10px;
+  font: 12px/1.3 var(--font-ui);
+}
+.ship-comparison > div {
+  display: contents;
+}
+.ship-comparison span {
+  padding: 4px 0;
+  border-bottom: 1px solid #a68b6240;
+}
+.ship-comparison span:not(:first-child) {
+  padding-left: 16px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ship-comparison-head span {
+  padding-top: 0;
+  color: #5a4330;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.ship-comparison-row span:last-child {
+  font-weight: 700;
+}
+.ship-comparison-row.better span:last-child {
+  color: #1f6a2e;
+}
+.ship-comparison-row.worse span:last-child {
+  color: #9a2219;
+}
 .upgrade-affinities {
   margin-top: 3px;
   color: #59643b;
@@ -4644,10 +4681,6 @@ body.menu-open #message {
   font: 12px/1.6 var(--font-ui);
   color: #6f5638;
 }
-.inspection-detail .town-kicker {
-  font-size: 9px;
-  text-align: left;
-}
 .inspection-percent {
   display: flex;
   align-items: baseline;
@@ -4934,13 +4967,6 @@ body.port-open {
   margin-right: auto;
   min-width: 0;
 }
-#portOfficersButton {
-  max-width: 100%;
-  min-height: 28px;
-  margin: 6px 0 0;
-  padding: 5px 10px;
-  font-size: 11px;
-}
 #portPanel .port-header h2 {
   font: 600 27px/1.12 var(--font-display);
   margin: 4px 0 0;
@@ -4969,13 +4995,14 @@ body.port-open {
   border-left: 1px solid #a68b6260;
 }
 #portPanel .port-grid b {
-  font: 10px var(--font-ui);
-  color: #80674a;
+  font: 600 10px var(--font-ui);
+  color: #5a4330;
   text-transform: uppercase;
   letter-spacing: 0.12em;
 }
 #portPanel .port-grid span {
   font: 600 16px var(--font-display);
+  color: var(--ink);
   white-space: nowrap;
 }
 #portPanel .port-tabs {
@@ -5237,6 +5264,9 @@ body.port-open {
 .reading-body .atlas-route {
   display: flex;
   justify-content: space-between;
+}
+.reading-pager[hidden] {
+  display: none;
 }
 .reading-pager {
   display: flex;
@@ -7064,9 +7094,6 @@ body.port-open {
     font-size: 20px;
     margin: 0;
   }
-  #portPanel #portOfficersButton {
-    margin: 0;
-  }
   #portPanel .port-grid {
     width: auto;
   }
@@ -7479,8 +7506,7 @@ body.broadside-active #debugMenu {
   }
   #portPanel .port-identity {
     display: grid;
-    /* The port name breaks only between words; the officers button keeps
-       up to about eleven ems and wraps its own text within that. */
+    /* The port name breaks only between words. */
     grid-template-columns: minmax(min-content, 1fr) minmax(0, max-content);
     align-items: center;
     column-gap: 10px;
@@ -7492,13 +7518,6 @@ body.broadside-active #debugMenu {
     font-size: 24px;
     overflow-wrap: break-word;
     text-align: left;
-  }
-  #portPanel #portOfficersButton {
-    justify-self: end;
-    max-width: 11em;
-    margin: 0;
-    white-space: normal;
-    text-align: center;
   }
   #portPanel .port-tabs {
     grid-template-columns: repeat(6, minmax(0, 1fr));
