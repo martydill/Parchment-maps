@@ -7,6 +7,7 @@ import {
   CONTRACT_ESTIMATE_SHARE,
   contractDeadline,
   contractDeadlineSlack,
+  contractsByUrgency,
   contractOffersForPort,
   CONTRACT_REFRESH_DAYS,
   isContractLapsed,
@@ -687,4 +688,29 @@ test("a new captain's commissions carry an extra day", () => {
   const ordinary = contractDeadline(offer, 3);
   assert.equal(contractDeadline(offer, 3, { newCaptain: true }), ordinary + 1);
   assert.equal(contractDeadline(offer, 3, { newCaptain: false }), ordinary);
+});
+
+test("guild boards list urgent dispatches first and keep the posted order otherwise", () => {
+  const board = [
+    { id: "a" },
+    { id: "b", urgent: true },
+    { id: "c", perishable: true },
+    { id: "d", urgent: true },
+    { id: "e", urgent: false },
+  ];
+  assert.deepEqual(
+    contractsByUrgency(board).map((contract) => contract.id),
+    ["b", "d", "a", "c", "e"],
+  );
+  assert.deepEqual(
+    board.map((contract) => contract.id),
+    ["a", "b", "c", "d", "e"],
+    "the board itself is not reordered",
+  );
+  assert.deepEqual(contractsByUrgency([]), []);
+  assert.deepEqual(contractsByUrgency(), []);
+  assert.deepEqual(contractsByUrgency([null, { id: "u", urgent: true }]), [
+    { id: "u", urgent: true },
+    null,
+  ]);
 });

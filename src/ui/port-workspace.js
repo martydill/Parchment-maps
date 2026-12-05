@@ -199,6 +199,22 @@ function cardText(card, heading) {
   return blocks;
 }
 
+// A red wax seal stamped with an hourglass marks urgent guild dispatches.
+const URGENT_SEAL =
+  '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">' +
+  '<circle cx="10" cy="10" r="9" fill="#a8352a" stroke="#6e1f18" stroke-width="1.2"/>' +
+  '<path d="M6.5 5h7M6.5 15h7M7.5 5c0 3 5 3.5 5 5s-5 2-5 5M12.5 5c0 3-5 3.5-5 5s5 2 5 5" ' +
+  'fill="none" stroke="#f6e3c0" stroke-width="1.3" stroke-linecap="round"/></svg>';
+
+function urgentMark() {
+  const mark = element("span", "urgent-mark");
+  mark.innerHTML = URGENT_SEAL;
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", "Urgent");
+  mark.title = "Urgent dispatch · no late delivery";
+  return mark;
+}
+
 function vesselMetrics(art) {
   const metrics = element("div", "vessel-metrics");
   metrics.append(
@@ -222,7 +238,9 @@ function cardDetail(root, card, name, art) {
         guild:
           card.dataset.contractKind === "survey"
             ? "Survey commission"
-            : "Sealed commission",
+            : card.dataset.urgent
+              ? "Urgent commission"
+              : "Sealed commission",
         rumors: "Whisper network",
         workshops: "Local industry",
       }[art.kind] || "Captain’s register",
@@ -382,7 +400,9 @@ export function pagedCollection(
       const visual = element("span", "row-illustration");
       visual.innerHTML = illustrationMarkup(record.art.kind, record.art.key);
       row.dataset.artKind = record.art.kind;
-      row.append(visual, element("b", "", record.name));
+      const name = element("b", "", record.name);
+      if (record.card.dataset.urgent) name.prepend(urgentMark());
+      row.append(visual, name);
       if (record.meta)
         row.append(
           element(

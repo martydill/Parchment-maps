@@ -5136,6 +5136,18 @@ body.port-open {
 .collection-row b {
   font: 600 15px/1.2 var(--font-display);
 }
+.collection-row .urgent-mark {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+.collection-row .urgent-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .collection-row small {
   font: 11px/1.35 var(--font-ui);
   color: #80674a;
