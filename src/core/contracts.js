@@ -109,6 +109,19 @@ export function lateDeliveryGraceDays(contract) {
     ? 0
     : LATE_DELIVERY_GRACE_DAYS;
 }
+// Guild boards list urgent dispatches first; otherwise offers keep the order
+// the board posted them in. Returns a new array and leaves the board as is.
+export function contractsByUrgency(contracts = []) {
+  return [...contracts]
+    .map((contract, index) => ({ contract, index }))
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.contract?.urgent)) -
+          Number(Boolean(a.contract?.urgent)) || a.index - b.index,
+    )
+    .map(({ contract }) => contract);
+}
+
 // Guild boards post fresh commissions after this many days.
 export const CONTRACT_REFRESH_DAYS = 2;
 

@@ -8,7 +8,11 @@ import {
   planMarketOrder,
   purseReserveWarning,
 } from "../core/market-order.js";
-import { contractDeadline, surveyContractBrief } from "../core/contracts.js";
+import {
+  contractDeadline,
+  contractsByUrgency,
+  surveyContractBrief,
+} from "../core/contracts.js";
 import { inEarlyVoyageGrace } from "../core/early-voyage.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
@@ -567,6 +571,7 @@ export function renderContractList(root, contracts, active = false) {
     const card = document.createElement("div");
     card.className = "contract-card" + (active ? " active" : "");
     card.dataset.contractKind = survey ? "survey" : "delivery";
+    if (contract.urgent) card.dataset.urgent = "true";
     const head = document.createElement("div");
     head.className = "contract-head";
     head.innerHTML =
@@ -604,7 +609,7 @@ export function renderContractList(root, contracts, active = false) {
         (Number(contract.estimatedDays) === 1 ? " day" : " days") +
         (survey ? " of survey work" : "") +
         "</span><span>" +
-        (contract.urgent ? "Urgent · no late delivery · " : "") +
+        (contract.urgent ? "No late delivery · " : "") +
         (contract.perishable ? "Perishable · no late delivery · " : "") +
         "Due Day " +
         contractDeadline(contract, game.day, {
@@ -625,7 +630,6 @@ export function renderContractList(root, contracts, active = false) {
         })}`,
         survey ? "survey" : `${contract.cargoUnits} hold`,
         contract.destination && `to ${contract.destination}`,
-        contract.urgent && "urgent",
         contract.perishable && "perishable",
       ]
         .filter(Boolean)
@@ -694,7 +698,7 @@ export function renderPortSystems() {
   renderIntelOffice();
   renderContractList(
     document.getElementById("contractBoard"),
-    ensureContractOffers(currentPort),
+    contractsByUrgency(ensureContractOffers(currentPort)),
     false,
   );
   renderPolitics();
