@@ -5142,15 +5142,11 @@ ui.plottedCourseClear.addEventListener("click", () => {
 function showMessage(text, seconds = 2.2) {
   const kind = /\b(storm|squall)\b/i.test(text)
     ? "danger"
-    : /^LANDFALL/i.test(text)
-      ? "landfall"
-      : /\bcontracts? delivered\b/i.test(text)
-        ? "delivery"
-        : /^(DISCOVERY|EXPEDITION|STORY ARC RESOLVED|Course complete)/i.test(
-              text,
-            )
-          ? "discovery"
-          : "normal";
+    : /\bcontracts? delivered\b/i.test(text)
+      ? "delivery"
+      : /^(DISCOVERY|EXPEDITION|STORY ARC RESOLVED|Course complete)/i.test(text)
+        ? "discovery"
+        : "normal";
   ui.message.classList.remove("show");
   ui.message.classList.toggle("event", kind !== "normal");
   ui.message.dataset.kind = kind;
@@ -7909,12 +7905,6 @@ function update(dt) {
         resetVoyageTimeState();
       }
       ship.anchored = false;
-      showMessage(
-        inp.keyboardActive
-          ? "Weighing anchor — hold a heading key to keep sailing."
-          : "Weighing anchor — keep dragging toward where you want to sail.",
-        2.8,
-      );
     }
   }
   if (inp.active) {
@@ -8152,18 +8142,7 @@ function update(dt) {
   ) {
     ship.anchored = true;
     ship.speed = 0;
-    showMessage(
-      `Moored off ${nearPort.name} · Dock when ready, or steer away to weigh anchor.`,
-      3.2,
-    );
   }
-  if (
-    nearPort &&
-    nearPort !== previousNearPort &&
-    game.departedFromPort !== null &&
-    !currentPort
-  )
-    showMessage(`LANDFALL · ${nearPort.name}`, 3.2);
   ui.dock.style.display = nearPort ? "block" : "none";
   nearExplorationSite = null;
   if (!nearPort && ship.speed < 8) {

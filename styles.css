@@ -723,9 +723,6 @@ body.encounter-active #hud {
   color: #f6dc9b;
   font: 700 15px var(--font-display);
 }
-#message.event[data-kind="landfall"]::before {
-  content: "⚑";
-}
 #message.event[data-kind="delivery"]::before {
   content: "✓";
 }
