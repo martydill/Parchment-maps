@@ -2709,9 +2709,10 @@ function plotOfficerCourse(officerId) {
   );
   updateHud();
   saveGameState();
-  document
-    .getElementById(currentPort ? "portOfficersButton" : "shipButton")
-    .focus();
+  (currentPort
+    ? document.querySelector("#portPanel .port-tab.active")
+    : document.getElementById("shipButton")
+  )?.focus();
 }
 
 // Rate processes (spoilage, markets, industry) run once per watch, at the
@@ -4833,6 +4834,7 @@ const ui = {
   plottedCourseClear: document.getElementById("plottedCourseClear"),
 };
 const panelContext = {
+  openHarborService,
   playerShipLook,
   renameFlagship,
   refitFlagship,
@@ -5382,8 +5384,6 @@ document.getElementById("crewReadiness").onclick = () => {
 function renderPortCity() {
   const port = currentPort;
   document.getElementById("portCityName").textContent = port.name;
-  document.getElementById("portCityStatus").textContent =
-    `${seasonAtDay(game.day).label} · ${port.prosperity} prosperity · ${port.security}`;
   const surface = document.getElementById("portCityIllustration");
   surface.setAttribute(
     "aria-label",
@@ -10580,12 +10580,12 @@ function openShipRegister(tab = null) {
   document.querySelector("#shipPanel .port-tab.active").focus();
 }
 shipButton.addEventListener("click", () => openShipRegister());
-document
-  .getElementById("portOfficersButton")
-  .addEventListener("click", () => openShipRegister("officers"));
 document.getElementById("closeShip").addEventListener("click", () => {
   shipPanel.style.display = "none";
-  (currentPort ? document.getElementById("portOfficersButton") : canvas).focus({
+  (
+    (currentPort && document.querySelector("#portPanel .port-tab.active")) ||
+    canvas
+  ).focus({
     preventScroll: true,
   });
 });

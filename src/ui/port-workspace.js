@@ -125,6 +125,8 @@ export function readingPages(root, blocks) {
     label.textContent = `${page + 1} / ${pages.length}`;
     previous.disabled = page === 0;
     next.disabled = page === pages.length - 1;
+    // A single page needs no pager; hiding it also gives the text its room.
+    pager.hidden = pages.length <= 1;
   }
   const reader = {
     root,
@@ -183,7 +185,7 @@ function cardText(card, heading) {
       node === heading ||
       (node.nodeType === 1 &&
         node.matches(
-          "button,select,svg,.confidence,.ship-name,.production-flow-label,.production-flow-arrow",
+          "button,select,svg,.confidence,.ship-name,.ship-comparison,.production-flow-label,.production-flow-arrow",
         ))
     )
       return;
@@ -211,24 +213,7 @@ function vesselMetrics(art) {
 function cardDetail(root, card, name, art) {
   root.replaceChildren();
   const heading = card.querySelector("h4,h3,b");
-  root.append(
-    element(
-      "div",
-      "town-kicker",
-      {
-        vessel: "Shipwright’s catalogue",
-        crew: "Crew complement",
-        goods: "Cargo manifest",
-        guild:
-          card.dataset.contractKind === "survey"
-            ? "Survey commission"
-            : "Sealed commission",
-        rumors: "Whisper network",
-        workshops: "Local industry",
-      }[art.kind] || "Captain’s register",
-    ),
-    element("h3", "", name),
-  );
+  root.append(element("h3", "", name));
   root.dataset.artKind = art.kind;
   const vesselName =
     art.kind === "vessel" && card.querySelector(".ship-name")?.textContent;
@@ -245,7 +230,11 @@ function cardDetail(root, card, name, art) {
   }
   const blocks = cardText(card, heading);
   const recipe = [...card.querySelectorAll(".production-good")];
-  const homes = recipe.map((good) => [good, good.parentElement]);
+  const comparison = card.querySelector(".ship-comparison");
+  const homes = [...recipe, ...(comparison ? [comparison] : [])].map((node) => [
+    node,
+    node.parentElement,
+  ]);
   // Workshops read as a recipe: what one batch consumes, then what it makes.
   const groups = [
     ["Inputs per batch", ".production-flow-inputs .production-good"],
@@ -258,6 +247,8 @@ function cardDetail(root, card, name, art) {
   });
   if (groups.length) blocks.unshift(...groups);
   else if (recipe.length) blocks.unshift(...recipe);
+  // A vessel's stat comparison leads, ahead of the shipwright's description.
+  if (comparison) blocks.unshift(comparison);
   const text = element("div", "workspace-reading");
   readingPages(
     text,
@@ -700,10 +691,7 @@ export function refreshPortWorkspaces({
   passage.className = "passage-layout";
   const plans = readiness.querySelector(".route-plan-grid");
   const detail = element("section", "collection-detail");
-  detail.append(
-    element("div", "town-kicker", "Voyage preparation"),
-    element("h3", "", "Stores & passage"),
-  );
+  detail.append(element("h3", "", "Stores & passage"));
   const reading = element("div", "workspace-reading");
   readingPages(reading, [
     readiness.querySelector("#shoreLeavePreview").textContent,
@@ -732,10 +720,7 @@ export function refreshPortWorkspaces({
   const manifest = element("article", "customs-manifest");
   manifest.innerHTML = `<div class="town-kicker">Harbor master’s register</div><h3>Cargo declaration</h3><div><span>Port of arrival</span><b>${port.name}</b></div><div><span>Trade cargo</span><b>${game.cargoLots.length} lots</b></div><div><span>Hold capacity</span><b>${game.holdMax}</b></div><div><span>Manifest</span><b>${game.legal.forgedManifest ? "Forged papers" : "Ship’s register"}</b></div><div><span>Landing</span><b>${game.legal.remoteAnchorage ? "Remote anchorage" : "Public quay"}</b></div>`;
   const customsDetail = element("section", "collection-detail");
-  customsDetail.append(
-    element("div", "town-kicker", "Customs & jurisdiction"),
-    element("h3", "", "Arrival arrangements"),
-  );
+  customsDetail.append(element("h3", "", "Arrival arrangements"));
   const customsReading = element("div", "workspace-reading");
   readingPages(customsReading, [
     ...[...customs.querySelector(".politics-box").children].map((node) =>
