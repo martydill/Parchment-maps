@@ -5021,6 +5021,9 @@ body.port-open {
   grid-template-rows: 34px minmax(0, 1fr);
   gap: 12px;
 }
+#portPanel .port-panel[data-tab="city"].active {
+  grid-template-rows: minmax(0, 1fr);
+}
 #portPanel .port-section-heading {
   display: flex;
   align-items: center;
@@ -5811,8 +5814,7 @@ body.port-open {
   #portPanel .port-tab {
     padding: 8px 16px;
   }
-  #portPanel .port-section-heading .town-kicker,
-  #portPanel .portCityStatus {
+  #portPanel .port-section-heading .town-kicker {
     display: none;
   }
   #portPanel .departure-readiness {

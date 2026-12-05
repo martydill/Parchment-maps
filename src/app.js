@@ -5386,8 +5386,6 @@ document.getElementById("crewReadiness").onclick = () => {
 function renderPortCity() {
   const port = currentPort;
   document.getElementById("portCityName").textContent = port.name;
-  document.getElementById("portCityStatus").textContent =
-    `${seasonAtDay(game.day).label} · ${port.prosperity} prosperity · ${port.security}`;
   const surface = document.getElementById("portCityIllustration");
   surface.setAttribute(
     "aria-label",
