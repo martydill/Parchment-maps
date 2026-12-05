@@ -2709,9 +2709,10 @@ function plotOfficerCourse(officerId) {
   );
   updateHud();
   saveGameState();
-  document
-    .getElementById(currentPort ? "portOfficersButton" : "shipButton")
-    .focus();
+  (currentPort
+    ? document.querySelector("#portPanel .port-tab.active")
+    : document.getElementById("shipButton")
+  )?.focus();
 }
 
 // Rate processes (spoilage, markets, industry) run once per watch, at the
@@ -4833,6 +4834,7 @@ const ui = {
   plottedCourseClear: document.getElementById("plottedCourseClear"),
 };
 const panelContext = {
+  openHarborService,
   playerShipLook,
   renameFlagship,
   refitFlagship,
@@ -5142,15 +5144,11 @@ ui.plottedCourseClear.addEventListener("click", () => {
 function showMessage(text, seconds = 2.2) {
   const kind = /\b(storm|squall)\b/i.test(text)
     ? "danger"
-    : /^LANDFALL/i.test(text)
-      ? "landfall"
-      : /\bcontracts? delivered\b/i.test(text)
-        ? "delivery"
-        : /^(DISCOVERY|EXPEDITION|STORY ARC RESOLVED|Course complete)/i.test(
-              text,
-            )
-          ? "discovery"
-          : "normal";
+    : /\bcontracts? delivered\b/i.test(text)
+      ? "delivery"
+      : /^(DISCOVERY|EXPEDITION|STORY ARC RESOLVED|Course complete)/i.test(text)
+        ? "discovery"
+        : "normal";
   ui.message.classList.remove("show");
   ui.message.classList.toggle("event", kind !== "normal");
   ui.message.dataset.kind = kind;
@@ -5386,8 +5384,6 @@ document.getElementById("crewReadiness").onclick = () => {
 function renderPortCity() {
   const port = currentPort;
   document.getElementById("portCityName").textContent = port.name;
-  document.getElementById("portCityStatus").textContent =
-    `${seasonAtDay(game.day).label} · ${port.prosperity} prosperity · ${port.security}`;
   const surface = document.getElementById("portCityIllustration");
   surface.setAttribute(
     "aria-label",
@@ -7909,12 +7905,6 @@ function update(dt) {
         resetVoyageTimeState();
       }
       ship.anchored = false;
-      showMessage(
-        inp.keyboardActive
-          ? "Weighing anchor — hold a heading key to keep sailing."
-          : "Weighing anchor — keep dragging toward where you want to sail.",
-        2.8,
-      );
     }
   }
   if (inp.active) {
@@ -8152,18 +8142,7 @@ function update(dt) {
   ) {
     ship.anchored = true;
     ship.speed = 0;
-    showMessage(
-      `Moored off ${nearPort.name} · Dock when ready, or steer away to weigh anchor.`,
-      3.2,
-    );
   }
-  if (
-    nearPort &&
-    nearPort !== previousNearPort &&
-    game.departedFromPort !== null &&
-    !currentPort
-  )
-    showMessage(`LANDFALL · ${nearPort.name}`, 3.2);
   ui.dock.style.display = nearPort ? "block" : "none";
   nearExplorationSite = null;
   if (!nearPort && ship.speed < 8) {
@@ -10601,12 +10580,12 @@ function openShipRegister(tab = null) {
   document.querySelector("#shipPanel .port-tab.active").focus();
 }
 shipButton.addEventListener("click", () => openShipRegister());
-document
-  .getElementById("portOfficersButton")
-  .addEventListener("click", () => openShipRegister("officers"));
 document.getElementById("closeShip").addEventListener("click", () => {
   shipPanel.style.display = "none";
-  (currentPort ? document.getElementById("portOfficersButton") : canvas).focus({
+  (
+    (currentPort && document.querySelector("#portPanel .port-tab.active")) ||
+    canvas
+  ).focus({
     preventScroll: true,
   });
 });

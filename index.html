@@ -460,9 +460,6 @@
             <div class="port-identity">
               <h2 id="portName">Port</h2>
               <p id="portFlavor"></p>
-              <button type="button" class="parchment" id="portOfficersButton">
-                Officers
-              </button>
             </div>
             <div class="port-grid" aria-label="Captain’s resources">
               <div><b>Purse</b><span id="portCoins"></span></div>
@@ -509,9 +506,6 @@
           ></aside>
           <div class="port-body">
             <section class="port-panel" data-tab="city" role="tabpanel">
-              <div class="port-section-heading">
-                <span id="portCityStatus" class="small"></span>
-              </div>
               <div class="port-city-layout">
                 <div class="port-city-scene">
                   <canvas
@@ -1981,7 +1975,21 @@
           <span><i class="legend-objective"></i>Current course</span>
           <span><i class="legend-plotted"></i>Plotted course</span>
           <span><i class="legend-event"></i>Known event</span>
-          <span><i class="legend-rival"></i>Rival sighting</span>
+          <span
+            ><svg
+              class="legend-rival"
+              viewBox="-2 -13 15 22"
+              aria-hidden="true"
+            >
+              <path
+                d="M0 7V-11L11 -7.5 0 -4Z"
+                fill="#c43a2a"
+                stroke="#f1ddb0"
+                stroke-width="1.5"
+                stroke-linejoin="round"
+              /></svg
+            >Rival sighting</span
+          >
           <span
             ><svg
               class="legend-exploration"
