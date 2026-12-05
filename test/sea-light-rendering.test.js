@@ -229,13 +229,42 @@ test("moon phase, source position, sea state, and quality invalidate cached glit
     { lighting: { daylight: 0, sunset: 1 } },
     { roughness: 0.7 },
     { detail: 0.5 },
-    { camera: { ...options.camera, x: 14 } },
   ];
   for (const change of changes) {
     const count = env.paints.length;
     env.renderer.draw(env.target, { ...options, ...change });
     assert.equal(env.paints.length, count + 1);
   }
+});
+
+test("glitter keeps its chart position through a pan within half its padding", (t) => {
+  const env = setup(t);
+  env.renderer.draw(env.target, options);
+  // 45 units at 0.7 zoom is 31.5 px of the 64 px padding: the anchored image
+  // is drawn where it was painted until the 30 Hz refresh.
+  const panned = { ...options, camera: { ...options.camera, x: 55 } };
+  env.renderer.draw(env.target, panned);
+  assert.equal(env.paints.length, 1);
+  assert.deepEqual(env.blits[1], env.blits[0]);
+  env.renderer.draw(env.target, {
+    ...panned,
+    camera: { ...options.camera, x: 10, y: 400 + 31 / (0.7 * MAP_TILT_COS) },
+  });
+  assert.equal(env.paints.length, 1, "vertical pans share the limit");
+  env.renderer.draw(env.target, { ...panned, time: 1034 });
+  assert.equal(env.paints.length, 2, "the interval catches up");
+  env.renderer.draw(env.target, {
+    ...panned,
+    time: 1035,
+    camera: { ...options.camera, x: 55 + 46 },
+  });
+  assert.equal(env.paints.length, 3, "a wider pan repaints at once");
+  env.renderer.draw(env.target, {
+    ...panned,
+    time: 1036,
+    camera: { ...options.camera, x: 101, y: 400 + 33 / (0.7 * MAP_TILT_COS) },
+  });
+  assert.equal(env.paints.length, 4);
 });
 
 test("slow sailing and continuous sea-state changes do not defeat glitter caching", (t) => {

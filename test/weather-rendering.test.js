@@ -293,9 +293,10 @@ test("soft weather uses a reusable smaller layer while rain stays on the target"
 
 test("soft weather culls only cloud puffs whose conservative bounds miss the screen", () => {
   const direct = puffs(render({ windAngle: 0 }));
-  const low = render({ windAngle: 0, softLayerScale: 0.5 });
+  const low = render({ windAngle: 0, softLayerScale: 0.5, vw: 802 });
   const layer = low.draws[0].stamp;
   layer.draws.length = 0;
+  // A new viewport repaints the layer at once, even on a frozen clock.
   render({ windAngle: 0, softLayerScale: 0.5 });
   const visible = puffs(layer);
   const expected = direct.filter(
@@ -304,6 +305,69 @@ test("soft weather culls only cloud puffs whose conservative bounds miss the scr
   );
   assert.ok(visible.length < direct.length);
   assert.deepEqual(visible, expected);
+});
+
+test("the soft weather layer refreshes at 30 Hz and is composited on every frame", () => {
+  const moving = { softLayerScale: 0.5, reducedMotion: false, windAngle: 0.3 };
+  const first = render({ ...moving, time: 10000 });
+  const layer = first.draws[0].stamp;
+  const clears = layer.clears.length;
+  const between = render({ ...moving, time: 10016 });
+  assert.equal(between.draws[0].stamp, layer, "the image is still shown");
+  assert.deepEqual(between.draws[0].geometry, [0, 0, 800, 600]);
+  assert.equal(layer.clears.length, clears, "but not painted again");
+  render({ ...moving, time: 10034 });
+  assert.equal(layer.clears.length, clears + 1, "the interval repaints it");
+  render({ ...moving, time: 10040, vw: 900 });
+  assert.equal(layer.clears.length, clears + 2, "a resize repaints at once");
+
+  // On a frozen clock, nothing but a change in the weather repaints.
+  const frozen = { softLayerScale: 0.5, headingAngle: 0 };
+  render(frozen);
+  const settled = layer.clears.length;
+  render(frozen);
+  assert.equal(layer.clears.length, settled);
+  render({ ...frozen, headingAngle: 0.4 });
+  assert.equal(layer.clears.length, settled + 1, "turning moves the fog");
+  render({
+    ...frozen,
+    headingAngle: 0.4,
+    front: { storm: 0.6, cloud: 1, rain: 0, fog: 0, lightning: 0 },
+  });
+  assert.equal(layer.clears.length, settled + 2, "weather changes the sky");
+});
+
+test("a storm step retints a bounded number of cloud masks per frame", () => {
+  const front = (storm) => ({ storm, cloud: 1, rain: 0, fog: 0, lightning: 0 });
+  const retinted = (draws, before) =>
+    draws.filter(({ stamp }) => stamp.rects.length > before.get(stamp)).length;
+  const settle = (storm) => {
+    let recording;
+    for (let frame = 0; frame < 8; frame++)
+      recording = render({ front: front(storm) });
+    return puffs(recording);
+  };
+  const stormy = settle(1);
+  assert.equal(stormy.length, 93);
+  const counts = () =>
+    new Map(stormy.map(({ stamp }) => [stamp, stamp.rects.length]));
+  let before = counts();
+  render({ front: front(0.5) });
+  assert.equal(retinted(stormy, before), 16, "one frame retints sixteen");
+  for (let frame = 0; frame < 5; frame++) render({ front: front(0.5) });
+  before = counts();
+  const calm = puffs(render({ front: front(0.5) }));
+  assert.equal(retinted(stormy, before), 0, "every mask caught up in six");
+  const colors = calm.map(({ stamp }) => stamp.context.fillStyle);
+  // Within one 1/64 storm step the pigment holds; opacity still follows.
+  before = counts();
+  const nudged = puffs(render({ front: front(0.505) }));
+  assert.equal(retinted(stormy, before), 0);
+  assert.deepEqual(
+    nudged.map(({ stamp }) => stamp.context.fillStyle),
+    colors,
+  );
+  assert.ok(nudged.every(({ alpha }, index) => alpha > calm[index].alpha));
 });
 
 test("changing storm colours retints cloud masks without new gradients or textures", () => {

@@ -660,11 +660,16 @@ function worldFace(face, heading, order, motion, lighting, spars) {
   };
 }
 
+// Most faces only fill and outline, so they set their own style instead of
+// saving the context: only a face that clips needs save() and restore(), and
+// the cap and dash it changes end with it. Lines and outlines leave a round
+// join behind, but every other stroke here is a lone segment with no join, so
+// each face paints just as it would from the caller's state.
 function paintFaces(c, faces, z) {
   faces.sort((a, b) => a.depth - b.depth || a.order - b.order);
+  c.save();
   for (const face of faces) {
     if (face.line) {
-      c.save();
       c.beginPath();
       c.moveTo(...face.projected[0]);
       for (let index = 1; index < face.projected.length; index++)
@@ -674,10 +679,8 @@ function paintFaces(c, faces, z) {
       c.lineWidth = face.width / z;
       c.globalAlpha = face.opacity;
       c.stroke();
-      c.restore();
       continue;
     }
-    c.save();
     c.beginPath();
     face.projected.forEach(([x, y], index) => {
       if (index) c.lineTo(x, y);
@@ -694,8 +697,11 @@ function paintFaces(c, faces, z) {
       c.lineJoin = "round";
       c.stroke();
     }
-    if (face.shadows?.length || face.grain || face.stitches?.length || face.hem)
-      c.clip();
+    const clips =
+      face.shadows?.length || face.grain || face.stitches?.length || face.hem;
+    if (!clips) continue;
+    c.save();
+    c.clip();
     if (face.hem) {
       // Clip the warm, translucent selvedge to the cloth. It follows the
       // bowed silhouette and cannot glow across a torn cell or the hull.
@@ -741,6 +747,7 @@ function paintFaces(c, faces, z) {
     }
     c.restore();
   }
+  c.restore();
 }
 
 function drawLine3d(c, a, b, heading, color, width, z, motion, alpha = 1) {

@@ -7359,6 +7359,7 @@ function render() {
       vw,
       vh,
       time: visualTime,
+      tick: renderTick,
       reducedMotion: reducedMotion.matches,
     });
   }

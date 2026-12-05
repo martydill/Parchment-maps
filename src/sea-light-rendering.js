@@ -10,6 +10,10 @@ export function createSeaLightRendering(drawBands) {
   let cached;
   const padding = 64;
   const scale = 0.5;
+  // The padded layer is anchored to the world where it was drawn, so a pan
+  // only uncovers its edge. Let the camera use up half the padding before
+  // forcing a redraw; within that, the 30 Hz refresh keeps up while sailing.
+  const drift = padding / 2;
   // The 30 Hz refresh takes odd render ticks, beside shallow caustics and the
   // fog (see createRenderCadence); any other change still redraws at once.
   const cadence = createRenderCadence(1000 / 30, Infinity, 1);
@@ -52,8 +56,8 @@ export function createSeaLightRendering(drawBands) {
         cached.lightKey !== lightKey ||
         Math.abs(cached.roughness - roughness) > 0.01 ||
         cached.detail !== detail ||
-        Math.abs(camera.x - cached.x) * z > 2 ||
-        Math.abs(camera.y - cached.y) * z * MAP_TILT_COS > 2
+        Math.abs(camera.x - cached.x) * z > drift ||
+        Math.abs(camera.y - cached.y) * z * MAP_TILT_COS > drift
       )
         cadence.reset();
       // A reset cadence always draws; otherwise it waits out the interval

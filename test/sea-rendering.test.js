@@ -1110,13 +1110,28 @@ test("buffered glitter follows the viewer while world ripples reuse their anchor
       camera: { ...frame.camera, x: 505 },
     });
     const nextLayers = next.calls.filter(([method]) => method === "drawImage");
+    // A 3.5 px pan stays within the glitter's padding: the image keeps its
+    // place on the chart until the 30 Hz refresh.
     assert.equal(nextLayers[0][1], layers[0][1]);
-    assert.equal(nextLayers[0][2], layers[0][2] + 5);
-    assert.ok(layers[0][1].calls.length > counts[0]);
+    assert.equal(nextLayers[0][2], layers[0][2]);
+    assert.equal(layers[0][1].calls.length, counts[0]);
     assert.deepEqual(nextLayers[1], layers[1]);
     assert.equal(layers[1][1].calls.length, counts[1]);
+    // Past half the padding (50 units at 0.7 zoom is 35 px) it follows at once.
+    const far = recordingContext();
+    far.context.globalAlpha = 0.4;
+    renderer.drawSurface(far.context, {
+      ...frame,
+      time: 20,
+      camera: { ...frame.camera, x: 550 },
+    });
+    const farLayers = far.calls.filter(([method]) => method === "drawImage");
+    assert.equal(farLayers[0][1], layers[0][1]);
+    assert.equal(farLayers[0][2], layers[0][2] + 50);
+    assert.ok(layers[0][1].calls.length > counts[0]);
     assert.equal(first.context.globalAlpha, 0.4);
     assert.equal(next.context.globalAlpha, 0.4);
+    assert.equal(far.context.globalAlpha, 0.4);
   } finally {
     if (previousPath === undefined) delete globalThis.Path2D;
     else globalThis.Path2D = previousPath;

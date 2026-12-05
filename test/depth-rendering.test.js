@@ -58,9 +58,12 @@ test("the distance wash preserves a transparent, projected focus and reuses its 
       lighting: sceneLighting(),
     };
     renderer.draw(c, options);
+    assert.equal(allocations, 2, "a painted wash and the copy shown");
     assert.equal(layer.width, Math.ceil(641 * 0.3));
     assert.equal(layer.height, Math.ceil(481 * 0.3));
     assert.deepEqual(copies[0], [c.canvas, 0, 0, layer.width, layer.height]);
+    assert.deepEqual(copies[1], [layer, 0, 0], "a still camera needs no shift");
+    assert.equal(copies.length, 2, "and no uncovered edge to fill");
     assert.deepEqual(blits[0], [layer, 0, 0, 641, 481]);
     assert.equal(c.imageSmoothingEnabled, true);
     assert.equal(
@@ -68,7 +71,7 @@ test("the distance wash preserves a transparent, projected focus and reuses its 
       "low",
       "blurred pigment uses inexpensive upscaling",
     );
-    assert.deepEqual(transforms[1], [0.3, 0, 0, 0.3 * MAP_TILT_COS, -6, 45]);
+    assert.deepEqual(transforms[2], [0.3, 0, 0, 0.3 * MAP_TILT_COS, -6, 45]);
     assert.equal(
       gradients[0][2],
       230,
@@ -90,7 +93,7 @@ test("the distance wash preserves a transparent, projected focus and reuses its 
     assert.equal(layer.height, 169);
     assert.equal(wash.filter, "none");
     assert.equal(gradients[1][2], 110);
-    assert.equal(allocations, 1);
+    assert.equal(allocations, 2);
     assert.equal(depth, 0);
     assert.equal(states.length, 0);
   } finally {
@@ -101,12 +104,26 @@ test("the distance wash preserves a transparent, projected focus and reuses its 
 
 test("the distance wash limits scene copies while refreshing view changes", (t) => {
   const originalDocument = globalThis.document;
+  const target = {
+    canvas: {},
+    save() {},
+    restore() {},
+    drawImage() {
+      blits++;
+    },
+  };
   let copies = 0;
   let blits = 0;
+  const shown = [];
+  const focus = [];
   const wash = new Proxy(
     {
-      drawImage() {
-        copies++;
+      drawImage(source, ...args) {
+        if (source === target.canvas) copies++;
+        else shown.push(args);
+      },
+      setTransform(...args) {
+        if (args[0] !== 1) focus.push(args.slice(4));
       },
       createRadialGradient() {
         return { addColorStop() {} };
@@ -122,14 +139,6 @@ test("the distance wash limits scene copies while refreshing view changes", (t) 
     else globalThis.document = originalDocument;
   });
   const renderer = createDepthRendering();
-  const target = {
-    canvas: {},
-    save() {},
-    restore() {},
-    drawImage() {
-      blits++;
-    },
-  };
   const frame = {
     width: 800,
     height: 600,
@@ -144,22 +153,47 @@ test("the distance wash limits scene copies while refreshing view changes", (t) 
   frame.camera.x++;
   frame.ship.x++;
   frame.ship.y++;
+  shown.length = 0;
   renderer.draw(target, frame);
   assert.equal(copies, 1, "a nearby frame reuses the scene copy");
   assert.equal(blits, 2, "the wash remains visible on every frame");
+  assert.deepEqual(
+    shown,
+    [
+      [-0.3, 0],
+      [239, 0, 1, 180, 239, 0, 1, 180],
+    ],
+    "the reused wash follows the pan and fills the edge it uncovers",
+  );
+  assert.deepEqual(
+    focus.at(-1),
+    [401 * 0.3, 301 * 0.3],
+    "the clear focus follows the ship on every frame",
+  );
   frame.time = 1034;
   renderer.draw(target, frame);
   assert.equal(copies, 2, "the moving background updates at 30 Hz");
+  frame.time++;
+  frame.camera.x -= 20;
+  frame.camera.y += 20;
+  frame.ship.x += 50;
+  shown.length = 0;
+  renderer.draw(target, frame);
+  assert.equal(copies, 2, "a pan within the drift limit waits");
+  assert.deepEqual(shown, [
+    [6, (200 * MAP_TILT_COS - 220 * MAP_TILT_COS) * 0.3],
+    [0, 0, 6, 180, 0, 0, 6, 180],
+    [0, 174, 240, 6, 0, 174, 240, 6],
+  ]);
   for (const change of [
-    () => (frame.camera.x += 2.1),
-    () => (frame.camera.y += 3 / MAP_TILT_COS),
+    // Drift counts from the last paint, at x = 101.
+    () => (frame.camera.x += 60),
+    () => (frame.camera.y += 33 / MAP_TILT_COS),
     () => (frame.camera.x -= 5000),
     () => frame.width++,
     () => frame.height++,
     () => (frame.zoom = 0.7),
     () => (frame.maskScale = 0.2),
-    () => (frame.ship.x += 2.1),
-    () => (frame.ship.y += 2.1),
     () => (frame.time = 0),
   ]) {
     const before = copies;
