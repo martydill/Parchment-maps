@@ -7416,10 +7416,10 @@ body.broadside-active #debugMenu {
 .vessel-arc {
   grid-column: 1 / -1;
 }
-.legend-rival {
-  border-color: #9c2f22 !important;
-  border-radius: 2px !important;
-  background: #9c2f22;
+#chartLegend .legend-rival {
+  width: 14px;
+  height: 20px;
+  flex: none;
 }
 .rival-sightings {
   position: absolute;
