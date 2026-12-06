@@ -1092,6 +1092,12 @@ body:is(.port-open, .combat-active) #message {
   margin-right: 7px;
   color: #806036;
 }
+.expedition-odds {
+  display: block;
+  margin-top: 6px;
+  color: var(--hud-muted-ink);
+  font: 10px/1.4 var(--font-ui);
+}
 .expedition-shortage {
   min-height: 15px;
   margin-top: 7px;

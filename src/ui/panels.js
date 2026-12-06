@@ -1096,6 +1096,7 @@ export function tradeAtPort(key, direction, quantity) {
   if (!plan.ok) {
     return plan;
   }
+  const flagged = [];
   if (direction === "buy") {
     plan.prices.forEach((cost) => {
       const lot = createCargoLot({
@@ -1112,6 +1113,7 @@ export function tradeAtPort(key, direction, quantity) {
         game.cargoLots,
       );
       game.cargoLots.push(lot);
+      if (lot.legalStatus !== "legal") flagged.push(lot.legalStatus);
     });
   } else {
     recordQuestTrade(
@@ -1170,8 +1172,20 @@ export function tradeAtPort(key, direction, quantity) {
   panelContext.rememberLocalMarket();
   syncCargoCounts(game, goods);
   if (direction === "sell") updateMilestoneCompletion();
+  // A lot that came aboard counterfeit or embargoed is named at once, with
+  // what it means, rather than left as a tag on the cargo card.
+  const counterfeit = flagged.filter((status) => status === "counterfeit");
+  const embargoed = flagged.filter((status) => status === "embargoed");
+  const cargoWarning = [
+    counterfeit.length
+      ? ` ⚠ ${counterfeit.length} lot${counterfeit.length === 1 ? " proved" : "s proved"} counterfeit: worth 18% less at sale, and inspectors may confiscate ${counterfeit.length === 1 ? "it" : "them"} and mark your reputation. A concealed locker (Dock → Cargo) hides ${counterfeit.length === 1 ? "it" : "them"} from most inspections.`
+      : "",
+    embargoed.length
+      ? ` ⚠ ${embargoed.length} lot${embargoed.length === 1 ? " is" : "s are"} embargoed goods: worth more, but inspectors may confiscate ${embargoed.length === 1 ? "it" : "them"}.`
+      : "",
+  ].join("");
   document.getElementById("marketReceipt").textContent =
-    `${direction === "buy" ? "Purchased" : "Sold"} ${quantity} ${goods[key].name} · ${plan.total} crowns · ${plan.holdAfter}/${game.holdMax} hold.`;
+    `${direction === "buy" ? "Purchased" : "Sold"} ${quantity} ${goods[key].name} · ${plan.total} crowns · ${plan.holdAfter}/${game.holdMax} hold.${cargoWarning}`;
   marketSelection.quantity = 1;
   renderPortSystems();
   updateHud();
