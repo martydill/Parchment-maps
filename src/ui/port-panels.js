@@ -65,10 +65,8 @@ import {
   undertakePortProject,
 } from "../core/port-projects.js";
 import {
-  fortuneStanding,
   GARRISON_DAILY_COST,
   HARBOR_WORK_UPKEEP,
-  harborUpkeep,
   portAtWar,
   restoreTradingPost,
   setTradingPostGarrison,
@@ -1148,7 +1146,13 @@ export function renderPortProjects() {
   heading.className = "port-projects-heading";
   heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4>`;
   root.append(heading);
-  root.append(fortuneSummary());
+  const arrears = game.fortune?.arrears || 0;
+  if (arrears) {
+    const warning = document.createElement("p");
+    warning.className = "port-project-blocked";
+    warning.textContent = `${arrears.toLocaleString()} crowns of upkeep in arrears. Funded lights and shipyards stand idle until they are paid.`;
+    root.append(warning);
+  }
   const grid = document.createElement("div");
   grid.className = "port-project-grid";
   for (const option of options) {
@@ -1203,23 +1207,6 @@ export function renderPortProjects() {
   if (works.dredged || works.shipyard || works.tradingPost || works.lighthouse)
     root.dataset.funded = "true";
   else delete root.dataset.funded;
-}
-
-// What the captain's purse draws onto them, and what their works cost daily.
-function fortuneSummary() {
-  const { tier } = fortuneStanding(game);
-  const upkeep = harborUpkeep(game.portProjects, game.factionWars).total;
-  const arrears = game.fortune?.arrears || 0;
-  const summary = document.createElement("div");
-  summary.className = "port-fortune";
-  summary.dataset.tier = tier.id;
-  summary.innerHTML =
-    `<span><b>Your fortune: ${tier.name}</b> · ${tier.effect}</span>` +
-    `<span class="small">Harbor works upkeep: ${upkeep.toLocaleString()} crowns a day across all ports.</span>` +
-    (arrears
-      ? `<span class="port-project-blocked">${arrears.toLocaleString()} crowns in arrears. Funded lights and shipyards stand idle until they are paid.</span>`
-      : "");
-  return summary;
 }
 
 // The daily upkeep a work costs here, once built or before funding.
