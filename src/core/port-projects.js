@@ -11,32 +11,27 @@ export const PORT_PROJECTS = Object.freeze({
   lighthouse: Object.freeze({
     id: "lighthouse",
     name: "Harbor lighthouse",
-    summary:
-      "A burning beacon on the night chart; pilots guide ships clear of the shoals around it.",
+    effect: "Pilots guide ships clear of nearby shoals.",
   }),
   dredge: Object.freeze({
     id: "dredge",
     name: "Dredge the harbor",
-    summary:
-      "Deeper berths bring more shipping: every market here holds more stock, so large trades move prices less. Deep-draft hulls dock without lighterage.",
+    effect: "Deeper markets; deep-draft hulls dock without lighterage.",
   }),
   infrastructure: Object.freeze({
     id: "infrastructure",
     name: "Raise the port",
-    summary:
-      "Quays, cranes, and roads: workshops produce more, harbor dues rise, and the harbor grows on the chart.",
+    effect: "Workshops produce more; harbor dues rise.",
   }),
   tradingPost: Object.freeze({
     id: "tradingPost",
     name: "Found a trading post",
-    summary:
-      "A factor's house pays a daily share of the port's trade, keeps a free warehouse, and sends its prices to your ledger every day.",
+    effect: "A daily share of trade, a free warehouse, and daily prices.",
   }),
   shipyard: Object.freeze({
     id: "shipyard",
     name: "Build a shipyard",
-    summary:
-      "Slipways that lay down merchant galleons, repair ships at half cost, and draw timber, iron, and fittings into the market.",
+    effect: "Lays down galleons and repairs ships at half cost.",
   }),
 });
 

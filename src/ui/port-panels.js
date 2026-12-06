@@ -1146,7 +1146,7 @@ export function renderPortProjects() {
   });
   const heading = document.createElement("div");
   heading.className = "port-projects-heading";
-  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4><p class="small">Capital works that change the chart or the harbor's trade for good. Every work costs daily upkeep.</p>`;
+  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4>`;
   root.append(heading);
   root.append(fortuneSummary());
   const grid = document.createElement("div");
@@ -1160,7 +1160,7 @@ export function renderPortProjects() {
       option.id === "tradingPost" &&
       portProjectsAt(game.portProjects, currentPort.name).tradingPost
         ?.sackedDay > 0;
-    card.innerHTML = `<b>${option.title}</b><span class="small">${option.summary}</span>${option.status ? `<span class="${sacked ? "port-project-blocked" : "port-project-status"}">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}${upkeep ? `<span class="port-project-upkeep small">${upkeep}</span>` : ""}`;
+    card.innerHTML = `<b>${option.title}</b><span class="port-project-effect small">${option.effect}</span>${option.status ? `<span class="${sacked ? "port-project-blocked" : "port-project-status"}">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}${upkeep ? `<span class="port-project-upkeep small">${upkeep}</span>` : ""}`;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "parchment";
