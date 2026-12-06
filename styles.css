@@ -2066,6 +2066,7 @@ button.parchment {
 #ledgerPanel,
 #menuPanel,
 #shipwreckPanel,
+#leaderboardPanel,
 #shipPanel {
   pointer-events: auto;
   position: fixed;
@@ -7575,4 +7576,56 @@ body.broadside-active #debugMenu {
 
 #shipwreckPanel {
   z-index: 95;
+}
+
+/* The hall of fame opens over the game menu. */
+#leaderboardPanel {
+  z-index: 96;
+}
+.leaderboard-scroll {
+  width: min(94vw, 860px);
+}
+#shipwreckPanel .menu-scroll {
+  max-height: 92vh;
+  overflow-y: auto;
+}
+.leaderboard-heading {
+  margin: 14px 0 4px;
+  text-align: center;
+}
+.leaderboard-wrap {
+  max-height: 48vh;
+  overflow: auto;
+  margin: 8px 0 12px;
+  border: 1px solid rgba(48, 37, 25, 0.35);
+  border-radius: 4px;
+}
+.leaderboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.leaderboard-table th,
+.leaderboard-table td {
+  padding: 5px 7px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(48, 37, 25, 0.16);
+}
+.leaderboard-table th:nth-child(2),
+.leaderboard-table td:nth-child(2),
+.leaderboard-table th:nth-child(3),
+.leaderboard-table td:nth-child(3) {
+  text-align: left;
+}
+.leaderboard-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+  font-weight: 700;
+}
+.leaderboard-table tr.current td {
+  background: rgba(150, 115, 68, 0.32);
+  font-weight: 700;
 }

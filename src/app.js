@@ -360,6 +360,16 @@ import {
   updateQuestProgress,
 } from "./core/quests.js";
 import {
+  addLeaderboardEntry,
+  createLeaderboardEntry,
+  createVoyageId,
+  findLeaderboardRank,
+  parseLeaderboard,
+  serializeLeaderboard,
+  voyageWorthRecording,
+} from "./core/leaderboard.js";
+import { renderLeaderboard } from "./ui/leaderboard-panel.js";
+import {
   completeLegacyCapstone,
   continueLegacySandbox,
   legacyChecklist,
@@ -938,6 +948,8 @@ let debugDamagePreset = null;
 
 const game = createGameState();
 game.mapSeed = mapSeed;
+// Automated runs must stay reproducible, so they take a fixed identity.
+game.voyageId = automationConfig ? "automation" : createVoyageId();
 const ship = {
   x: HOME_PORT.spawnX,
   y: HOME_PORT.spawnY,
@@ -1091,6 +1103,7 @@ function checkFlagshipFoundering(cause) {
   ship.trail = [];
   if (result.ended) {
     addNews(`${result.lost} foundered`, cause);
+    recordVoyageOnLeaderboard("foundered");
     hideMessage();
     showShipwreck();
     saveGameState();
@@ -1126,10 +1139,73 @@ function checkFlagshipFoundering(cause) {
   return true;
 }
 
+// The hall of fame outlives every voyage, so it keeps its own storage key.
+const LEADERBOARD_KEY = "parchment-maps-leaderboard";
+function readLeaderboard() {
+  return parseLeaderboard(storage.getItem(LEADERBOARD_KEY));
+}
+
+// Enter (or update) the current voyage on the hall of fame. Automated runs
+// never touch the player's board.
+function recordVoyageOnLeaderboard(outcome) {
+  if (automationConfig || !voyageWorthRecording(game)) return null;
+  const entry = createLeaderboardEntry(game, {
+    outcome,
+    endedAt: new Date().toISOString().slice(0, 10),
+  });
+  const result = addLeaderboardEntry(readLeaderboard(), entry);
+  if (!storage.setItem(LEADERBOARD_KEY, serializeLeaderboard(result.board)))
+    console.warn("Unable to save the hall of fame.");
+  return result;
+}
+
+function openLeaderboard() {
+  renderLeaderboard(
+    document.getElementById("leaderboardList"),
+    readLeaderboard(),
+    {
+      highlightId: game.voyageId,
+    },
+  );
+  document.getElementById("leaderboardPanel").style.display = "grid";
+  document.getElementById("closeLeaderboard").focus({ preventScroll: true });
+}
+function closeLeaderboard() {
+  document.getElementById("leaderboardPanel").style.display = "none";
+  document.getElementById("leaderboardButton")?.focus({ preventScroll: true });
+}
+
+// A legacy fulfilled ends the campaign proper, so it earns its entry.
+function completeLegacyCapstoneAndRecord(target) {
+  const result = completeLegacyCapstone(target);
+  if (result.ok) {
+    const placed = recordVoyageOnLeaderboard("legacy");
+    if (placed?.rank)
+      addNews(
+        "Entered in the Hall of Fame",
+        `Your voyage ranks #${placed.rank} with ${placed.entry.renown.toLocaleString()} renown.`,
+      );
+  }
+  return result;
+}
+
 function showShipwreck() {
   const panel = document.getElementById("shipwreckPanel");
   const wreck = game.shipwreck;
   if (!panel || !wreck) return;
+  // A wreck restored from a save made before the hall of fame is entered now.
+  let board = readLeaderboard();
+  if (!findLeaderboardRank(board, game.voyageId)) {
+    board = recordVoyageOnLeaderboard("foundered")?.board || board;
+  }
+  const rank = findLeaderboardRank(board, game.voyageId);
+  const entry = board[rank - 1];
+  document.getElementById("shipwreckRank").textContent = entry
+    ? `Your voyage ranks #${rank} of ${board.length} with ${entry.renown.toLocaleString()} renown.`
+    : "Your voyage did not place among the best recorded.";
+  renderLeaderboard(document.getElementById("shipwreckLeaderboard"), board, {
+    highlightId: game.voyageId,
+  });
   document.getElementById("seaWarning").hidden = true;
   document.getElementById("shipwreckTitle").textContent =
     `${wreck.shipName} has foundered`;
@@ -4460,6 +4536,9 @@ function loadGameState() {
   );
   game.fleet = normalizeFleetState(game.fleet);
   game.shipwreck = normalizeShipwreckState(game.shipwreck);
+  // Saves from before the hall of fame receive their voyage's identity now.
+  if (typeof game.voyageId !== "string" || !game.voyageId)
+    game.voyageId = createVoyageId();
   game.flagship = normalizeShipIdentity(saved.game.flagship, {
     day: game.day,
     piratesRepelled: game.legacyProgress.piratesRepelled,
@@ -4938,7 +5017,7 @@ const panelContext = {
   cargoValueMultiplier,
   closeDiscoveryDetails,
   compassDirection,
-  completeLegacyCapstone,
+  completeLegacyCapstone: completeLegacyCapstoneAndRecord,
   contractConflict,
   continueLegacySandbox,
   currentObjective,
@@ -10620,6 +10699,11 @@ menuPanel.addEventListener("click", (e) => {
   if (e.target === menuPanel) setMenuOpen(false);
 });
 function beginNewVoyage() {
+  // Abandoning a voyage still enters it; a wreck was entered when she sank.
+  if (gameStarted && !game.shipwreck)
+    recordVoyageOnLeaderboard(
+      game.legacy?.capstoneComplete ? "legacy" : "retired",
+    );
   suppressSaving = true;
   gameStarted = false;
   storage.removeItem(SAVE_KEY);
@@ -10638,6 +10722,15 @@ document
 document
   .getElementById("shipwreckNewGame")
   .addEventListener("click", beginNewVoyage);
+document
+  .getElementById("leaderboardButton")
+  .addEventListener("click", openLeaderboard);
+document
+  .getElementById("closeLeaderboard")
+  .addEventListener("click", closeLeaderboard);
+document.getElementById("leaderboardPanel").addEventListener("click", (e) => {
+  if (e.target.id === "leaderboardPanel") closeLeaderboard();
+});
 document.getElementById("saveGameButton").addEventListener("click", () => {
   saveGameState();
   showMessage("Voyage progress saved.");
@@ -11179,6 +11272,7 @@ const panelDismissActions = {
   },
   // The voyage is over; only a new one leaves this screen.
   shipwreckPanel: () => {},
+  leaderboardPanel: closeLeaderboard,
   discoveryPanel: closeDiscoveryDetails,
   minimapWrap: () => document.getElementById("closeMap").click(),
   debugMenu: closeDebugMenu,
