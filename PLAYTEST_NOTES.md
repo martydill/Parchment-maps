@@ -134,13 +134,15 @@ Passage said "Orvessa Quay 2d · arrive Day 6". The ship actually tied up on
 Day 5. Combined with #8, the panel was predicting a late delivery that never
 happened.
 
-### 10. No guard against spending all your money on the first purchase (Low)
+### 10. The low-purse warning is easy to miss (Low, corrected in round 2)
 
 On Day 1, buying **Max** Medicinal Herbs took the purse from 180 to 12 crowns.
-Wages are 36 crowns every 7 days, and repairs cost 2 crowns per point. The order
-panel shows "Purse after" but says nothing about upcoming wages or repair
-reserves. Elsewhere the game uses a 40-crown reserve for automation, and a
-similar soft warning would help new players.
+In round 2 I found that the order panel does warn about this ("Leaves only 7
+crowns for stores, repairs and wages"), so my first-round description of "no
+guard" was wrong. The warning is a single line of small text under the confirm
+button, though, and it doesn't name the next wage date. Repairs have no similar
+warning: the "Repair 48 points · 96 crowns" button would have left 1 crown with
+36 crowns of wages due the next day.
 
 ### 11. The Sell tab is available when you have none of the good (Low)
 
@@ -190,6 +192,142 @@ dark grey and hard to read.
 (it was drawn over land). The player's ship was also drawn over a small island
 in the opening frames of the duel. This may only affect the debug spawner, but
 if normal raids use the same placement it would show in real play.
+
+---
+
+## Round 2 findings
+
+I continued the same voyage to Day 10. Round 2 covered reloading, the chart and
+town atlas, repairs when money is tight, shore leave, officer requests, survey
+commissions and rumor leads, the Game Menu, input validation, ship renaming,
+phone layouts in portrait and landscape, and touch steering.
+
+### 18. Reloading while docked can erase the explored chart (High, data loss)
+
+- **Steps:** Explore several ports, dock, and reload the page. Close or refresh the
+  tab within about 5 seconds.
+- **Result:** The chart permanently loses everything except the area currently
+  in view. On my save, the four other ports and their coastlines disappeared,
+  and the saved `exploredMap` shrank from 53,290 to 19,990 characters in one
+  reload. They don't come back.
+- **Cause (instrumented):** `loadGameState` calls `restoreExploredMap`
+  (`src/app.js:4529`), which decodes the saved fog PNG with an asynchronous
+  `Image` load. The image finished loading about 3.2 s after page load.
+  Restoring a docked game calls `openPort`, which calls `saveGameState`
+  (`src/app.js:9056`) at about 2.7 s, before the image has loaded.
+  `explorationSampler.snapshot()` therefore saves a mask containing only the
+  current view. The 5‑second autosave would correct it if the tab stayed open,
+  but closing or reloading before then keeps the damaged map.
+- **Fix:** Don't save until the fog restore has finished: wait for the image to
+  load, or keep the saved data URL until it has been applied. Or decode the mask
+  before the game becomes interactive.
+
+### 19. After a reload the Next‑passage dropdown is empty (Medium)
+
+This has the same root cause as #18. While the fog image is still loading,
+`isWorldPointExplored` returns false for every port, so after reloading in harbor
+the **Next passage** select offers only "Choose a destination". Nothing
+re‑renders the harbor screen when the image loads, so the dropdown stays empty
+until some other action triggers a re-render (granting shore leave did it for
+me). This probably also explains why, on Day 1, the dropdown offered only the
+contract's destination while Mirravel was clearly visible on screen.
+
+### 20. Officer promises can't be fulfilled (High, blocks a feature)
+
+- **Steps:** Accept Eira Voss's request ("A course for home", to Narthkel, due
+  Day 12) under Ship → Officers → **Promise to help**. Sail to Narthkel and dock.
+- **Result:** The game says "An officer's promise can be fulfilled here · Open
+  Officers in the harbor". The harbor screen has no Officers section. The only
+  officer link in the harbor ("Assign fleet routes & officers →") is inside the
+  Shipyard fleet tab and opens the fleet ledger. The Ship's Register, which holds
+  the officer cards, can't be opened while docked because the harbor dialog makes
+  the HUD inert. After **Cast Off**, the register shows only
+  "Plot course · Narthkel" and no Fulfill button.
+- **Cause:** `renderOfficerCards` (`src/ui/officer-ambitions.js:96`) shows the
+  `Fulfill promise` button only when `portName` equals the destination.
+  `portName` comes from `currentPort`, which is cleared on cast‑off, and
+  `openShipRegister` is reachable only from the HUD. Accepted promises
+  therefore always expire and cost −12 loyalty.
+- **Fix:** Add an Officers view to the harbor (for example under Dock → Crew), or
+  let the register open over the harbor screen.
+
+### 21. The officer request shows the commission's unadjusted reward (Low)
+
+The request card says "Commission competing for your time: Narthkel by Day 11,
+worth **47** crowns". The Guildhall, the ledger and the course card all say
+**50**, and the delivery paid 50. `renderOfficerCards` reads `contract.reward`
+directly, but everywhere else uses `contractRewardFor()` (`src/app.js:3238`),
+which adds faction standing and specialist bonuses. The card also calls that
+commission "competing" even though it goes to the same port as the request.
+
+### 22. Shore leave doesn't mention the wages it pays (Low)
+
+When I granted one day of shore leave on Day 7, the message said "Shore leave
+restored the crew · 22 crowns · 1 day", but the purse fell from 97 to 39 crowns
+(−58). The extra 36 crowns were the weekly wages that came due when the day
+advanced to Day 8. The receipt lists both, but at the moment the player clicks,
+the wages are a surprise. The button or its preview should mention that wages
+come due during the leave.
+
+### 23. Survey commissions don't say where to look (Medium)
+
+The survey commission "Find a safer Mirravel passage" (due Day 11, 2 days away)
+says only "Find matching discoveries and choose 'Share with faction'.
+0/1 sites recorded". Neither the Guildhall detail, the course card ("REVIEW
+SURVEY →", which opens the ledger) nor the chart says which sites count or
+where they might be. A 14‑crown rumor lead bought in the same Guildhall pointed
+"southwest of Narthkel". Its search circle was drawn in the far south‑west of
+the chart, dozens of leagues away and unreachable before the deadline. The
+circle also uses the red dashed "Known event" style rather than the "Shore
+survey" legend symbol.
+
+### 24. Buying a rumor lead isn't confirmed in the list (Low)
+
+After **Buy lead**, the Rumors list looks unchanged: the same "Buy a rumor lead ·
+14 crowns" entry is still selected and enabled. The only confirmation is a
+toast. The lead appears in Ledger → Reports → Discoveries, but nothing points
+the player there.
+
+### 25. The quantity error states the wrong limit (Low)
+
+With 39 crowns, the Crown Grain order showed "Choose a quantity from 1 to 16"
+for an empty or invalid quantity, but only 3 were affordable (Max picks 3).
+Typing 999 also changes the disabled button to read "Buy 999 · — crowns".
+Validation itself works: 0, negative, decimal and empty values are all
+rejected, and Enter doesn't submit them.
+
+### 26. Small text glitches
+
+- A ship name ending in "." shows a doubled full stop in the rename toast
+  ("She sails now as … window..").
+- The town atlas opened from the chart has a close button labeled
+  **"Close Ledger"**.
+- Voyage receipts mix a hyphen and a minus sign: the total reads "-258 crowns"
+  while the line items read "−36".
+- On a phone screen, the "BREAKING PORT NEWS" toast covers the port name in the
+  harbor header.
+- The chart shows an unlabeled green "Current course" ring in open water after
+  the course has been cleared. In the chart's dense north‑east cluster, the
+  Narthkel and Mirravel labels each sit next to the other's marker.
+- The tracked goal "Exploit Mirravel's Ship Timber shortage" tells the player to
+  buy in **Velquorin**, which isn't on the chart and isn't in any destination
+  list. The goal can't be acted on.
+
+### Checked and working in round 2
+
+- Ship names are sanitized: `<img onerror>` and `<b>` markup were stripped to
+  plain text in the register, the combat panel and the broadside HUD, and the
+  name is limited to 28 characters.
+- Partial repairs work. When the purse can't cover a full repair, the button
+  offers as many points as you can afford.
+- Save, Hall of Fame (empty state), the new‑game confirmation and cancel, the
+  graphics quality and WebGL toggles, and closing panels with Escape all work.
+- A sweep of every harbor tab, sub‑tab and list item, plus every ledger and
+  register tab, found no `NaN`, `undefined` or `[object Object]` text, and no
+  page errors apart from #1.
+- Touch steering with the helm wheel and touch taps on the HUD work. Fresh
+  loads in phone portrait and landscape put the HUD, wheel and Dock button in
+  sensible places.
 
 ---
 
