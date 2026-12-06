@@ -44,6 +44,10 @@ Run a self-playing headless voyage with `npm run automate -- --seconds 180`.
 See [automated voyages](./docs/automation.md) for setup, reproducible tuning
 runs, the browser control API, and demo recording.
 
+Profile rendering with `npm run profile:render`. See
+[rendering performance](./docs/rendering-performance.md) for the method, the
+baseline results, and the experimental WebGL fog (`?webglfog=1`).
+
 Developer tools (encounter spawning, weather, time of day, ship type) are hidden
 during ordinary play. Open the game with `?debug` to show the Debug button; the
 choice is remembered until you open it with `?debug=0`.

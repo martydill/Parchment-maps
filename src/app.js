@@ -559,6 +559,9 @@ import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=15";
 import { createMapOpening } from "./map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
+import { createWebglFog } from "./webgl-fog.js";
+import { fogWashColor, fogWashStops } from "./core/fog-wash.js";
+import { parseWebglFogMode, shouldUseWebglFog } from "./core/webgl-fog-mode.js";
 import { createSafeStorage } from "./core/storage.js";
 import { compositorGrade } from "./core/post-grade.js";
 import { createAudioEngine } from "./audio-engine.js";
@@ -6202,6 +6205,18 @@ for (let index = 0; index < 480; index++) {
 grainCtx.globalAlpha = 1;
 const fogGrain = fogCtx.createPattern(fogGrainTile, "repeat");
 const mistRendering = createMistRendering(WORLD.w, mistStamp);
+// Experimental: `?webglfog=1` draws the haze with WebGL2 instead of Canvas 2D
+// compositing, on hardware GPUs only (`?webglfog=force` skips that guard).
+// Any WebGL failure falls back to the Canvas 2D fog.
+const webglFogMode = parseWebglFogMode(
+  new URLSearchParams(location.search).get("webglfog"),
+);
+let webglFog = webglFogMode === "off" ? null : createWebglFog();
+if (webglFog && !shouldUseWebglFog(webglFogMode, webglFog.renderer)) {
+  console.info("WebGL fog skipped on a software renderer:", webglFog.renderer);
+  webglFog = null;
+}
+let fogSource = fogCanvas;
 
 function renderFog(time, lighting) {
   if (!gameStarted) return;
@@ -6222,7 +6237,7 @@ function renderFog(time, lighting) {
       tick: renderTick,
     })
   ) {
-    ctx.drawImage(fogCanvas, 0, 0, vw, vh);
+    ctx.drawImage(fogSource, 0, 0, vw, vh);
     return;
   }
   const f = fogCtx;
@@ -6249,22 +6264,43 @@ function renderFog(time, lighting) {
   punchNearShoreTerrain(h);
   h.restore();
 
+  const z = camera.zoom;
+  const sun = lighting.daylight;
+  const washStops = fogWashStops(sun, season);
+  if (
+    webglFog?.render({
+      mask: horizonMask,
+      cssWidth: vw,
+      cssHeight: vh,
+      wash: washStops,
+      grain: fogGrainTile,
+      grainAlpha: graphics.grainAlpha,
+      mist: mistRendering.prepare({
+        camera,
+        vw,
+        vh,
+        time: reducedMotion.matches ? 0 : time,
+        scale: fogCanvas.width / vw,
+      }),
+      blur: 14,
+      ship: {
+        x: vw / 2 + (ship.x - camera.x) * z,
+        y: vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS,
+      },
+      clarityRadius: 210 * z,
+    })
+  ) {
+    fogSource = webglFog.canvas;
+    ctx.drawImage(fogSource, 0, 0, vw, vh);
+    return;
+  }
+  fogSource = fogCanvas;
+
   f.setTransform(fogCanvas.width / vw, 0, 0, fogCanvas.height / vh, 0, 0);
   f.clearRect(0, 0, vw, vh);
   const wash = f.createLinearGradient(0, 0, 0, vh);
-  const sun = lighting.daylight;
-  wash.addColorStop(
-    0,
-    `rgba(${104 + sun * 99 + season.autumn * 8 - season.snow * 8},${111 + sun * 87 + season.snow * 9},${99 + sun * 61 + season.snow * 43 - season.autumn * 12},${0.86 - sun * 0.07})`,
-  );
-  wash.addColorStop(
-    0.55,
-    `rgba(${118 + sun * 95 + season.autumn * 8 - season.snow * 8},${119 + sun * 81 + season.snow * 9},${99 + sun * 62 + season.snow * 43 - season.autumn * 12},${0.85 - sun * 0.07})`,
-  );
-  wash.addColorStop(
-    1,
-    `rgba(${95 + sun * 98 + season.autumn * 8 - season.snow * 8},${103 + sun * 81 + season.snow * 9},${88 + sun * 58 + season.snow * 43 - season.autumn * 12},${0.86 - sun * 0.07})`,
-  );
+  for (const stop of washStops)
+    wash.addColorStop(stop.offset, fogWashColor(stop));
   f.fillStyle = wash;
   f.fillRect(0, 0, vw, vh);
   // Engraved paper grain over the unexplored water; lower tiers lighten or
@@ -6276,7 +6312,6 @@ function renderFog(time, lighting) {
     f.globalAlpha = 1;
   }
 
-  const z = camera.zoom;
   mistRendering.draw(f, {
     camera,
     vw,

@@ -184,3 +184,42 @@ test("mist paints at the resolution of the surface it is composited into", () =>
     else globalThis.document = originalDocument;
   }
 });
+
+test("mist prepare reports the layer placement and bumps its version only on repaint", () => {
+  const originalDocument = globalThis.document;
+  const layer = {
+    width: 0,
+    height: 0,
+    getContext: () => ({ setTransform() {}, drawImage() {} }),
+  };
+  globalThis.document = { createElement: () => layer };
+  try {
+    const renderer = createMistRendering(1000, {});
+    const options = {
+      camera: { x: 0, y: 400, zoom: 0.7 },
+      vw: 600,
+      vh: 400,
+      time: 0,
+    };
+    const first = renderer.prepare(options);
+    assert.equal(first.layer, layer);
+    assert.deepEqual(
+      [first.x, first.y, first.width, first.height],
+      [-128, -128, 856, 656],
+    );
+    const drift = renderer.prepare({ ...options, time: 1000 });
+    assert.equal(drift.version, first.version);
+    assert.ok(Math.abs(drift.x - (-128 + 3 * 0.7)) < 1e-9);
+    const moved = renderer.prepare({
+      ...options,
+      camera: { x: 400, y: 400, zoom: 0.7 },
+    });
+    assert.equal(moved.version, first.version + 1);
+    const half = renderer.prepare({ ...options, scale: 0.5 });
+    assert.equal(half.version, first.version + 2);
+    assert.equal(half.width, layer.width * 2);
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
