@@ -3035,8 +3035,8 @@ function settleElapsedTime(days, watches) {
     );
   }
   if (watches) {
-    // The wind veers each watch, as it once did each (shorter) day.
-    game.windAngle += 1.42 * watches;
+    // The wind veers gradually each watch rather than swinging round.
+    game.windAngle += 0.45 * watches;
     game.windStrength =
       0.1 + (((game.day * WATCHES_PER_DAY + game.clock.watch) * 41) % 10) / 100;
     const weather = getInterpolatedWeather();
@@ -8397,7 +8397,7 @@ function update(dt) {
     ship.y = ny;
 
     // Wind and weather change continuously with distance and time
-    game.windAngle += 0.01 * dt + 0.8 * (d / 620);
+    game.windAngle += 0.003 * dt + 0.25 * (d / 620);
     const windPhase =
       (game.day * 620 + game.voyageDistance) / 250 +
       (automationConfig ? automationTime * 1000 : performance.now()) / 15000;
