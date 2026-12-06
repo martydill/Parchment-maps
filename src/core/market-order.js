@@ -65,20 +65,34 @@ export function planMarketOrder({
     quantity < 1 ||
     quantity > MAX_ORDER_UNITS
   ) {
-    // Name the largest order that could actually go through; when none can,
-    // fall through to the check below that explains why.
-    const limit = Math.min(
+    // Name the largest order that could actually go through, purse and law
+    // included; when none can, fall through to the check below that explains
+    // why.
+    const ceiling = Math.min(
       MAX_ORDER_UNITS,
       buying
         ? Math.min(holdMax - holdUsed, Math.floor(pricing.state.stock))
         : cargo.length,
     );
+    const order = {
+      direction,
+      pricing,
+      legal,
+      status,
+      lots,
+      coins,
+      holdUsed,
+      holdMax,
+    };
+    let limit = 0;
+    for (let count = 1; count <= ceiling; count++) {
+      if (!planMarketOrder({ ...order, quantity: count }).ok) break;
+      limit = count;
+    }
     if (limit >= 1)
       return { ok: false, reason: `Choose a quantity from 1 to ${limit}.` };
-    quantity = Math.max(
-      1,
-      Math.min(MAX_ORDER_UNITS, Math.trunc(quantity) || 1),
-    );
+    // Explain why not even one unit can be traded.
+    quantity = 1;
   }
   if (!buying && cargo.length < quantity)
     return { ok: false, reason: "Not enough of this good aboard." };

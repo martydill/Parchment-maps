@@ -68,6 +68,7 @@ export function openPortWorkspace(tab, target) {
     vesselInspection: "systems",
     cargoPlan: "cargo",
     crewWorkspace: "crew",
+    harborOfficers: "officers",
     warehouse: "warehouse",
     voyageReadiness: "passage",
     market: "goods",
@@ -431,7 +432,10 @@ export function pagedCollection(
       }
       list.append(row);
     }
-    label.textContent = `${state.page + 1} / ${Math.max(1, Math.ceil(records.length / pageSize))}`;
+    const pageCount = Math.max(1, Math.ceil(records.length / pageSize));
+    label.textContent = `${state.page + 1} / ${pageCount}`;
+    // A single page needs no page controls, only its count.
+    controls.hidden = pageCount <= 1;
     previous.disabled = state.page === 0;
     next.disabled = (state.page + 1) * pageSize >= records.length;
     const selected = records.find((record) => record.id === state.selected);
@@ -519,8 +523,13 @@ export function paginateMarket(root, selected, scope) {
       element("span", "", `${state.page + 1} / ${pages}`),
       next,
     );
+    controls.hidden = pages <= 1;
     pager.replaceChildren(
-      element("span", "", `${rows.length} goods`),
+      element(
+        "span",
+        "",
+        `${rows.length} ${rows.length === 1 ? "good" : "goods"}`,
+      ),
       controls,
     );
   }

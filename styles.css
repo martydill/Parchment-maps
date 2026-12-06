@@ -5112,6 +5112,13 @@ body.port-open {
   min-height: 0;
   min-width: 0;
 }
+/* Officer requests are kept and fulfilled in harbor, so their cards scroll
+   within the Dock workspace. */
+.port-activity > #harborOfficers {
+  overflow-y: auto;
+  align-content: start;
+  padding: 12px;
+}
 .collection-layout,
 .market-workspace,
 .inspection-workspace,
@@ -5227,6 +5234,9 @@ body.port-open {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.collection-pager > div[hidden] {
+  display: none;
 }
 .collection-pager button,
 .reading-pager button {

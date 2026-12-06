@@ -199,8 +199,24 @@ export function currentObjective({
   );
 }
 
-export function voyageWarnings(operations, estimate) {
+export function voyageWarnings(operations, estimate, contracts = []) {
   const warnings = [];
+  // A commission bound for this port that the passage may reach too late.
+  for (const contract of contracts) {
+    if (
+      !contract?.destination ||
+      contract.destination !== estimate.destination ||
+      !Number.isFinite(contract.deadline) ||
+      !(estimate.arrivalDay > contract.deadline)
+    )
+      continue;
+    const earliest = estimate.earliestArrivalDay ?? estimate.arrivalDay;
+    warnings.push(
+      earliest > contract.deadline
+        ? `${contract.title} is due Day ${contract.deadline}; this passage arrives after it.`
+        : `${contract.title} is due Day ${contract.deadline}; only a brisk passage makes it.`,
+    );
+  }
   if (operations.provisions < estimate.provisionsNeeded) {
     warnings.push(
       `Load ${estimate.provisionsNeeded - operations.provisions} more provisions.`,

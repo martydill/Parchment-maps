@@ -204,6 +204,23 @@ test("invalid quantities name the largest order that can go through", () => {
   );
 });
 
+test("invalid quantities name the largest order the purse can afford", () => {
+  const price = order().pricing;
+  const first = buyPrice(price);
+  const second = buyPrice({ ...price, state: { stock: 11, target: 26 } });
+  const third = buyPrice({ ...price, state: { stock: 10, target: 26 } });
+  // Enough for two units but not a third.
+  const coins = first + second + third - 1;
+  assert.equal(
+    planMarketOrder(order({ quantity: 999, coins })).reason,
+    "Choose a quantity from 1 to 2.",
+  );
+  assert.match(
+    planMarketOrder(order({ quantity: 999, coins: 1 })).reason,
+    /crowns|afford|purse/i,
+  );
+});
+
 test("invalid quantities explain why no order is possible", () => {
   assert.match(
     planMarketOrder(order({ quantity: 0, holdUsed: 18 })).reason,

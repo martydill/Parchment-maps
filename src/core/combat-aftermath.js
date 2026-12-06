@@ -16,6 +16,10 @@ const OUTCOME_TITLES = Object.freeze({
   repelled: "Raiders repelled",
 });
 
+// Hull and rigging points lost in one encounter that earn a full report even
+// when the ship got away or won.
+export const REPORTED_DAMAGE_POINTS = 10;
+
 function signed(value) {
   return `${value > 0 ? "+" : "−"}${Math.abs(value)}`;
 }
@@ -36,6 +40,7 @@ export function combatAftermath({
   cargoSeized = null,
   prizeValue = 0,
   founders = false,
+  crewInjured = 0,
 } = {}) {
   const defeat = Boolean(DEFEAT_TITLES[outcome]) && !victory;
   const losses = [];
@@ -73,6 +78,14 @@ export function combatAftermath({
       });
   }
 
+  const wounded = Math.max(0, Math.round(Number(crewInjured) || 0));
+  if (wounded > 0)
+    losses.push({
+      label: "Crew wounded",
+      value: `${wounded} ${wounded === 1 ? "hand" : "hands"}`,
+      detail: "resting until they heal",
+    });
+
   const morale = Math.round(moraleAfter - moraleBefore);
   if (morale < 0)
     losses.push({
@@ -94,6 +107,22 @@ export function combatAftermath({
       detail: "holed below the waterline",
     });
 
+  // Damage to the hull, rigging or crew earns the report whatever the
+  // outcome, so an escape that cost half the hull is not a passing notice.
+  const structural = ["hull", "rigging"].reduce(
+    (sum, key) =>
+      sum +
+      Math.max(
+        0,
+        Math.round(Number(componentsBefore[key] ?? 100)) -
+          Math.round(
+            Number(componentsAfter[key] ?? componentsBefore[key] ?? 100),
+          ),
+      ),
+    0,
+  );
+  const damaged =
+    founders || wounded > 0 || structural >= REPORTED_DAMAGE_POINTS;
   const title = victory
     ? OUTCOME_TITLES.repelled
     : OUTCOME_TITLES[outcome] || "Encounter resolved";
@@ -102,8 +131,9 @@ export function combatAftermath({
     .join(" · ");
   return {
     defeat,
-    // Defeats get the full report; other outcomes are summarized in a notice.
-    report: defeat,
+    // Defeats and costly fights get the full report; other outcomes are
+    // summarized in a notice.
+    report: defeat || damaged,
     title,
     description,
     losses,

@@ -231,6 +231,33 @@ export function applyCrewVoyage(
   return next;
 }
 
+// Hand-to-hand fighting wounds the crew. share is the part of the ship's
+// fighting strength lost in a duel (0 to 1); about half of those hands are
+// wounded, spread across the groups by their size, the deck crew first.
+export function woundCrewInBattle(crew, share = 0) {
+  const next = normalizeCrewState(crew);
+  const loss = Math.max(0, Math.min(1, Number(share) || 0));
+  const groups = Object.values(next.groups).sort(
+    (a, b) => (b.role === "deck") - (a.role === "deck") || b.count - a.count,
+  );
+  const total = groups.reduce((sum, group) => sum + group.count, 0);
+  let wounds = Math.round(total * loss * 0.5);
+  let injured = 0;
+  while (wounds > 0) {
+    let placed = false;
+    for (const group of groups) {
+      if (wounds <= 0) break;
+      if (group.injuries >= group.count) continue;
+      group.injuries += 1;
+      wounds -= 1;
+      injured += 1;
+      placed = true;
+    }
+    if (!placed) break;
+  }
+  return { crew: next, injured };
+}
+
 export function crewMutinyPressure(crew, arrearsPressure = 0) {
   const state = normalizeCrewState(crew);
   const groups = Object.values(state.groups);

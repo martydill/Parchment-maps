@@ -332,6 +332,45 @@ test("voyageWarnings explains readiness failures and clears safe voyages", () =>
   );
 });
 
+test("voyageWarnings flags commissions the passage may reach too late", () => {
+  const ready = { provisions: 10, condition: 90, morale: 80, wagesDueDay: 20 };
+  const contracts = [
+    { title: "Cargo commission", destination: "Orvessa", deadline: 5 },
+    { title: "Other port", destination: "Elsewhere", deadline: 1 },
+    { title: "No deadline", destination: "Orvessa", deadline: null },
+    null,
+  ];
+  assert.deepEqual(
+    voyageWarnings(
+      ready,
+      {
+        destination: "Orvessa",
+        provisionsNeeded: 2,
+        arrivalDay: 6,
+        earliestArrivalDay: 5,
+      },
+      contracts,
+    ),
+    ["Cargo commission is due Day 5; only a brisk passage makes it."],
+  );
+  assert.deepEqual(
+    voyageWarnings(
+      ready,
+      { destination: "Orvessa", provisionsNeeded: 2, arrivalDay: 7 },
+      contracts,
+    ),
+    ["Cargo commission is due Day 5; this passage arrives after it."],
+  );
+  assert.deepEqual(
+    voyageWarnings(
+      ready,
+      { destination: "Orvessa", provisionsNeeded: 2, arrivalDay: 5 },
+      contracts,
+    ),
+    [],
+  );
+});
+
 test("currentObjective offers early commissions at whichever port the captain is in", () => {
   const docked = currentObjective({
     game: game({ completedContracts: 1 }),
