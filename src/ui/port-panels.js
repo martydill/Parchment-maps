@@ -67,6 +67,7 @@ import {
 import {
   GARRISON_DAILY_COST,
   HARBOR_WORK_UPKEEP,
+  harborUpkeep,
   portAtWar,
   restoreTradingPost,
   setTradingPostGarrison,
@@ -1144,7 +1145,8 @@ export function renderPortProjects() {
   });
   const heading = document.createElement("div");
   heading.className = "port-projects-heading";
-  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4>`;
+  const totalUpkeep = harborUpkeep(game.portProjects, game.factionWars).total;
+  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4><p class="small">Upkeep for all your harbor works: ${totalUpkeep.toLocaleString()} crowns a day.</p>`;
   root.append(heading);
   const arrears = game.fortune?.arrears || 0;
   if (arrears) {
@@ -1164,13 +1166,18 @@ export function renderPortProjects() {
       option.id === "tradingPost" &&
       portProjectsAt(game.portProjects, currentPort.name).tradingPost
         ?.sackedDay > 0;
-    card.innerHTML = `<b>${option.title}</b><span class="port-project-effect small">${option.effect}</span>${option.status ? `<span class="${sacked ? "port-project-blocked" : "port-project-status"}">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}${upkeep ? `<span class="port-project-upkeep small">${upkeep}</span>` : ""}`;
+    card.innerHTML = `<b>${option.title}</b><span class="port-project-effect small"><b>Effect:</b> ${option.effect}</span>${option.status ? `<span class="${sacked ? "port-project-blocked" : "port-project-status"}">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}${upkeep ? `<span class="port-project-upkeep small"><b>Upkeep:</b> ${upkeep}</span>` : ""}`;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "parchment";
     button.textContent = option.done
       ? "Complete"
-      : `Fund · ${option.cost.toLocaleString()} crowns`;
+      : `${option.cost.toLocaleString()} crowns`;
+    if (!option.done)
+      button.setAttribute(
+        "aria-label",
+        `${option.title} for ${option.cost.toLocaleString()} crowns`,
+      );
     button.disabled = !option.available;
     button.onclick = () => {
       const result = undertakePortProject({
@@ -1224,11 +1231,11 @@ function projectUpkeepNote(option) {
             : HARBOR_WORK_UPKEEP.shipyard;
   if (option.id === "infrastructure")
     return works.raised
-      ? `Upkeep ${works.raised * daily} crowns a day · ${daily} more per level`
+      ? `${works.raised * daily} crowns a day · ${daily} more per level`
       : option.done
         ? ""
-        : `Upkeep ${daily} crowns a day per level`;
-  return `Upkeep ${daily} crowns a day`;
+        : `${daily} crowns a day per level`;
+  return `${daily} crowns a day`;
 }
 
 // A trading post in a harbor at war can be garrisoned, and a sacked one
@@ -1246,7 +1253,11 @@ function appendTradingPostDefense(card) {
     rebuild.type = "button";
     rebuild.className = "parchment";
     rebuild.dataset.action = "restore-post";
-    rebuild.textContent = `Rebuild · ${TRADING_POST_RESTORE_COST.toLocaleString()} crowns`;
+    rebuild.textContent = `${TRADING_POST_RESTORE_COST.toLocaleString()} crowns`;
+    rebuild.setAttribute(
+      "aria-label",
+      `Rebuild the trading post for ${TRADING_POST_RESTORE_COST.toLocaleString()} crowns`,
+    );
     rebuild.disabled = game.coins < TRADING_POST_RESTORE_COST;
     rebuild.onclick = () => {
       const result = restoreTradingPost(

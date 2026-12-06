@@ -21,6 +21,7 @@ import {
   portProjectOptions,
   portProjectsAt,
   projectBeacon,
+  projectEffect,
   repairCostScale,
   SHIPYARD_COST,
   SHIPYARD_DEMAND,
@@ -442,4 +443,37 @@ test("lapsed works stop the slipways and the funded light; sacked posts pay noth
   state[PORT].lapsed = false;
   assert.equal(shipyardAt(state, PORT), true);
   assert.equal(projectBeacon(state, PORT, false, null).lighthouse, "renewed");
+});
+
+test("each work states its effect in plain numbers", () => {
+  assert.match(
+    projectEffect("lighthouse"),
+    /65% less likely to strike a shoal/,
+  );
+  assert.match(projectEffect("dredge"), /35% more stock.*24-crown lighterage/);
+  assert.match(
+    projectEffect("infrastructure", { infrastructure: 0 }),
+    /produce 82% more goods/,
+  );
+  assert.match(projectEffect("infrastructure", {}), /produce 35% more goods/);
+  assert.match(
+    projectEffect("infrastructure", { infrastructure: 2 }),
+    /produce 26% more goods/,
+  );
+  assert.match(
+    projectEffect("infrastructure", { infrastructure: 3 }),
+    /full capacity/,
+  );
+  assert.match(
+    projectEffect("tradingPost", regional()),
+    /Pays you 13 crowns a day.*36-unit warehouse/,
+  );
+  assert.match(projectEffect("shipyard"), /at 50% of the usual cost/);
+  const options = portProjectOptions({
+    state: {},
+    portName: PORT,
+    regional: regional(),
+  });
+  for (const option of options)
+    assert.equal(option.effect, projectEffect(option.id, regional()));
 });

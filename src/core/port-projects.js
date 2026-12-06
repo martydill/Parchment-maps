@@ -1,4 +1,5 @@
 import { clamp, wrappedDelta } from "./math.js";
+import { infrastructureCapacity } from "./regional.js";
 
 // Port-scale works a wealthy captain can fund. Each one changes the chart or
 // a harbor's economy rather than a ship statistic: a relit or newly raised
@@ -11,27 +12,22 @@ export const PORT_PROJECTS = Object.freeze({
   lighthouse: Object.freeze({
     id: "lighthouse",
     name: "Harbor lighthouse",
-    effect: "Pilots guide ships clear of nearby shoals.",
   }),
   dredge: Object.freeze({
     id: "dredge",
     name: "Dredge the harbor",
-    effect: "Deeper markets; deep-draft hulls dock without lighterage.",
   }),
   infrastructure: Object.freeze({
     id: "infrastructure",
     name: "Raise the port",
-    effect: "Workshops produce more; harbor dues rise.",
   }),
   tradingPost: Object.freeze({
     id: "tradingPost",
     name: "Found a trading post",
-    effect: "A daily share of trade, a free warehouse, and daily prices.",
   }),
   shipyard: Object.freeze({
     id: "shipyard",
     name: "Build a shipyard",
-    effect: "Lays down galleons and repairs ships at half cost.",
   }),
 });
 
@@ -143,6 +139,27 @@ function lighthouseOption(projects, hasBeacon, beaconCondition) {
   };
 }
 
+// What a work does here, in plain numbers.
+export function projectEffect(projectId, regional) {
+  if (projectId === "lighthouse")
+    return `Ships near this harbor are ${Math.round((1 - LIGHTHOUSE_SHOAL_EXPOSURE) * 100)}% less likely to strike a shoal, and the light burns on your night chart.`;
+  if (projectId === "dredge")
+    return `Every market here holds ${Math.round((DREDGE_MARKET_DEPTH - 1) * 100)}% more stock, so large trades move prices less. Deep-draft hulls no longer pay the ${LIGHTERAGE_FEE}-crown lighterage fee.`;
+  if (projectId === "infrastructure") {
+    const level = clamp(Math.floor(regional?.infrastructure ?? 1), 0, 3);
+    if (level >= MAX_INFRASTRUCTURE)
+      return "Workshops here already run at full capacity.";
+    const gain = Math.round(
+      (infrastructureCapacity(level + 1) / infrastructureCapacity(level) - 1) *
+        100,
+    );
+    return `Workshops here produce ${gain}% more goods. Harbor dues rise by 3 crowns.`;
+  }
+  if (projectId === "tradingPost")
+    return `Pays you ${tradingPostIncome(regional)} crowns a day, gives you a free ${TRADING_POST_WAREHOUSE_CAPACITY}-unit warehouse here, and sends this market's prices to your ledger daily.`;
+  return `Repairs your ships here at ${Math.round(SHIPYARD_REPAIR_SCALE * 100)}% of the usual cost, and lets you buy merchant galleons here.`;
+}
+
 // Lists every project at a port with its cost and whether it can be funded
 // now. `blocked` explains a project that cannot be started yet.
 export function portProjectOptions({
@@ -218,6 +235,7 @@ export function portProjectOptions({
     },
   ];
   for (const option of options) {
+    option.effect = projectEffect(option.id, regional);
     option.affordable = coins >= option.cost;
     option.available = !option.done && !option.blocked && option.affordable;
   }
