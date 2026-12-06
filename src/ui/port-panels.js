@@ -927,6 +927,7 @@ export function renderReadiness() {
         .focus();
     },
     onRefit: () => panelContext.openHarborService("vessel", "shipyard"),
+    wages: { amount: crewWeeklyWage(ops.crew), day: ops.wagesDueDay },
   });
   const planner = document.createElement("div");
   planner.className = "route-plan-grid";

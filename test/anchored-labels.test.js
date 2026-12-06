@@ -31,7 +31,7 @@ test("overlapping labels and changing priorities never move a town's name", () =
   assert.deepEqual(selected, { ...alone, priority: 100 });
 });
 
-test("labels clip naturally at every viewport edge without repositioning", () => {
+test("labels of on-screen towns slide inside the side edges instead of clipping", () => {
   const labels = [
     { ...town, id: "left", x: 10 },
     { ...town, id: "right", x: 245 },
@@ -40,10 +40,37 @@ test("labels clip naturally at every viewport edge without repositioning", () =>
   ];
   const placed = anchorMapLabels(labels, 250, 250);
   assert.deepEqual(
-    placed,
-    labels.map((label) => ({ ...label, x: label.x - 40, y: label.y + 18 })),
+    placed.map((label) => [label.id, label.x, label.y]),
+    [
+      ["left", 8, 118],
+      ["right", 162, 118],
+      ["top", 60, -12],
+      ["bottom", 60, 243],
+    ],
   );
-  assert.deepEqual(anchorMapLabels(labels, 260, 260), placed);
+  // A town off screen keeps its label anchored, clipped at the edge.
+  assert.deepEqual(
+    anchorMapLabels([{ ...town, x: -5 }], 250, 250).map((label) => label.x),
+    [-45],
+  );
+  // A viewport narrower than the label leaves it centred on its town.
+  assert.equal(anchorMapLabels([{ ...town, x: 30 }], 90, 250)[0].x, -10);
+});
+
+test("a label that would cover the player's ship moves above its town", () => {
+  const ship = { x: 90, y: 115, width: 30, height: 20 };
+  const [moved] = anchorMapLabels([town], 250, 250, [ship]);
+  assert.equal(moved.y, 100 - 26 - 20);
+  const [clear] = anchorMapLabels([town], 250, 250, [
+    { x: 0, y: 0, width: 10, height: 10 },
+  ]);
+  assert.equal(clear.y, 118);
+  // With both spots covered it stays below.
+  const [stays] = anchorMapLabels([town], 250, 250, [
+    ship,
+    { x: 90, y: 60, width: 30, height: 20 },
+  ]);
+  assert.equal(stays.y, 118);
 });
 
 test("only labels fully outside the viewport are culled", () => {

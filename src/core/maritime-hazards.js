@@ -112,6 +112,36 @@ export function hazardAhead({
   return null;
 }
 
+// The first charted shoal or squall zone along a course leg, sampled every
+// `spacing` units, so the course card can warn before the bow finds it.
+export function courseLegHazard({
+  position,
+  heading,
+  distance,
+  shoals = [],
+  roughSeas = [],
+  worldWidth,
+  spacing = 20,
+  maxDistance = 2400,
+}) {
+  const length = Math.min(Math.max(0, Number(distance) || 0), maxDistance);
+  const steps = Math.ceil(length / spacing);
+  for (let step = 0; step <= steps; step++) {
+    const ahead = steps ? (length * step) / steps : 0;
+    const point = {
+      x: position.x + Math.cos(heading) * ahead,
+      y: position.y + Math.sin(heading) * ahead,
+    };
+    const shoal = shoalAtPosition(point, shoals, worldWidth);
+    if (shoal && shoal.exposure >= 0.12)
+      return { type: "shoal", name: shoal.name, distance: ahead };
+    const storm = roughSeaAtPosition(point, roughSeas, worldWidth);
+    if (storm && storm.exposure >= 0.25)
+      return { type: "storm", name: "Squall waters", distance: ahead };
+  }
+  return null;
+}
+
 export function resolveUnderwayHazard({
   type,
   exposure,

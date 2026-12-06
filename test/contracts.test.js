@@ -26,6 +26,7 @@ import {
   surveyContractBrief,
   surveyContractThemeCount,
   deliveryScheduleConflict,
+  surveyMatchingSites,
 } from "../src/core/contracts.js";
 
 const ports = {
@@ -780,5 +781,46 @@ test("delivery schedules flag commissions no order of passages can make", () => 
       travelDays: () => "bad",
     }),
     null,
+  );
+});
+
+test("survey commissions list the sites that would still count", () => {
+  const survey = (key, target, completed = []) => ({
+    kind: "survey",
+    survey: { key, target, completed },
+  });
+  const exploration = [{ id: "north", y: 200 }, { id: "south", y: 1200 }, null];
+  const discovery = [
+    { id: "lane", route: { destination: PORT_NAMES.mirravel } },
+    { id: "other", benefit: "nothing" },
+  ];
+  assert.deepEqual(
+    surveyMatchingSites(survey("northern-chain", "exploration"), {
+      exploration,
+      discovery,
+    }).map((site) => site.id),
+    ["north"],
+  );
+  assert.deepEqual(
+    surveyMatchingSites(survey("northern-chain", "exploration", ["north"]), {
+      exploration,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    surveyMatchingSites(survey("glasswater-passage", "discovery"), {
+      exploration,
+      discovery,
+    }).map((site) => site.id),
+    ["lane"],
+  );
+  assert.deepEqual(surveyMatchingSites(survey("unknown", "discovery")), []);
+  assert.deepEqual(surveyMatchingSites({ kind: "delivery" }), []);
+  assert.deepEqual(
+    surveyMatchingSites({
+      kind: "survey",
+      survey: { key: "northern-chain", target: "exploration" },
+    }),
+    [],
   );
 });

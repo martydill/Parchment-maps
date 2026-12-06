@@ -379,7 +379,7 @@ function reconstructPath(field, cameFrom, current, startKey) {
 // Greedy line-of-sight simplification: from each kept point, jump to the
 // farthest later point whose direct segment is land-free. Never introduces a
 // land-crossing segment.
-export function smoothSeaPath(field, points) {
+export function smoothSeaPath(field, points, { padding = 0 } = {}) {
   if (points.length < 2) return points.map((point) => [point[0], point[1]]);
   const out = [points[0]];
   let i = 0;
@@ -393,6 +393,7 @@ export function smoothSeaPath(field, points) {
           points[i][1],
           points[j][0],
           points[j][1],
+          { padding },
         )
       )
         break;
@@ -452,12 +453,99 @@ function snapWaypoint(field, point, ring) {
   return nearestOpenCellWorld(field, point[0], point[1], ring);
 }
 
+const dilatedFields = new WeakMap();
+
+// The field with every blocked cell grown by `cells` in each direction, so a
+// route through its open water keeps that margin from coasts and shoals.
+// Cached per field: the course planner asks for it on every replot.
+export function dilateSeaField(field, cells = 1) {
+  let byMargin = dilatedFields.get(field);
+  if (!byMargin) dilatedFields.set(field, (byMargin = new Map()));
+  if (byMargin.has(cells)) return byMargin.get(cells);
+  const { cols, rows } = field;
+  const grid = new Uint8Array(field.grid.length);
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      let blocked = false;
+      for (let dr = -cells; dr <= cells && !blocked; dr++) {
+        const r = row + dr;
+        if (r < 0 || r >= rows) continue;
+        for (let dc = -cells; dc <= cells; dc++) {
+          if (field.grid[r * cols + wrapCol(field, col + dc)]) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      grid[row * cols + col] = Number(blocked);
+    }
+  }
+  const wide = { ...field, grid };
+  byMargin.set(cells, wide);
+  return wide;
+}
+
+// A course that keeps `clearance` cells of open water off coasts and shoals,
+// joined to the exact endpoints over clear water, or null when the margin
+// closes the way.
+function courseWithClearance(field, start, goal, clearance) {
+  const wide = dilateSeaField(field, clearance);
+  const from = snapWaypoint(wide, start, 6);
+  const to = snapWaypoint(wide, goal, 6);
+  if (!from || !to) return null;
+  if (!segmentClear(field, ...start, ...from)) return null;
+  if (!segmentClear(field, ...to, ...goal)) return null;
+  const middle = segmentClear(wide, ...from, ...to)
+    ? [from, to]
+    : findSeaPath(wide, ...from, ...to, {
+        maxNodes: wide.grid.length,
+        snapRing: 0,
+      });
+  if (!middle) return null;
+  const path = withoutRepeats(
+    field,
+    smoothSeaPath(field, [start, ...middle, goal], { padding: clearance }),
+  );
+  // An endpoint already inside the margin needs no jog out to it first:
+  // drop a turn within reach of either end where plain water joins past it.
+  const reach = field.cellSize * (clearance + 1);
+  const near = (a, b) =>
+    Math.hypot(wrappedDelta(b[0], a[0], field.width), b[1] - a[1]) <= reach;
+  while (
+    path.length > 2 &&
+    near(path[0], path[1]) &&
+    segmentClear(field, ...path[0], ...path[2])
+  )
+    path.splice(1, 1);
+  while (
+    path.length > 2 &&
+    near(path.at(-1), path.at(-2)) &&
+    segmentClear(field, ...path.at(-3), ...path.at(-1))
+  )
+    path.splice(-2, 1);
+  return path;
+}
+
 // A player course must never fall back to a land-crossing line. Coastal
 // endpoints may sit in a blocked grid cell, so end the line in nearby water.
-export function findCoursePath(field, origin, destination) {
+// Where the water allows, the course keeps a cell of sea room from coasts
+// and shoals, so a ship steering its bearing does not graze the shallows at
+// every headland.
+export function findCoursePath(
+  field,
+  origin,
+  destination,
+  { clearance = 1 } = {},
+) {
   const start = snapWaypoint(field, [origin.x, origin.y], 6);
   const goal = snapWaypoint(field, [destination.x, destination.y], 6);
   if (!start || !goal) return [];
+  if (segmentClear(field, ...start, ...goal, { padding: clearance }))
+    return [start, goal];
+  if (clearance > 0) {
+    const roomy = courseWithClearance(field, start, goal, clearance);
+    if (roomy) return roomy;
+  }
   if (segmentClear(field, ...start, ...goal)) return [start, goal];
   const path = findSeaPath(field, ...start, ...goal, {
     maxNodes: field.grid.length,

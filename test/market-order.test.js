@@ -249,6 +249,18 @@ test("purchases that spend the operating reserve carry a caution", () => {
   assert.equal(purseReserveWarning("buy", 30, 30), null);
   assert.equal(purseReserveWarning("buy", 30, undefined), null);
   assert.match(purseReserveWarning("buy", 200, 90, 100), /90 crowns/);
+  assert.equal(
+    purseReserveWarning("buy", 97, 1, 40, { amount: 36, day: 8 }),
+    "Leaves only 1 crowns for stores, repairs and wages. Wages of 36 crowns fall due on Day 8 and it would not cover them.",
+  );
+  assert.match(
+    purseReserveWarning("buy", 97, 38, 40, { amount: 36, day: 8 }),
+    /fall due on Day 8\.$/,
+  );
+  assert.doesNotMatch(
+    purseReserveWarning("buy", 97, 38, 40, { amount: 0, day: 8 }),
+    /Wages of/,
+  );
 });
 
 test("the sell column names cargo aboard and explains a quote above buying", () => {

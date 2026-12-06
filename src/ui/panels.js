@@ -292,18 +292,18 @@ export function updateHud() {
       (currentInfo.label ? " · " + currentInfo.label : ""),
   );
   const km = currentVisibilityKm();
-  updateElementProperty(
-    ui.visibility,
-    "textContent",
+  // One line: in heavy weather the storm phrase comes last and is clipped
+  // first, with the whole reading kept in the tooltip.
+  const visibilityReading =
     game.weatherName +
-      " · " +
-      (km < 10 ? km.toFixed(1) : Math.round(km)) +
-      " km sight" +
-      (stormArcPhrase ? stormArcPhrase() : "") +
-      " · " +
-      Math.round((wrapX(ship.x) / WORLD.w) * 360) +
-      "° longitude",
-  );
+    " · " +
+    (km < 10 ? km.toFixed(1) : Math.round(km)) +
+    " km sight · " +
+    Math.round((wrapX(ship.x) / WORLD.w) * 360) +
+    "° longitude" +
+    (stormArcPhrase ? stormArcPhrase() : "");
+  updateElementProperty(ui.visibility, "textContent", visibilityReading);
+  updateElementProperty(ui.visibility, "title", visibilityReading);
   // The hull condition modeled in the dockyard, surfaced while under way.
   // A debug damage preset overrides the readout without touching the save.
   const hullCondition = hullConditionReadout
@@ -390,13 +390,22 @@ export function updateHud() {
       "textContent",
       `${direction} · ${destination.name}`,
     );
+    // Say when the leg being steered runs over charted shallows or squall
+    // water, so a captain following the bearing can slow or bear away.
+    const hazard =
+      nearPort?.name === destination.name
+        ? null
+        : panelContext.courseLegHazardOn?.(bearing);
     updateElementProperty(
       ui.plottedCourseDetail,
       "textContent",
       nearPort?.name === destination.name
         ? "In docking range · drop sail and dock"
         : `${worldDistanceToLeagues(bearing.distance)} leagues by route · ` +
-            `steer ${compassBearingDegrees(bearing.angle)}°`,
+            `steer ${compassBearingDegrees(bearing.angle)}°` +
+            (hazard
+              ? ` · ⚠ ${hazard.type === "shoal" ? `${hazard.name} on this leg, slow down or bear away` : "squall water on this leg"}`
+              : ""),
     );
   }
 }
@@ -639,11 +648,14 @@ export function renderContractList(root, contracts, active = false) {
         .join(" · ");
     card.append(head);
     if (survey) {
+      // Where a matching site lies, so the instruction can be acted on.
+      const lead = panelContext.surveyLeadFor?.(contract);
       for (const text of [
         survey.description,
         survey.instruction,
         survey.progress,
-      ]) {
+        lead,
+      ].filter(Boolean)) {
         const line = document.createElement("p");
         line.textContent = text;
         card.append(line);
@@ -1061,7 +1073,13 @@ function updateOrderPreview() {
       ? `${verb} ${quantity} · ${plan.total} crowns`
       : verb;
   const caution = plan.ok
-    ? purseReserveWarning(direction, game.coins, plan.coinsAfter)
+    ? purseReserveWarning(
+        direction,
+        game.coins,
+        plan.coinsAfter,
+        undefined,
+        panelContext.nextWages?.(),
+      )
     : null;
   document.getElementById("orderReason").textContent = plan.ok
     ? (caution ?? "")

@@ -9,16 +9,25 @@ export const MAX_ORDER_UNITS = 70;
 // wages before the next passage.
 export const PURSE_RESERVE = 40;
 
-// A caution for purchases that spend the operating reserve; null otherwise.
+// A caution for purchases (and repairs) that spend the operating reserve;
+// null otherwise. With the crew's next wages it names the day they fall due
+// and whether the purse left would cover them.
 export function purseReserveWarning(
   direction,
   coinsBefore,
   coinsAfter,
   reserve = PURSE_RESERVE,
+  wages = null,
 ) {
   if (direction !== "buy" || !Number.isFinite(coinsAfter)) return null;
   if (coinsAfter >= reserve || coinsAfter >= coinsBefore) return null;
-  return `Leaves only ${coinsAfter} crowns for stores, repairs and wages.`;
+  const amount = Number(wages?.amount);
+  const day = Number(wages?.day);
+  const due =
+    amount > 0 && Number.isFinite(day)
+      ? ` Wages of ${amount} crowns fall due on Day ${day}${coinsAfter < amount ? " and it would not cover them" : ""}.`
+      : "";
+  return `Leaves only ${coinsAfter} crowns for stores, repairs and wages.${due}`;
 }
 
 // How the market board heads its sell column. With cargo aboard it quotes

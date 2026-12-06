@@ -520,6 +520,24 @@ export function createSurveyContractOffer({ origin, index, day, serial }) {
   };
 }
 
+// The sites that would still count toward a survey commission, from the
+// discovery and exploration sites a world holds, for pointing the captain
+// toward them.
+export function surveyMatchingSites(
+  contract,
+  { discovery = [], exploration = [] } = {},
+) {
+  if (contract?.kind !== "survey" || !contract.survey) return [];
+  const theme = SURVEY_THEMES.find((item) => item.key === contract.survey.key);
+  if (!theme) return [];
+  const completed = contract.survey.completed || [];
+  const sites =
+    contract.survey.target === "exploration" ? exploration : discovery;
+  return sites.filter(
+    (site) => site && !completed.includes(site.id) && theme.match({ site }),
+  );
+}
+
 export function surveyContractProgress(contract, event) {
   if (contract?.kind !== "survey" || !contract.survey || !event?.site)
     return null;

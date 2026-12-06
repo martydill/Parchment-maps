@@ -357,6 +357,7 @@ import {
   nextContractDestination,
   createSurveyContractOffer,
   surveyContractProgress,
+  surveyMatchingSites,
 } from "./core/contracts.js";
 import {
   bestTradeOpportunity as findBestTradeOpportunity,
@@ -419,6 +420,7 @@ import {
 import {
   CREW_ROLES,
   crewVoyageModifiers,
+  crewWeeklyWage,
   resolveCrewVoyageEvent,
   normalizeCrewState,
   resolveCrewIncident,
@@ -464,6 +466,7 @@ import {
 import {
   currentAtPosition,
   hazardAhead,
+  courseLegHazard,
   markHazardEncounter,
   normalizeMaritimeHazardState,
   resolveUnderwayHazard,
@@ -3293,6 +3296,35 @@ function completeSurveyContracts(event) {
   }
   game.activeContracts = remaining;
 }
+// A pointer to the nearest site that would count toward a survey commission:
+// its distance and direction from the ship and the harbor it lies nearest.
+function surveyLeadFor(contract) {
+  const sites = surveyMatchingSites(contract, {
+    discovery: discoverySites,
+    exploration: explorationSites,
+  });
+  let nearest = null;
+  let best = Infinity;
+  for (const site of sites) {
+    const distance = wrappedDistance(ship.x, ship.y, site.x, site.y);
+    if (distance < best) {
+      best = distance;
+      nearest = site;
+    }
+  }
+  if (!nearest) return null;
+  let harbor = null;
+  let harborDistance = Infinity;
+  for (const port of ports) {
+    const distance = wrappedDistance(port.x, port.y, nearest.x, nearest.y);
+    if (distance < harborDistance) {
+      harborDistance = distance;
+      harbor = port;
+    }
+  }
+  const bearing = courseBearing(ship, nearest, WORLD.w);
+  return `Nearest matching site: ~${worldDistanceToLeagues(bearing.distance)} leagues ${compassDirection(bearing.angle)} of your ship${harbor ? `, nearest ${harbor.name}` : ""}.`;
+}
 function contractRewardFor(contract) {
   return promisedContractReward(
     contract,
@@ -5144,8 +5176,24 @@ const panelContext = {
   },
   clearCourse,
   courseBearing,
+  surveyLeadFor,
+  // The crew's next pay: what it costs and the day it falls due.
+  nextWages: () => ({
+    amount: crewWeeklyWage(game.operations.crew),
+    day: game.operations.wagesDueDay,
+  }),
   routeGuidanceTo: (destination) =>
     routeGuidance(planCourse(ship, destination), WORLD.w),
+  // The first charted shoal or squall on the leg the course card steers.
+  courseLegHazardOn: (bearing) =>
+    courseLegHazard({
+      position: ship,
+      heading: bearing.angle,
+      distance: bearing.distance,
+      shoals: worldShoals,
+      roughSeas,
+      worldWidth: WORLD.w,
+    }),
   worldDistanceToLeagues,
   bestCargoCompartment,
   syncCargoCounts,
@@ -7096,7 +7144,15 @@ function drawPortLabels(c, z, labelZoom) {
         (pointCurrentlyVisible(port.x, port.y) ? 10 : 0),
       port,
     }));
-  const placed = anchorMapLabels(labels, vw, vh);
+  // Keep a port's name off the player's hull when she lies at its quay.
+  const shipHalf = Math.max(14, 24 * z);
+  const shipBox = {
+    x: vw / 2 + (nearestWrappedX(ship.x, camera.x) - camera.x) * z - shipHalf,
+    y: vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS - shipHalf * 0.75,
+    width: shipHalf * 2,
+    height: shipHalf * 1.5,
+  };
+  const placed = anchorMapLabels(labels, vw, vh, [shipBox]);
   c.textAlign = "center";
   c.textBaseline = "middle";
   for (const label of placed) {
@@ -7890,6 +7946,23 @@ function raiderRouteToward(from, to) {
 function raiderOpenWater(x, y) {
   return y > MAP_MARGIN + 20 && y < WORLD.h - MAP_MARGIN - 20 && !onLand(x, y);
 }
+// Where a raider may first appear: open water with room for her hull all
+// round, so she is never drawn over a coast.
+const RAIDER_HULL_ROOM = 22;
+function raiderSpawnWater(x, y) {
+  if (!raiderOpenWater(x, y)) return false;
+  for (let step = 0; step < 8; step++) {
+    const angle = (step * Math.PI) / 4;
+    if (
+      onLand(
+        x + Math.cos(angle) * RAIDER_HULL_ROOM,
+        y + Math.sin(angle) * RAIDER_HULL_ROOM,
+      )
+    )
+      return false;
+  }
+  return true;
+}
 function updateSeaRaid(dt) {
   if (pendingEncounterCombat) return;
   if (
@@ -7923,7 +7996,7 @@ function updateSeaRaid(dt) {
       game.seaRaid.raider = spawnRaider({
         player: ship,
         worldWidth: WORLD.w,
-        isOpen: raiderOpenWater,
+        isOpen: raiderSpawnWater,
         seed,
         attackStrength: rollRaiderStrength(encounterRollLike(seed + 1), {
           day: game.day,
@@ -11394,15 +11467,21 @@ function runDebugEncounter(kind, startCombat = false) {
   // Search from the ship's unwrapped longitude and keep the subject on open
   // water with a clear line of sight, including beside a harbor or map seam.
   let target = { x: ship.x, y: ship.y };
-  search: for (const distance of [85, 55, 25]) {
+  // Prefer water with room for the whole hull before settling for any
+  // open point.
+  search: for (const [distance, open] of [
+    [85, raiderSpawnWater],
+    [120, raiderSpawnWater],
+    [55, raiderSpawnWater],
+    [85, raiderOpenWater],
+    [55, raiderOpenWater],
+    [25, raiderOpenWater],
+  ]) {
     for (let step = 0; step < 16; step++) {
       const angle = ship.angle + (step * Math.PI) / 8;
       const x = ship.x + Math.cos(angle) * distance;
       const y = ship.y + Math.sin(angle) * distance;
-      if (
-        raiderOpenWater(x, y) &&
-        segmentClear(seaField, ship.x, ship.y, x, y)
-      ) {
+      if (open(x, y) && segmentClear(seaField, ship.x, ship.y, x, y)) {
         target = { x, y };
         break search;
       }
