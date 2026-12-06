@@ -448,18 +448,19 @@ export function createTerrainDetailRendering({ world, islands, paletteFor }) {
     invalidate() {
       revision++;
     },
-    draw(
-      c,
-      {
-        camera,
-        vw,
-        vh,
-        detail = 1,
-        time = performance.now(),
-        reducedMotion = false,
-      },
-    ) {
-      const levels = reveal.update(camera.zoom, detail, time, reducedMotion);
+    // Advances the zoom-driven fade and returns its levels. A caller that
+    // caches the drawing still updates every frame so the fade keeps time.
+    update({
+      camera,
+      detail = 1,
+      time = performance.now(),
+      reducedMotion = false,
+    }) {
+      return reveal.update(camera.zoom, detail, time, reducedMotion);
+    },
+    // Without `levels`, draws at the fade's state after this frame's update.
+    draw(c, options, levels = this.update(options)) {
+      const { camera, vw, vh } = options;
       if (levels.sculpting < 0.001) return;
       const halfW = vw / (2 * camera.zoom),
         halfH = vh / (2 * camera.zoom * MAP_TILT_COS);

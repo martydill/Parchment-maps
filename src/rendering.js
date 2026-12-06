@@ -2326,7 +2326,9 @@ export async function createMapRendering({
     // Sheet pixels per world unit; map a world rectangle through it before
     // reading a source rectangle out of `mapLayer`.
     chartScale: mapLayer.width / WORLD.w,
-    drawTerrainDetails: (c, options) => terrainDetailRendering.draw(c, options),
+    drawTerrainDetails: (c, options, levels) =>
+      terrainDetailRendering.draw(c, options, levels),
+    updateTerrainDetails: (options) => terrainDetailRendering.update(options),
     riverPaths,
     riverBridges,
     minimapFog,

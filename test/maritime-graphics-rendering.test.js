@@ -6,12 +6,19 @@ import { createSeaIceRendering } from "../src/sea-ice-rendering.js";
 import { createMountainShadowRendering } from "../src/mountain-shadow-rendering.js";
 import { sceneLighting } from "../src/core/lighting.js";
 import { LAND_NAMES } from "../src/names.js";
+import { MAP_TILT_COS } from "../src/core/projection.js";
 
 function recorder() {
   const calls = [];
   const stack = [];
   const c = new Proxy(
-    { globalAlpha: 0.8 },
+    {
+      globalAlpha: 0.8,
+      transform: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 },
+      getTransform() {
+        return this.transform;
+      },
+    },
     {
       get(target, key) {
         if (key in target) return target[key];
@@ -156,38 +163,57 @@ test("mountain shading paints sun buckets on first use and draws only adjacent o
       ports: [{ x: 450, y: 300 }],
     });
     assert.equal(canvases.length, 0, "nothing is painted before it is seen");
-    const night = recorder();
-    renderer.draw(night.c, { ...options, lighting: sceneLighting(0) });
+    // The world transform the game applies before drawing mountain shading.
+    const draw = (lighting, camera = options.camera) => {
+      const view = recorder();
+      view.c.transform = {
+        a: camera.zoom,
+        b: 0,
+        c: 0,
+        d: camera.zoom * MAP_TILT_COS,
+        e: options.vw / 2 - camera.x * camera.zoom,
+        f: options.vh / 2 - camera.y * camera.zoom * MAP_TILT_COS,
+      };
+      renderer.draw(view.c, { ...options, camera, lighting });
+      return view;
+    };
+    // Only the shared cached image clears itself before painting.
+    const isCache = (canvas) =>
+      canvas.recorder.calls.some(({ key }) => key === "clearRect");
+    const plates = () => canvases.filter((canvas) => !isCache(canvas));
+    const painted = (run) => {
+      const cache = canvases.find(isCache);
+      const mark = cache?.recorder.calls.length ?? 0;
+      const view = run();
+      const draws = (canvases.find(isCache)?.recorder.calls ?? [])
+        .slice(mark)
+        .filter(({ key }) => key === "drawImage");
+      return { view, draws };
+    };
+    const night = draw(sceneLighting(0));
     assert.equal(night.calls.length, 0);
     assert.equal(canvases.length, 0, "a night view paints no plates");
-    const distant = recorder();
-    renderer.draw(distant.c, {
-      ...options,
-      camera: { x: 400, y: -1000, zoom: 1 },
-      lighting: sceneLighting(0.5),
-    });
+    const distant = draw(sceneLighting(0.5), { x: 400, y: -1000, zoom: 1 });
     assert.equal(distant.calls.length, 0);
     assert.equal(canvases.length, 0, "an offscreen island paints no plates");
-    const day = recorder();
-    renderer.draw(day.c, { ...options, lighting: sceneLighting(0.5) });
-    assert.equal(canvases.length, 2, "midday paints its two sun buckets");
+    const day = painted(() => draw(sceneLighting(0.5)));
+    assert.equal(plates().length, 2, "midday paints its two sun buckets");
+    assert.equal(day.draws.length, 2);
     assert.equal(
-      day.calls.filter((call) => call.key === "drawImage").length,
-      2,
+      day.view.calls.filter(({ key }) => key === "drawImage").length,
+      1,
+      "the view composites one cached image",
     );
-    assert.equal(day.c.globalAlpha, 0.8);
-    const dawn = recorder();
-    renderer.draw(dawn.c, { ...options, lighting: sceneLighting(0.3) });
-    assert.notDeepEqual(dawn.calls, day.calls);
-    assert.equal(canvases.length, 3, "dawn reuses one bucket and adds one");
-    renderer.draw(recorder().c, { ...options, lighting: sceneLighting(0.5) });
-    assert.equal(canvases.length, 3, "plates are never rebaked");
-    const seam = recorder();
-    renderer.draw(seam.c, {
-      ...options,
-      camera: { ...options.camera, x: 1400 },
-      lighting: sceneLighting(0.5),
-    });
-    assert.equal(seam.calls[0].args[1], day.calls[0].args[1] + world.w);
-    assert.equal(canvases.length, 3, "another world copy reuses the plates");
+    assert.equal(day.view.c.globalAlpha, 0.8);
+    assert.equal(day.draws[0].alpha, 0.8 * 0.5, "plates keep the view alpha");
+    const dawn = painted(() => draw(sceneLighting(0.3)));
+    assert.notDeepEqual(dawn.draws, day.draws);
+    assert.equal(plates().length, 3, "dawn reuses one bucket and adds one");
+    draw(sceneLighting(0.5));
+    assert.equal(plates().length, 3, "plates are never rebaked");
+    const seam = painted(() =>
+      draw(sceneLighting(0.5), { ...options.camera, x: 1400 }),
+    );
+    assert.equal(seam.draws[0].args[1], day.draws[0].args[1] + world.w);
+    assert.equal(plates().length, 3, "another world copy reuses the plates");
   }));

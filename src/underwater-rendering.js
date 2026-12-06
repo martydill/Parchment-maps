@@ -5,6 +5,8 @@ import {
 } from "./core/underwater.js";
 import { nearestWrapped } from "./core/math.js";
 import { MAP_TILT_COS } from "./core/projection.js";
+import { createRenderCadence } from "./core/render-quality.js";
+import { createWorldLayerCache } from "./world-layer-cache.js";
 
 const PLATE_SIZE = 192;
 const TAU = Math.PI * 2;
@@ -226,95 +228,129 @@ export function createUnderwaterRendering({
 }) {
   const sites = planUnderwaterSites(WORLD, lands, shoals);
   const plates = new Map();
-  return {
-    draw(c, options) {
-      const { camera, vw, vh, detail = 1 } = options;
-      const halfW = vw / (2 * camera.zoom);
-      const halfH = vh / (2 * camera.zoom * MAP_TILT_COS);
-      const visible = [];
-      const region = {
-        left: Infinity,
-        right: -Infinity,
-        top: Infinity,
-        bottom: -Infinity,
-      };
-      for (const site of sites) {
-        if (Math.abs(site.y - camera.y) > halfH + site.radius) continue;
-        const base = nearestWrapped(site.x, camera.x, WORLD.w);
-        const left = camera.x - halfW - site.radius;
-        const right = camera.x + halfW + site.radius;
-        const first = base + Math.ceil((left - base) / WORLD.w) * WORLD.w;
-        if (first > right) continue;
-        // Dark water needs neither a plate nor a coastline clip. This sample
-        // was previously repeated after collecting every visible world copy.
-        if (
-          sampleUnderwaterVeil(site, 0, options.time, WORLD.w, options).alpha <
-          0.001
-        )
-          continue;
-        for (let x = first; x <= right; x += WORLD.w) {
-          visible.push({ site, x });
-          // Refraction moves a strip by at most 2.925 world units. Include
-          // that shift and a screen pixel for filtering at the plate edge.
-          const margin = site.radius + 3 + 1 / camera.zoom;
-          region.left = Math.min(region.left, x - margin);
-          region.right = Math.max(region.right, x + margin);
-          const verticalMargin = site.radius + 1 / (camera.zoom * MAP_TILT_COS);
-          region.top = Math.min(region.top, site.y - verticalMargin);
-          region.bottom = Math.max(region.bottom, site.y + verticalMargin);
-        }
+  // The veil ripples slowly, so a cached caller repaints the strips at 30 Hz
+  // into one padded image that pans with the chart. Odd render ticks, beside
+  // shallow caustics and the fog (see createRenderCadence).
+  const cache = createWorldLayerCache({ padding: 96 });
+  const cadence = createRenderCadence(1000 / 30, Infinity, 1);
+  function visibleSites({ camera, vw, vh, time, ...options }) {
+    const halfW = vw / (2 * camera.zoom);
+    const halfH = vh / (2 * camera.zoom * MAP_TILT_COS);
+    const visible = [];
+    for (const site of sites) {
+      if (Math.abs(site.y - camera.y) > halfH + site.radius) continue;
+      const base = nearestWrapped(site.x, camera.x, WORLD.w);
+      const left = camera.x - halfW - site.radius;
+      const right = camera.x + halfW + site.radius;
+      const first = base + Math.ceil((left - base) / WORLD.w) * WORLD.w;
+      if (first > right) continue;
+      // Dark water needs neither a plate nor a coastline clip. One sample
+      // a site covers every world copy of it.
+      if (sampleUnderwaterVeil(site, 0, time, WORLD.w, options).alpha < 0.001)
+        continue;
+      for (let x = first; x <= right; x += WORLD.w) visible.push({ site, x });
+    }
+    return visible;
+  }
+  function paint(c, options) {
+    const { camera, vw, vh, detail = 1 } = options;
+    const halfH = vh / (2 * camera.zoom * MAP_TILT_COS);
+    const visible = visibleSites(options);
+    const region = {
+      left: Infinity,
+      right: -Infinity,
+      top: Infinity,
+      bottom: -Infinity,
+    };
+    for (const { site, x } of visible) {
+      // Refraction moves a strip by at most 2.925 world units. Include that
+      // shift and a screen pixel for filtering at the plate edge.
+      const margin = site.radius + 3 + 1 / camera.zoom;
+      region.left = Math.min(region.left, x - margin);
+      region.right = Math.max(region.right, x + margin);
+      const verticalMargin = site.radius + 1 / (camera.zoom * MAP_TILT_COS);
+      region.top = Math.min(region.top, site.y - verticalMargin);
+      region.bottom = Math.max(region.bottom, site.y + verticalMargin);
+    }
+    if (!visible.length) return;
+    c.save();
+    // Scissor the inverse coastline masks to the submerged artwork rather
+    // than rasterizing them across the entire Retina canvas.
+    clipWater(c, visibleCoasts(camera, vw, vh), region);
+    const inheritedAlpha = c.globalAlpha;
+    const strips = detail < 0.7 ? 12 : detail < 0.9 ? 20 : 32;
+    const pixels = PLATE_SIZE / strips;
+    const edge = 1 / (camera.zoom * MAP_TILT_COS);
+    const top = camera.y - halfH - edge;
+    const bottom = camera.y + halfH + edge;
+    for (const { site, x } of visible) {
+      if (!plates.has(site)) {
+        if (plates.size >= 96) plates.delete(plates.keys().next().value);
+        plates.set(site, bakeSite(site));
       }
-      if (!visible.length) return;
-      c.save();
-      // Scissor the inverse coastline masks to the submerged artwork rather
-      // than rasterizing them across the entire Retina canvas.
-      clipWater(c, visibleCoasts(camera, vw, vh), region);
-      const inheritedAlpha = c.globalAlpha;
-      const strips = detail < 0.7 ? 12 : detail < 0.9 ? 20 : 32;
-      const pixels = PLATE_SIZE / strips;
-      const edge = 1 / (camera.zoom * MAP_TILT_COS);
-      const top = camera.y - halfH - edge;
-      const bottom = camera.y + halfH + edge;
-      for (const { site, x } of visible) {
-        if (!plates.has(site)) {
-          if (plates.size >= 96) plates.delete(plates.keys().next().value);
-          plates.set(site, bakeSite(site));
-        }
-        const plate = plates.get(site);
-        const span = site.radius * 2;
-        const stripHeight = span / strips;
-        const first = Math.max(
+      const plate = plates.get(site);
+      const span = site.radius * 2;
+      const stripHeight = span / strips;
+      const first = Math.max(
+        0,
+        Math.floor((top - site.y + site.radius) / stripHeight),
+      );
+      const last = Math.min(
+        strips,
+        Math.ceil((bottom - site.y + site.radius) / stripHeight),
+      );
+      for (let strip = first; strip < last; strip++) {
+        const y = (strip / strips - 0.5) * span;
+        const veil = sampleUnderwaterVeil(
+          site,
+          y,
+          options.time,
+          WORLD.w,
+          options,
+        );
+        c.globalAlpha = inheritedAlpha * veil.alpha;
+        c.drawImage(
+          plate,
           0,
-          Math.floor((top - site.y + site.radius) / stripHeight),
+          strip * pixels,
+          PLATE_SIZE,
+          pixels,
+          x - site.radius + veil.shift,
+          site.y + y,
+          span,
+          span / strips,
         );
-        const last = Math.min(
-          strips,
-          Math.ceil((bottom - site.y + site.radius) / stripHeight),
-        );
-        for (let strip = first; strip < last; strip++) {
-          const y = (strip / strips - 0.5) * span;
-          const veil = sampleUnderwaterVeil(
-            site,
-            y,
-            options.time,
-            WORLD.w,
-            options,
-          );
-          c.globalAlpha = inheritedAlpha * veil.alpha;
-          c.drawImage(
-            plate,
-            0,
-            strip * pixels,
-            PLATE_SIZE,
-            pixels,
-            x - site.radius + veil.shift,
-            site.y + y,
-            span,
-            span / strips,
-          );
-        }
       }
-      c.restore();
+    }
+    c.restore();
+  }
+  return {
+    // `cached` composites a 30 Hz image (it needs the world transform and a
+    // render `tick`); otherwise every strip is drawn directly.
+    draw(c, options) {
+      if (!options.cached) return paint(c, options);
+      const time = options.reducedMotion ? 0 : options.time;
+      if (!visibleSites({ ...options, time }).length) return;
+      const { lighting = {}, roughness = 0 } = options;
+      cache.draw(c, {
+        zoom: options.camera.zoom,
+        vw: options.vw,
+        vh: options.vh,
+        // Submerged art is soft; it shares the sea surface's CSS resolution.
+        resolution: 1,
+        key: `${options.detail ?? 1}`,
+        cadence,
+        time,
+        tick: options.tick,
+        drift: [
+          lighting.daylight,
+          lighting.night,
+          lighting.moon,
+          lighting.storm,
+          roughness,
+        ].join(":"),
+        paint: (layer, view) => paint(layer, { ...options, ...view }),
+      });
     },
   };
 }

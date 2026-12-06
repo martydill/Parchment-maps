@@ -4,6 +4,7 @@ import { createCloudShadowRendering } from "../src/sunlight-rendering.js";
 import { createMountainShadowRendering } from "../src/mountain-shadow-rendering.js";
 import { planShoreline } from "../src/core/shoreline.js";
 import { sceneLighting } from "../src/core/lighting.js";
+import { MAP_TILT_COS } from "../src/core/projection.js";
 
 function recorder() {
   const calls = [];
@@ -12,6 +13,10 @@ function recorder() {
     {
       globalAlpha: 0.8,
       globalCompositeOperation: "source-over",
+      transform: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 },
+      getTransform() {
+        return this.transform;
+      },
       save() {
         stack.push([this.globalAlpha, this.globalCompositeOperation]);
       },
@@ -48,6 +53,25 @@ function recorder() {
   );
   return { context, calls };
 }
+
+// The world transform the game applies before drawing mountain shading.
+function drawInView(renderer, c, options) {
+  const { camera, vw, vh } = options;
+  c.transform = {
+    a: camera.zoom,
+    b: 0,
+    c: 0,
+    d: camera.zoom * MAP_TILT_COS,
+    e: vw / 2 - camera.x * camera.zoom,
+    f: vh / 2 - camera.y * camera.zoom * MAP_TILT_COS,
+  };
+  renderer.draw(c, options);
+}
+
+// Mountain shading paints its plates into one cached image, which alone
+// clears itself before painting.
+const isCache = (canvas) =>
+  canvas.calls.some((call) => call.method === "clearRect");
 
 function withCanvases(run) {
   const previous = globalThis.document;
@@ -153,20 +177,23 @@ test("coastal glazes and mountain penumbras share cached sun phases and wrap wit
     // Dawn and dusk views between them paint all four sun phases.
     const warm = recorder().context;
     for (const time of [0.3, 0.7])
-      renderer.draw(warm, {
+      drawInView(renderer, warm, {
         camera: { x: 100, y: 100, zoom: 1 },
         vw: 600,
         vh: 500,
         lighting: sceneLighting(time),
       });
-    assert.equal(canvases.length, 4);
+    const plates = () => canvases.filter((canvas) => !isCache(canvas));
+    const cache = canvases.find(isCache);
+    assert.equal(plates().length, 4);
+    assert.equal(canvases.length, 5, "and share one cached image");
     assert.ok(
-      canvases.some((canvas) =>
+      plates().some((canvas) =>
         canvas.calls.some((call) => call.method === "radial"),
       ),
     );
     assert.ok(
-      canvases.some((canvas) =>
+      plates().some((canvas) =>
         canvas.calls.some(
           (call) =>
             call.method === "stop" &&
@@ -174,7 +201,7 @@ test("coastal glazes and mountain penumbras share cached sun phases and wrap wit
         ),
       ),
     );
-    const bakes = canvases.map((canvas) => canvas.calls.length);
+    const bakes = plates().map((canvas) => canvas.calls.length);
     const { context: c, calls } = recorder();
     const options = {
       camera: { x: 100, y: 100, zoom: 1 },
@@ -182,20 +209,52 @@ test("coastal glazes and mountain penumbras share cached sun phases and wrap wit
       vh: 500,
       lighting: sceneLighting(0.5),
     };
-    renderer.draw(c, options);
-    const first = calls.filter((call) => call.method === "drawImage");
+    const painted = (draw) => {
+      const mark = cache.calls.length;
+      draw();
+      return cache.calls
+        .slice(mark)
+        .filter((call) => call.method === "drawImage");
+    };
+    const first = painted(() => drawInView(renderer, c, options));
     assert.equal(first.length, 2);
-    renderer.draw(c, { ...options, camera: { ...options.camera, x: 1100 } });
-    const seam = calls.filter((call) => call.method === "drawImage").slice(-2);
+    assert.equal(
+      calls.filter((call) => call.method === "drawImage").length,
+      1,
+      "the view composites one image",
+    );
+    assert.equal(
+      painted(() => drawInView(renderer, c, options)).length,
+      0,
+      "a still view reuses it",
+    );
+    const seam = painted(() =>
+      drawInView(renderer, c, {
+        ...options,
+        camera: { ...options.camera, x: 1100 },
+      }),
+    );
     assert.equal(seam[0].args[1], first[0].args[1] + 1000);
-    renderer.draw(c, { ...options, vw: 2200, lighting: sceneLighting(0.73) });
-    assert.ok(calls.filter((call) => call.method === "drawImage").length > 8);
+    // A view wider than the world shows three copies in two sun phases.
+    assert.equal(
+      painted(() =>
+        drawInView(renderer, c, {
+          ...options,
+          vw: 2200,
+          lighting: sceneLighting(0.73),
+        }),
+      ).length,
+      6,
+    );
     const before = calls.length;
-    renderer.draw(c, { ...options, camera: { ...options.camera, y: 800 } });
-    renderer.draw(c, { ...options, lighting: sceneLighting(0) });
+    drawInView(renderer, c, {
+      ...options,
+      camera: { ...options.camera, y: 800 },
+    });
+    drawInView(renderer, c, { ...options, lighting: sceneLighting(0) });
     assert.equal(calls.length, before);
     assert.deepEqual(
-      canvases.map((canvas) => canvas.calls.length),
+      plates().map((canvas) => canvas.calls.length),
       bakes,
     );
     assert.equal(c.globalAlpha, 0.8);

@@ -296,3 +296,52 @@ test("all visible islands share a bounded cache without repainting or evicting o
     else globalThis.document = previous;
   }
 });
+
+test("a cached caller advances the zoom fade every frame and paints at given levels", () => {
+  const previous = globalThis.document;
+  globalThis.document = {
+    createElement() {
+      const { c, calls } = recorder();
+      return { getContext: () => c, calls };
+    },
+  };
+  try {
+    const terrain = planTerrainIllustration(poly, 42, { mountainous: true });
+    const renderer = createTerrainDetailRendering({
+      world: { w: 4800, h: 3200 },
+      islands: [{ poly, terrain, depth: 20 }],
+      paletteFor: (biome) =>
+        terrainPalette(biome, seasonalAppearance(13, biome)),
+    });
+    const options = {
+      camera: { x: 310, y: 250, zoom: 0.7 },
+      vw: 800,
+      vh: 600,
+      time: 1000,
+    };
+    assert.equal(renderer.update(options).sculpting, 0, "overview hides it");
+    options.camera.zoom = 1.5;
+    const levels = [1110, 1220, 1330].map((time) =>
+      renderer.update({ ...options, time }),
+    );
+    assert.ok(levels[0].sculpting > 0);
+    assert.ok(levels[1].sculpting > levels[0].sculpting, "fading in");
+    assert.ok(levels[2].sculpting > levels[1].sculpting);
+    // Drawing at explicit levels paints them and leaves the fade alone.
+    const { c, calls } = recorder();
+    renderer.draw(c, options, { sculpting: 0.5, engraving: 0.25 });
+    assert.deepEqual(
+      calls
+        .filter((call) => call.method === "drawImage")
+        .map(({ alpha }) => alpha),
+      [0.5, 0.25],
+    );
+    const next = renderer.update({ ...options, time: 1440 });
+    assert.ok(next.sculpting > levels[2].sculpting);
+    renderer.draw(c, options, { sculpting: 0, engraving: 1 });
+    assert.equal(calls.length, 2, "nothing to sculpt draws nothing");
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
