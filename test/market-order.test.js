@@ -263,3 +263,55 @@ test("the sell column names cargo aboard and explains a quote above buying", () 
     /above/,
   );
 });
+
+test("no lot sells back to the market it came from for more than it cost", () => {
+  for (const premiumPorts of [[], ["Test Port"]]) {
+    const pricing = { ...order().pricing, good: { ...order().pricing.good } };
+    pricing.good.premiumPorts = premiumPorts;
+    const bought = planMarketOrder(order({ quantity: 1, pricing }));
+    assert.equal(bought.ok, true);
+    for (const [quality, grade, legalStatus] of [
+      ["masterwork", "renowned", "legal"],
+      ["fine", "notable", "embargoed"],
+      ["common", "ordinary", "legal"],
+    ]) {
+      const lot = createCargoLot({
+        key: "silk",
+        cost: bought.total,
+        origin: "Test Port",
+        day: 1,
+        good: pricing.good,
+      });
+      Object.assign(lot, {
+        quality,
+        provenance: { ...lot.provenance, grade },
+        legalStatus,
+      });
+      const sold = planMarketOrder(
+        order({
+          direction: "sell",
+          quantity: 1,
+          holdUsed: 1,
+          lots: [lot],
+          pricing: { ...pricing, state: { ...pricing.state, stock: 11 } },
+        }),
+      );
+      assert.equal(sold.ok, true);
+      assert.ok(
+        sold.total < bought.total,
+        `${quality} lot sold for ${sold.total}, bought for ${bought.total}`,
+      );
+      // Carried to another market, the same lot earns its bonuses.
+      const elsewhere = planMarketOrder(
+        order({
+          direction: "sell",
+          quantity: 1,
+          holdUsed: 1,
+          lots: [{ ...lot, origin: "Elsewhere" }],
+          pricing: { ...pricing, state: { ...pricing.state, stock: 11 } },
+        }),
+      );
+      assert.ok(elsewhere.total >= sold.total);
+    }
+  }
+});

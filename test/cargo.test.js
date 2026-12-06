@@ -504,6 +504,23 @@ test("cargo valuation covers quality, provenance, legality, and spoilage", () =>
     1.24 * 1.18,
   );
   assert.equal(cargoValueMultiplier(base, PORT_NAMES.orvessaQuay), 0.94);
+  // The lot's own market pays no quality, provenance, embargo or premium
+  // bonus, but still marks down poor or spoiled cargo.
+  for (const lot of [
+    { ...base, quality: "masterwork", provenance: { grade: "renowned" } },
+    { ...base, legalStatus: "embargoed" },
+  ])
+    assert.equal(cargoValueMultiplier(lot, PORT_NAMES.orvessaQuay), 0.94);
+  assert.equal(
+    cargoValueMultiplier(base, PORT_NAMES.orvessaQuay, {
+      premiumPorts: [PORT_NAMES.orvessaQuay],
+    }),
+    0.94,
+  );
+  assert.equal(
+    cargoValueMultiplier({ ...base, quality: "poor" }, PORT_NAMES.orvessaQuay),
+    0.72 * 0.94,
+  );
   assert.equal(
     cargoValueMultiplier(
       { ...base, legalStatus: "embargoed" },
