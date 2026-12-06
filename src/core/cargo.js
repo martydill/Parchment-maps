@@ -1,4 +1,5 @@
 import { clamp, hashString as hash } from "./math.js";
+import { WATCHES_PER_DAY } from "./voyage-time.js";
 
 export const QUALITY_GRADES = Object.freeze({
   poor: { label: "Poor", value: 0.72 },
@@ -395,10 +396,14 @@ export function cargoLotDescription(lot) {
   const provenance = PROVENANCE_GRADES[lot.provenance?.grade];
   if (provenance && lot.provenance.grade !== "ordinary")
     details.push(provenance.label);
-  if (lot.age) details.push(`${lot.age}d old`);
+  // Lots age once per watch (spoilage is tuned to that pace), and the dry
+  // locker ages them at a fraction of it; report whole calendar days.
+  const days = Math.floor((Number(lot.age) || 0) / WATCHES_PER_DAY);
+  if (days >= 1) details.push(`${days}d old`);
   if (lot.fragility)
     details.push(lot.fragility >= 0.7 ? "very fragile" : "fragile");
-  if (lot.legalStatus !== "legal") details.push(LEGAL_LABELS[lot.legalStatus]);
+  if (lot.legalStatus !== "legal" && LEGAL_LABELS[lot.legalStatus])
+    details.push(LEGAL_LABELS[lot.legalStatus]);
   if (lot.factionOwner) details.push(`${lot.factionOwner} cargo`);
   if (CARGO_COMPARTMENTS[lot.compartment])
     details.push(CARGO_COMPARTMENTS[lot.compartment].label);

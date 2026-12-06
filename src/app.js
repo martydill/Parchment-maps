@@ -181,6 +181,7 @@ import {
   buyPrice,
   createEconomyState,
   economyCondition as classifyEconomy,
+  formatCrowns,
   sellPrice,
 } from "./core/economy.js";
 import {
@@ -570,7 +571,7 @@ import {
   renderShipPanel,
   tradeAtPort,
   updateHud,
-} from "./ui/panels.js?v=29";
+} from "./ui/panels.js?v=30";
 import { closeExpeditionPanel } from "./ui/expedition-panel.js?v=2";
 import { activateLedgerReport, activateSectionTabs } from "./ui/tabs.js?v=2";
 import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=15";
@@ -835,6 +836,9 @@ const keys = new Set();
 let last = performance.now();
 let gameStarted = false;
 let nearPort = null;
+// How far ahead of the hull's centre (in world units) the bow is checked for
+// land; about half of the drawn bow, so narrow channels stay navigable.
+const SHIP_BOW_CLEARANCE = 14;
 let nearExplorationSite = null;
 let nearDiscovery = null;
 let currentPort = null;
@@ -844,6 +848,9 @@ const DOCK_RADIUS = 78;
 const DOCK_RELEASE_RADIUS = 104;
 let selectedTown = null;
 let messageTimer = 0;
+// A notice that must not be lost under the message raised by the same action
+// (shore leave, docking, a dawn at sea). It shows once the current one ends.
+let queuedNotice = null;
 let edgeRecoveryActive = false;
 let edgeMessageCooldown = 0;
 let pendingCombat = null;
@@ -2920,11 +2927,11 @@ function runCalendarDay() {
         currentPort?.name,
       );
     if (wages.paid)
-      addNews("Crew paid", `${wages.paid} crowns paid in weekly wages.`);
+      addNews("Crew paid", `${formatCrowns(wages.paid)} paid in weekly wages.`);
     if (wages.missed)
       addNews(
         "Wages missed",
-        `${wages.missed} crowns entered arrears. Crew morale has fallen.`,
+        `${formatCrowns(wages.missed)} entered arrears. Crew morale has fallen.`,
       );
     const crewEvent = resolveCrewIncident(game.operations.crew, {
       day: game.day,
@@ -3012,8 +3019,10 @@ function settleElapsedTime(days, watches) {
     visibility.lastRadius = -1;
   }
   const retained = [];
+  const lapsed = [];
   for (const contract of game.activeContracts) {
     if (isContractLapsed(contract, game.day, currentPort?.name)) {
+      lapsed.push(contract);
       game.failedContracts++;
       changeStanding(contract.faction, -3);
       addNews(
@@ -3027,6 +3036,16 @@ function settleElapsedTime(days, watches) {
     } else retained.push(contract);
   }
   game.activeContracts = retained;
+  // A lapse otherwise only reaches the ledger's news, so the cargo simply
+  // vanishes from the hold; say so where the captain is looking.
+  if (lapsed.length)
+    queuedNotice = {
+      text:
+        lapsed.length === 1
+          ? `COMMISSION LAPSED · ${lapsed[0].title} was cancelled · −3 standing with ${lapsed[0].faction}.`
+          : `COMMISSIONS LAPSED · ${lapsed.length} commissions were cancelled. See Ledger → Reports → News.`,
+      seconds: 6,
+    };
   maybeStartShortage();
   updateMilestoneCompletion();
   if (days && document.getElementById("shipPanel").style.display === "grid") {
@@ -3230,7 +3249,7 @@ function completeSurveyContracts(event) {
     playCue("contract");
     addNews(
       "Survey commission fulfilled",
-      `${contract.title} earned ${rewards.coins} crowns, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
+      `${contract.title} earned ${formatCrowns(rewards.coins)}, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
     );
   }
   game.activeContracts = remaining;
@@ -3700,7 +3719,7 @@ function rivalsAtDocking(port, fromPort) {
     game.coins += dividends.coins;
     addNews(
       "Partnership dividends",
-      `Your merged houses paid ${dividends.coins} crowns into your account at ${port.name}.`,
+      `Your merged houses paid ${formatCrowns(dividends.coins)} into your account at ${port.name}.`,
     );
   }
   for (const merchant of merchantShips)
@@ -4064,7 +4083,7 @@ function openVesselDetails(merchant) {
       const cost = rivalMergerCost(game.rivals, rival.id);
       const merge = document.createElement("button");
       merge.className = "parchment";
-      merge.textContent = `Accept the merger · ${cost} crowns`;
+      merge.textContent = `Accept the merger · ${formatCrowns(cost)}`;
       merge.disabled = game.coins < cost;
       merge.onclick = () => {
         mergeWithRival(rival.id);
@@ -5331,7 +5350,7 @@ ui.plottedCourseClear.addEventListener("click", () => {
 });
 
 function showMessage(text, seconds = 2.2) {
-  const kind = /\b(storm|squall)\b/i.test(text)
+  const kind = /\b(storm|squall)\b|^COMMISSIONS? LAPSED/i.test(text)
     ? "danger"
     : /\bcontracts? delivered\b/i.test(text)
       ? "delivery"
@@ -8050,6 +8069,10 @@ function update(dt) {
     messageTimer -= dt;
     if (messageTimer <= 0) ui.message.classList.remove("show");
   }
+  if (queuedNotice && messageTimer <= 0) {
+    showMessage(queuedNotice.text, queuedNotice.seconds);
+    queuedNotice = null;
+  }
   chartSpray.update(dt, currentStormArc());
   if (!reducedMotion.matches) seaIceTime += dt * 1000;
   // Fleet vessels trade autonomously in real time and keep sailing even while
@@ -8148,7 +8171,15 @@ function update(dt) {
       dt *
       ice.speedMultiplier;
   const hitBoundary = ny < MAP_MARGIN || ny > WORLD.h - MAP_MARGIN;
-  const hitLand = !hitBoundary && onLand(nx, ny);
+  // The hull is drawn well forward of its centre, so probe the bow as well:
+  // otherwise a ship sailing head-on into a coast parks half its length on
+  // the drawn land before the centre point touches it.
+  const bowX = nx + Math.cos(ship.angle) * SHIP_BOW_CLEARANCE;
+  const bowY = ny + Math.sin(ship.angle) * SHIP_BOW_CLEARANCE;
+  const centreAground = !hitBoundary && onLand(nx, ny);
+  const bowAground =
+    !hitBoundary && !centreAground && ship.speed > 0 && onLand(bowX, bowY);
+  const hitLand = centreAground || bowAground;
   if (hitBoundary) {
     const inward = edgeInwardVector(
       nx,
@@ -8188,8 +8219,8 @@ function update(dt) {
     const recovered = recoverFromShallows({
       x: ship.x,
       y: ship.y,
-      blockedX: nx,
-      blockedY: ny,
+      blockedX: bowAground ? bowX : nx,
+      blockedY: bowAground ? bowY : ny,
       isOpen: (px, py) => !onLand(px, py),
     });
     const diff = normalizeAngle(recovered.heading - ship.angle);
@@ -9341,7 +9372,7 @@ function describeCombatConsequence(action, result, withNotes = true) {
     parts.push(
       `${result.moraleChange > 0 ? "+" : ""}${result.moraleChange} morale`,
     );
-  if (result.coinsLost) parts.push(`-${result.coinsLost} crowns`);
+  if (result.coinsLost) parts.push(`-${formatCrowns(result.coinsLost)}`);
   if (result.prizeValue) parts.push(`+${result.prizeValue} salvage`);
   if (result.cargoLossRisk > 0) {
     const risk = Math.round(result.cargoLossRisk * 100);
@@ -9368,7 +9399,7 @@ function renderCombatActions() {
     .classList.toggle("outgunned", outgunned);
   const parley = previewCombatAction("parley");
   document.getElementById("combatHint-parley").textContent = parley.coinsLost
-    ? `Pay ${parley.coinsLost} crowns`
+    ? `Pay ${formatCrowns(parley.coinsLost)}`
     : "Risk ship damage";
   document.querySelectorAll("[data-combat-action]").forEach((button) => {
     const action = button.dataset.combatAction;
@@ -10654,8 +10685,11 @@ function departPort() {
   game.voyageWeather = createVoyageWeather();
   resetVoyageTimeState();
   revealCurrentView(true);
+  // Touch screens have no keyboard to mention; a mouse player can use either.
   showMessage(
-    "At anchor. Steer toward open water — drag the wheel or use WASD / arrow keys — to cast off.",
+    matchMedia("(pointer: coarse)").matches
+      ? "At anchor. Drag the wheel toward open water to cast off."
+      : "At anchor. Steer toward open water — use WASD / arrow keys or drag the wheel — to cast off.",
     3,
   );
   saveGameState();

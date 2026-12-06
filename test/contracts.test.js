@@ -17,6 +17,7 @@ import {
   PERISHABLE_REWARD_PREMIUM,
   commissionReward,
   lateDeliveryGraceDays,
+  contractTimeLeftLabel,
   STANDARD_DEADLINE_SLACK,
   URGENT_DEADLINE_SLACK,
   createContractOffer,
@@ -713,4 +714,22 @@ test("guild boards list urgent dispatches first and keep the posted order otherw
     { id: "u", urgent: true },
     null,
   ]);
+});
+
+test("ledger time-left label never shows negative days", () => {
+  const cargo = { deadline: 4 };
+  assert.equal(contractTimeLeftLabel(cargo, 1), "3 days remain");
+  assert.equal(contractTimeLeftLabel(cargo, 3), "1 day remains");
+  assert.equal(contractTimeLeftLabel(cargo, 4), "Due today");
+  assert.equal(
+    contractTimeLeftLabel(cargo, 5),
+    "1 day overdue · late pay through Day 5",
+  );
+  assert.equal(contractTimeLeftLabel(cargo, 7), "3 days overdue · lapsed");
+  assert.equal(
+    contractTimeLeftLabel({ deadline: 4, urgent: true }, 5),
+    "1 day overdue · lapsed",
+  );
+  assert.equal(contractTimeLeftLabel({}, 5), "");
+  assert.equal(contractTimeLeftLabel(null, 5), "");
 });
