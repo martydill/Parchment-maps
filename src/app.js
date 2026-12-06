@@ -201,6 +201,7 @@ import {
   legacyScenarioInProgress,
   LEGACY_SCENARIO,
   normalizeMerchantScenario,
+  replaceRestrictedScenario,
   SCENARIO_LAW_COST,
   scenarioDailyTransfer,
   scenarioLawPriceMultiplier,
@@ -569,11 +570,16 @@ import {
   renderShipPanel,
   tradeAtPort,
   updateHud,
-} from "./ui/panels.js?v=28";
+} from "./ui/panels.js?v=29";
 import { closeExpeditionPanel } from "./ui/expedition-panel.js?v=2";
 import { activateLedgerReport, activateSectionTabs } from "./ui/tabs.js?v=2";
 import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=15";
 import { createMapOpening } from "./map-opening.js";
+import {
+  MAP_OPENING_SEEN,
+  MAP_OPENING_SEEN_KEY,
+  shouldPlayMapOpening,
+} from "./core/map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
 import { createSafeStorage } from "./core/storage.js";
@@ -601,7 +607,8 @@ const mapOpeningSkip = document.getElementById("skipMapOpening");
 const mapOpeningStatus = document.getElementById("mapOpeningStatus");
 let introSkipRequested = false;
 function requestIntroSkip() {
-  if (introSkipRequested) return;
+  // A hidden Skip button means the intro will not play at all.
+  if (introSkipRequested || mapOpeningSkip.hidden) return;
   introSkipRequested = true;
   mapOpeningSkip.disabled = true;
   mapOpeningStatus.textContent = "Skipping the intro once the chart is ready…";
@@ -662,6 +669,13 @@ const fogCadence = createRenderCadence(1000 / 30, 2, 1);
 // Preferences and saves go through a wrapper: a downloaded copy opened from
 // Android's Downloads has no origin, and reading localStorage there throws.
 const storage = createSafeStorage(() => globalThis.localStorage);
+// Returning captains skip the opening cinematic: the opening screen still
+// reports chart progress, then hands straight over to the chart.
+const playMapOpening = shouldPlayMapOpening(
+  storage.getItem(MAP_OPENING_SEEN_KEY),
+  { automation: Boolean(automationConfig) },
+);
+if (!playMapOpening) mapOpeningSkip.hidden = true;
 const GRAPHICS_KEY = "parchment-maps-graphics";
 const ADAPTIVE_RESOLUTION_KEY = "parchment-maps-adaptive-resolution";
 const WEBGL_EFFECTS_KEY = "parchment-maps-webgl-effects";
@@ -4551,13 +4565,20 @@ function loadGameState() {
   );
   game.mapSeed = mapSeed;
   // Saves from before seeded scenarios keep the iron emergency they began.
-  game.scenario = normalizeMerchantScenario(saved.game.scenario, {
-    portNames: ports.map((port) => port.name),
-    goodKeys: Object.keys(goods),
-    fallback: legacyScenarioInProgress(saved.game, saved.worldEvents)
-      ? LEGACY_SCENARIO
-      : generateScenario(mapSeed),
-  });
+  game.scenario = replaceRestrictedScenario(
+    normalizeMerchantScenario(saved.game.scenario, {
+      portNames: ports.map((port) => port.name),
+      goodKeys: Object.keys(goods),
+      fallback: legacyScenarioInProgress(saved.game, saved.worldEvents)
+        ? LEGACY_SCENARIO
+        : generateScenario(mapSeed),
+    }),
+    {
+      savedGame: saved.game,
+      savedEvents: saved.worldEvents,
+      replacement: () => generateScenario(mapSeed),
+    },
+  );
   game.laws = {
     charter: Boolean(saved.game.laws?.charter ?? saved.game.laws?.amberConvoy),
   };
@@ -5098,7 +5119,7 @@ const panelContext = {
   completeLegacyCapstone: completeLegacyCapstoneAndRecord,
   contractConflict,
   continueLegacySandbox,
-  currentObjective,
+  currentObjective: objectiveFor,
   currentVisibilityKm,
   stormArcPhrase,
   DISCOVERY_DISPOSITIONS,
@@ -5247,8 +5268,19 @@ function cargoCount() {
   return countCargo(game, contractCargoCount());
 }
 
+// Guidance that weighs today's customs laws, crises and factions included.
+function objectiveFor(options) {
+  return currentObjective({
+    ...options,
+    legalStatusAt: (portName, good) => {
+      const port = portsByName[portName];
+      return port ? legalStatusAt(port, good) : "legal";
+    },
+  });
+}
+
 function followCurrentObjective() {
-  const objective = currentObjective({
+  const objective = objectiveFor({
     game,
     currentPortName: currentPort?.name || null,
     nearPortName: nearPort?.name || null,
@@ -7680,10 +7712,8 @@ function finishEncounterIntro(active = encounters.active) {
   if (pendingEncounterCombat) {
     const { encounter, stats } = pendingEncounterCombat;
     pendingEncounterCombat = null;
+    // Opening the encounter focuses its heading, not a choice.
     openCombatEncounter(encounter, stats);
-    document
-      .querySelector("[data-combat-action]")
-      .focus({ preventScroll: true });
   } else if (encounterFocus?.isConnected)
     encounterFocus.focus({ preventScroll: true });
   encounterFocus = null;
@@ -9010,7 +9040,7 @@ function openPort() {
   // current events, and customs standing — is seen before trading. While
   // the guidance card is sending a new captain to take a commission, open
   // the Guildhall it names instead.
-  const arrivalObjective = currentObjective({
+  const arrivalObjective = objectiveFor({
     game,
     currentPortName: currentPort.name,
     nearPortName: currentPort.name,
@@ -9150,7 +9180,10 @@ function openCombatEncounter(encounter, stats) {
   panel.querySelector(".combat-dialog").scrollTop = 0;
   renderCombatActions();
   renderCombatShips();
-  document.querySelector("[data-combat-action]").focus({ preventScroll: true });
+  // Focus the heading, not the first choice, so a stray Enter or Space
+  // carried over from sailing cannot choose to flee before the captain has
+  // read the encounter.
+  document.getElementById("combatTitle").focus({ preventScroll: true });
 }
 
 function renderCombatStats(id, stats) {
@@ -10560,7 +10593,11 @@ document.getElementById("combatPanel").addEventListener("keydown", (event) => {
   const controls = [...event.currentTarget.querySelectorAll("button")];
   const first = controls[0];
   const last = controls.at(-1);
-  if (event.shiftKey && document.activeElement === first) {
+  if (!controls.includes(document.activeElement)) {
+    // From the heading, Tab enters the choices at either end.
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && document.activeElement === first) {
     event.preventDefault();
     last.focus();
   } else if (!event.shiftKey && document.activeElement === last) {
@@ -11229,7 +11266,7 @@ function renderChart() {
     buildVisibilityPolygon,
     chartedCities,
     planCourse,
-    currentObjective,
+    currentObjective: objectiveFor,
     currentPort,
     drawShipOptions: {
       angle: ship.angle,
@@ -11417,6 +11454,8 @@ mapOpening = createMapOpening({
   hud: document.getElementById("hud"),
   reducedMotion,
   onComplete() {
+    if (!automationConfig)
+      storage.setItem(MAP_OPENING_SEEN_KEY, MAP_OPENING_SEEN);
     keys.clear();
     last = performance.now();
     renderQuality.reset();
@@ -11429,7 +11468,8 @@ addEventListener("resize", () => {
   mapOpening.resize();
 });
 
-if (introSkipRequested && mapOpening.active) mapOpening.finish();
+if ((introSkipRequested || !playMapOpening) && mapOpening.active)
+  mapOpening.finish();
 
 if (automationConfig) {
   mapOpening.finish();

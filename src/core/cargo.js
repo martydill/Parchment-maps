@@ -321,10 +321,14 @@ export function cargoValueMultiplier(lot, destination, good = {}) {
     0.25,
     1 - lot.age * (lot.perishRate || good.perishRate || 0),
   );
-  if (lot.origin === destination) multiplier *= 0.94;
   if (lot.legalStatus === "embargoed") multiplier *= 1.38;
   if (lot.legalStatus === "counterfeit") multiplier *= 0.82;
   if (good.premiumPorts?.includes(destination)) multiplier *= 1.22;
+  // The market a lot was bought in knows it as its own stock: it pays no
+  // more than its standard rate, less a reseller's discount, so a fine lot
+  // can never be sold straight back for more than it cost. Faults still
+  // count against it there.
+  if (lot.origin === destination) return Math.min(1, multiplier) * 0.94;
   return multiplier;
 }
 

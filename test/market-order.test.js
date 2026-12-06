@@ -4,6 +4,7 @@ import {
   planMarketOrder,
   purseReserveWarning,
   PURSE_RESERVE,
+  sellQuoteLabel,
 } from "../src/core/market-order.js";
 import { buyPrice, sellPrice } from "../src/core/economy.js";
 import { createLegalState, tradeQuote } from "../src/core/jurisdictions.js";
@@ -231,4 +232,86 @@ test("purchases that spend the operating reserve carry a caution", () => {
   assert.equal(purseReserveWarning("buy", 30, 30), null);
   assert.equal(purseReserveWarning("buy", 30, undefined), null);
   assert.match(purseReserveWarning("buy", 200, 90, 100), /90 crowns/);
+});
+
+test("the sell column names cargo aboard and explains a quote above buying", () => {
+  assert.deepEqual(sellQuoteLabel({ aboard: 0, sellPrice: 10, buyPrice: 12 }), {
+    label: "Sell",
+    title: "What a standard unit would fetch here.",
+  });
+  assert.equal(sellQuoteLabel({}).label, "Sell");
+  const below = sellQuoteLabel({ aboard: 3, sellPrice: 10, buyPrice: 12 });
+  assert.equal(below.label, "Sell yours");
+  assert.doesNotMatch(below.title, /above today's buying price|premium/);
+  const above = sellQuoteLabel({
+    aboard: 3,
+    sellPrice: 116,
+    buyPrice: 115,
+    premium: true,
+  });
+  assert.equal(above.label, "Sell yours");
+  assert.match(above.title, /above today's buying price/);
+  assert.match(above.title, /this port's premium/);
+  assert.match(above.title, /Stock bought here today sells for less/);
+  assert.doesNotMatch(
+    sellQuoteLabel({ aboard: 1, sellPrice: 20, buyPrice: 12 }).title,
+    /premium/,
+  );
+  // An unpriced quote is never described as beating the buying price.
+  assert.doesNotMatch(
+    sellQuoteLabel({ aboard: 1, sellPrice: null, buyPrice: 12 }).title,
+    /above/,
+  );
+});
+
+test("no lot sells back to the market it came from for more than it cost", () => {
+  for (const premiumPorts of [[], ["Test Port"]]) {
+    const pricing = { ...order().pricing, good: { ...order().pricing.good } };
+    pricing.good.premiumPorts = premiumPorts;
+    const bought = planMarketOrder(order({ quantity: 1, pricing }));
+    assert.equal(bought.ok, true);
+    for (const [quality, grade, legalStatus] of [
+      ["masterwork", "renowned", "legal"],
+      ["fine", "notable", "embargoed"],
+      ["common", "ordinary", "legal"],
+    ]) {
+      const lot = createCargoLot({
+        key: "silk",
+        cost: bought.total,
+        origin: "Test Port",
+        day: 1,
+        good: pricing.good,
+      });
+      Object.assign(lot, {
+        quality,
+        provenance: { ...lot.provenance, grade },
+        legalStatus,
+      });
+      const sold = planMarketOrder(
+        order({
+          direction: "sell",
+          quantity: 1,
+          holdUsed: 1,
+          lots: [lot],
+          pricing: { ...pricing, state: { ...pricing.state, stock: 11 } },
+        }),
+      );
+      assert.equal(sold.ok, true);
+      assert.ok(
+        sold.total < bought.total,
+        `${quality} lot sold for ${sold.total}, bought for ${bought.total}`,
+      );
+      // Carried to another market, the same lot earns its bonuses.
+      const elsewhere = planMarketOrder(
+        order({
+          direction: "sell",
+          quantity: 1,
+          holdUsed: 1,
+          lots: [{ ...lot, origin: "Elsewhere" }],
+          pricing: { ...pricing, state: { ...pricing.state, stock: 11 } },
+        }),
+      );
+      assert.ok(elsewhere.total >= sold.total);
+    }
+  }
 });

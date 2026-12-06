@@ -3,6 +3,7 @@ import { SCENARIO_LAW_COST, scenarioOf } from "./merchant-scenario.js";
 import { questObjective } from "./quests.js";
 import { lateDeliveryGraceDays, surveyContractBrief } from "./contracts.js";
 import { crewReadiness } from "./crew-readiness.js";
+import { jurisdictionLaw, lawDetails } from "./jurisdictions.js";
 // How a delivery past its deadline stands: still payable at a reduced rate
 // for a short grace, or lost. Null while the delivery is on time.
 export function overdueDelivery(contract, day) {
@@ -14,6 +15,20 @@ export function overdueDelivery(contract, day) {
     : `Overdue since Day ${contract.deadline} · the commission has lapsed and will be cancelled.`;
 }
 
+// Warns when customs at the shortage port stand in the way of the trade the
+// milestone asks for, so the guidance never sends cargo into confiscation.
+export function shortageCustomsNote(plan, legalStatusAt) {
+  const status = legalStatusAt(plan.port, plan.good);
+  const good = plan.goodName.toLowerCase();
+  if (status === "prohibited")
+    return ` Warning: ${plan.port} currently prohibits ${good}; customs seize it on arrival, so wait until the ban lifts.`;
+  if (status === "rationed")
+    return ` Warning: ${plan.port} currently rations ${good}; customs confiscate anything over ${lawDetails(status).limit} units, so wait until the ration lifts.`;
+  if (status === "licensed")
+    return ` ${plan.port} requires a commodity permit to trade ${good}; obtain one from its market before you sell.`;
+  return "";
+}
+
 export function currentObjective({
   game,
   currentPortName = null,
@@ -21,6 +36,8 @@ export function currentObjective({
   homePortName = PORT_NAMES.orvessaQuay,
   // What a delivery will actually pay; the posted reward by default.
   rewardFor = (contract) => contract.reward,
+  // The law a port applies to a good today; its standing law by default.
+  legalStatusAt = (portName, good) => jurisdictionLaw(portName, good),
 }) {
   const active = game.activeContracts || [];
   if (active.length) {
@@ -143,7 +160,7 @@ export function currentObjective({
       title: game.milestone.shortageProfit
         ? `Continue the ${plan.goodName} trade`
         : `Exploit ${plan.port}’s ${plan.goodName} shortage`,
-      detail: `Buy ${goodLabel} cheaply in ${plan.suppliers.join(" or ")}, then sell it in ${plan.port} until you earn ${plan.profitTarget} crowns of shortage profit.`,
+      detail: `Buy ${goodLabel} cheaply in ${plan.suppliers.join(" or ")}, then sell it in ${plan.port} until you earn ${plan.profitTarget} crowns of shortage profit.${shortageCustomsNote(plan, legalStatusAt)}`,
       action: "map",
       destination: game.milestone.shortageProfit
         ? plan.port

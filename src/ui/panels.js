@@ -7,7 +7,8 @@ import {
   MAX_ORDER_UNITS,
   planMarketOrder,
   purseReserveWarning,
-} from "../core/market-order.js";
+  sellQuoteLabel,
+} from "../core/market-order.js?v=1";
 import {
   contractDeadline,
   contractsByUrgency,
@@ -782,6 +783,9 @@ export function renderMarket() {
     const state = economyState(currentPort, key);
     const status = legalStatusAt(currentPort, key);
     const condition = economyCondition(currentPort, key);
+    const premium = Boolean(
+      goods[key].premiumPorts?.includes(currentPort.name),
+    );
     const row = document.createElement("div");
     row.dataset.good = key;
     row.className =
@@ -797,9 +801,9 @@ export function renderMarket() {
       day: game.day,
     });
     const saleHint = bestSale
-      ? `<small class="exchange-best-sale">Best seen: ${bestSale.price} at ${bestSale.port}${bestSale.day === game.day ? " today" : ` · Day ${bestSale.day}`}</small>`
+      ? `<small class="exchange-best-sale">Best sale seen: ${bestSale.price} at ${bestSale.port}${bestSale.day === game.day ? " today" : ` · Day ${bestSale.day}`}</small>`
       : "";
-    label.innerHTML = `<span class="exchange-illustration">${goodsIllustration(key)}</span><span><b>${goods[key].name}</b><small>${Math.floor(state.stock)} local · ${game.cargo[key]} aboard · ${condition}${status === "legal" ? "" : " · " + lawDetails(status).label}</small>${saleHint}</span>`;
+    label.innerHTML = `<span class="exchange-illustration">${goodsIllustration(key)}</span><span><b>${goods[key].name}</b><small>${Math.floor(state.stock)} local · ${game.cargo[key]} aboard · ${condition}${status === "legal" ? "" : " · " + lawDetails(status).label}${premium ? " · Premium market" : ""}</small>${saleHint}</span>`;
     label.onclick = () => {
       marketSelection.key = key;
       marketSelection.quantity = 1;
@@ -807,6 +811,7 @@ export function renderMarket() {
       document.getElementById("orderQuantity").focus();
     };
     row.append(label);
+    const prices = {};
     for (const direction of ["buy", "sell"]) {
       // Lots differ in quality, provenance and freshness, so the sell column
       // quotes the average a unit of the cargo aboard would fetch, matching
@@ -823,10 +828,21 @@ export function renderMarket() {
           status,
           direction,
         );
+      prices[direction] = price;
+      const heading =
+        direction === "buy"
+          ? { label: "Buy", title: "What one unit of fresh stock costs here." }
+          : sellQuoteLabel({
+              aboard,
+              sellPrice: price,
+              buyPrice: prices.buy,
+              premium,
+            });
       const button = document.createElement("button");
       button.type = "button";
       button.className = "exchange-price";
-      button.innerHTML = `<small>${direction === "buy" ? "Buy" : "Sell"}</small><b>${price}</b>`;
+      button.title = heading.title;
+      button.innerHTML = `<small>${heading.label}</small><b>${price}</b>`;
       button.setAttribute(
         "aria-label",
         `Preview ${direction} ${goods[key].name}`,
