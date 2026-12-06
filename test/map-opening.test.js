@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   MAP_OPENING_DURATION,
+  MAP_OPENING_SEEN,
+  MAP_OPENING_SEEN_KEY,
   mapOpeningFrame,
+  shouldPlayMapOpening,
 } from "../src/core/map-opening.js";
 
 test("the chart starts tightly rolled with the camera above the table", () => {
@@ -82,4 +85,14 @@ test("reduced motion bypasses the rolls and camera travel immediately", () => {
     mapOpeningFrame(0, true),
     mapOpeningFrame(MAP_OPENING_DURATION),
   );
+});
+
+test("the opening plays until it has been seen once", () => {
+  assert.equal(MAP_OPENING_SEEN_KEY, "parchment-maps-intro-seen");
+  assert.equal(shouldPlayMapOpening(null), true);
+  assert.equal(shouldPlayMapOpening(""), true);
+  assert.equal(shouldPlayMapOpening("0"), true);
+  assert.equal(shouldPlayMapOpening(MAP_OPENING_SEEN), false);
+  // Automated voyages never play it, whatever the browser remembers.
+  assert.equal(shouldPlayMapOpening(null, { automation: true }), false);
 });

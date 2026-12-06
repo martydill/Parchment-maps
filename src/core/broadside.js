@@ -306,8 +306,41 @@ function steerShip(ship, desiredAngle, power, dt, windAngle, isOpen) {
     ship.y = ny;
     return false;
   }
-  ship.speed *= 0.25;
+  if (!slideAlongCoast(ship, desiredAngle, dt, isOpen)) ship.speed *= 0.25;
   return true;
+}
+
+// Largest angle off the bow a ship blocked by the coast may glance along it.
+export const COAST_SLIDE_MAX = (75 * Math.PI) / 180;
+const COAST_SLIDE_STEP = (15 * Math.PI) / 180;
+
+// A ship whose bow meets the coast glances along it, as on the open chart,
+// instead of stopping dead: otherwise only the one heading that matches a
+// narrow channel exactly could ever leave it. It keeps way in proportion to
+// how squarely it struck, so a head-on grounding still all but stops it.
+function slideAlongCoast(ship, desiredAngle, dt, isOpen) {
+  const distance = ship.speed * dt;
+  if (!(distance > 0)) return false;
+  // Glance first toward the side the helm is asking for.
+  const side = normalizeAngle(desiredAngle - ship.angle) < 0 ? -1 : 1;
+  for (
+    let offset = COAST_SLIDE_STEP;
+    offset <= COAST_SLIDE_MAX + 1e-9;
+    offset += COAST_SLIDE_STEP
+  ) {
+    const share = Math.cos(offset);
+    for (const sign of [side, -side]) {
+      const heading = ship.angle + sign * offset;
+      const x = ship.x + Math.cos(heading) * distance * share;
+      const y = ship.y + Math.sin(heading) * distance * share;
+      if (!isOpen(x, y)) continue;
+      ship.x = x;
+      ship.y = y;
+      ship.speed *= Math.max(0.25, 1 - (1 - share) * 6 * dt);
+      return true;
+    }
+  }
+  return false;
 }
 
 // Gun captains train their pieces ahead of a moving target, as far as the

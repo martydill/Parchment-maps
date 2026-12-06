@@ -21,6 +21,28 @@ export function purseReserveWarning(
   return `Leaves only ${coinsAfter} crowns for stores, repairs and wages.`;
 }
 
+// How the market board heads its sell column. With cargo aboard it quotes
+// that cargo, whose lots carry their own quality, provenance and port
+// premiums, so it can stand above today's buying price without fresh stock
+// being worth more than it costs.
+export function sellQuoteLabel({ aboard = 0, sellPrice, buyPrice, premium }) {
+  if (!(aboard > 0))
+    return {
+      label: "Sell",
+      title: "What a standard unit would fetch here.",
+    };
+  const above = Number.isFinite(sellPrice) && sellPrice > buyPrice;
+  const reasons = premium
+    ? "its quality, provenance and this port's premium for it"
+    : "its quality and provenance";
+  return {
+    label: "Sell yours",
+    title: above
+      ? `Average price your cargo aboard would fetch, raised above today's buying price by ${reasons}. Stock bought here today sells for less.`
+      : `Average price your cargo aboard would fetch, by ${reasons}.`,
+  };
+}
+
 // Quote every unit against the stock left by the previous unit. Previewing an
 // order never changes the economy, legal state, or cargo lots.
 export function planMarketOrder({

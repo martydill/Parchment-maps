@@ -2935,7 +2935,8 @@ body.menu-open #message {
   overflow: auto;
   padding: 22px 26px;
 }
-#combatReport h2:focus {
+#combatReport h2:focus,
+#combatTitle:focus {
   outline: none;
 }
 #combatReport h2 {

@@ -1,6 +1,15 @@
 import { smoothstep } from "./math.js";
 
 export const MAP_OPENING_DURATION = 2400;
+
+// The opening cinematic plays once per browser; later visits go straight to
+// the chart once it is drawn.
+export const MAP_OPENING_SEEN_KEY = "parchment-maps-intro-seen";
+export const MAP_OPENING_SEEN = "1";
+
+export function shouldPlayMapOpening(storedValue, { automation = false } = {}) {
+  return !automation && storedValue !== MAP_OPENING_SEEN;
+}
 const TIMELINE_DURATION = 3000;
 
 // The weighted roll and camera move overlap. Material wear fades only during

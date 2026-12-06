@@ -428,8 +428,64 @@ test("land blocks movement and reports grounding", () => {
     isOpen: (x) => x < 0.5,
   });
   assert.ok(events.some((event) => event.type === "aground"));
-  assert.equal(state.player.x, 0);
+  assert.ok(state.player.x < 0.5);
   assert.ok(state.player.speed < 80);
+});
+
+test("a head-on grounding all but stops the ship", () => {
+  const state = duel();
+  state.player.speed = 80;
+  const isOpen = (x) => x < 0.5;
+  for (let frame = 0; frame < 60; frame++)
+    stepBroadside(state, { desiredAngle: 0, power: 1 }, STEP, { isOpen });
+  assert.ok(state.player.x < 0.5);
+  assert.ok(state.player.speed < 20);
+});
+
+test("a ship blocked by the coast glances along it instead of sticking", () => {
+  // Open water is a channel running north-east, 40 wide; the player holds a
+  // heading due east, into the channel's southern bank.
+  const isOpen = (x, y) => Math.abs(y - x) < 20;
+  const state = duel({ enemy: { x: -400, y: -400, angle: 0 } });
+  state.player.speed = 120;
+  let grounded = false;
+  for (let frame = 0; frame < 60 * 4; frame++) {
+    const { events } = stepBroadside(
+      state,
+      { desiredAngle: 0, power: 1 },
+      STEP,
+      { isOpen },
+    );
+    grounded ||= events.some((event) => event.type === "aground");
+    assert.ok(isOpen(state.player.x, state.player.y));
+  }
+  assert.ok(grounded);
+  assert.ok(state.player.x > 60, `made ${state.player.x} along the channel`);
+});
+
+test("a blocked ship glances toward the side its helm is turning", () => {
+  for (const [desiredAngle, expectSign] of [
+    [0.3, 1],
+    [-0.3, -1],
+  ]) {
+    const state = duel({ enemy: { x: -400, y: -400, angle: 0 } });
+    state.player.speed = 120;
+    state.player.turnRate = 0;
+    stepBroadside(state, { desiredAngle, power: 1 }, STEP, {
+      isOpen: (x) => x < 0.5,
+    });
+    assert.equal(Math.sign(state.player.y), expectSign);
+  }
+});
+
+test("a ship boxed in on every side stops", () => {
+  const state = duel({ enemy: { x: -400, y: -400, angle: 0 } });
+  state.player.speed = 80;
+  const isOpen = (x, y) => Math.hypot(x, y) < 0.1;
+  stepBroadside(state, { desiredAngle: 0, power: 1 }, STEP, { isOpen });
+  assert.equal(state.player.x, 0);
+  assert.equal(state.player.y, 0);
+  assert.ok(state.player.speed <= 80 * 0.25 + 1);
 });
 
 test("a raider that starts the duel in the shallows works out to open water", () => {

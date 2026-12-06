@@ -1,4 +1,5 @@
 import { FACTION_NAMES, PORT_NAMES } from "../names.js";
+import { jurisdictionLaw } from "./jurisdictions.js";
 import { hashString } from "./math.js";
 
 // The Merchant Prince milestone: a shortage at one port, a law that relieves
@@ -124,9 +125,22 @@ function traded(port, good) {
   return !port.market || port.market.includes(good);
 }
 
+// Laws under which a shortage can be fed freely: the shortage port must take
+// any quantity without a permit, and a supplier must not ration or forbid it.
+const SHORTAGE_PORT_LAWS = new Set(["legal", "taxed"]);
+const SUPPLIER_LAWS = new Set(["legal", "taxed", "licensed"]);
+
+// Whether a port's standing laws let the milestone's trade run through it. A
+// rationed or prohibited good would see the cargo confiscated on arrival.
+export function scenarioLawAllows(portName, good, dominantFaction, role) {
+  const status = jurisdictionLaw(portName, good, { dominantFaction });
+  return (role === "supplier" ? SUPPLIER_LAWS : SHORTAGE_PORT_LAWS).has(status);
+}
+
 // Every shortage the map supports: a port that imports a good, linked by a
 // merchant lane to at least one port that produces it cheaply and lists it
 // for sale. Cargo aboard can be sold anywhere, so the shortage port need not.
+// Neither port's laws may stand in the way of the trade.
 export function scenarioCandidates({ ports, goods, links }) {
   const byName = new Map(ports.map((port) => [port.name, port]));
   const neighbors = new Map(ports.map((port) => [port.name, new Set()]));
@@ -141,11 +155,19 @@ export function scenarioCandidates({ ports, goods, links }) {
     if (!faction) continue;
     for (const good of Object.keys(goods)) {
       if (!((port.demand?.[good] ?? 1) >= 1.2)) continue;
+      if (!scenarioLawAllows(port.name, good, faction.name, "port")) continue;
       const suppliers = [...neighbors.get(port.name)]
         .filter((name) => {
           const supplier = byName.get(name);
           return (
-            (supplier.demand?.[good] ?? 1) <= 0.9 && traded(supplier, good)
+            (supplier.demand?.[good] ?? 1) <= 0.9 &&
+            traded(supplier, good) &&
+            scenarioLawAllows(
+              name,
+              good,
+              dominant(supplier.factions)?.name || "",
+              "supplier",
+            )
           );
         })
         .sort();
@@ -284,6 +306,26 @@ export function legacyScenarioInProgress(savedGame = {}, savedEvents = {}) {
     milestone.shortageProfit > 0 ||
     savedEvents.ironShortage?.active,
   );
+}
+
+// A saved world whose shortage falls on a good its port rations or forbids
+// sends the player into confiscation; until the shortage has begun, swap it
+// for the scenario the current rules choose.
+export function replaceRestrictedScenario(
+  scenario,
+  { savedGame = {}, savedEvents = {}, replacement } = {},
+) {
+  if (!scenario || scenario.id === LEGACY_SCENARIO.id || !replacement)
+    return scenario;
+  if (
+    legacyScenarioInProgress(savedGame, savedEvents) ||
+    savedEvents.shortage?.active
+  )
+    return scenario;
+  if (scenarioLawAllows(scenario.port, scenario.good, scenario.faction, "port"))
+    return scenario;
+  const next = replacement();
+  return next || scenario;
 }
 
 export function scenarioOf(game) {
