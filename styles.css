@@ -118,6 +118,19 @@ body {
 #game.composited {
   opacity: 0;
 }
+/* The vignette is painted once per resize over the chart; the compositor
+   applies it itself while it shows the frame. */
+.vignette-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+#game.composited ~ .vignette-overlay {
+  display: none;
+}
 .resource-icon-sprite {
   position: absolute;
   width: 0;

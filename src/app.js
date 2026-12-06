@@ -561,7 +561,7 @@ import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
 import { createSafeStorage } from "./core/storage.js";
 import { createWorldLayerCache } from "./world-layer-cache.js";
-import { compositorGrade } from "./core/post-grade.js";
+import { compositorGrade, vignetteShape } from "./core/post-grade.js";
 import { createAudioEngine } from "./audio-engine.js";
 import {
   ambientMix,
@@ -634,12 +634,26 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 // Optionally post-processes the finished 2D frame on the GPU (WebGL effects).
 const compositor = createWebglCompositor(canvas);
+// The vignette never changes between resizes, so it is painted once onto its
+// own canvas over the chart instead of over every frame. While the WebGL
+// compositor shows the frame it hides this canvas and applies the vignette
+// itself, beneath its grade.
+const vignetteLayer = document.createElement("canvas");
+vignetteLayer.className = "vignette-overlay";
+vignetteLayer.setAttribute("aria-hidden", "true");
+compositor.overlay.after(vignetteLayer);
 let DPR = 1;
 let renderQuality = createRenderQuality();
 // At 60 FPS the 30 Hz soft layers share out display frames (see
 // createRenderCadence): the sea surface and depth wash refresh on even render
 // ticks; shallow caustics, sea glitter, and the fog on odd ones.
-const fogCadence = createRenderCadence(1000 / 30, 2, 1);
+// Panning only moves the fog's padded image (see renderFog), so the cadence
+// ignores camera motion and a pan past the padding repaints at once.
+const fogCadence = createRenderCadence(1000 / 30, Infinity, 1);
+// CSS pixels of fog painted beyond each screen edge.
+const FOG_PADDING = 32;
+// The camera's projected position when the fog image was last painted.
+let fogPainted = null;
 // Graphics quality: a user setting (auto/low/medium/high) persisted next to
 // the map seed, with "auto" tracking a frame-time detector. The resolved
 // profile scales particles, screen-space masks, grain, and lightning.
@@ -786,8 +800,7 @@ const MIN_ZOOM = 0.7;
 const MAX_ZOOM = 1.5;
 const ZOOM_STEP = 1.12;
 let vw = 0,
-  vh = 0,
-  vignetteGradient = null;
+  vh = 0;
 const camera = { x: 0, y: 0, zoom: 1 };
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const wakeSystem = createWakeSystem(WORLD.w);
@@ -4795,21 +4808,34 @@ function resize() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   // The exploration haze contains only soft washes and masks. Keep every
   // compositing pass at a fraction of CSS resolution, bounded by the tier.
-  fogCanvas.width = Math.ceil(vw * graphics.maskScale);
-  fogCanvas.height = Math.ceil(vh * graphics.maskScale);
+  fogCanvas.width = Math.ceil((vw + FOG_PADDING * 2) * graphics.maskScale);
+  fogCanvas.height = Math.ceil((vh + FOG_PADDING * 2) * graphics.maskScale);
   fogCadence.reset();
   viewportZoom = Math.max(0.72, Math.min(1.05, Math.min(vw / 720, vh / 650)));
   camera.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, viewportZoom * userZoom));
-  vignetteGradient = ctx.createRadialGradient(
-    vw / 2,
-    vh / 2,
-    Math.min(vw, vh) * 0.25,
-    vw / 2,
-    vh / 2,
-    Math.max(vw, vh) * 0.72,
+  paintVignette();
+}
+function paintVignette() {
+  vignetteLayer.width = canvas.width;
+  vignetteLayer.height = canvas.height;
+  vignetteLayer.style.width = canvas.style.width;
+  vignetteLayer.style.height = canvas.style.height;
+  const v = vignetteLayer.getContext("2d");
+  const shape = vignetteShape(vw, vh);
+  v.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const gradient = v.createRadialGradient(
+    shape.x,
+    shape.y,
+    shape.inner,
+    shape.x,
+    shape.y,
+    shape.outer,
   );
-  vignetteGradient.addColorStop(0, "rgba(0,0,0,0)");
-  vignetteGradient.addColorStop(1, "rgba(32,20,10,.32)");
+  gradient.addColorStop(0, "rgba(0,0,0,0)");
+  gradient.addColorStop(1, `rgba(${shape.color.join(",")},${shape.alpha})`);
+  v.clearRect(0, 0, vw, vh);
+  v.fillStyle = gradient;
+  v.fillRect(0, 0, vw, vh);
 }
 addEventListener("resize", resize);
 resize();
@@ -6180,6 +6206,8 @@ const horizonMask = document.createElement("canvas");
 const horizonCtx = horizonMask.getContext("2d");
 const blurredHorizonMask = document.createElement("canvas");
 const blurredHorizonCtx = blurredHorizonMask.getContext("2d");
+const clarityMask = document.createElement("canvas");
+const clarityCtx = clarityMask.getContext("2d");
 const mistStamp = document.createElement("canvas");
 mistStamp.width = mistStamp.height = 192;
 const mistCtx = mistStamp.getContext("2d");
@@ -6213,24 +6241,41 @@ function renderFog(time, lighting) {
   );
   buildVisibilityPolygon();
   updateVisualVisibility(time);
+  const panX = camera.x * camera.zoom;
+  const panY = camera.y * camera.zoom * MAP_TILT_COS;
+  // Between paints the image is shifted with the camera, so it stays on the
+  // chart; a pan past the padding, a zoom, or a new season repaints at once.
+  // The visibility outline moves a little with every few units the ship
+  // sails, so it refreshes at the cadence's 30 Hz like the drifting light.
+  if (
+    !fogPainted ||
+    Math.abs(panX - fogPainted.x) > FOG_PADDING ||
+    Math.abs(panY - fogPainted.y) > FOG_PADDING
+  )
+    fogCadence.reset();
   if (
     !fogCadence.shouldRender(time, {
-      x: camera.x * camera.zoom,
-      y: camera.y * camera.zoom * MAP_TILT_COS,
+      x: 0,
+      y: 0,
       width: vw,
       height: vh,
-      key: `${camera.zoom}:${visibility.revision}:${revealedVisibilityRevision}:${season.key}`,
-      drift: Math.round(lighting.daylight * 100),
+      key: `${camera.zoom}:${graphics.maskScale}:${season.key}`,
+      drift: `${Math.round(lighting.daylight * 100)}:${visibility.revision}:${revealedVisibilityRevision}`,
       tick: renderTick,
     })
   ) {
-    ctx.drawImage(fogCanvas, 0, 0, vw, vh);
+    drawFogImage(panX, panY);
     return;
   }
+  fogPainted = { x: panX, y: panY };
+  // The image covers the padded view: it is centered on the camera like the
+  // screen, FOG_PADDING CSS pixels wider on every side.
+  const paddedW = vw + FOG_PADDING * 2;
+  const paddedH = vh + FOG_PADDING * 2;
   const f = fogCtx;
   const scale = graphics.maskScale;
-  const width = Math.ceil(vw * scale),
-    height = Math.ceil(vh * scale);
+  const width = fogCanvas.width,
+    height = fogCanvas.height;
   if (horizonMask.width !== width || horizonMask.height !== height) {
     horizonMask.width = width;
     horizonMask.height = height;
@@ -6251,9 +6296,10 @@ function renderFog(time, lighting) {
   punchNearShoreTerrain(h);
   h.restore();
 
-  f.setTransform(fogCanvas.width / vw, 0, 0, fogCanvas.height / vh, 0, 0);
-  f.clearRect(0, 0, vw, vh);
-  const wash = f.createLinearGradient(0, 0, 0, vh);
+  f.setTransform(width / paddedW, 0, 0, height / paddedH, 0, 0);
+  f.clearRect(0, 0, paddedW, paddedH);
+  // The wash spans the screen and extends its end colors into the padding.
+  const wash = f.createLinearGradient(0, FOG_PADDING, 0, FOG_PADDING + vh);
   const sun = lighting.daylight;
   wash.addColorStop(
     0,
@@ -6268,51 +6314,66 @@ function renderFog(time, lighting) {
     `rgba(${95 + sun * 98 + season.autumn * 8 - season.snow * 8},${103 + sun * 81 + season.snow * 9},${88 + sun * 58 + season.snow * 43 - season.autumn * 12},${0.86 - sun * 0.07})`,
   );
   f.fillStyle = wash;
-  f.fillRect(0, 0, vw, vh);
+  f.fillRect(0, 0, paddedW, paddedH);
   // Engraved paper grain over the unexplored water; lower tiers lighten or
   // skip the pass entirely.
   if (graphics.grainAlpha > 0) {
+    // The grain is anchored to the chart, so it pans with the shifted image
+    // and stays put when the image is painted again.
+    const tile = fogGrainTile.width;
+    const originX = (((paddedW / 2 - panX) % tile) + tile) % tile;
+    const originY = (((paddedH / 2 - panY) % tile) + tile) % tile;
+    f.save();
+    f.translate(originX, originY);
     f.globalAlpha = graphics.grainAlpha;
     f.fillStyle = fogGrain;
-    f.fillRect(0, 0, vw, vh);
-    f.globalAlpha = 1;
+    f.fillRect(-originX, -originY, paddedW, paddedH);
+    f.restore();
   }
 
   const z = camera.zoom;
   mistRendering.draw(f, {
     camera,
-    vw,
-    vh,
+    vw: paddedW,
+    vh: paddedH,
     time: reducedMotion.matches ? 0 : time,
-    scale: fogCanvas.width / vw,
+    scale: width / paddedW,
   });
+  // Feather the reveal from a half-size copy of the mask; an outlined polygon
+  // would recreate the bright halo. Half the radius on a quarter of the pixels
+  // gives the same feather for about an eighth of the blur work.
+  const blurWidth = Math.max(1, Math.ceil(width / 2));
+  const blurHeight = Math.max(1, Math.ceil(height / 2));
   if (
-    blurredHorizonMask.width !== width ||
-    blurredHorizonMask.height !== height
+    blurredHorizonMask.width !== blurWidth ||
+    blurredHorizonMask.height !== blurHeight
   ) {
-    blurredHorizonMask.width = width;
-    blurredHorizonMask.height = height;
+    blurredHorizonMask.width = blurWidth;
+    blurredHorizonMask.height = blurHeight;
   }
   blurredHorizonCtx.setTransform(1, 0, 0, 1, 0, 0);
-  blurredHorizonCtx.clearRect(0, 0, width, height);
-  // Feather the reveal at half scale; an outlined polygon would recreate the
-  // bright halo. Blurring the 0.5x mask is ~8x cheaper than full-viewport blur.
-  blurredHorizonCtx.filter = "blur(14px)";
-  blurredHorizonCtx.drawImage(horizonMask, 0, 0);
+  blurredHorizonCtx.clearRect(0, 0, blurWidth, blurHeight);
+  blurredHorizonCtx.filter = "blur(7px)";
+  blurredHorizonCtx.drawImage(horizonMask, 0, 0, blurWidth, blurHeight);
+  blurredHorizonCtx.filter = "none";
 
   f.save();
   f.globalCompositeOperation = "destination-out";
-  f.drawImage(blurredHorizonMask, 0, 0, vw, vh);
+  f.drawImage(blurredHorizonMask, 0, 0, paddedW, paddedH);
   // Recover crisp relief near the vessel without revealing unsurveyed water:
   // the unblurred visibility mask bounds this extra removal of nearby haze.
-  blurredHorizonCtx.filter = "none";
-  blurredHorizonCtx.clearRect(0, 0, width, height);
-  blurredHorizonCtx.drawImage(horizonMask, 0, 0);
-  blurredHorizonCtx.globalCompositeOperation = "destination-in";
-  const shipX = (vw / 2 + (ship.x - camera.x) * z) * scale;
-  const shipY = (vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS) * scale;
+  if (clarityMask.width !== width || clarityMask.height !== height) {
+    clarityMask.width = width;
+    clarityMask.height = height;
+  }
+  clarityCtx.setTransform(1, 0, 0, 1, 0, 0);
+  clarityCtx.clearRect(0, 0, width, height);
+  clarityCtx.drawImage(horizonMask, 0, 0);
+  clarityCtx.globalCompositeOperation = "destination-in";
+  const shipX = (paddedW / 2 + (ship.x - camera.x) * z) * scale;
+  const shipY = (paddedH / 2 + (ship.y - camera.y) * z * MAP_TILT_COS) * scale;
   const clarityRadius = 210 * z * scale;
-  const clarity = blurredHorizonCtx.createRadialGradient(
+  const clarity = clarityCtx.createRadialGradient(
     shipX,
     shipY,
     0,
@@ -6323,13 +6384,24 @@ function renderFog(time, lighting) {
   clarity.addColorStop(0, "rgba(0,0,0,.85)");
   clarity.addColorStop(0.38, "rgba(0,0,0,.65)");
   clarity.addColorStop(1, "rgba(0,0,0,0)");
-  blurredHorizonCtx.fillStyle = clarity;
-  blurredHorizonCtx.fillRect(0, 0, width, height);
-  blurredHorizonCtx.globalCompositeOperation = "source-over";
-  f.drawImage(blurredHorizonMask, 0, 0, vw, vh);
+  clarityCtx.fillStyle = clarity;
+  clarityCtx.fillRect(0, 0, width, height);
+  clarityCtx.globalCompositeOperation = "source-over";
+  f.drawImage(clarityMask, 0, 0, paddedW, paddedH);
   f.restore();
 
-  ctx.drawImage(fogCanvas, 0, 0, vw, vh);
+  drawFogImage(panX, panY);
+}
+
+// Composites the fog image, shifted by the camera's pan since it was painted.
+function drawFogImage(panX, panY) {
+  ctx.drawImage(
+    fogCanvas,
+    fogPainted.x - panX - FOG_PADDING,
+    fogPainted.y - panY - FOG_PADDING,
+    vw + FOG_PADDING * 2,
+    vh + FOG_PADDING * 2,
+  );
 }
 
 function drawDynamicTradeWorld(c, z, time, lighting) {
@@ -7417,16 +7489,18 @@ function render() {
 
   drawPortLabels(ctx, z, typographyZoom);
 
-  // vignette
-  ctx.fillStyle = vignetteGradient;
-  ctx.fillRect(0, 0, vw, vh);
-
   compositor.present(
     compositorGrade(lighting, {
       flash: lightningFlashLevel(visualTime),
       reducedMotion: reducedMotion.matches,
     }),
-    { time: visualTime / 1000, pixelRatio: DPR, cssWidth: vw, cssHeight: vh },
+    {
+      time: visualTime / 1000,
+      pixelRatio: DPR,
+      cssWidth: vw,
+      cssHeight: vh,
+      vignette: vignetteShape(vw, vh),
+    },
   );
 }
 
