@@ -221,6 +221,10 @@ phone layouts in portrait and landscape, and touch steering.
 - **Fix:** Don't save until the fog restore has finished: wait for the image to
   load, or keep the saved data URL until it has been applied. Or decode the mask
   before the game becomes interactive.
+- **Round 3 addition:** The same wipe also removes visited ports from the Next
+  passage list, because the list only offers explored ports. After a wipe, the
+  Narthkel dropdown offered only Orvessa Quay, while the Passage panel still
+  listed other ports.
 
 ### 19. After a reload the Next‑passage dropdown is empty (Medium)
 
@@ -328,6 +332,143 @@ rejected, and Enter doesn't submit them.
 - Touch steering with the helm wheel and touch taps on the HUD work. Fresh
   loads in phone portrait and landscape put the HUD, wheel and Dock button in
   sensible places.
+
+---
+
+## Round 3 findings
+
+Round 3 covered the warehouse, contraband and customs, the four responses to a
+raider (flee, engage, parley, surrender), the sea monster, shore expeditions,
+passage plans, workshops and harbor works, and shipwreck. I tested most of these
+from copies of a fresh save so that each result started from the same state.
+
+### 27. Warehouse actions aren't saved (Medium)
+
+- **Steps:** Lease the Orvessa Quay warehouse (60 crowns), then reload within
+  5 seconds.
+- **Result:** The warehouse is unleased again and the purse is back to 152
+  crowns. The purchase made just before the lease was saved.
+- **Cause:** The lease handler in `renderWarehouse`
+  (`src/ui/port-panels.js:64`) updates `game.coins`, adds news and re‑renders
+  without calling `saveGameState`. The **Store** and **Load** buttons work the
+  same way. Market trades save immediately, so the player expects the same here.
+  Lots moved between the hold and the warehouse can also be lost or duplicated
+  between autosaves.
+- **Fix:** Call `saveGameState()` after a lease, store or load, as the market
+  does.
+
+### 28. The HUD shows a stale hull when the ship sinks (Medium)
+
+The HUD read **Hull 35%** when the wreck screen appeared ("The Vaelith Kest has
+foundered · Raiders holed her below the waterline"). The save showed hull 0.
+`FOUNDER_HULL` is 0, so the last duel took the hull from 86% to 0 and the HUD
+wasn't refreshed before the wreck panel opened. To the player, the ship sinks
+at 35% with no warning. There was also no report of that last duel, so the
+player never sees the damage that sank the ship. After a reload, the wreck
+screen correctly returns and the HUD shows Hull 0%.
+
+### 29. Escaping a duel gives no damage report (Medium)
+
+- **Steps:** Use debug combat to start broadside duels near the world edge
+  (debug raider strength 3, "Boarding brutes").
+- **Result:** Over several duels the hull fell from 99% to 52%, then to 9%. A
+  duel that ends with the range opened shows only a toast ("BROADSIDE · You
+  opened the range and left the raider behind. Crew morale +2."). It shows no
+  after‑action report, even after the ship lost 43–47% of its hull. Near the
+  edge, the "The chart ends here…" warning replaced that toast within a second,
+  so the outcome was never visible. Ledger news records only "Sea encounter:
+  escaped".
+- **Also:** With no input at all, the raider never closed. The range grew from
+  242 to 561 over about 60 seconds, and the duel ended as an escape. Holding
+  still is therefore a safe way out of every duel, at least near the edge.
+  During the duel, the duel HUD showed hull 10% while the main HUD showed 9%.
+- **Cause:** `announceCombatAftermath` (`src/app.js:9512`) opens the report only
+  when `aftermath.report` is set, and escapes don't set it.
+- **Fix:** Show the report whenever the duel cost hull, rigging or crew,
+  whatever the outcome.
+
+### 30. The surrender text says cargo was taken when it wasn't (Low)
+
+After **Surrender** with 4 lots aboard, the report said "You struck your
+colors. The raiders took a share of the cargo and spared the crew and the
+strongbox." The hold still held 4/18, and the report's "What you lost" list
+had only fittings −4% and morale −4. The text in `src/core/operations.js:673`
+depends only on whether the hold is laden. Whether cargo is actually taken
+depends on a separate `cargoLossRisk` roll, so the text should be chosen after
+that roll.
+
+Flee and parley produced consistent results. Parley shows only a toast; flee
+and surrender open a full report.
+
+### 31. Counterfeit goods give no warning at purchase (Low)
+
+A lot bought in the Orvessa Quay Lantern Market came aboard as **Counterfeit**
+(`src/core/cargo.js:67`, about 1 in 17 special lots). This appears only as a
+tag on the cargo card after purchase. The order panel gave no warning, and the
+game never explains that counterfeit goods sell for 18% less
+(`cargo.js:325`), or whether customs can seize them. The Customs tab's "Forge
+next manifest" service is well explained, but nothing links it to the
+counterfeit lot.
+
+### 32. Shore expeditions: several problems (Medium)
+
+I chose **Expedition** ("2 days · 5 provisions · 100% reward potential") at the
+Drowned Observatory ("Rising tide, unstable chambers") with 14 provisions on
+Day 1.
+
+- **Cost:** The expedition ended on Day 5 with 3 provisions left. That is 4
+  days and 11 provisions, not the 2 days and 5 provisions shown. One day came
+  from bad weather mentioned only in the news. The rest isn't explained
+  anywhere.
+- **Result:** The only feedback was a toast ("EXPEDITION FAILED · landing area
+  charted"). There was no report panel, even though 2 crew were injured and
+  morale fell from 75 to 68.
+- **Contradictory text:** The news said "Hazard: The listed hazards caused no
+  lasting trouble" in the same paragraph that reported 2 injuries and a day
+  stranded.
+- **Duplicate news:** The aftermath appears twice, inside "Shore expedition:
+  Drowned Observatory" and again as a separate "Expedition aftermath" entry.
+- **No odds:** The approach choices show reward potential but not the chance of
+  failure or injury.
+- **No retry:** After the failed attempt, the Explore button never returns for
+  that site. The site detector skips any site with a record
+  (`if (game.exploration.sites[site.id]) continue;`, about `src/app.js:8337`),
+  so one failure closes the site for good.
+
+### 33. Passage plan percentages are misleading (Low)
+
+The plan cards in Dock → Passage show per‑day multipliers, such as "95% stores"
+for Fast passage and "118% stores" for Cautious soundings. The estimate also
+changes the number of days, so the actual totals differ a lot from the label:
+
+| Plan               | Label       | Narthkel          | Drazh Ovek         |
+| ------------------ | ----------- | ----------------- | ------------------ |
+| Balanced passage   | 100% stores | 2d · 7 provisions | 3d · 13 provisions |
+| Fast passage       | 95% stores  | 1d · 4 (57%)      | 2d · 8 (62%)       |
+| Cautious soundings | 118% stores | 2d · 10 (143%)    | 4d · 20 (154%)     |
+| Hard rationing     | 62% stores  | 2d · 4 (57%)      | 3d · 8 (62%)       |
+
+With these labels, Fast passage looks almost as hungry as Balanced passage,
+but it actually uses about the same stores as Hard rationing, without the
+morale cost. The label should show the total for the whole voyage, or say
+"per day".
+
+### 34. A sea notice is drawn over the monster cinematic (Low)
+
+During the sea monster's cinematic ("From the depths · The deepwater
+leviathan"), the ordinary notice "Shallows ahead — the crew is dragging the bow
+toward open water." was drawn on top of the cinematic's title. Sea notices
+should be held back while a cinematic is showing.
+
+### Checked and working in round 3
+
+- Prohibited goods (Storm Amber at Orvessa Quay) can't be bought. The order
+  button is disabled with "Prohibited by this jurisdiction."
+- Workshops and harbor works render correctly and show their costs and
+  effects.
+- After a shipwreck, the voyage is recorded in the Hall of Fame. Reloading
+  keeps the wreck screen, and **Begin a New Voyage** starts cleanly.
+- No page errors appeared during any round 3 session.
 
 ---
 
