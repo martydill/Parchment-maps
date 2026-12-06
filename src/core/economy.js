@@ -1,6 +1,12 @@
 import { WATCHES_PER_DAY } from "./voyage-time.js";
 import { clamp } from "./math.js";
 
+// "1 crown", "12 crowns": an amount of money for display.
+export function formatCrowns(amount) {
+  const value = Number(amount) || 0;
+  return `${value} ${Math.abs(value) === 1 ? "crown" : "crowns"}`;
+}
+
 // Each quote sits this share above (buy) or below (sell) the market's value,
 // so an immediate round trip in one harbor loses about twice this share.
 export const MARKET_HALF_SPREAD = 0.08;

@@ -6436,11 +6436,16 @@ body.port-open {
   color: #9a7b50;
   opacity: 0.65;
 }
+/* The illustration sits absolutely in the top-right corner. A one-line
+   title must still be tall enough that the text after it starts below the
+   art instead of running underneath it. */
 #portPanel .collection-detail > h3 {
   padding-right: 54px;
+  min-height: 56px;
 }
 #portPanel .collection-detail[data-art-kind="vessel"] > h3 {
   padding-right: 0;
+  min-height: 0;
 }
 .collection-detail[data-art-kind="vessel"] .detail-illustration {
   position: static;
@@ -6673,6 +6678,8 @@ body.port-open {
 }
 #portPanel .selected-faction-heading {
   padding-right: 48px;
+  /* Clear the corner crest so the law text starts beneath it. */
+  min-height: 55px;
 }
 #portPanel .city-location {
   transition:

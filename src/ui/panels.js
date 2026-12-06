@@ -12,9 +12,11 @@ import {
 import {
   contractDeadline,
   contractsByUrgency,
+  contractTimeLeftLabel,
   surveyContractBrief,
 } from "../core/contracts.js";
 import { inEarlyVoyageGrace } from "../core/early-voyage.js";
+import { formatCrowns } from "../core/economy.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { compassBearingDegrees } from "../core/navigation.js";
@@ -318,7 +320,7 @@ export function updateHud() {
     "className",
     hullCondition < 25 ? "critical" : hullCondition < 60 ? "worn" : "",
   );
-  updateElementProperty(ui.coins, "textContent", game.coins + " crowns");
+  updateElementProperty(ui.coins, "textContent", formatCrowns(game.coins));
   const calendar = seasonAtDay(game.day);
   updateElementProperty(
     ui.day,
@@ -597,9 +599,8 @@ export function renderContractList(root, contracts, active = false) {
         "Due Day " +
         contract.deadline +
         "</span><span>" +
-        (contract.deadline - game.day) +
-        (contract.deadline - game.day === 1 ? " day" : " days") +
-        " remain</span><span>" +
+        contractTimeLeftLabel(contract, game.day) +
+        "</span><span>" +
         contractRewardFor(contract) +
         " crowns · +" +
         contract.influence +
@@ -735,7 +736,7 @@ export function renderMarket() {
     };
     document.getElementById("marketReceipt").textContent = "";
   }
-  document.getElementById("portCoins").textContent = game.coins + " crowns";
+  document.getElementById("portCoins").textContent = formatCrowns(game.coins);
   document.getElementById("portHold").textContent =
     cargoCount() + "/" + game.holdMax;
   const market = document.getElementById("market");

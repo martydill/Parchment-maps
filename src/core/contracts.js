@@ -109,6 +109,22 @@ export function lateDeliveryGraceDays(contract) {
     ? 0
     : LATE_DELIVERY_GRACE_DAYS;
 }
+// Ledger wording for how long a commission has left. Past the deadline it
+// says how late it is and whether a late delivery is still paid.
+export function contractTimeLeftLabel(contract, day) {
+  const left = Math.floor(Number(contract?.deadline) - Number(day));
+  if (!Number.isFinite(left)) return "";
+  if (left > 1) return `${left} days remain`;
+  if (left === 1) return "1 day remains";
+  if (left === 0) return "Due today";
+  const late = -left;
+  const lateText = `${late} ${late === 1 ? "day" : "days"} overdue`;
+  const lastDay = contract.deadline + lateDeliveryGraceDays(contract);
+  return day <= lastDay
+    ? `${lateText} · late pay through Day ${lastDay}`
+    : `${lateText} · lapsed`;
+}
+
 // Guild boards list urgent dispatches first; otherwise offers keep the order
 // the board posted them in. Returns a new array and leaves the board as is.
 export function contractsByUrgency(contracts = []) {
