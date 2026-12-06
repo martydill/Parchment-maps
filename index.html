@@ -1438,10 +1438,32 @@
           <div class="ornament" aria-hidden="true"></div>
           <p id="shipwreckCause"></p>
           <p id="shipwreckSummary" class="small"></p>
+          <h3 class="leaderboard-heading">Hall of Fame</h3>
+          <p id="shipwreckRank" class="small"></p>
+          <div id="shipwreckLeaderboard" class="leaderboard"></div>
           <div class="menu-options">
             <button class="parchment" id="shipwreckNewGame">
               Begin a New Voyage
             </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="leaderboardPanel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="leaderboardTitle"
+    >
+      <div class="menu-paper">
+        <span class="hud-paper-edge" aria-hidden="true"></span>
+        <div class="scroll menu-scroll leaderboard-scroll">
+          <h2 id="leaderboardTitle">Hall of Fame</h2>
+          <div class="ornament" aria-hidden="true"></div>
+          <div id="leaderboardList" class="leaderboard"></div>
+          <div class="menu-options">
+            <button class="parchment" id="closeLeaderboard">Close</button>
           </div>
         </div>
       </div>
@@ -1457,6 +1479,9 @@
             <button class="parchment" id="newGameButton">New Game</button>
             <button class="parchment" id="saveGameButton">Save Game</button>
             <button class="parchment" id="loadGameButton">Load Game</button>
+            <button class="parchment" id="leaderboardButton">
+              Hall of Fame
+            </button>
           </div>
           <div
             class="menu-confirm"
