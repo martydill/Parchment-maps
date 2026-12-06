@@ -44,6 +44,7 @@ import { renderOfficerCards } from "./officer-ambitions.js";
 import { officerRequestNeedingAction } from "../core/specialists.js";
 import { renderQuestJournal } from "./quest-journal.js";
 import { recordQuestTrade } from "../core/quests.js";
+import { fortuneStanding } from "../core/fortune.js";
 import {
   previewLivery,
   renderShipLivery,
@@ -1120,8 +1121,24 @@ export function tradeAtPort(key, direction, quantity) {
   return plan;
 }
 
+// What the captain's purse draws onto them, and what their works cost daily.
+function renderFortune(root) {
+  if (!root) return;
+  const { value, tier } = fortuneStanding(game);
+  const arrears = game.fortune?.arrears || 0;
+  root.className = "port-fortune";
+  root.dataset.tier = tier.id;
+  root.innerHTML =
+    `<span><b>${tier.name}</b> · ${value.toLocaleString()} crowns</span>` +
+    `<span class="small">${tier.effect}</span>` +
+    (arrears
+      ? `<span class="port-project-blocked">${arrears.toLocaleString()} crowns in arrears. Funded lights and shipyards stand idle until they are paid.</span>`
+      : "");
+}
+
 export function renderLedger() {
   syncPanelContext();
+  renderFortune(document.getElementById("fortuneLedger"));
   renderVoyageLedger(
     document.getElementById("voyageLedger"),
     game.voyageLedger,

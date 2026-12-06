@@ -17,6 +17,7 @@ import { createQuestState } from "./quests.js";
 import { createVoyageLedger } from "./voyage-ledger.js";
 import { createShipIdentity } from "./ship-identity.js";
 import { createPortProjectState } from "./port-projects.js";
+import { createFortuneState } from "./fortune.js";
 import { createVoyageWeather } from "./voyage-weather.js";
 
 // A new captain's purse: enough for stores, a first cargo and one repair
@@ -85,6 +86,8 @@ export function createGameState() {
     warehouses: createWarehouseState(),
     // Captain-funded harbor works, keyed by port name.
     portProjects: createPortProjectState(),
+    // Upkeep arrears and the fortune tier last announced.
+    fortune: createFortuneState(),
     specialists: createSpecialistState(),
     navigation: createNavigationState(),
     rivals: createRivalState(),

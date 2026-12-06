@@ -64,6 +64,15 @@ import {
   shipyardAt,
   undertakePortProject,
 } from "../core/port-projects.js";
+import {
+  GARRISON_DAILY_COST,
+  HARBOR_WORK_UPKEEP,
+  harborUpkeep,
+  portAtWar,
+  restoreTradingPost,
+  setTradingPostGarrison,
+  TRADING_POST_RESTORE_COST,
+} from "../core/fortune.js";
 import { shipClassBuildable } from "../core/upgrades.js";
 import { harborHasBeacon } from "../core/harbors.js";
 import {
@@ -1136,21 +1145,39 @@ export function renderPortProjects() {
   });
   const heading = document.createElement("div");
   heading.className = "port-projects-heading";
-  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4><p class="small">Capital works that change the chart or the harbor's trade for good.</p>`;
+  const totalUpkeep = harborUpkeep(game.portProjects, game.factionWars).total;
+  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4><p class="small">Upkeep for all your harbor works: ${totalUpkeep.toLocaleString()} crowns a day.</p>`;
   root.append(heading);
+  const arrears = game.fortune?.arrears || 0;
+  if (arrears) {
+    const warning = document.createElement("p");
+    warning.className = "port-project-blocked";
+    warning.textContent = `${arrears.toLocaleString()} crowns of upkeep in arrears. Funded lights and shipyards stand idle until they are paid.`;
+    root.append(warning);
+  }
   const grid = document.createElement("div");
   grid.className = "port-project-grid";
   for (const option of options) {
     const card = document.createElement("div");
     card.className = "port-project" + (option.done ? " complete" : "");
     card.dataset.project = option.id;
-    card.innerHTML = `<b>${option.title}</b><span class="small">${option.summary}</span>${option.status ? `<span class="port-project-status">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}`;
+    const upkeep = projectUpkeepNote(option);
+    const sacked =
+      option.id === "tradingPost" &&
+      portProjectsAt(game.portProjects, currentPort.name).tradingPost
+        ?.sackedDay > 0;
+    card.innerHTML = `<b>${option.title}</b><span class="port-project-effect small"><b>Effect:</b> ${option.effect}</span>${option.status ? `<span class="${sacked ? "port-project-blocked" : "port-project-status"}">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}${upkeep ? `<span class="port-project-upkeep small"><b>Upkeep:</b> ${upkeep}</span>` : ""}`;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "parchment";
     button.textContent = option.done
       ? "Complete"
-      : `Fund · ${option.cost.toLocaleString()} crowns`;
+      : `${option.cost.toLocaleString()} crowns`;
+    if (!option.done)
+      button.setAttribute(
+        "aria-label",
+        `${option.title} for ${option.cost.toLocaleString()} crowns`,
+      );
     button.disabled = !option.available;
     button.onclick = () => {
       const result = undertakePortProject({
@@ -1179,6 +1206,7 @@ export function renderPortProjects() {
       saveGameState();
     };
     card.append(button);
+    if (option.id === "tradingPost") appendTradingPostDefense(card);
     grid.append(card);
   }
   root.append(grid);
@@ -1186,6 +1214,97 @@ export function renderPortProjects() {
   if (works.dredged || works.shipyard || works.tradingPost || works.lighthouse)
     root.dataset.funded = "true";
   else delete root.dataset.funded;
+}
+
+// The daily upkeep a work costs here, once built or before funding.
+function projectUpkeepNote(option) {
+  const works = portProjectsAt(game.portProjects, currentPort.name);
+  const daily =
+    option.id === "lighthouse"
+      ? HARBOR_WORK_UPKEEP.lighthouse
+      : option.id === "dredge"
+        ? HARBOR_WORK_UPKEEP.dredged
+        : option.id === "infrastructure"
+          ? HARBOR_WORK_UPKEEP.raised
+          : option.id === "tradingPost"
+            ? HARBOR_WORK_UPKEEP.tradingPost
+            : HARBOR_WORK_UPKEEP.shipyard;
+  if (option.id === "infrastructure")
+    return works.raised
+      ? `${works.raised * daily} crowns a day · ${daily} more per level`
+      : option.done
+        ? ""
+        : `${daily} crowns a day per level`;
+  return `${daily} crowns a day`;
+}
+
+// A trading post in a harbor at war can be garrisoned, and a sacked one
+// rebuilt.
+function appendTradingPostDefense(card) {
+  const post = portProjectsAt(game.portProjects, currentPort.name).tradingPost;
+  if (!post) return;
+  const refresh = () => {
+    renderPortSystems();
+    updateHud();
+    saveGameState();
+  };
+  if (post.sackedDay) {
+    const rebuild = document.createElement("button");
+    rebuild.type = "button";
+    rebuild.className = "parchment";
+    rebuild.dataset.action = "restore-post";
+    rebuild.textContent = `${TRADING_POST_RESTORE_COST.toLocaleString()} crowns`;
+    rebuild.setAttribute(
+      "aria-label",
+      `Rebuild the trading post for ${TRADING_POST_RESTORE_COST.toLocaleString()} crowns`,
+    );
+    rebuild.disabled = game.coins < TRADING_POST_RESTORE_COST;
+    rebuild.onclick = () => {
+      const result = restoreTradingPost(
+        game.portProjects,
+        currentPort.name,
+        game.coins,
+      );
+      if (!result.ok) return showMessage(result.reason);
+      game.coins = result.coins;
+      addNews(
+        `Trading post rebuilt at ${currentPort.name}`,
+        `Your factor reopens the house at ${currentPort.name}. Its daily share resumes.`,
+      );
+      showMessage("Trading post rebuilt.", 4);
+      refresh();
+    };
+    card.append(rebuild);
+    return;
+  }
+  const atWar = portAtWar(game.factionWars, currentPort.name);
+  if (!atWar && !post.garrison) return;
+  const note = document.createElement("span");
+  note.className = "small port-project-war";
+  note.textContent = atWar
+    ? post.garrison
+      ? `War rages here. Your garrison holds the post for ${GARRISON_DAILY_COST} crowns a day.`
+      : "War rages here. Without a garrison, war bands may sack the post and plunder its warehouse."
+    : "Your garrison is idle while the harbor is at peace and costs nothing.";
+  card.append(note);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "parchment";
+  toggle.dataset.action = "garrison";
+  toggle.textContent = post.garrison
+    ? "Dismiss garrison"
+    : `Hire garrison · ${GARRISON_DAILY_COST} crowns a day`;
+  toggle.onclick = () => {
+    const result = setTradingPostGarrison(
+      game.portProjects,
+      currentPort.name,
+      !post.garrison,
+    );
+    if (!result.ok) return showMessage(result.reason);
+    showMessage(result.garrison ? "Garrison hired." : "Garrison dismissed.", 3);
+    refresh();
+  };
+  card.append(toggle);
 }
 
 export function renderShipyard() {

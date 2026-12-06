@@ -1326,3 +1326,30 @@ test("commissionFleetShip lays down an galleon only at the captain's shipyard", 
   assert.equal(result.ship.classId, "galleon");
   assert.equal(game.coins, 0);
 });
+
+test("pirates hunt a rich captain's fleet routes more often, with stronger ships", () => {
+  const tally = (pressure) => {
+    let met = 0;
+    let lost = 0;
+    for (let day = 1; day < 400; day++) {
+      const ctx = makeEconomyCtx({ hazards: true });
+      ctx.specialistState = createSpecialistState();
+      ctx.day = day;
+      ctx.fortunePressure = pressure;
+      const game = { specialists: ctx.specialistState, legacyProgress: {} };
+      const ship = freshShip(makeGame(), "sloop");
+      ship.cargoUnits = 4;
+      const events = resolveFleetHazard(game, ship, ctx, []);
+      const pirate = events.find((event) => event.type === "pirate");
+      if (!pirate) continue;
+      met += 1;
+      if (!pirate.repelled) lost += 1;
+    }
+    return { met, lost };
+  };
+  const quiet = tally(0);
+  const rich = tally(1);
+  assert.ok(rich.met > quiet.met, `${rich.met} > ${quiet.met}`);
+  assert.ok(rich.lost > quiet.lost, `${rich.lost} > ${quiet.lost}`);
+  assert.deepEqual(tally(undefined), quiet);
+});

@@ -409,6 +409,7 @@ export function resolveHostileEncounter({
   risk = 0.18,
   defense = 0,
   seed = 0,
+  attackBonus = 0,
 }) {
   const exposure = clamp((distance / 1600) * risk, 0, 0.82);
   const deterrence = clamp(defense * 0.16, 0, 0.55);
@@ -423,7 +424,10 @@ export function resolveHostileEncounter({
       coinsLost: 0,
     };
 
-  const attackStrength = 1 + Math.floor(encounterRoll(seed + 1) * 3);
+  const attackStrength =
+    1 +
+    Math.max(0, Math.floor(Number(attackBonus) || 0)) +
+    Math.floor(encounterRoll(seed + 1) * 3);
   const repelled = defense >= attackStrength;
   const conditionDamage = repelled
     ? Math.max(0, attackStrength - defense)

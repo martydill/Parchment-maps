@@ -1950,6 +1950,26 @@ button.parchment {
   font-size: 12px;
   font-style: italic;
 }
+.port-project-upkeep {
+  color: #5b4630;
+}
+.port-project-war {
+  color: #7a3527;
+  font-weight: 700;
+}
+.port-fortune {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-left: 3px solid #a07a3c;
+  background: rgba(160, 122, 60, 0.1);
+}
+.port-fortune[data-tier="envied"],
+.port-fortune[data-tier="legendary"] {
+  border-left-color: #8a2f24;
+}
 .port-project button {
   align-self: flex-start;
 }

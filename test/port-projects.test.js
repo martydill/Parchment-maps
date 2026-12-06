@@ -21,6 +21,7 @@ import {
   portProjectOptions,
   portProjectsAt,
   projectBeacon,
+  projectEffect,
   repairCostScale,
   SHIPYARD_COST,
   SHIPYARD_DEMAND,
@@ -72,6 +73,7 @@ test("a fresh campaign has no harbor works anywhere", () => {
     tradingPost: null,
     shipyard: false,
     raised: 0,
+    lapsed: false,
   });
   assert.deepEqual(harborWorks(state, PORT), {
     lighthouse: false,
@@ -99,6 +101,7 @@ test("normalization keeps valid works and repairs damaged or older saves", () =>
       shipyard: true,
       raised: "2.8",
       tradingPost: { foundedDay: -4, earned: "41.9" },
+      lapsed: "yes",
     },
     Broken: null,
     Plain: { raised: "lots", tradingPost: "nope" },
@@ -106,9 +109,10 @@ test("normalization keeps valid works and repairs damaged or older saves", () =>
   assert.deepEqual(state[PORT], {
     lighthouse: true,
     dredged: false,
-    tradingPost: { foundedDay: 1, earned: 41 },
+    tradingPost: { foundedDay: 1, earned: 41, sackedDay: 0, garrison: false },
     shipyard: true,
     raised: 2,
+    lapsed: false,
   });
   assert.equal(state.Broken, undefined);
   assert.equal(state.Plain.raised, 0);
@@ -316,7 +320,12 @@ test("a trading post pays its daily share, keeps a warehouse, and lists its port
   });
   const fresh = {};
   fund(fresh, "tradingPost", { warehouses: {}, day: 2 });
-  assert.deepEqual(fresh[PORT].tradingPost, { foundedDay: 2, earned: 0 });
+  assert.deepEqual(fresh[PORT].tradingPost, {
+    foundedDay: 2,
+    earned: 0,
+    sackedDay: 0,
+    garrison: false,
+  });
   fund(fresh, "dredge");
   assert.deepEqual(tradingPostPorts(fresh), [PORT]);
 
@@ -394,4 +403,77 @@ test("a deep keel pays lighterage only at shallow, undredged harbors", () => {
   assert.equal(lighterageFee(galleon, null, null), LIGHTERAGE_FEE);
   assert.equal(lighterageFee(SHIP_CLASSES.brig, null, regional()), 0);
   assert.equal(lighterageFee(undefined), 0);
+});
+
+test("lapsed works stop the slipways and the funded light; sacked posts pay nothing", () => {
+  const state = normalizePortProjectState({
+    [PORT]: {
+      lighthouse: true,
+      shipyard: true,
+      lapsed: true,
+      tradingPost: { foundedDay: 3, earned: 5, sackedDay: 8, garrison: true },
+    },
+  });
+  assert.equal(state[PORT].lapsed, true);
+  assert.deepEqual(state[PORT].tradingPost, {
+    foundedDay: 3,
+    earned: 5,
+    sackedDay: 8,
+    garrison: true,
+  });
+  assert.equal(shipyardAt(state, PORT), false);
+  assert.equal(repairCostScale(state, PORT), 1);
+  assert.equal(shipyardDemand(state, PORT), null);
+  assert.deepEqual(projectBeacon(state, PORT, false, null), {
+    lit: false,
+    lighthouse: "lit",
+  });
+  const economy = { [PORT]: regional() };
+  assert.deepEqual(collectTradingPostIncome(state, economy), {
+    total: 0,
+    payouts: [],
+  });
+  const option = portProjectOptions({
+    state,
+    portName: PORT,
+    regional: regional(),
+  }).find((entry) => entry.id === "tradingPost");
+  assert.match(option.status, /Sacked on day 8/);
+
+  state[PORT].lapsed = false;
+  assert.equal(shipyardAt(state, PORT), true);
+  assert.equal(projectBeacon(state, PORT, false, null).lighthouse, "renewed");
+});
+
+test("each work states its effect in plain numbers", () => {
+  assert.match(
+    projectEffect("lighthouse"),
+    /65% less likely to strike a shoal/,
+  );
+  assert.match(projectEffect("dredge"), /35% more stock.*24-crown lighterage/);
+  assert.match(
+    projectEffect("infrastructure", { infrastructure: 0 }),
+    /produce 82% more goods/,
+  );
+  assert.match(projectEffect("infrastructure", {}), /produce 35% more goods/);
+  assert.match(
+    projectEffect("infrastructure", { infrastructure: 2 }),
+    /produce 26% more goods/,
+  );
+  assert.match(
+    projectEffect("infrastructure", { infrastructure: 3 }),
+    /full capacity/,
+  );
+  assert.match(
+    projectEffect("tradingPost", regional()),
+    /Pays you 13 crowns a day.*36-unit warehouse/,
+  );
+  assert.match(projectEffect("shipyard"), /at 50% of the usual cost/);
+  const options = portProjectOptions({
+    state: {},
+    portName: PORT,
+    regional: regional(),
+  });
+  for (const option of options)
+    assert.equal(option.effect, projectEffect(option.id, regional()));
 });
