@@ -178,3 +178,34 @@ industry level soon after. Prices were raised so that money remains a goal:
 Fleet vessels now record the hull price they were bought at, and decommission
 refunds 40% of that price. Vessels from older saves carry no record, so they
 are valued at the earlier ×3 price rather than refunded at the new one.
+
+## A large fortune draws trouble
+
+Raising prices only delays the point where crowns stop mattering, so a large
+fortune now causes problems that cost crowns to fix (`src/core/fortune.js`).
+The captain's fortune is crowns in hand plus 40% of each fleet hull's price.
+Pressure rises from 0 at 2,500 crowns to 1 at 20,000, through five tiers
+(Modest, Noted, Prosperous, Envied, Legendary). Climbing a tier is announced.
+
+- **Rivals.** The daily scheme roll threshold rises by up to 30 points, and a
+  rival keeps scheming until its relationship reaches 15 + 25 × pressure
+  rather than 15. Warm houses that once left the captain alone grow envious.
+- **Fleet pirates.** Exposure on each fleet leg is multiplied by
+  1 + 1.5 × pressure, and from pressure 0.5 every raider is one rank
+  stronger, so a defense that once held now gives way.
+- **War and trading posts.** While a war is fought over a harbor, an
+  ungarrisoned trading post there is sacked on 4% of days, plus up to 12%
+  more as the front pushes toward it, doubled at full pressure. A sacked post
+  pays nothing and loses half the lots in its warehouse until it is rebuilt
+  for 960 crowns. A garrison costs 18 crowns a day, charged only while the war
+  lasts.
+- **Harbor works upkeep.** Each day: lighthouse 8, dredged harbor 6, each
+  raised level 5, trading post 4, shipyard 14. Upkeep is listed on voyage
+  receipts. When the purse cannot cover it, the shortfall becomes arrears and
+  funded lighthouses and shipyards stand idle until it is paid. Trading posts
+  keep paying, and dredged channels stay deep.
+
+Saves made before these changes start at the Modest tier with no arrears, and
+their trading posts start standing and ungarrisoned. These are first-pass
+numbers. Tune them from longer voyages that buy works and fleet vessels; the
+merchant policy does neither yet.

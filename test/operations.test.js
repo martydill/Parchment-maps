@@ -820,3 +820,29 @@ test("combat previews describe outcomes as possibilities", () => {
   });
   assert.match(penniless.preview, /would take their payment/);
 });
+
+test("an attack bonus sends stronger raiders without changing who is met", () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const base = resolveHostileEncounter({ distance: 1600, risk: 1, seed });
+    const strong = resolveHostileEncounter({
+      distance: 1600,
+      risk: 1,
+      seed,
+      attackBonus: 1,
+    });
+    assert.equal(strong.encountered, base.encountered);
+    if (!base.encountered) continue;
+    assert.equal(strong.attackStrength, base.attackStrength + 1);
+    assert.ok(strong.coinsLost > base.coinsLost);
+  }
+  const ignored = resolveHostileEncounter({
+    distance: 1600,
+    risk: 1,
+    seed: 3,
+    attackBonus: "x",
+  });
+  assert.deepEqual(
+    ignored,
+    resolveHostileEncounter({ distance: 1600, risk: 1, seed: 3 }),
+  );
+});

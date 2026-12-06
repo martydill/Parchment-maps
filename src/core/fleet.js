@@ -19,6 +19,7 @@ import {
   resolveHostileEncounter,
 } from "./operations.js";
 import { crewWeeklyWage } from "./crew.js";
+import { fleetPirateModifiers } from "./fortune.js";
 import { SPECIALIST_ROSTER, specialistPower } from "./specialists.js";
 import { orientRoute, pathLength, pointAlongPath } from "./routes.js";
 import { buyPrice, sellPrice, economyCondition } from "./economy.js";
@@ -750,11 +751,14 @@ export function resolveFleetHazard(game, ship, ctx, events = []) {
   }
 
   const defense = (Number(stats.defense) || 0) + modifiers.combatBonus;
+  // Pirates hunt the routes of a famously rich house, and send stronger ships.
+  const pirates = fleetPirateModifiers(ctx?.fortunePressure);
   const encounter = resolveHostileEncounter({
     distance: 600,
-    risk: FLEET_PIRATE_RISK,
+    risk: FLEET_PIRATE_RISK * pirates.riskMultiplier,
     defense,
     seed: seed + 2,
+    attackBonus: pirates.attackBonus,
   });
   if (!encounter.encountered) return events;
 

@@ -130,6 +130,13 @@ import {
   tradingPostPorts,
 } from "./core/port-projects.js";
 import {
+  fortuneStanding,
+  normalizeFortuneState,
+  recordFortuneTier,
+  resolveWarRaids,
+  settleHarborUpkeep,
+} from "./core/fortune.js";
+import {
   GAME_NAME,
   PORT_NAMES,
   LAND_NAMES,
@@ -2385,6 +2392,67 @@ function processFactionWarsForDay() {
     }
   }
 }
+// Keepers, dredgers, factors, and shipwrights are paid daily. What the purse
+// cannot cover becomes arrears, and funded lights and slipways stand idle.
+function settleHarborWorksUpkeep() {
+  const result = settleHarborUpkeep(
+    game.fortune,
+    game.portProjects,
+    game.coins,
+    game.factionWars,
+  );
+  game.coins = result.coins;
+  if (result.paid)
+    recordVoyageEntry(
+      game.voyageLedger,
+      "upkeep",
+      result.paid,
+      currentPort?.name,
+    );
+  if (result.lapsedNow) {
+    addNews(
+      "Harbor works unpaid",
+      `Your purse could not cover ${result.upkeep} crowns of harbor upkeep. Your lighthouses go dark and your slipways stand idle until ${result.arrears} crowns of arrears are paid.`,
+    );
+    showMessage(
+      `UPKEEP UNPAID · ${result.arrears} crowns in arrears. Funded lights and shipyards are idle.`,
+      5,
+    );
+  } else if (result.restoredNow) {
+    addNews(
+      "Harbor works paid up",
+      "Your arrears are settled. Keepers relight your beacons and the shipwrights return to the slipways.",
+    );
+  }
+}
+// War bands raid trading posts in harbors under attack. A garrison holds a
+// post; without one it may be sacked and its warehouse plundered.
+function processWarRaidsForDay() {
+  const events = resolveWarRaids({
+    projectState: game.portProjects,
+    warState: game.factionWars,
+    warehouses: game.warehouses,
+    day: game.day,
+    seed: game.mapSeed ?? "",
+    pressure: fortuneStanding(game).pressure,
+  });
+  for (const event of events) {
+    if (event.type !== "sacked") continue;
+    addNews(
+      `Trading post sacked at ${event.portName}`,
+      `War bands broke into your factor's house at ${event.portName}${event.cargoLost ? ` and carried off ${event.cargoLost} lot${event.cargoLost === 1 ? "" : "s"} of stored cargo` : ""}. The post pays nothing until you rebuild it from Harbor works.`,
+    );
+    showMessage(`WAR · Your trading post at ${event.portName} was sacked`, 5);
+  }
+}
+// A fortune that climbs into a new tier draws fresh attention.
+function announceFortuneTier() {
+  const { tier } = fortuneStanding(game);
+  const risen = recordFortuneTier(game.fortune, tier);
+  if (!risen) return;
+  addNews(`Your fortune is ${risen.name.toLowerCase()}`, risen.effect);
+  showMessage(`FORTUNE · ${risen.name} · ${risen.effect}`, 5);
+}
 function harborEvolution(port) {
   return {
     ...portEvolution(game.regionalEconomy[port.name]),
@@ -2429,9 +2497,10 @@ function harborBeacon(port) {
 }
 // Lights the captain paid for; their pilots guard the shoals around them.
 function fundedLighthousePositions() {
-  return ports.filter(
-    (port) => portProjectsAt(game.portProjects, port.name).lighthouse,
-  );
+  return ports.filter((port) => {
+    const works = portProjectsAt(game.portProjects, port.name);
+    return works.lighthouse && !works.lapsed;
+  });
 }
 function initializeEconomy() {
   configurePortIndustries();
@@ -2791,6 +2860,7 @@ function runCalendarDay() {
       const port = getPortByName(portName);
       if (port) rememberMarket(port);
     }
+    settleHarborWorksUpkeep();
     const specialistEvent = resolveSpecialistEvent(game.specialists, game.day);
     game.specialists = specialistEvent.state;
     if (specialistEvent.event) {
@@ -2806,9 +2876,11 @@ function runCalendarDay() {
     processWorldEventsForDay();
     processRegionalCrisesForDay();
     processFactionWarsForDay();
+    processWarRaidsForDay();
     runEconomyDay();
     runFleetDay(game);
     runRivalDay();
+    announceFortuneTier();
     for (const route of advanceDiscoveryConsequences(
       game.discoveries,
       game.day,
@@ -3515,7 +3587,11 @@ function applyRivalEvents(events = []) {
 function runRivalDay() {
   // Rival houses notice a new captain only once the opening days are past.
   if (!storylineOpen("rivalSchemes", game)) return;
-  const result = advanceRivalDay(game.rivals, { day: game.day, goodName });
+  const result = advanceRivalDay(game.rivals, {
+    day: game.day,
+    goodName,
+    pressure: fortuneStanding(game).pressure,
+  });
   game.rivals = result.state;
   applyRivalEvents(result.events);
 }
@@ -3627,6 +3703,7 @@ function fleetContext() {
     routes: merchantRoutePaths,
     worldWidth: WORLD.w,
     hazardsEnabled: true,
+    fortunePressure: fortuneStanding(game).pressure,
     portX: (name) => getPortByName(name)?.x ?? 0,
     economyState: (name, key) => {
       const port = getPortByName(name);
@@ -4472,6 +4549,7 @@ function loadGameState() {
   game.legal = normalizeLegalState(game.legal);
   game.warehouses = normalizeWarehouseState(game.warehouses);
   game.portProjects = normalizePortProjectState(game.portProjects);
+  game.fortune = normalizeFortuneState(game.fortune);
   game.regionalEconomy = normalizeRegionalState(
     game.regionalEconomy,
     regionalPortSpecifications(),

@@ -8,6 +8,7 @@ export const VOYAGE_ENTRIES = Object.freeze({
   supplies: "Provisions",
   repairs: "Repairs",
   wages: "Crew wages paid",
+  upkeep: "Harbor works upkeep",
   leave: "Shore leave",
   encounters: "Encounter losses",
   salvage: "Salvage rewards",

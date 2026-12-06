@@ -74,6 +74,7 @@ function emptyProjects() {
     tradingPost: null,
     shipyard: false,
     raised: 0,
+    lapsed: false,
   };
 }
 
@@ -96,10 +97,13 @@ export function normalizePortProjectState(value) {
     entry.dredged = saved.dredged === true;
     entry.shipyard = saved.shipyard === true;
     entry.raised = wholeNumber(saved.raised);
+    entry.lapsed = saved.lapsed === true;
     if (saved.tradingPost && typeof saved.tradingPost === "object")
       entry.tradingPost = {
         foundedDay: wholeNumber(saved.tradingPost.foundedDay, 1),
         earned: wholeNumber(saved.tradingPost.earned),
+        sackedDay: wholeNumber(saved.tradingPost.sackedDay),
+        garrison: saved.tradingPost.garrison === true,
       };
     state[portName] = entry;
   }
@@ -200,9 +204,11 @@ export function portProjectOptions({
       cost: TRADING_POST_COST,
       done: Boolean(projects.tradingPost),
       blocked: null,
-      status: projects.tradingPost
-        ? `Founded day ${projects.tradingPost.foundedDay} · ${projects.tradingPost.earned} crowns earned · ${tradingPostIncome(regional)} a day`
-        : null,
+      status: projects.tradingPost?.sackedDay
+        ? `Sacked on day ${projects.tradingPost.sackedDay} · pays nothing until restored`
+        : projects.tradingPost
+          ? `Founded day ${projects.tradingPost.foundedDay} · ${projects.tradingPost.earned} crowns earned · ${tradingPostIncome(regional)} a day`
+          : null,
     },
     {
       ...PORT_PROJECTS.shipyard,
@@ -269,7 +275,12 @@ export function undertakePortProject({
     );
     projects.raised += 1;
   } else if (projectId === "tradingPost") {
-    projects.tradingPost = { foundedDay: wholeNumber(day, 1), earned: 0 };
+    projects.tradingPost = {
+      foundedDay: wholeNumber(day, 1),
+      earned: 0,
+      sackedDay: 0,
+      garrison: false,
+    };
     if (warehouses) grantPostWarehouse(warehouses, portName);
   } else projects.shipyard = true;
   return {
@@ -315,11 +326,12 @@ export function tradingPostIncome(regional) {
   return regional.unrest >= 45 ? Math.floor(base / 2) : base;
 }
 
-// Pays every trading post one day's share. Returns the total and each post.
+// Pays every standing trading post one day's share; a sacked post pays
+// nothing. Returns the total and each post.
 export function collectTradingPostIncome(state, regionalEconomy) {
   const payouts = [];
   for (const [portName, projects] of Object.entries(state || {})) {
-    if (!projects?.tradingPost) continue;
+    if (!projects?.tradingPost || projects.tradingPost.sackedDay) continue;
     const amount = tradingPostIncome(regionalEconomy?.[portName]);
     projects.tradingPost.earned += amount;
     payouts.push({ portName, amount });
@@ -336,8 +348,11 @@ export function tradingPostPorts(state) {
     .map(([portName]) => portName);
 }
 
+// Works whose upkeep is in arrears stand idle: the slipways stop and the
+// funded beacon is left to whatever state the harbor's own keepers manage.
 export function shipyardAt(state, portName) {
-  return portProjectsAt(state, portName).shipyard;
+  const projects = portProjectsAt(state, portName);
+  return projects.shipyard && !projects.lapsed;
 }
 
 export function shipyardDemand(state, portName) {
@@ -350,7 +365,8 @@ export function repairCostScale(state, portName) {
 
 // A captain-funded light always burns renewed, whatever a crisis left behind.
 export function projectBeacon(state, portName, hasBeacon, aftermath) {
-  if (portProjectsAt(state, portName).lighthouse)
+  const projects = portProjectsAt(state, portName);
+  if (projects.lighthouse && !projects.lapsed)
     return { lit: true, lighthouse: "renewed" };
   return {
     lit: hasBeacon,
