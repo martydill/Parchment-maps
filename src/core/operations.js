@@ -329,6 +329,20 @@ export function routePlanEffects(planId) {
   return ROUTE_PLANS[normalizeRoutePlan(planId)];
 }
 
+// What a route plan does to a whole passage, relative to a balanced one.
+// Plans change both the days at sea and the stores eaten per watch, so their
+// per-watch rates alone mislead: a fast passage eats a little less per day
+// and spends far fewer days at sea.
+export function routePlanTotals(planId) {
+  const plan = routePlanEffects(planId);
+  const days = plan.daysMultiplier / plan.speedMultiplier;
+  return {
+    days,
+    stores: days * plan.provisionMultiplier,
+    wear: plan.damageMultiplier * plan.roughnessMultiplier,
+  };
+}
+
 // Provisions, wear and crew workload are charged per watch (half a day).
 // `days` in the result is the calendar estimate shown to the player.
 function voyageRequirements(
@@ -670,7 +684,7 @@ export function resolveCombatAction({
   return combatResult(
     "surrendered",
     laden
-      ? "You struck your colors. The raiders took a share of the cargo and spared the crew and the strongbox."
+      ? "You struck your colors. The raiders came aboard and spared the crew and the strongbox."
       : "You struck your colors. Finding the hold empty, the raiders took a small purse and spared the crew.",
     {
       componentDamage: { fittings: 2 + strength },
@@ -679,7 +693,7 @@ export function resolveCombatAction({
       cargoLossRisk: laden ? 0.35 + strength * 0.08 : 0,
     },
     laden
-      ? "You would strike your colors; the raiders take a share of the cargo but leave the strongbox."
+      ? "You would strike your colors; the raiders may take a share of the cargo but leave the strongbox."
       : "You would strike your colors; with an empty hold, the raiders take a small purse.",
   );
 }

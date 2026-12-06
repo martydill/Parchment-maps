@@ -761,7 +761,7 @@ const OUTCOME_TEXT = Object.freeze({
   holed:
     "The raider's broadsides holed your hull below the waterline and she began to settle.",
   surrendered:
-    "You struck your colors. The raiders took a share of the cargo and spared the crew and the strongbox.",
+    "You struck your colors. The raiders came aboard and spared the crew and the strongbox.",
 });
 
 // Convert a finished duel into the same consequence shape the rest of the
@@ -795,6 +795,8 @@ export function broadsideResult(
     coinsLost: 0,
     cargoLossRisk: 0,
     prizeValue: 0,
+    // The share of the crew's fighting strength lost, for the wounds it left.
+    crewCasualtyShare: Math.max(0, Math.min(1, crewLossShare)),
     accuracy: state.tally.playerShotsFired
       ? state.tally.playerHits / state.tally.playerShotsFired
       : 0,

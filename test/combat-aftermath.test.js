@@ -106,3 +106,34 @@ test("foundering, missing data and unknown outcomes are handled", () => {
   assert.equal(empty.report, false);
   assert.equal(empty.notice, "");
 });
+
+test("costly escapes and wounded crews earn the full report", () => {
+  const battered = combatAftermath({
+    outcome: "escaped",
+    description: "You opened the range.",
+    componentsBefore: { hull: 99, rigging: 90 },
+    componentsAfter: { hull: 52, rigging: 88 },
+  });
+  assert.equal(battered.defeat, false);
+  assert.equal(battered.report, true);
+  assert.equal(battered.title, "Broke pursuit");
+  const wounded = combatAftermath({ outcome: "escaped", crewInjured: 3 });
+  assert.equal(wounded.report, true);
+  assert.deepEqual(wounded.losses[0], {
+    label: "Crew wounded",
+    value: "3 hands",
+    detail: "resting until they heal",
+  });
+  assert.equal(
+    combatAftermath({ outcome: "escaped", crewInjured: 1 }).losses[0].value,
+    "1 hand",
+  );
+  assert.equal(
+    combatAftermath({
+      outcome: "escaped",
+      componentsBefore: { hull: 99 },
+      componentsAfter: { hull: 90 },
+    }).report,
+    false,
+  );
+});

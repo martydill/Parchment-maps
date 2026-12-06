@@ -28,6 +28,7 @@ import {
   repairShipComponent,
   resolveCombatAction,
   routePlanEffects,
+  routePlanTotals,
   ROUTE_PLANS,
   resolveHostileEncounter,
   resolveVoyageOperations,
@@ -845,4 +846,16 @@ test("an attack bonus sends stronger raiders without changing who is met", () =>
     ignored,
     resolveHostileEncounter({ distance: 1600, risk: 1, seed: 3 }),
   );
+});
+
+test("route plan totals weigh days at sea against stores per watch", () => {
+  const balanced = routePlanTotals("balanced");
+  assert.deepEqual(balanced, { days: 1, stores: 1, wear: 1 });
+  const fast = routePlanTotals("fast");
+  assert.ok(fast.days < 0.8 && fast.stores < 0.75);
+  const cautious = routePlanTotals("cautious");
+  assert.ok(cautious.stores > 1.5 && cautious.wear < 0.6);
+  // Hard rationing and a fast passage use similar stores overall.
+  assert.ok(Math.abs(routePlanTotals("rationing").stores - fast.stores) < 0.1);
+  assert.deepEqual(routePlanTotals("unknown"), balanced);
 });

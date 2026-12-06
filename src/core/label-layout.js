@@ -7,16 +7,34 @@ function intersects(a, b) {
   );
 }
 
-// Sailing labels stay below their town. Clip at the viewport instead of moving
-// them around ships, other labels, or the HUD as the camera moves.
-export function anchorMapLabels(labels, width, height) {
+// Sailing labels stay below their town rather than shuffling around other
+// labels or the HUD as the camera moves. Two exceptions keep them legible: a
+// label that would cover one of the `avoid` boxes (the player's ship lying at
+// the quay) moves above its town, and a label whose town is on screen slides
+// inside the viewport's edge instead of being clipped.
+export function anchorMapLabels(labels, width, height, avoid = []) {
   const viewport = { x: 0, y: 0, width, height };
+  const margin = 8;
   return labels
-    .map((label) => ({
-      ...label,
-      x: label.x - label.width / 2,
-      y: label.y + 18,
-    }))
+    .map((label) => {
+      const below = {
+        ...label,
+        x: label.x - label.width / 2,
+        y: label.y + 18,
+      };
+      const above = { ...below, y: label.y - label.height - 20 };
+      const placed =
+        avoid.some((box) => intersects(below, box)) &&
+        !avoid.some((box) => intersects(above, box))
+          ? above
+          : below;
+      if (label.x >= 0 && label.x <= width && width > label.width + margin * 2)
+        placed.x = Math.min(
+          width - label.width - margin,
+          Math.max(margin, placed.x),
+        );
+      return placed;
+    })
     .filter((label) => intersects(label, viewport));
 }
 

@@ -21,6 +21,7 @@ import { recordMilestone } from "../core/ship-identity.js";
 import {
   factionPrivilege,
   routePlanEffects,
+  routePlanTotals,
   ROUTE_PLANS,
   buyProvisions,
   repairOperations,
@@ -83,6 +84,8 @@ import {
 } from "../core/crises.js";
 import { intelEffectText } from "../core/intelligence.js";
 import { voyageWarnings } from "../core/guidance.js";
+import { CONTRACT_ESTIMATE_SHARE } from "../core/contracts.js";
+import { WATCHES_PER_DAY } from "../core/voyage-time.js";
 import { previewShoreLeave } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { RUMOR_COST } from "../core/rumors.js";
@@ -483,11 +486,22 @@ export function renderPortOpportunities() {
       tab: "market",
       target: "market",
     },
-    {
-      title: "Buy a rumor lead",
-      detail: `${RUMOR_COST} crowns · marks a hidden site on your chart`,
-      action: buyRumorLead,
-    },
+    (() => {
+      // Confirm a lead bought here today in the row itself, and say where it
+      // is kept, rather than leaving the offer looking untouched.
+      const bought = (game.discoveries?.rumorLeads || []).find(
+        (lead) =>
+          lead.origin === currentPort.name && lead.boughtDay === game.day,
+      );
+      return {
+        title: "Buy a rumor lead",
+        detail: bought
+          ? `✓ Lead bought: ${bought.clue} Marked on your chart and logged in Ledger → Reports → Discoveries. Another costs ${RUMOR_COST} crowns.`
+          : `${RUMOR_COST} crowns · marks a hidden site on your chart`,
+        action: buyRumorLead,
+        actionLabel: bought ? "Buy another lead" : "Buy lead",
+      };
+    })(),
     {
       title: damaged
         ? "Your vessel needs attention"
@@ -509,7 +523,7 @@ export function renderPortOpportunities() {
     button.className = "parchment";
     button.type = "button";
     button.textContent = row.action
-      ? "Buy lead"
+      ? row.actionLabel
       : row.tab === "trade"
         ? "Review"
         : row.tab === "market"
@@ -578,6 +592,7 @@ export function renderCustomsOffice() {
       game.legal.forgedManifest = true;
       renderPortSystems();
       updateHud();
+      saveGameState();
     },
   });
   const remote = service({
@@ -591,6 +606,7 @@ export function renderCustomsOffice() {
       game.legal.remoteAnchorage = true;
       renderPortSystems();
       updateHud();
+      saveGameState();
     },
   });
   const cultivate = service({
@@ -609,6 +625,7 @@ export function renderCustomsOffice() {
       game.coins = result.coins;
       renderPortSystems();
       updateHud();
+      saveGameState();
     },
   });
   actions.append(forgery, remote, cultivate);
@@ -715,6 +732,7 @@ export function renderWarehouse() {
       );
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     root.append(note, lease);
     return;
@@ -762,6 +780,7 @@ export function renderWarehouse() {
       syncCargoCounts(game, goods);
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     row.append(details, button);
     aboard.append(row);
@@ -800,6 +819,7 @@ export function renderWarehouse() {
       syncCargoCounts(game, goods);
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     row.append(details, button);
     stored.append(row);
@@ -808,16 +828,15 @@ export function renderWarehouse() {
   root.append(grid);
 }
 
-export function renderReadiness() {
+// The ports the Passage panel lists from this harbor: the plotted passage and
+// every port an active commission is bound for, then nearby routes. The Next
+// passage selector offers each of them too.
+export function passageDestinations() {
   syncPortPanelContext();
-  const root = document.getElementById("voyageReadiness");
-  const ops = game.operations;
-  const routePlan = routePlanEffects(ops.routePlan);
+  if (!currentPort) return [];
   const nearbyDestinations = routesFrom(currentPort.name).map((route) =>
     route.a === currentPort.name ? route.b : route.a,
   );
-  // Lead with the passage the captain has plotted and every port an active
-  // commission is bound for, then fill with nearby routes.
   const plotted = getPortByName(game.navigation?.destination);
   const committed = [
     ...(plotted && plotted !== currentPort ? [plotted.name] : []),
@@ -827,18 +846,42 @@ export function renderReadiness() {
         (name) => name && name !== currentPort.name && getPortByName(name),
       ),
   ];
-  const destinations = [...committed, ...nearbyDestinations]
+  return [...committed, ...nearbyDestinations]
     .filter((name, index, names) => names.indexOf(name) === index)
     .slice(0, Math.max(3, new Set(committed).size));
+}
+
+// Days a passage takes at the brisker pace commission deadlines are set for,
+// rather than the cautious half-speed estimate.
+export function briskPassageDays(estimate) {
+  return (
+    (Math.max(1, Number(estimate?.watches) || 0) * CONTRACT_ESTIMATE_SHARE) /
+    WATCHES_PER_DAY
+  );
+}
+
+export function renderReadiness() {
+  syncPortPanelContext();
+  const root = document.getElementById("voyageReadiness");
+  const ops = game.operations;
+  const routePlan = routePlanEffects(ops.routePlan);
+  const destinations = passageDestinations();
   const estimates = destinations.map((destination) => {
     const estimate = portVoyageEstimate(
       currentPort,
       getPortByName(destination),
     );
+    const arrivalDay = game.day + estimate.days;
     return {
       destination,
       ...estimate,
-      arrivalDay: game.day + estimate.days,
+      arrivalDay,
+      // A brisk, direct passage often arrives sooner than the cautious
+      // estimate, so the panel gives the range.
+      earliestArrivalDay: Math.min(
+        arrivalDay,
+        game.day + Math.max(1, Math.round(briskPassageDays(estimate))),
+      ),
     };
   });
   root.innerHTML =
@@ -851,8 +894,12 @@ export function renderReadiness() {
       .join("")}</div>` +
     estimates
       .map((estimate) => {
-        const warnings = voyageWarnings(ops, estimate);
-        return `<div class="standing-row"><span><b>${estimate.destination}</b> <span class="small readiness-estimate">${estimate.days}d · sail now, arrive Day ${estimate.arrivalDay} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
+        const warnings = voyageWarnings(ops, estimate, game.activeContracts);
+        const arrival =
+          estimate.earliestArrivalDay < estimate.arrivalDay
+            ? `Day ${estimate.earliestArrivalDay}–${estimate.arrivalDay}`
+            : `Day ${estimate.arrivalDay}`;
+        return `<div class="standing-row"><span><b>${estimate.destination}</b> <span class="small readiness-estimate">${estimate.days}d · sail now, arrive ${arrival} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
       })
       .join("");
   renderVesselInspection(document.getElementById("vesselInspection"), {
@@ -880,17 +927,19 @@ export function renderReadiness() {
         .focus();
     },
     onRefit: () => panelContext.openHarborService("vessel", "shipyard"),
+    wages: { amount: crewWeeklyWage(ops.crew), day: ops.wagesDueDay },
   });
   const planner = document.createElement("div");
   planner.className = "route-plan-grid";
   for (const plan of Object.values(ROUTE_PLANS)) {
+    const totals = routePlanTotals(plan.id);
     const button = document.createElement("button");
     button.className =
       "route-plan" + (plan.id === routePlan.id ? " selected" : "");
     button.type = "button";
     button.innerHTML =
       `<b>${plan.label}</b><span>${plan.description}</span>` +
-      `<small>${Math.round(plan.daysMultiplier * 100)}% days · ${Math.round(plan.provisionMultiplier * 100)}% stores · ${Math.round(plan.damageMultiplier * plan.roughnessMultiplier * 100)}% wear · ${Math.round(plan.hostileRiskMultiplier * 100)}% raider risk</small>`;
+      `<small>Per passage: ${Math.round(totals.days * 100)}% days · ${Math.round(totals.stores * 100)}% stores · ${Math.round(totals.wear * 100)}% wear · ${Math.round(plan.hostileRiskMultiplier * 100)}% raider risk</small>`;
     button.onclick = () => {
       game.operations.routePlan = plan.id;
       showMessage(`${plan.label} set for the next passage.`);
@@ -920,6 +969,7 @@ export function renderReadiness() {
     showMessage(`Loaded ${result.purchased} provisions.`);
     renderPortSystems();
     updateHud();
+    saveGameState();
   };
   const repairAll = document.createElement("button");
   repairAll.className = "parchment";
@@ -938,6 +988,7 @@ export function renderReadiness() {
     );
     renderPortSystems();
     updateHud();
+    saveGameState();
   };
   actions.append(provision, repairAll);
   const leave = document.createElement("button");
@@ -949,7 +1000,8 @@ export function renderReadiness() {
     game.day,
     game.activeContracts,
   );
-  leave.textContent = `Grant shore leave · ${preview.cost} crowns · 1 day`;
+  // Wages that fall due during the leave are part of what it costs today.
+  leave.textContent = `Grant shore leave · ${preview.cost} crowns${preview.wages ? ` + ${preview.wages} wages due` : ""} · 1 day`;
   leave.disabled = !preview.ok;
   leave.onclick = () => {
     const result = panelContext.grantShoreLeave();
@@ -984,6 +1036,7 @@ export function renderReadiness() {
       );
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     recruiting.append(button);
   }
@@ -1409,6 +1462,7 @@ export function renderShipyard() {
       );
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     row.append(details, button);
     classGrid.append(row);
@@ -1454,6 +1508,7 @@ export function renderShipyard() {
       showMessage(`${result.ship.name} commissioned.`);
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     row.append(details, button);
     fleetGrid.append(row);
@@ -1517,6 +1572,7 @@ export function renderShipyard() {
         );
         renderPortSystems();
         updateHud();
+        saveGameState();
       };
       row.append(details, button);
       section.append(row);

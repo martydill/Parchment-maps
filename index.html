@@ -637,6 +637,13 @@
                     type="button"
                     class="activity-tab"
                     role="tab"
+                    data-activity="officers"
+                  >
+                    Officers</button
+                  ><button
+                    type="button"
+                    class="activity-tab"
+                    role="tab"
                     data-activity="warehouse"
                   >
                     Warehouse</button
@@ -669,6 +676,13 @@
               </div>
               <div class="port-activity" data-activity="crew" role="tabpanel">
                 <div id="crewWorkspace"></div>
+              </div>
+              <div
+                class="port-activity"
+                data-activity="officers"
+                role="tabpanel"
+              >
+                <div id="harborOfficers" class="specialist-grid"></div>
               </div>
               <div
                 class="port-activity"
@@ -1081,7 +1095,7 @@
             <button class="parchment" id="townDockButton">
               Dock and Trade
             </button>
-            <button class="parchment" id="closeTown">Close Ledger</button>
+            <button class="parchment" id="closeTown">Close Atlas</button>
           </div>
         </div>
       </div>
@@ -1660,11 +1674,13 @@
       <div class="menu-paper">
         <span class="hud-paper-edge" aria-hidden="true"></span>
         <div class="scroll combat-report-scroll">
-          <div class="town-kicker">After the encounter</div>
+          <div class="town-kicker" id="combatReportKicker">
+            After the encounter
+          </div>
           <h2 id="combatReportTitle" tabindex="-1">Encounter resolved</h2>
           <p id="combatReportDescription"></p>
           <div class="detail-card">
-            <h3>What you lost</h3>
+            <h3 id="combatReportLinesTitle">What you lost</h3>
             <dl id="combatReportLosses" class="combat-report-lines"></dl>
           </div>
           <div class="report-actions">

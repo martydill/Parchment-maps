@@ -186,7 +186,7 @@ function resolveHazardEffects({
   }
 
   if (!effects.notes.length)
-    effects.notes.push("The listed hazards caused no lasting trouble.");
+    effects.notes.push("The site's own hazards added no further trouble.");
   return effects;
 }
 
@@ -322,6 +322,38 @@ export function expeditionRequirements(approach) {
   return APPROACHES[approach] || null;
 }
 
+// A site is closed once it has been surveyed; a failed landing may be tried
+// again.
+export function expeditionConcluded(progress) {
+  return progress?.status === "surveyed";
+}
+
+// The odds an approach succeeds and that the landing party comes back with
+// injuries, before the site's own hazards are counted. The roll behind an
+// expedition is uniform over 0–40.
+export function expeditionOdds({
+  site,
+  approach,
+  morale = 0,
+  specialistBonus = 0,
+}) {
+  const plan = expeditionRequirements(approach);
+  if (!site || !plan) return null;
+  const base =
+    Number(morale) * 0.25 +
+    Number(specialistBonus) -
+    Number(site.difficulty || 0) -
+    plan.difficulty;
+  let successes = 0;
+  let injuries = 0;
+  for (let roll = 0; roll <= 40; roll++) {
+    const score = roll + base;
+    if (score >= 12) successes++;
+    if (score < 20) injuries++;
+  }
+  return { success: successes / 41, injury: injuries / 41 };
+}
+
 export function resolveExpedition({
   state,
   site,
@@ -335,7 +367,7 @@ export function resolveExpedition({
   const plan = expeditionRequirements(approach);
   if (!site || !plan)
     return { ok: false, reason: "That expedition cannot be organized." };
-  if (state.sites[site.id])
+  if (expeditionConcluded(state.sites[site.id]))
     return { ok: false, reason: "That shore expedition has already sailed." };
   if (provisions < plan.provisions)
     return { ok: false, reason: "The expedition needs more provisions." };

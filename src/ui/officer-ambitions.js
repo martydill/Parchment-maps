@@ -3,13 +3,26 @@ import { OFFICER_AMBITIONS, SPECIALIST_ROSTER } from "../core/specialists.js";
 
 export function renderOfficerCards(
   root,
-  { specialists, day, coins, portName, contracts, onChoose, onPlotCourse },
+  {
+    specialists,
+    day,
+    coins,
+    portName,
+    contracts,
+    rewardFor = (contract) => contract.reward,
+    onChoose,
+    onPlotCourse,
+  },
 ) {
   const document = root.ownerDocument;
   root.replaceChildren();
-  const commission = contracts
-    .slice()
-    .sort((a, b) => a.deadline - b.deadline)[0];
+  const soonest = (destination) =>
+    contracts
+      .filter(
+        (contract) =>
+          contract?.destination && contract.destination !== destination,
+      )
+      .sort((a, b) => a.deadline - b.deadline)[0];
   const pendingOfficer = specialists.officers.find((officer) =>
     ["offered", "accepted"].includes(officer.ambition.status),
   );
@@ -60,10 +73,13 @@ export function renderOfficerCards(
           "officer-request-terms",
         );
         text("p", ambition.task, "small");
+        // Only a commission bound elsewhere competes for the passage; one
+        // to the same port can be delivered on the way.
+        const commission = soonest(ambition.destination);
         if (commission)
           text(
             "p",
-            `Commission competing for your time: ${commission.destination} by Day ${commission.deadline}, worth ${commission.reward} crowns.`,
+            `Commission competing for your time: ${commission.destination} by Day ${commission.deadline}, worth ${rewardFor(commission)} crowns.`,
             "small",
           );
       }
@@ -108,7 +124,7 @@ export function renderOfficerCards(
       } else
         text(
           "p",
-          "Dock at the destination, then return here to fulfill your promise. Missing the deadline costs 12 loyalty.",
+          "Dock at the destination, then open Dock → Officers in the harbor to fulfill your promise. Missing the deadline costs 12 loyalty.",
           "small",
         );
       button(`Plot course · ${ambition.destination}`, () =>

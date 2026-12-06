@@ -204,6 +204,23 @@ test("invalid quantities name the largest order that can go through", () => {
   );
 });
 
+test("invalid quantities name the largest order the purse can afford", () => {
+  const price = order().pricing;
+  const first = buyPrice(price);
+  const second = buyPrice({ ...price, state: { stock: 11, target: 26 } });
+  const third = buyPrice({ ...price, state: { stock: 10, target: 26 } });
+  // Enough for two units but not a third.
+  const coins = first + second + third - 1;
+  assert.equal(
+    planMarketOrder(order({ quantity: 999, coins })).reason,
+    "Choose a quantity from 1 to 2.",
+  );
+  assert.match(
+    planMarketOrder(order({ quantity: 999, coins: 1 })).reason,
+    /crowns|afford|purse/i,
+  );
+});
+
 test("invalid quantities explain why no order is possible", () => {
   assert.match(
     planMarketOrder(order({ quantity: 0, holdUsed: 18 })).reason,
@@ -232,6 +249,18 @@ test("purchases that spend the operating reserve carry a caution", () => {
   assert.equal(purseReserveWarning("buy", 30, 30), null);
   assert.equal(purseReserveWarning("buy", 30, undefined), null);
   assert.match(purseReserveWarning("buy", 200, 90, 100), /90 crowns/);
+  assert.equal(
+    purseReserveWarning("buy", 97, 1, 40, { amount: 36, day: 8 }),
+    "Leaves only 1 crowns for stores, repairs and wages. Wages of 36 crowns fall due on Day 8 and it would not cover them.",
+  );
+  assert.match(
+    purseReserveWarning("buy", 97, 38, 40, { amount: 36, day: 8 }),
+    /fall due on Day 8\.$/,
+  );
+  assert.doesNotMatch(
+    purseReserveWarning("buy", 97, 38, 40, { amount: 0, day: 8 }),
+    /Wages of/,
+  );
 });
 
 test("the sell column names cargo aboard and explains a quote above buying", () => {

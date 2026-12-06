@@ -12,6 +12,7 @@ import {
   crewWeeklyWage,
   CREW_TRAITS,
   normalizeCrewState,
+  woundCrewInBattle,
   portRecruitmentPool,
   recruitCrew,
   resolveCrewVoyageEvent,
@@ -415,4 +416,25 @@ test("expanded voyage events include naturalist, smuggler, and hardware lessons"
   assert.equal(artisans.event.id, "dockyard-hardware-drills");
   assert.equal(artisans.event.trait, CREW_TRAITS.artisans.copperhands.id);
   assert.deepEqual(artisans.event.repair, { fittings: 2, rudder: 1 });
+});
+
+test("losing hands in a fight wounds the crew, deck crew first", () => {
+  const crew = createCrewState();
+  const total = Object.values(crew.groups).reduce((s, g) => s + g.count, 0);
+  const none = woundCrewInBattle(crew, 0);
+  assert.equal(none.injured, 0);
+  const half = woundCrewInBattle(crew, 1);
+  assert.equal(half.injured, Math.round(total * 0.5));
+  assert.equal(
+    Object.values(half.crew.groups).reduce((s, g) => s + g.injuries, 0),
+    half.injured,
+  );
+  assert.ok(half.crew.groups.deck.injuries >= 1);
+  // The input is untouched and wounds never exceed the hands aboard.
+  assert.equal(crew.groups.deck.injuries, 0);
+  const saturated = structuredClone(crew);
+  for (const group of Object.values(saturated.groups))
+    group.injuries = group.count;
+  assert.equal(woundCrewInBattle(saturated, 1).injured, 0);
+  assert.equal(woundCrewInBattle(crew, "bad").injured, 0);
 });

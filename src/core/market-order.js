@@ -9,16 +9,25 @@ export const MAX_ORDER_UNITS = 70;
 // wages before the next passage.
 export const PURSE_RESERVE = 40;
 
-// A caution for purchases that spend the operating reserve; null otherwise.
+// A caution for purchases (and repairs) that spend the operating reserve;
+// null otherwise. With the crew's next wages it names the day they fall due
+// and whether the purse left would cover them.
 export function purseReserveWarning(
   direction,
   coinsBefore,
   coinsAfter,
   reserve = PURSE_RESERVE,
+  wages = null,
 ) {
   if (direction !== "buy" || !Number.isFinite(coinsAfter)) return null;
   if (coinsAfter >= reserve || coinsAfter >= coinsBefore) return null;
-  return `Leaves only ${coinsAfter} crowns for stores, repairs and wages.`;
+  const amount = Number(wages?.amount);
+  const day = Number(wages?.day);
+  const due =
+    amount > 0 && Number.isFinite(day)
+      ? ` Wages of ${amount} crowns fall due on Day ${day}${coinsAfter < amount ? " and it would not cover them" : ""}.`
+      : "";
+  return `Leaves only ${coinsAfter} crowns for stores, repairs and wages.${due}`;
 }
 
 // How the market board heads its sell column. With cargo aboard it quotes
@@ -65,20 +74,34 @@ export function planMarketOrder({
     quantity < 1 ||
     quantity > MAX_ORDER_UNITS
   ) {
-    // Name the largest order that could actually go through; when none can,
-    // fall through to the check below that explains why.
-    const limit = Math.min(
+    // Name the largest order that could actually go through, purse and law
+    // included; when none can, fall through to the check below that explains
+    // why.
+    const ceiling = Math.min(
       MAX_ORDER_UNITS,
       buying
         ? Math.min(holdMax - holdUsed, Math.floor(pricing.state.stock))
         : cargo.length,
     );
+    const order = {
+      direction,
+      pricing,
+      legal,
+      status,
+      lots,
+      coins,
+      holdUsed,
+      holdMax,
+    };
+    let limit = 0;
+    for (let count = 1; count <= ceiling; count++) {
+      if (!planMarketOrder({ ...order, quantity: count }).ok) break;
+      limit = count;
+    }
     if (limit >= 1)
       return { ok: false, reason: `Choose a quantity from 1 to ${limit}.` };
-    quantity = Math.max(
-      1,
-      Math.min(MAX_ORDER_UNITS, Math.trunc(quantity) || 1),
-    );
+    // Explain why not even one unit can be traded.
+    quantity = 1;
   }
   if (!buying && cargo.length < quantity)
     return { ok: false, reason: "Not enough of this good aboard." };

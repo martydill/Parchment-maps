@@ -25,6 +25,8 @@ import {
   surveyContractProgress,
   surveyContractBrief,
   surveyContractThemeCount,
+  deliveryScheduleConflict,
+  surveyMatchingSites,
 } from "../src/core/contracts.js";
 
 const ports = {
@@ -732,4 +734,93 @@ test("ledger time-left label never shows negative days", () => {
   );
   assert.equal(contractTimeLeftLabel({}, 5), "");
   assert.equal(contractTimeLeftLabel(null, 5), "");
+});
+
+test("delivery schedules flag commissions no order of passages can make", () => {
+  const legs = { "A:B": 2, "A:C": 1, "B:C": 2, "C:B": 2 };
+  const travelDays = (from, to) => legs[`${from}:${to}`] ?? 9;
+  const kavren = { title: "Kavren", destination: "B", deadline: 5 };
+  const orvessa = { title: "Orvessa", destination: "C", deadline: 5 };
+  const clash = deliveryScheduleConflict({
+    origin: "A",
+    day: 3,
+    contracts: [kavren, orvessa],
+    travelDays,
+  });
+  assert.equal(clash.late.length, 1);
+  assert.equal(clash.order.length, 2);
+  // A later deadline leaves room for both in the right order.
+  assert.equal(
+    deliveryScheduleConflict({
+      origin: "A",
+      day: 3,
+      contracts: [kavren, { ...orvessa, deadline: 7 }],
+      travelDays,
+    }),
+    null,
+  );
+  // Commissions to the port in hand, or without deadlines, cost no passage.
+  assert.equal(
+    deliveryScheduleConflict({
+      origin: "B",
+      day: 3,
+      contracts: [kavren, { ...kavren, title: "Again" }, { destination: "C" }],
+      travelDays,
+    }),
+    null,
+  );
+  assert.equal(
+    deliveryScheduleConflict({ origin: "A", day: 1, travelDays }),
+    null,
+  );
+  assert.equal(
+    deliveryScheduleConflict({
+      origin: "A",
+      day: "x",
+      contracts: [kavren, orvessa],
+      travelDays: () => "bad",
+    }),
+    null,
+  );
+});
+
+test("survey commissions list the sites that would still count", () => {
+  const survey = (key, target, completed = []) => ({
+    kind: "survey",
+    survey: { key, target, completed },
+  });
+  const exploration = [{ id: "north", y: 200 }, { id: "south", y: 1200 }, null];
+  const discovery = [
+    { id: "lane", route: { destination: PORT_NAMES.mirravel } },
+    { id: "other", benefit: "nothing" },
+  ];
+  assert.deepEqual(
+    surveyMatchingSites(survey("northern-chain", "exploration"), {
+      exploration,
+      discovery,
+    }).map((site) => site.id),
+    ["north"],
+  );
+  assert.deepEqual(
+    surveyMatchingSites(survey("northern-chain", "exploration", ["north"]), {
+      exploration,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    surveyMatchingSites(survey("glasswater-passage", "discovery"), {
+      exploration,
+      discovery,
+    }).map((site) => site.id),
+    ["lane"],
+  );
+  assert.deepEqual(surveyMatchingSites(survey("unknown", "discovery")), []);
+  assert.deepEqual(surveyMatchingSites({ kind: "delivery" }), []);
+  assert.deepEqual(
+    surveyMatchingSites({
+      kind: "survey",
+      survey: { key: "northern-chain", target: "exploration" },
+    }),
+    [],
+  );
 });

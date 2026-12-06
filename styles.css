@@ -680,9 +680,11 @@ body.encounter-active #hud {
 }
 .instrument-secondary {
   display: block;
+  overflow: hidden;
   color: #455b47;
   font: 600 11px/1.25 var(--font-ui);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #message {
   position: fixed;
@@ -760,6 +762,13 @@ body.encounter-active #hud {
 body:is(.port-open, .combat-active) #message {
   top: calc(12px + env(safe-area-inset-top));
   bottom: auto;
+}
+/* On a phone the harbor header spans the width, so a notice at the top edge
+   would cover the port's name; it sits just beneath the header instead. */
+@media (max-width: 700px) {
+  body.port-open #message {
+    top: calc(100px + env(safe-area-inset-top));
+  }
 }
 #seaWarning {
   position: absolute;
@@ -1091,6 +1100,12 @@ body:is(.port-open, .combat-active) #message {
   content: "✧";
   margin-right: 7px;
   color: #806036;
+}
+.expedition-odds {
+  display: block;
+  margin-top: 6px;
+  color: var(--hud-muted-ink);
+  font: 10px/1.4 var(--font-ui);
 }
 .expedition-shortage {
   min-height: 15px;
@@ -5112,6 +5127,13 @@ body.port-open {
   min-height: 0;
   min-width: 0;
 }
+/* Officer requests are kept and fulfilled in harbor, so their cards scroll
+   within the Dock workspace. */
+.port-activity > #harborOfficers {
+  overflow-y: auto;
+  align-content: start;
+  padding: 12px;
+}
 .collection-layout,
 .market-workspace,
 .inspection-workspace,
@@ -5227,6 +5249,9 @@ body.port-open {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.collection-pager > div[hidden] {
+  display: none;
 }
 .collection-pager button,
 .reading-pager button {
@@ -6414,6 +6439,12 @@ body.port-open {
 }
 #portPanel .collection-row[aria-pressed="true"]::after {
   opacity: 1;
+}
+/* Crew and vessel rows are portrait cards; a mid-height chevron would sit
+   over the artwork, and the selected card is already outlined. */
+#portPanel .collection-row[data-art-kind="crew"]::after,
+#portPanel .collection-row[data-art-kind="vessel"]::after {
+  content: none;
 }
 .detail-illustration {
   position: absolute;

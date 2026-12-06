@@ -272,6 +272,7 @@ import {
 } from "./core/rumors.js";
 import {
   EXPLORATION_APPROACHES,
+  expeditionConcluded,
   normalizeExplorationState,
   resolveExpedition,
 } from "./core/exploration.js";
@@ -351,10 +352,12 @@ import {
   contractDeadline,
   contractOffersForPort,
   createContractOffer,
+  deliveryScheduleConflict,
   isContractLapsed,
   nextContractDestination,
   createSurveyContractOffer,
   surveyContractProgress,
+  surveyMatchingSites,
 } from "./core/contracts.js";
 import {
   bestTradeOpportunity as findBestTradeOpportunity,
@@ -417,9 +420,11 @@ import {
 import {
   CREW_ROLES,
   crewVoyageModifiers,
+  crewWeeklyWage,
   resolveCrewVoyageEvent,
   normalizeCrewState,
   resolveCrewIncident,
+  woundCrewInBattle,
 } from "./core/crew.js";
 import {
   acceptRivalMerger,
@@ -461,6 +466,7 @@ import {
 import {
   currentAtPosition,
   hazardAhead,
+  courseLegHazard,
   markHazardEncounter,
   normalizeMaritimeHazardState,
   resolveUnderwayHazard,
@@ -574,7 +580,12 @@ import {
 } from "./ui/panels.js?v=30";
 import { closeExpeditionPanel } from "./ui/expedition-panel.js?v=2";
 import { activateLedgerReport, activateSectionTabs } from "./ui/tabs.js?v=2";
-import { configurePortPanels, renderShipyard } from "./ui/port-panels.js?v=15";
+import {
+  briskPassageDays,
+  configurePortPanels,
+  passageDestinations,
+  renderShipyard,
+} from "./ui/port-panels.js?v=15";
 import { createMapOpening } from "./map-opening.js";
 import {
   MAP_OPENING_SEEN,
@@ -906,6 +917,8 @@ function portSeason(port) {
 let debugPaused = false;
 let debugPreviewPanels = [];
 let suppressSaving = false;
+// The saved chart while it is still being decoded; null once it is painted.
+let pendingExploredMap = null;
 const SAVE_KEY = "parchment-maps-save";
 // A save this version cannot read (damaged, or written by a newer version)
 // is copied here before the new game's autosave replaces it.
@@ -1116,6 +1129,9 @@ const HULL_CRITICAL = 20;
 // loss is settled once the dialog has closed.
 let pendingShipwreckCause = null;
 function settlePendingShipwreck() {
+  // A sinking ship's after-action report is read first; closing it settles
+  // the loss.
+  if (combatReportOpen()) return;
   const cause = pendingShipwreckCause;
   pendingShipwreckCause = null;
   if (cause) checkFlagshipFoundering(cause);
@@ -1355,7 +1371,7 @@ function hullConditionReadout() {
   // During a duel, show the hull as it will stand once the damage taken so
   // far is applied (broadsideResult subtracts the points lost).
   const duelLoss = broadside
-    ? Math.max(0, broadside.player.maxHull - broadside.player.hull)
+    ? Math.max(0, Math.round(broadside.player.maxHull - broadside.player.hull))
     : 0;
   // At sea, include the wear the passage will settle on arrival.
   const hull =
@@ -2233,7 +2249,12 @@ function announceHonors(honors) {
 
 function renameFlagship(name) {
   const result = renameShip(game.flagship, name, game.day);
-  showMessage(result.ok ? `She sails now as ${result.name}.` : result.reason);
+  // A name that already ends in a stop needs no second one.
+  showMessage(
+    result.ok
+      ? `She sails now as ${result.name}${/[.!?…]$/.test(result.name) ? "" : "."}`
+      : result.reason,
+  );
   if (!result.ok) return false;
   renderShipPanel();
   saveGameState();
@@ -2851,9 +2872,14 @@ function chooseOfficerAmbition(officerId, action) {
   if (currentPort) renderPortSystems();
   updateHud();
   saveGameState();
+  // Keep focus in whichever view the choice was made from.
+  const shipOpen =
+    document.getElementById("shipPanel").style.display === "grid";
   document
-    .querySelector(`[data-officer-id="${officerId}"] .officer-request-status`)
-    .focus();
+    .querySelector(
+      `${shipOpen ? "#shipRegisterSpecialists" : "#harborOfficers"} [data-officer-id="${officerId}"] .officer-request-status`,
+    )
+    ?.focus();
 }
 
 function plotOfficerCourse(officerId) {
@@ -3214,14 +3240,30 @@ function acceptContract(id) {
       contract.deadline +
       ".",
   );
+  // Warn when no order of passages delivers every commission on time.
+  const schedule = deliveryScheduleConflict({
+    origin: currentPort.name,
+    day: game.day,
+    contracts: game.activeContracts,
+    travelDays: (from, to) =>
+      briskPassageDays(
+        portVoyageEstimate(getPortByName(from), getPortByName(to)),
+      ),
+  });
+  const deadlineWarning = schedule
+    ? `⚠ Deadlines clash: ${schedule.late.map((late) => `${late.title} (Day ${late.deadline})`).join(", ")} cannot be met alongside your other commissions.`
+    : "";
+  if (deadlineWarning) addNews("Deadline warning", deadlineWarning.slice(2));
   showMessage(
-    contract.kind === "survey"
+    (contract.kind === "survey"
       ? `${contract.title} accepted. Review its requirements in Ledger → Contracts.`
-      : `${contract.title} accepted. ${coursePlotted ? "Course plotted" : "Destination added to your chart"}.`,
-    3,
+      : `${contract.title} accepted. ${coursePlotted ? "Course plotted" : "Destination added to your chart"}.`) +
+      (deadlineWarning ? ` ${deadlineWarning}` : ""),
+    deadlineWarning ? 6 : 3,
   );
   renderPortSystems();
   updateHud();
+  saveGameState();
 }
 function completeSurveyContracts(event) {
   const remaining = [];
@@ -3253,6 +3295,35 @@ function completeSurveyContracts(event) {
     );
   }
   game.activeContracts = remaining;
+}
+// A pointer to the nearest site that would count toward a survey commission:
+// its distance and direction from the ship and the harbor it lies nearest.
+function surveyLeadFor(contract) {
+  const sites = surveyMatchingSites(contract, {
+    discovery: discoverySites,
+    exploration: explorationSites,
+  });
+  let nearest = null;
+  let best = Infinity;
+  for (const site of sites) {
+    const distance = wrappedDistance(ship.x, ship.y, site.x, site.y);
+    if (distance < best) {
+      best = distance;
+      nearest = site;
+    }
+  }
+  if (!nearest) return null;
+  let harbor = null;
+  let harborDistance = Infinity;
+  for (const port of ports) {
+    const distance = wrappedDistance(port.x, port.y, nearest.x, nearest.y);
+    if (distance < harborDistance) {
+      harborDistance = distance;
+      harbor = port;
+    }
+  }
+  const bearing = courseBearing(ship, nearest, WORLD.w);
+  return `Nearest matching site: ~${worldDistanceToLeagues(bearing.distance)} leagues ${compassDirection(bearing.angle)} of your ship${harbor ? `, nearest ${harbor.name}` : ""}.`;
 }
 function contractRewardFor(contract) {
   return promisedContractReward(
@@ -4534,7 +4605,9 @@ function saveGameState() {
       ship,
       merchants: merchantShips,
       worldEvents,
-      exploredMap: explorationSampler.snapshot(),
+      // Until the saved chart has been decoded and painted back, the mask
+      // holds only what is in view; keep saving the chart as it was loaded.
+      exploredMap: pendingExploredMap ?? explorationSampler.snapshot(),
       gameStarted,
       mapSeed,
     });
@@ -4547,12 +4620,21 @@ function saveGameState() {
 
 function restoreExploredMap(dataUrl) {
   if (!dataUrl) return;
+  pendingExploredMap = dataUrl;
   const image = new Image();
   image.addEventListener("load", () => {
-    exploredCtx.clearRect(0, 0, exploredMask.width, exploredMask.height);
+    if (pendingExploredMap !== dataUrl) return;
+    // Keep what was revealed while the image decoded, beneath the saved chart.
     exploredCtx.drawImage(image, 0, 0, exploredMask.width, exploredMask.height);
+    pendingExploredMap = null;
     explorationSampler.invalidate();
     revealedVisibilityRevision = -1;
+    // Ports charted in the restored mask can now be offered as passages.
+    if (currentPort) renderPortSystems();
+    updateHud();
+  });
+  image.addEventListener("error", () => {
+    if (pendingExploredMap === dataUrl) pendingExploredMap = null;
   });
   image.src = dataUrl;
 }
@@ -5094,8 +5176,24 @@ const panelContext = {
   },
   clearCourse,
   courseBearing,
+  surveyLeadFor,
+  // The crew's next pay: what it costs and the day it falls due.
+  nextWages: () => ({
+    amount: crewWeeklyWage(game.operations.crew),
+    day: game.operations.wagesDueDay,
+  }),
   routeGuidanceTo: (destination) =>
     routeGuidance(planCourse(ship, destination), WORLD.w),
+  // The first charted shoal or squall on the leg the course card steers.
+  courseLegHazardOn: (bearing) =>
+    courseLegHazard({
+      position: ship,
+      heading: bearing.angle,
+      distance: bearing.distance,
+      shoals: worldShoals,
+      roughSeas,
+      worldWidth: WORLD.w,
+    }),
   worldDistanceToLeagues,
   bestCargoCompartment,
   syncCargoCounts,
@@ -5296,6 +5394,17 @@ function objectiveFor(options) {
       return port ? legalStatusAt(port, good) : "legal";
     },
   });
+}
+
+// The port the tracked goal sends the captain to, if it names one.
+function objectivePort() {
+  const objective = objectiveFor({
+    game,
+    currentPortName: currentPort?.name || null,
+    nearPortName: nearPort?.name || null,
+    homePortName: HOME_PORT.name,
+  });
+  return getPortByName(objective?.destination) ?? null;
 }
 
 function followCurrentObjective() {
@@ -5566,11 +5675,14 @@ function grantShoreLeave() {
   game.operations = preview.operations;
   game.coins -= preview.cost;
   recordVoyageEntry(game.voyageLedger, "leave", preview.cost, currentPort.name);
+  const coinsBeforeDay = game.coins;
   advanceDays(preview.days);
   rememberLocalMarket();
+  // Wages and other charges that fell due while the crew was ashore.
+  const dueAshore = Math.max(0, coinsBeforeDay - game.coins);
   showMessage(
-    `Shore leave restored the crew · ${preview.cost} crowns · 1 day.`,
-    4,
+    `Shore leave restored the crew · ${preview.cost} crowns · 1 day${dueAshore ? ` · ${dueAshore} crowns in wages and dues paid while ashore` : ""}.`,
+    5,
   );
   renderPortSystems();
   updateHud();
@@ -5673,12 +5785,19 @@ function renderDepartureReadiness() {
   crewButton.textContent = `Crew ${Math.round(crew.morale)} morale · ${Math.round(crew.fatigue)} fatigue${crew.needsRest ? " · Rest advised" : ""}`;
   root.querySelector(".departure-metrics").append(crewButton);
   const select = root.querySelector("select");
+  // Every port the Passage panel lists is offered here too, alongside the
+  // ports already charted.
+  const listed = new Set(passageDestinations());
+  // A port the tracked goal names can be sailed for even before it is charted.
+  const goalPort = objectivePort();
+  if (goalPort) listed.add(goalPort.name);
   for (const port of ports
     .filter(
       (port) =>
         port !== currentPort &&
         (port.home ||
           port === destination ||
+          listed.has(port.name) ||
           isWorldPointExplored(port.x, port.y)),
     )
     .sort((a, b) => a.name.localeCompare(b.name))) {
@@ -7025,7 +7144,15 @@ function drawPortLabels(c, z, labelZoom) {
         (pointCurrentlyVisible(port.x, port.y) ? 10 : 0),
       port,
     }));
-  const placed = anchorMapLabels(labels, vw, vh);
+  // Keep a port's name off the player's hull when she lies at its quay.
+  const shipHalf = Math.max(14, 24 * z);
+  const shipBox = {
+    x: vw / 2 + (nearestWrappedX(ship.x, camera.x) - camera.x) * z - shipHalf,
+    y: vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS - shipHalf * 0.75,
+    width: shipHalf * 2,
+    height: shipHalf * 1.5,
+  };
+  const placed = anchorMapLabels(labels, vw, vh, [shipBox]);
   c.textAlign = "center";
   c.textBaseline = "middle";
   for (const label of placed) {
@@ -7819,6 +7946,23 @@ function raiderRouteToward(from, to) {
 function raiderOpenWater(x, y) {
   return y > MAP_MARGIN + 20 && y < WORLD.h - MAP_MARGIN - 20 && !onLand(x, y);
 }
+// Where a raider may first appear: open water with room for her hull all
+// round, so she is never drawn over a coast.
+const RAIDER_HULL_ROOM = 22;
+function raiderSpawnWater(x, y) {
+  if (!raiderOpenWater(x, y)) return false;
+  for (let step = 0; step < 8; step++) {
+    const angle = (step * Math.PI) / 4;
+    if (
+      onLand(
+        x + Math.cos(angle) * RAIDER_HULL_ROOM,
+        y + Math.sin(angle) * RAIDER_HULL_ROOM,
+      )
+    )
+      return false;
+  }
+  return true;
+}
 function updateSeaRaid(dt) {
   if (pendingEncounterCombat) return;
   if (
@@ -7852,7 +7996,7 @@ function updateSeaRaid(dt) {
       game.seaRaid.raider = spawnRaider({
         player: ship,
         worldWidth: WORLD.w,
-        isOpen: raiderOpenWater,
+        isOpen: raiderSpawnWater,
         seed,
         attackStrength: rollRaiderStrength(encounterRollLike(seed + 1), {
           day: game.day,
@@ -7991,6 +8135,11 @@ function seaProvisionStatus() {
 
 function updateSeaWarning() {
   const warning = document.getElementById("seaWarning");
+  // Sea notices wait until a cinematic has finished.
+  if (!encounterOverlay.hidden) {
+    warning.hidden = true;
+    return;
+  }
   const lines = [];
   // The storm arc keeps its own line in the warning rail so the build-up is
   // readable even before any squall zone is actually ahead of the bow. Only
@@ -8203,7 +8352,7 @@ function update(dt) {
       WORLD.h - MAP_MARGIN,
     );
     edgeRecoveryActive = true;
-    if (edgeMessageCooldown <= 0) {
+    if (edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
       showMessage(
         "The chart ends here. Point the wheel back toward open water — the crew is pushing the bow inward.",
         2.5,
@@ -8229,7 +8378,8 @@ function update(dt) {
     ship.speed = Math.min(14, ship.speed * 0.18);
     ship.x = recovered.x;
     ship.y = clamp(recovered.y, MAP_MARGIN, WORLD.h - MAP_MARGIN);
-    if (edgeMessageCooldown <= 0) {
+    // Hold the notice back while a cinematic title is on screen.
+    if (edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
       showMessage(
         "Shallows ahead — the crew is dragging the bow toward open water.",
         1.8,
@@ -8366,7 +8516,7 @@ function update(dt) {
   if (!nearPort && ship.speed < 8) {
     let nearestSiteDistance = Infinity;
     for (const site of explorationSites) {
-      if (game.exploration.sites[site.id]) continue;
+      if (expeditionConcluded(game.exploration.sites[site.id])) continue;
       const distance = wrappedDistance(ship.x, ship.y, site.x, site.y);
       if (distance <= site.radius && distance < nearestSiteDistance) {
         nearestSiteDistance = distance;
@@ -8862,6 +9012,15 @@ function openPort() {
   // earlier call at this harbor.
   resetMarketSelection();
   recordQuestPort(game, currentPort.name);
+  // Harbor talk marks the port the tracked goal names on the chart, as a
+  // commission marks its destination.
+  const goalPort = objectivePort();
+  if (
+    goalPort &&
+    goalPort !== currentPort &&
+    !isWorldPointExplored(goalPort.x, goalPort.y)
+  )
+    revealContractDestination(goalPort);
   document.body.classList.add("port-open");
   game.seaRaid.raider = null;
   document.getElementById("seaWarning").hidden = true;
@@ -9007,7 +9166,8 @@ function openPort() {
       game.voyageLedger,
       game.departedFromPort,
       currentPort.name,
-      game.day,
+      // The day she tied up, as the deadlines and the HUD reckon it.
+      arrivalDay,
     );
     announceHonors(
       recordPortCall(game.flagship, {
@@ -9061,7 +9221,7 @@ function openPort() {
   );
   if (officerAtPort)
     showMessage(
-      "An officer’s promise can be fulfilled here · Open Officers in the harbor",
+      "An officer’s promise can be fulfilled here · Open Dock → Officers",
       6,
     );
   document.getElementById("portName").textContent = currentPort.name;
@@ -9153,7 +9313,14 @@ function removeCombatCargo(profile) {
   return lot;
 }
 
-function openCombatEncounter(encounter, stats) {
+function openCombatEncounter(encounter, shipStats) {
+  // The crew's fighting quality counts here as it does in the register and
+  // in duels with rivals.
+  const stats = {
+    ...shipStats,
+    defense:
+      shipStats.defense + crewVoyageModifiers(game.operations.crew).defense,
+  };
   const seed =
     encounter.seed ?? game.day + (game.departedFromPort?.length || 0) + 31;
   const profile = combatEnemyProfile(seed, encounter.attackStrength);
@@ -9181,8 +9348,9 @@ function openCombatEncounter(encounter, stats) {
     strengthLabels[encounter.attackStrength];
   renderCombatStats("combatPlayer", [
     ["Speed", `${shipSpeedKnots(stats.maxSpeed).toFixed(1)} kn`],
-    // Fitted armament and crew bonuses on top of the ship's standard guns.
-    ["Defense bonus", `+${stats.defense.toFixed(1)}`],
+    // Fitted armament, crew and passage plan on top of the ship's standard
+    // guns, as the Ship's Register reckons it.
+    ["Defense", stats.defense.toFixed(1)],
     ["Morale", `${Math.round(game.operations.morale)}%`],
   ]);
   renderCombatStats("combatEnemy", [
@@ -9372,7 +9540,7 @@ function describeCombatConsequence(action, result, withNotes = true) {
     parts.push(
       `${result.moraleChange > 0 ? "+" : ""}${result.moraleChange} morale`,
     );
-  if (result.coinsLost) parts.push(`-${formatCrowns(result.coinsLost)}`);
+  if (result.coinsLost) parts.push(`−${formatCrowns(result.coinsLost)}`);
   if (result.prizeValue) parts.push(`+${result.prizeValue} salvage`);
   if (result.cargoLossRisk > 0) {
     const risk = Math.round(result.cargoLossRisk * 100);
@@ -9500,6 +9668,15 @@ function applyCombatResult(action, result) {
     if (lost) cargoText = ` Raiders seized ${goods[lost.key].name}.`;
     if (lost) cargoSeized = { name: goods[lost.key].name, cost: lost.cost };
   }
+  // Striking the colors with cargo aboard risks a share of it; say which.
+  if (action === "surrender" && result.cargoLossRisk && !cargoSeized)
+    cargoText = " They found nothing in the hold worth taking.";
+  // Hands lost in a duel's fighting are wounded, not just disheartened.
+  const wounds = woundCrewInBattle(
+    game.operations.crew,
+    result.crewCasualtyShare,
+  );
+  if (wounds.injured) game.operations.crew = wounds.crew;
   if (result.prizeValue) game.coins += result.prizeValue;
   game.coins -= result.coinsLost;
   recordVoyageEntry(game.voyageLedger, "salvage", result.prizeValue);
@@ -9534,6 +9711,7 @@ function applyCombatResult(action, result) {
     cargoSeized,
     prizeValue: result.prizeValue,
     founders: Boolean(pendingShipwreckCause),
+    crewInjured: wounds.injured,
   });
 }
 
@@ -9541,7 +9719,9 @@ function applyCombatResult(action, result) {
 // else is told in a notice. Foundering hands over to the shipwreck screen,
 // and automation keeps sailing on notices alone.
 function announceCombatAftermath(prefix, aftermath, accuracyNote = "") {
-  if (aftermath.report && !automation && !pendingShipwreckCause) {
+  // The HUD behind the report shows the ship as the fight left her.
+  updateHud();
+  if (aftermath.report && !automation) {
     openCombatReport(aftermath, accuracyNote);
     return;
   }
@@ -9554,6 +9734,10 @@ function combatReportOpen() {
 }
 function openCombatReport(aftermath, accuracyNote = "") {
   hideMessage();
+  document.getElementById("combatReportKicker").textContent =
+    aftermath.kicker ?? "After the encounter";
+  document.getElementById("combatReportLinesTitle").textContent =
+    aftermath.linesTitle ?? "What you lost";
   document.getElementById("combatReportTitle").textContent = aftermath.title;
   document.getElementById("combatReportDescription").textContent =
     `${aftermath.description}${accuracyNote}`;
@@ -9601,6 +9785,10 @@ function combatReportGuarded() {
 function closeCombatReport() {
   if (combatReport.hidden) return;
   combatReport.hidden = true;
+  if (pendingShipwreckCause) {
+    settlePendingShipwreck();
+    if (game.shipwreck) return;
+  }
   // Return focus to the chart itself. A HUD button would turn the next Space
   // or Enter into an unintended action, such as opening the chart.
   canvas.focus({ preventScroll: true });
@@ -9611,7 +9799,7 @@ document.getElementById("closeCombatReport").addEventListener("click", () => {
 document.getElementById("combatReportLedger").addEventListener("click", () => {
   if (combatReportGuarded()) return;
   closeCombatReport();
-  openShipRegister("logbook");
+  if (!game.shipwreck) openShipRegister("logbook");
 });
 
 function closeCombatEncounter() {
@@ -9842,7 +10030,7 @@ function handleBroadsideEvents(events) {
       showMessage("Grapnels cut · the ships drift apart.", 2);
       announceBroadside("Cut free. The ships are no longer grappled.");
     } else if (event.type === "aground") {
-      if (edgeMessageCooldown <= 0) {
+      if (edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
         showMessage("Shoal water — bear away from the coast.", 1.8);
         edgeMessageCooldown = 2;
       }
@@ -10437,11 +10625,18 @@ function applyExpeditionAftermath(events) {
       notes.push(event.summary);
     }
   }
-  if (notes.length) addNews("Expedition aftermath", notes.join(" "));
+  // The expedition's own news entry carries these notes.
   return notes;
 }
 
 function undertakeExpedition(site, approach) {
+  const before = {
+    day: game.day,
+    provisions: game.operations.provisions,
+    morale: game.operations.morale,
+    coins: game.coins,
+    components: { ...game.operations.components },
+  };
   const result = resolveExpedition({
     state: game.exploration,
     site,
@@ -10527,15 +10722,78 @@ function undertakeExpedition(site, approach) {
     ? `${site.name} was surveyed${result.record.exceptional ? " with exceptional results" : ""}. The landmass is now inked on your chart, and ${result.record.reward} crowns of specimens and salvage were recovered${recovery}.${hazardSummary}${damageText}${aftermathText}`
     : `The expedition returned without completing its objective, but the landing area was added to your chart. ${result.record.injuries} crew members were injured.${hazardSummary}${damageText}${aftermathText}`;
   addNews("Shore expedition: " + site.name, outcome);
-  showMessage(
-    result.record.success
-      ? `EXPEDITION SUCCESS · ${site.name} charted · +${result.record.reward} crowns`
-      : `EXPEDITION FAILED · landing area charted`,
-    4.5,
-  );
   closeExpeditionPanel();
   updateHud();
   saveGameState();
+  const report = expeditionReport(site, approach, result, before, outcome);
+  if (automation) showMessage(report.notice, 4.5);
+  else openCombatReport(report);
+}
+
+// What a shore expedition actually cost, against what its card promised,
+// for the report the captain reads on returning to the ship.
+function expeditionReport(site, approach, result, before, description) {
+  const plan = EXPLORATION_APPROACHES[approach];
+  const losses = [];
+  const gains = [];
+  const days = Math.max(0, game.day - before.day);
+  losses.push({
+    label: "Days ashore",
+    value: `${days}`,
+    detail:
+      days > plan.days
+        ? `planned ${plan.days} · hazards and weather kept the party longer`
+        : `planned ${plan.days}`,
+  });
+  const stores = Math.max(0, before.provisions - game.operations.provisions);
+  losses.push({
+    label: "Provisions",
+    value: `−${stores}`,
+    detail: `planned ${plan.provisions} · ${game.operations.provisions} left`,
+  });
+  if (result.record.injuries > 0)
+    losses.push({
+      label: "Crew injured",
+      value: `${result.record.injuries}`,
+      detail: "landing-party injuries need treatment",
+    });
+  for (const [key, component] of Object.entries(SHIP_COMPONENTS)) {
+    const lost = Math.round(
+      (before.components[key] ?? 0) - (game.operations.components[key] ?? 0),
+    );
+    if (lost > 0)
+      losses.push({
+        label: component.label,
+        value: `−${lost}%`,
+        detail: `now ${Math.round(game.operations.components[key])}%`,
+      });
+  }
+  const morale = Math.round(game.operations.morale - before.morale);
+  if (morale)
+    (morale < 0 ? losses : gains).push({
+      label: "Crew morale",
+      value: `${morale > 0 ? "+" : "−"}${Math.abs(morale)}`,
+      detail: `now ${Math.round(game.operations.morale)}`,
+    });
+  if (result.record.reward > 0)
+    gains.push({
+      label: "Specimens and salvage",
+      value: `+${result.record.reward}`,
+      detail: `purse now ${game.coins}`,
+    });
+  return {
+    kicker: "Shore expedition",
+    linesTitle: "What it cost and earned",
+    title: result.record.success
+      ? `${site.name} surveyed`
+      : `Expedition failed · ${site.name}`,
+    description,
+    losses,
+    gains,
+    notice: result.record.success
+      ? `EXPEDITION SUCCESS · ${site.name} charted · +${result.record.reward} crowns`
+      : "EXPEDITION FAILED · landing area charted",
+  };
 }
 
 ui.dock.addEventListener("click", openPort);
@@ -11209,15 +11467,21 @@ function runDebugEncounter(kind, startCombat = false) {
   // Search from the ship's unwrapped longitude and keep the subject on open
   // water with a clear line of sight, including beside a harbor or map seam.
   let target = { x: ship.x, y: ship.y };
-  search: for (const distance of [85, 55, 25]) {
+  // Prefer water with room for the whole hull before settling for any
+  // open point.
+  search: for (const [distance, open] of [
+    [85, raiderSpawnWater],
+    [120, raiderSpawnWater],
+    [55, raiderSpawnWater],
+    [85, raiderOpenWater],
+    [55, raiderOpenWater],
+    [25, raiderOpenWater],
+  ]) {
     for (let step = 0; step < 16; step++) {
       const angle = ship.angle + (step * Math.PI) / 8;
       const x = ship.x + Math.cos(angle) * distance;
       const y = ship.y + Math.sin(angle) * distance;
-      if (
-        raiderOpenWater(x, y) &&
-        segmentClear(seaField, ship.x, ship.y, x, y)
-      ) {
+      if (open(x, y) && segmentClear(seaField, ship.x, ship.y, x, y)) {
         target = { x, y };
         break search;
       }

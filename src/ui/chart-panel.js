@@ -174,6 +174,7 @@ export function renderChartPanel({
     game,
     getPortByName,
     homePortName,
+    isWorldPointExplored,
     nearPort,
   });
   drawRumorLeads(c, sx, sy, activeRumorLeads(), world);
@@ -370,6 +371,7 @@ function drawObjective(
     game,
     getPortByName,
     homePortName,
+    isWorldPointExplored,
     nearPort,
   },
 ) {
@@ -382,11 +384,27 @@ function drawObjective(
   if (!objective.destination) return;
   const p = getPortByName(objective.destination);
   if (!p) return;
+  c.save();
   c.strokeStyle = "#75c978";
   c.lineWidth = 4;
   c.beginPath();
   c.arc(p.x * sx, p.y * sy, 19, 0, Math.PI * 2);
   c.stroke();
+  // Name the goal's port when it lies in uncharted water with no label of
+  // its own.
+  if (isWorldPointExplored?.(p.x, p.y)) {
+    c.restore();
+    return;
+  }
+  c.font = "700 12px Georgia";
+  c.textAlign = "center";
+  c.textBaseline = "top";
+  c.lineWidth = 3;
+  c.strokeStyle = "rgba(244,232,205,.92)";
+  c.strokeText(p.name, p.x * sx, p.y * sy + 23);
+  c.fillStyle = "#2f6a33";
+  c.fillText(p.name, p.x * sx, p.y * sy + 23);
+  c.restore();
 }
 
 function drawRumorLeads(c, sx, sy, leads, world) {

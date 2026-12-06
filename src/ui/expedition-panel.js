@@ -1,3 +1,6 @@
+import { expeditionConcluded, expeditionOdds } from "../core/exploration.js";
+import { specialistExplorationBonus } from "../core/specialists.js";
+
 const CARD_ART = {
   recon: { label: "Scout", image: "./assets/expeditions/scout.webp" },
   standard: {
@@ -31,7 +34,9 @@ export function openExpeditionPanel({
   const options = document.getElementById("explorationApproaches");
   const launch = document.getElementById("launchExploration");
   const close = document.getElementById("closeExploration");
-  const progress = game.exploration.sites[site.id];
+  // A failed landing leaves the site charted but open for another attempt.
+  const record = game.exploration.sites[site.id];
+  const progress = expeditionConcluded(record) ? record : null;
   let selected;
   let launching = false;
 
@@ -40,10 +45,10 @@ export function openExpeditionPanel({
   ship.speed = 0;
   document.getElementById("explorationName").textContent = site.name;
   document.getElementById("explorationStatus").textContent = progress
-    ? progress.status === "surveyed"
-      ? "Survey complete · expedition concluded"
-      : "Landing charted · expedition concluded"
-    : "Uncharted coast";
+    ? "Survey complete · expedition concluded"
+    : record
+      ? "Landing charted · an earlier attempt failed; you may try again"
+      : "Uncharted coast";
   document.getElementById("explorationSupplies").textContent =
     `${game.operations.provisions} provisions aboard`;
   const hazards = document.getElementById("explorationHazards");
@@ -58,6 +63,19 @@ export function openExpeditionPanel({
     hazards.append(badge);
   }
 
+  // The odds before the site's own hazards, which can add stores, days and
+  // injuries of their own.
+  const oddsText = (approach) => {
+    const odds = expeditionOdds({
+      site,
+      approach,
+      morale: game.operations.morale,
+      specialistBonus: specialistExplorationBonus(game.specialists),
+    });
+    return odds
+      ? `~${Math.round(odds.success * 100)}% success · ~${Math.round(odds.injury * 100)}% injury risk · hazards may add days and stores`
+      : "";
+  };
   options.replaceChildren();
   const cards = [];
   function select(approach) {
@@ -90,6 +108,7 @@ export function openExpeditionPanel({
       `<span class="expedition-card-body"><b>${art.label}</b>` +
       `<span class="expedition-cost">${plan.days} day${plan.days === 1 ? "" : "s"} · ${plan.provisions} provisions</span>` +
       `<span class="expedition-reward">${Math.round(plan.rewardScale * 100)}% reward potential</span>` +
+      `<span class="expedition-odds">${oddsText(approach)}</span>` +
       `<span class="expedition-shortage">${unavailable}</span></span>`;
     card.onclick = () => select(approach);
     cards.push(card);
@@ -109,7 +128,7 @@ export function openExpeditionPanel({
     // Recheck current supplies and site progress at confirmation, not just at opening.
     if (launching || !selected) return;
     if (
-      game.exploration.sites[site.id] ||
+      expeditionConcluded(game.exploration.sites[site.id]) ||
       game.operations.provisions < approaches[selected].provisions
     ) {
       openExpeditionPanel({

@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   blockSeaEllipses,
   buildSeaField,
+  dilateSeaField,
   findCoursePath,
   findSeaPath,
   routeLaneAroundLand,
@@ -488,4 +489,48 @@ test("player courses detour around charted shoals", () => {
   assert.ok(path.length > 2);
   assert.equal(everySegmentClear(field, path), true);
   assert.ok(path.some(([, y]) => Math.abs(y - 400) > 80));
+});
+
+test("player courses keep a cell of sea room off headlands where they can", () => {
+  const field = fieldFrom([rectangle(480, 300, 520, 500)]);
+  // A straight line that grazes the island's corner is replaced by one with
+  // a margin of open water.
+  const path = findCoursePath(field, { x: 300, y: 512 }, { x: 700, y: 512 });
+  assert.equal(everySegmentClear(field, path), true);
+  for (let i = 1; i < path.length; i += 1)
+    assert.equal(
+      segmentClear(field, ...path[i - 1], ...path[i], { padding: 1 }),
+      true,
+    );
+  // Without clearance the grazing line is accepted.
+  assert.deepEqual(
+    findCoursePath(
+      field,
+      { x: 300, y: 512 },
+      { x: 700, y: 512 },
+      { clearance: 0 },
+    ),
+    [
+      [300, 512],
+      [700, 512],
+    ],
+  );
+  // A strait narrower than the margin still yields a course.
+  const strait = fieldFrom([
+    rectangle(400, 0, 600, 395),
+    rectangle(400, 405, 600, HEIGHT),
+  ]);
+  const narrow = findCoursePath(strait, { x: 300, y: 400 }, { x: 700, y: 400 });
+  assert.ok(narrow.length >= 2);
+  assert.equal(everySegmentClear(strait, narrow), true);
+});
+
+test("dilated sea fields grow blocked cells and are cached", () => {
+  const field = fieldFrom([rectangle(480, 380, 490, 390)]);
+  const wide = dilateSeaField(field, 1);
+  assert.equal(dilateSeaField(field, 1), wide);
+  assert.equal(isBlocked(field, 475, 385), false);
+  assert.equal(isBlocked(wide, 475, 385), true);
+  assert.equal(isBlocked(wide, 455, 385), false);
+  assert.notEqual(dilateSeaField(field, 2), wide);
 });

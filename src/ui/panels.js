@@ -292,18 +292,18 @@ export function updateHud() {
       (currentInfo.label ? " · " + currentInfo.label : ""),
   );
   const km = currentVisibilityKm();
-  updateElementProperty(
-    ui.visibility,
-    "textContent",
+  // One line: in heavy weather the storm phrase comes last and is clipped
+  // first, with the whole reading kept in the tooltip.
+  const visibilityReading =
     game.weatherName +
-      " · " +
-      (km < 10 ? km.toFixed(1) : Math.round(km)) +
-      " km sight" +
-      (stormArcPhrase ? stormArcPhrase() : "") +
-      " · " +
-      Math.round((wrapX(ship.x) / WORLD.w) * 360) +
-      "° longitude",
-  );
+    " · " +
+    (km < 10 ? km.toFixed(1) : Math.round(km)) +
+    " km sight · " +
+    Math.round((wrapX(ship.x) / WORLD.w) * 360) +
+    "° longitude" +
+    (stormArcPhrase ? stormArcPhrase() : "");
+  updateElementProperty(ui.visibility, "textContent", visibilityReading);
+  updateElementProperty(ui.visibility, "title", visibilityReading);
   // The hull condition modeled in the dockyard, surfaced while under way.
   // A debug damage preset overrides the readout without touching the save.
   const hullCondition = hullConditionReadout
@@ -390,13 +390,22 @@ export function updateHud() {
       "textContent",
       `${direction} · ${destination.name}`,
     );
+    // Say when the leg being steered runs over charted shallows or squall
+    // water, so a captain following the bearing can slow or bear away.
+    const hazard =
+      nearPort?.name === destination.name
+        ? null
+        : panelContext.courseLegHazardOn?.(bearing);
     updateElementProperty(
       ui.plottedCourseDetail,
       "textContent",
       nearPort?.name === destination.name
         ? "In docking range · drop sail and dock"
         : `${worldDistanceToLeagues(bearing.distance)} leagues by route · ` +
-            `steer ${compassBearingDegrees(bearing.angle)}°`,
+            `steer ${compassBearingDegrees(bearing.angle)}°` +
+            (hazard
+              ? ` · ⚠ ${hazard.type === "shoal" ? `${hazard.name} on this leg, slow down or bear away` : "squall water on this leg"}`
+              : ""),
     );
   }
 }
@@ -639,11 +648,14 @@ export function renderContractList(root, contracts, active = false) {
         .join(" · ");
     card.append(head);
     if (survey) {
+      // Where a matching site lies, so the instruction can be acted on.
+      const lead = panelContext.surveyLeadFor?.(contract);
       for (const text of [
         survey.description,
         survey.instruction,
         survey.progress,
-      ]) {
+        lead,
+      ].filter(Boolean)) {
         const line = document.createElement("p");
         line.textContent = text;
         card.append(line);
@@ -707,8 +719,28 @@ export function renderPortSystems() {
   renderPolitics();
   renderShipyard();
   renderReadiness();
+  renderOfficers(document.getElementById("harborOfficers"));
   panelContext.renderHarborPresentation();
   panelContext.refreshPortWorkspace();
+}
+
+// Officer cards appear in the Ship's Register and, while docked, in the
+// harbor's Officers workspace, where promises bound for this port are kept.
+function renderOfficers(root) {
+  if (!root) return;
+  renderOfficerCards(root, {
+    specialists: game.specialists,
+    day: game.day,
+    coins: game.coins,
+    portName:
+      currentPort && (game.legal.portBans[currentPort.name] || 0) < game.day
+        ? currentPort.name
+        : null,
+    contracts: game.activeContracts,
+    rewardFor: contractRewardFor,
+    onChoose: panelContext.chooseOfficerAmbition,
+    onPlotCourse: panelContext.plotOfficerCourse,
+  });
 }
 
 let marketSelection = {
@@ -759,6 +791,12 @@ export function renderMarket() {
     );
     button.onclick = () => {
       marketSelection.filter = button.dataset.filter;
+      // The Aboard filter lists only cargo already carried, so selling is the
+      // likely next step there.
+      if (marketSelection.filter === "aboard") {
+        marketSelection.direction = "sell";
+        marketSelection.quantity = 1;
+      }
       renderMarket();
       document
         .querySelector(
@@ -809,7 +847,7 @@ export function renderMarket() {
       marketSelection.key = key;
       marketSelection.quantity = 1;
       renderMarket();
-      document.getElementById("orderQuantity").focus();
+      focusOrderControl();
     };
     row.append(label);
     const prices = {};
@@ -853,7 +891,7 @@ export function renderMarket() {
         marketSelection.direction = direction;
         marketSelection.quantity = 1;
         renderMarket();
-        document.getElementById("orderQuantity").focus();
+        focusOrderControl();
       };
       row.append(button);
     }
@@ -887,7 +925,18 @@ export function openMarketGood(key) {
     workshop.focus();
     return;
   }
-  document.getElementById("orderQuantity").focus();
+  focusOrderControl();
+}
+
+// Return focus to the order's quantity field, or, when a trade emptied the
+// filtered list and the order panel is gone, to the active market filter.
+function focusOrderControl() {
+  const target =
+    document.getElementById("orderQuantity") ??
+    document.querySelector(
+      `.market-filters [data-filter="${marketSelection.filter}"]`,
+    );
+  target?.focus();
 }
 
 function marketOrder(key, direction, quantity) {
@@ -915,7 +964,12 @@ function renderMarketOrder() {
     return;
   }
   const status = legalStatusAt(currentPort, key);
-  root.innerHTML = `<div class="order-good"><span class="exchange-illustration">${goodsIllustration(key)}</span><h3>${goods[key].name}</h3></div><div class="order-directions" role="group" aria-label="Transaction direction"><button type="button" data-direction="buy" aria-pressed="${direction === "buy"}">Buy</button><button type="button" data-direction="sell" aria-pressed="${direction === "sell"}">Sell</button></div><label class="quantity-label" for="orderQuantity">Quantity</label><div class="order-quantity"><button type="button" id="orderLess" aria-label="Decrease quantity">−</button><input id="orderQuantity" type="number" min="1" max="70" step="1" value="${quantity}" inputmode="numeric"><button type="button" id="orderMore" aria-label="Increase quantity">+</button><button type="button" id="orderMax">Max</button></div><div id="orderSummary" class="order-summary" aria-live="polite"></div><button class="parchment order-confirm" type="button" id="confirmOrder"></button><div id="orderReason" class="order-reason" role="status"></div><div class="order-manifest"></div>`;
+  // Nothing aboard leaves nothing to sell, so the order falls back to buying.
+  if (direction === "sell" && !(game.cargo[key] > 0)) {
+    marketSelection.direction = "buy";
+    return renderMarketOrder();
+  }
+  root.innerHTML = `<div class="order-good"><span class="exchange-illustration">${goodsIllustration(key)}</span><h3>${goods[key].name}</h3></div><div class="order-directions" role="group" aria-label="Transaction direction"><button type="button" data-direction="buy" aria-pressed="${direction === "buy"}">Buy</button><button type="button" data-direction="sell" aria-pressed="${direction === "sell"}"${game.cargo[key] > 0 ? "" : ' disabled title="None of this good is aboard."'}>Sell</button></div><label class="quantity-label" for="orderQuantity">Quantity</label><div class="order-quantity"><button type="button" id="orderLess" aria-label="Decrease quantity">−</button><input id="orderQuantity" type="number" min="1" max="70" step="1" value="${quantity}" inputmode="numeric"><button type="button" id="orderMore" aria-label="Increase quantity">+</button><button type="button" id="orderMax">Max</button></div><div id="orderSummary" class="order-summary" aria-live="polite"></div><button class="parchment order-confirm" type="button" id="confirmOrder"></button><div id="orderReason" class="order-reason" role="status"></div><div class="order-manifest"></div>`;
   root.querySelectorAll("[data-direction]").forEach((button) => {
     button.onclick = () => {
       marketSelection.direction = button.dataset.direction;
@@ -1015,11 +1069,17 @@ function updateOrderPreview() {
   confirm.disabled = !plan.ok;
   const verb = direction === "buy" ? "Buy" : "Sell";
   confirm.textContent =
-    Number.isInteger(quantity) && quantity > 0
-      ? `${verb} ${quantity} · ${plan.total === undefined ? "—" : plan.total} crowns`
+    Number.isInteger(quantity) && quantity > 0 && plan.total !== undefined
+      ? `${verb} ${quantity} · ${plan.total} crowns`
       : verb;
   const caution = plan.ok
-    ? purseReserveWarning(direction, game.coins, plan.coinsAfter)
+    ? purseReserveWarning(
+        direction,
+        game.coins,
+        plan.coinsAfter,
+        undefined,
+        panelContext.nextWages?.(),
+      )
     : null;
   document.getElementById("orderReason").textContent = plan.ok
     ? (caution ?? "")
@@ -1054,6 +1114,7 @@ export function tradeAtPort(key, direction, quantity) {
   if (!plan.ok) {
     return plan;
   }
+  const flagged = [];
   if (direction === "buy") {
     plan.prices.forEach((cost) => {
       const lot = createCargoLot({
@@ -1070,6 +1131,7 @@ export function tradeAtPort(key, direction, quantity) {
         game.cargoLots,
       );
       game.cargoLots.push(lot);
+      if (lot.legalStatus !== "legal") flagged.push(lot.legalStatus);
     });
   } else {
     recordQuestTrade(
@@ -1128,13 +1190,25 @@ export function tradeAtPort(key, direction, quantity) {
   panelContext.rememberLocalMarket();
   syncCargoCounts(game, goods);
   if (direction === "sell") updateMilestoneCompletion();
+  // A lot that came aboard counterfeit or embargoed is named at once, with
+  // what it means, rather than left as a tag on the cargo card.
+  const counterfeit = flagged.filter((status) => status === "counterfeit");
+  const embargoed = flagged.filter((status) => status === "embargoed");
+  const cargoWarning = [
+    counterfeit.length
+      ? ` ⚠ ${counterfeit.length} lot${counterfeit.length === 1 ? " proved" : "s proved"} counterfeit: worth 18% less at sale, and inspectors may confiscate ${counterfeit.length === 1 ? "it" : "them"} and mark your reputation. A concealed locker (Dock → Cargo) hides ${counterfeit.length === 1 ? "it" : "them"} from most inspections.`
+      : "",
+    embargoed.length
+      ? ` ⚠ ${embargoed.length} lot${embargoed.length === 1 ? " is" : "s are"} embargoed goods: worth more, but inspectors may confiscate ${embargoed.length === 1 ? "it" : "them"}.`
+      : "",
+  ].join("");
   document.getElementById("marketReceipt").textContent =
-    `${direction === "buy" ? "Purchased" : "Sold"} ${quantity} ${goods[key].name} · ${plan.total} crowns · ${plan.holdAfter}/${game.holdMax} hold.`;
+    `${direction === "buy" ? "Purchased" : "Sold"} ${quantity} ${goods[key].name} · ${plan.total} crowns · ${plan.holdAfter}/${game.holdMax} hold.${cargoWarning}`;
   marketSelection.quantity = 1;
   renderPortSystems();
   updateHud();
   saveGameState();
-  document.getElementById("orderQuantity").focus();
+  focusOrderControl();
   return plan;
 }
 
@@ -1834,18 +1908,7 @@ export function renderShipPanel() {
     )
     .join("");
 
-  renderOfficerCards(document.getElementById("shipRegisterSpecialists"), {
-    specialists: game.specialists,
-    day: game.day,
-    coins: game.coins,
-    portName:
-      currentPort && (game.legal.portBans[currentPort.name] || 0) < game.day
-        ? currentPort.name
-        : null,
-    contracts: game.activeContracts,
-    onChoose: panelContext.chooseOfficerAmbition,
-    onPlotCourse: panelContext.plotOfficerCourse,
-  });
+  renderOfficers(document.getElementById("shipRegisterSpecialists"));
 
   const obligationsRoot = document.getElementById("shipRegisterObligations");
   const obligations = ops.obligations.filter(

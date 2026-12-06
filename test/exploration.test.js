@@ -8,6 +8,8 @@ import {
   normalizeExplorationState,
   resolveExpedition,
   resolveExpeditionAftermath,
+  expeditionConcluded,
+  expeditionOdds,
 } from "../src/core/exploration.js";
 
 const site = {
@@ -120,7 +122,7 @@ test("successful expeditions consume resources and persist site progress", () =>
   assert.equal(state.expeditionSerial, 2);
 });
 
-test("difficult expeditions can fail, retain charted status, and cannot repeat", () => {
+test("difficult expeditions can fail, retain charted status, and be tried again", () => {
   const state = createExplorationState();
   const result = resolveExpedition({
     state,
@@ -146,8 +148,29 @@ test("difficult expeditions can fail, retain charted status, and cannot repeat",
     provisions: 30,
     morale: 100,
   });
-  assert.equal(repeated.ok, false);
-  assert.equal(state.sites.cliffs.visits, 1);
+  assert.equal(repeated.ok, true);
+  assert.equal(state.sites.cliffs.visits, 2);
+  assert.equal(
+    expeditionConcluded(state.sites.cliffs),
+    repeated.record.success,
+  );
+});
+
+test("expedition odds follow morale, difficulty and approach", () => {
+  const easy = expeditionOdds({ site, approach: "recon", morale: 100 });
+  const hard = expeditionOdds({
+    site: { ...site, difficulty: 100 },
+    approach: "deep",
+    morale: 0,
+  });
+  assert.equal(hard.success, 0);
+  assert.equal(hard.injury, 1);
+  assert.ok(easy.success > hard.success);
+  assert.ok(easy.success <= 1 && easy.injury >= 0);
+  assert.equal(expeditionOdds({ site, approach: "nope" }), null);
+  assert.equal(expeditionOdds({ approach: "recon" }), null);
+  assert.equal(expeditionConcluded(undefined), false);
+  assert.equal(expeditionConcluded({ status: "charted" }), false);
 });
 
 test("deterministic scoring covers ordinary, complicated, and exceptional results", () => {
@@ -389,7 +412,7 @@ test("hazard branches cover mitigated and quiet outcomes", () => {
   });
   assert.equal(general.ok, true);
   assert.equal(general.record.hazard.profile, "general");
-  assert.match(general.record.hazard.notes[0], /no lasting trouble/);
+  assert.match(general.record.hazard.notes[0], /no further trouble/);
 });
 
 test("ruin hazards can cause curses and collapses instead of relics", () => {
@@ -468,7 +491,7 @@ test("hazard defaults and no-incident cliffs remain stable", () => {
     morale: 100,
   });
   assert.equal(quietCliff.record.hazard.injuries, 0);
-  assert.match(quietCliff.record.hazard.notes[0], /no lasting trouble/);
+  assert.match(quietCliff.record.hazard.notes[0], /no further trouble/);
 
   const defaultReef = resolveExpedition({
     state: createExplorationState(),
