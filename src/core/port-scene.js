@@ -74,6 +74,8 @@ export function portScenePalette(lighting = sceneLighting(), season) {
     horizon: tint("#f0e3c0", "#efa66c", "#536075"),
     sea: tint("#6f9285", "#796881", "#243b4b"),
     ridge: tint("#929d87", "#867180", "#283b4c"),
+    land: tint("#b8b08a", "#9a7c72", "#2c3c46"),
+    shore: tint("#8f8463", "#6f5a5c", "#1d2a33"),
     reflection: tint("#f5ebc7", "#ffd29a", "#a1bcd0"),
   };
 }

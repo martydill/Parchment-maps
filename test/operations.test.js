@@ -859,3 +859,39 @@ test("route plan totals weigh days at sea against stores per watch", () => {
   assert.ok(Math.abs(routePlanTotals("rationing").stores - fast.stores) < 0.1);
   assert.deepEqual(routePlanTotals("unknown"), balanced);
 });
+
+test("an empty purse is not plundered in the telling", () => {
+  const broke = resolveCombatAction({
+    action: "surrender",
+    attackStrength: 2,
+    coins: 0,
+  });
+  assert.equal(broke.coinsLost, 0);
+  assert.match(broke.description, /strongbox empty/);
+  assert.doesNotMatch(broke.description, /purse/);
+  assert.match(broke.preview, /empty hold and purse/);
+
+  const caughtBroke = resolveCombatAction({
+    action: "flee",
+    attackStrength: 3,
+    maxSpeed: 0,
+    morale: 0,
+    coins: 0,
+    seed: 1,
+  });
+  assert.equal(caughtBroke.outcome, "caught");
+  assert.equal(caughtBroke.coinsLost, 0);
+  assert.match(caughtBroke.description, /found the strongbox empty/);
+  assert.match(caughtBroke.preview, /holds nothing/);
+
+  const caughtRich = resolveCombatAction({
+    action: "flee",
+    attackStrength: 3,
+    maxSpeed: 0,
+    morale: 0,
+    coins: 200,
+    seed: 1,
+  });
+  assert.ok(caughtRich.coinsLost > 0);
+  assert.match(caughtRich.description, /plundered the strongbox/);
+});

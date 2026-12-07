@@ -66,3 +66,19 @@ export function orientRoute(route, origin, destination, originX, worldWidth) {
 export function routesFrom(routes, portName) {
   return routes.filter((route) => route.a === portName || route.b === portName);
 }
+
+// Drop any stretch of a path that returns to a point it already passed, so a
+// lane that runs out and back along the same waypoints is sailed only once.
+export function removePathLoops(points, epsilon = 1) {
+  const output = [];
+  for (const point of points) {
+    const seen = output.findIndex(
+      (other) =>
+        Math.abs(other[0] - point[0]) <= epsilon &&
+        Math.abs(other[1] - point[1]) <= epsilon,
+    );
+    if (seen >= 0) output.length = seen + 1;
+    else output.push(point);
+  }
+  return output;
+}

@@ -216,3 +216,32 @@ export function createAutoQualityTier({
     },
   };
 }
+
+/**
+ * The settings menu's line under the quality picker: what the chosen tier
+ * does, a note when WebGL effects are on but cannot run, and what reduced
+ * motion holds still.
+ */
+export function graphicsStatusText({
+  setting,
+  tierLabel = "High",
+  ambientEffects,
+  webglEffects,
+  webglSupported,
+  reducedMotion,
+}) {
+  const summary =
+    setting === "auto"
+      ? `Auto — detected ${tierLabel} from frame pacing.`
+      : ambientEffects
+        ? `${tierLabel} — resolution, ocean detail, particles, haze, and storm flashes scale with this tier.`
+        : `${tierLabel} — reduced resolution and ocean detail; decorative shadows, underwater detail, glitter, caustics, and depth blur are disabled.`;
+  // Only mention the WebGL toggle when it cannot take effect.
+  const compositing =
+    webglEffects && !webglSupported
+      ? " WebGL is unavailable, so bloom and grading are skipped."
+      : "";
+  return reducedMotion
+    ? `${summary}${compositing} Reduced motion keeps flashes and drifting weather still.`
+    : `${summary}${compositing}`;
+}

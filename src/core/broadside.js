@@ -1,5 +1,6 @@
 import { clamp, normalizeAngle, wrappedDelta } from "./math.js";
 import { nearestOpenHeading } from "./sailing.js";
+import { surrenderedEmptyHold } from "./operations.js";
 
 // A real-time broadside duel. Everything here is deterministic: the same
 // seed, inputs, and frame times always produce the same shots and outcome,
@@ -297,16 +298,72 @@ function steerShip(ship, desiredAngle, power, dt, windAngle, isOpen) {
   ship.speed += (target - ship.speed) * Math.min(1, rate * dt);
   const nx = ship.x + Math.cos(ship.angle) * ship.speed * dt;
   const ny = ship.y + Math.sin(ship.angle) * ship.speed * dt;
-  // A ship that starts a duel inside the shallows (a spawn on the coast) may
-  // always move, so it can work back out to open water instead of sitting
-  // pinned for the whole engagement.
-  const stranded = !isOpen(ship.x, ship.y);
-  if (stranded || isOpen(nx, ny)) {
+  if (!isOpen(ship.x, ship.y)) return workFree(ship, nx, ny, dt, isOpen);
+  if (isOpen(nx, ny)) {
     ship.x = nx;
     ship.y = ny;
     return false;
   }
   if (!slideAlongCoast(ship, desiredAngle, dt, isOpen)) ship.speed *= 0.25;
+  return true;
+}
+
+// Furthest a stranded ship looks for open water, in world units.
+export const STRANDED_SEARCH_RADIUS = 240;
+const STRANDED_SEARCH_STEP = 8;
+const STRANDED_SEARCH_BEARINGS = 24;
+// How fast the crew warps a stranded hull toward open water when the helm
+// would not take it there, in world units per second.
+export const KEDGE_SPEED = 18;
+
+/**
+ * Nearest open water to a point, found by probing widening rings around it.
+ * Returns `{ x, y, distance }`, the point itself when it is already open, or
+ * null when no open water lies within `maxRadius`.
+ */
+export function nearestOpenWater(
+  x,
+  y,
+  isOpen,
+  maxRadius = STRANDED_SEARCH_RADIUS,
+) {
+  if (isOpen(x, y)) return { x, y, distance: 0 };
+  for (
+    let radius = STRANDED_SEARCH_STEP;
+    radius <= maxRadius;
+    radius += STRANDED_SEARCH_STEP
+  ) {
+    for (let i = 0; i < STRANDED_SEARCH_BEARINGS; i++) {
+      const angle = (i / STRANDED_SEARCH_BEARINGS) * Math.PI * 2;
+      const px = x + Math.cos(angle) * radius;
+      const py = y + Math.sin(angle) * radius;
+      if (isOpen(px, py)) return { x: px, y: py, distance: radius };
+    }
+  }
+  return null;
+}
+
+// A ship that starts a duel inside the shallows (a spawn on the coast) must
+// still be able to work back out to open water, but never further across the
+// land: it takes the helm's step only when that step reaches open water or
+// draws nearer to it, and otherwise the crew warps the hull toward the sea.
+function workFree(ship, nx, ny, dt, isOpen) {
+  const exit = nearestOpenWater(ship.x, ship.y, isOpen);
+  if (!exit) {
+    ship.speed *= 0.25;
+    return true;
+  }
+  const before = Math.hypot(exit.x - ship.x, exit.y - ship.y);
+  const after = Math.hypot(exit.x - nx, exit.y - ny);
+  if (isOpen(nx, ny) || after < before) {
+    ship.x = nx;
+    ship.y = ny;
+    return false;
+  }
+  const step = Math.min(before, KEDGE_SPEED * dt);
+  ship.x += ((exit.x - ship.x) / before) * step;
+  ship.y += ((exit.y - ship.y) / before) * step;
+  ship.speed *= 0.25;
   return true;
 }
 
@@ -829,9 +886,7 @@ export function broadsideResult(
     base.moraleChange = -4 - casualtyMorale;
     base.coinsLost = value ? 0 : Math.min(availableCoins, 7 + strength * 6);
     base.cargoLossRisk = value ? 0.35 + strength * 0.08 : 0;
-    if (!value)
-      base.description =
-        "You struck your colors. Finding the hold empty, the raiders took a small purse and spared the crew.";
+    if (!value) base.description = surrenderedEmptyHold(base.coinsLost);
   }
   return base;
 }

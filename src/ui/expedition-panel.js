@@ -1,4 +1,9 @@
-import { expeditionConcluded, expeditionOdds } from "../core/exploration.js";
+import {
+  expeditionConcluded,
+  expeditionDeliveryWarning,
+  expeditionOdds,
+  recommendExpeditionApproach,
+} from "../core/exploration.js";
 import { specialistExplorationBonus } from "../core/specialists.js";
 
 const CARD_ART = {
@@ -27,6 +32,9 @@ export function openExpeditionPanel({
   ship,
   approaches,
   onLaunch,
+  // The active delivery's passage from here, so the default approach leaves
+  // it stocked and on time: { destination, provisions, days, deadline, day }.
+  reserve = null,
   returnFocus = document.activeElement,
 }) {
   if (!site) return;
@@ -100,7 +108,7 @@ export function openExpeditionPanel({
       ? "Expedition concluded"
       : shortage
         ? `Need ${shortage} more provisions`
-        : "";
+        : expeditionDeliveryWarning(plan, game.operations.provisions, reserve);
     // Artwork is decorative; the button's native text supplies its accessible name.
     card.innerHTML =
       `<span class="expedition-art"><img src="${art.image}" alt="" width="960" height="720" draggable="false" /></span>` +
@@ -117,8 +125,13 @@ export function openExpeditionPanel({
 
   const available = cards.filter((card) => !card.disabled);
   select(
-    available.find((card) => card.dataset.approach === "standard")?.dataset
-      .approach ?? available[0]?.dataset.approach,
+    progress
+      ? undefined
+      : (recommendExpeditionApproach(
+          approaches,
+          game.operations.provisions,
+          reserve,
+        ) ?? undefined),
   );
   launch.hidden = Boolean(progress);
   launch.textContent = available.length
@@ -138,6 +151,7 @@ export function openExpeditionPanel({
         ship,
         approaches,
         onLaunch,
+        reserve,
         returnFocus,
       });
       return;

@@ -52,9 +52,59 @@ export function sellQuoteLabel({ aboard = 0, sellPrice, buyPrice, premium }) {
   };
 }
 
+// The largest quantity an order could move right now, purse, hold, stock,
+// cargo aboard and law included; 0 when not even one unit can be traded.
+export function marketOrderLimit(order) {
+  if (!["buy", "sell"].includes(order.direction)) return 0;
+  const cargo = order.lots.filter((lot) => lot.key === order.pricing.good.key);
+  const ceiling = Math.min(
+    MAX_ORDER_UNITS,
+    order.direction === "buy"
+      ? Math.min(
+          order.holdMax - order.holdUsed,
+          Math.floor(order.pricing.state.stock),
+        )
+      : cargo.length,
+  );
+  let limit = 0;
+  for (let count = 1; count <= ceiling; count++) {
+    if (!quoteMarketOrder({ ...order, quantity: count }).ok) break;
+    limit = count;
+  }
+  return limit;
+}
+
 // Quote every unit against the stock left by the previous unit. Previewing an
-// order never changes the economy, legal state, or cargo lots.
-export function planMarketOrder({
+// order never changes the economy, legal state, or cargo lots. An order that
+// cannot go through as asked says why and names the range that can, so every
+// quantity too large for the hold, the stock or the purse reads alike.
+export function planMarketOrder(order) {
+  if (!["buy", "sell"].includes(order.direction))
+    return { ok: false, reason: "Choose buy or sell." };
+  const { quantity } = order;
+  const valid =
+    Number.isInteger(quantity) && quantity >= 1 && quantity <= MAX_ORDER_UNITS;
+  const asked = valid ? quoteMarketOrder(order) : null;
+  if (asked && (asked.ok || quantity === 1)) return asked;
+  const limit = marketOrderLimit(order);
+  // When not even one unit can be traded, explain why.
+  if (limit < 1) return asked ?? quoteMarketOrder({ ...order, quantity: 1 });
+  const range = `Choose a quantity from 1 to ${limit}.`;
+  if (asked && quantity <= limit) return asked;
+  if (!Number.isInteger(quantity) || quantity <= limit)
+    return { ok: false, reason: range };
+  const why =
+    limit >= MAX_ORDER_UNITS
+      ? `One order moves at most ${MAX_ORDER_UNITS} units.`
+      : quoteMarketOrder({ ...order, quantity: limit + 1 }).reason;
+  return {
+    ok: false,
+    reason: `${why} ${range}`,
+    ...(Number.isFinite(asked?.total) ? { total: asked.total } : {}),
+  };
+}
+
+function quoteMarketOrder({
   direction,
   quantity,
   pricing,
@@ -65,44 +115,8 @@ export function planMarketOrder({
   holdUsed,
   holdMax,
 }) {
-  if (!["buy", "sell"].includes(direction))
-    return { ok: false, reason: "Choose buy or sell." };
   const buying = direction === "buy";
   const cargo = lots.filter((lot) => lot.key === pricing.good.key);
-  if (
-    !Number.isInteger(quantity) ||
-    quantity < 1 ||
-    quantity > MAX_ORDER_UNITS
-  ) {
-    // Name the largest order that could actually go through, purse and law
-    // included; when none can, fall through to the check below that explains
-    // why.
-    const ceiling = Math.min(
-      MAX_ORDER_UNITS,
-      buying
-        ? Math.min(holdMax - holdUsed, Math.floor(pricing.state.stock))
-        : cargo.length,
-    );
-    const order = {
-      direction,
-      pricing,
-      legal,
-      status,
-      lots,
-      coins,
-      holdUsed,
-      holdMax,
-    };
-    let limit = 0;
-    for (let count = 1; count <= ceiling; count++) {
-      if (!planMarketOrder({ ...order, quantity: count }).ok) break;
-      limit = count;
-    }
-    if (limit >= 1)
-      return { ok: false, reason: `Choose a quantity from 1 to ${limit}.` };
-    // Explain why not even one unit can be traded.
-    quantity = 1;
-  }
   if (!buying && cargo.length < quantity)
     return { ok: false, reason: "Not enough of this good aboard." };
   if (buying && holdUsed + quantity > holdMax)

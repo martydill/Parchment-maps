@@ -1,0 +1,6001 @@
+{
+  "version": 1,
+  "savedAt": "2026-01-01T00:00:00.000Z",
+  "game": {
+    "mapSeed": "fixture-seed",
+    "day": 1,
+    "coins": 180,
+    "holdMax": 18,
+    "shipUpgrades": {
+      "activeClass": "cutter",
+      "ownedClasses": ["cutter"],
+      "equipped": {
+        "hull": "standard-hull",
+        "sails": "patched-sails",
+        "rudder": "oak-rudder",
+        "cargo": "open-hold",
+        "quarters": "plain-berths",
+        "navigation": "coastal-charts",
+        "armament": "unarmed"
+      },
+      "owned": [
+        "standard-hull",
+        "patched-sails",
+        "oak-rudder",
+        "open-hold",
+        "plain-berths",
+        "coastal-charts",
+        "unarmed"
+      ]
+    },
+    "cargo": {
+      "spice": 0,
+      "iron": 0,
+      "silk": 0,
+      "grain": 0,
+      "timber": 0,
+      "ore": 0,
+      "herbs": 0,
+      "provisions": 0,
+      "medicine": 0,
+      "fittings": 0,
+      "garments": 0,
+      "salt": 0,
+      "tea": 0,
+      "ceramics": 0,
+      "pearls": 0,
+      "amber": 0,
+      "wine": 0,
+      "copper": 0,
+      "coal": 0,
+      "glass": 0,
+      "tools": 0
+    },
+    "cargoLots": [],
+    "windAngle": 0.12149999999999997,
+    "windStrength": 0.17921908423811908,
+    "weatherName": "Clear",
+    "weatherVisibilityKm": 12.366842766041783,
+    "cargoCost": {
+      "spice": [],
+      "iron": [],
+      "silk": [],
+      "grain": [],
+      "timber": [],
+      "ore": [],
+      "herbs": [],
+      "provisions": [],
+      "medicine": [],
+      "fittings": [],
+      "garments": [],
+      "salt": [],
+      "tea": [],
+      "ceramics": [],
+      "pearls": [],
+      "amber": [],
+      "wine": [],
+      "copper": [],
+      "coal": [],
+      "glass": [],
+      "tools": []
+    },
+    "economy": {
+      "Orvessa Quay": {
+        "grain": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "timber": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 40,
+          "target": 26,
+          "production": 1.386,
+          "consumption": 0.5780000000000001
+        },
+        "silk": {
+          "stock": 34,
+          "target": 26,
+          "production": 0.7259999999999998,
+          "consumption": 1.0580000000000003
+        },
+        "iron": {
+          "stock": 15,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.298
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Narthkel": {
+        "grain": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 28,
+          "target": 26,
+          "production": 0.2,
+          "consumption": 1.4580000000000002
+        },
+        "silk": {
+          "stock": 32,
+          "target": 26,
+          "production": 0.55,
+          "consumption": 1.186
+        },
+        "iron": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.45
+        },
+        "provisions": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 29,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.346
+        },
+        "salt": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Velquorin": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "spice": {
+          "stock": 37,
+          "target": 26,
+          "production": 0.9019999999999999,
+          "consumption": 0.9300000000000002
+        },
+        "silk": {
+          "stock": 42,
+          "target": 26,
+          "production": 1.65,
+          "consumption": 0.3860000000000001
+        },
+        "iron": {
+          "stock": 29,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.3780000000000001
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 29,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.346
+        }
+      },
+      "Mirravel": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 47,
+          "target": 26,
+          "production": 1.518,
+          "consumption": 0.48200000000000004
+        },
+        "silk": {
+          "stock": 34,
+          "target": 26,
+          "production": 0.6819999999999997,
+          "consumption": 1.0900000000000003
+        },
+        "iron": {
+          "stock": 32,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.186
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Drazh Ovek": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 31,
+          "target": 26,
+          "production": 0.506,
+          "consumption": 1.218
+        },
+        "silk": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "iron": {
+          "stock": 52,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.35
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "copper": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "coal": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        }
+      },
+      "Thrymmor": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 34,
+          "target": 26,
+          "production": 0.7259999999999998,
+          "consumption": 1.0580000000000003
+        },
+        "silk": {
+          "stock": 31,
+          "target": 26,
+          "production": 0.46199999999999997,
+          "consumption": 1.25
+        },
+        "iron": {
+          "stock": 41,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.562
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.346
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "copper": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Mirelune": {
+        "grain": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "spice": {
+          "stock": 42,
+          "target": 26,
+          "production": 1.166,
+          "consumption": 0.7380000000000001
+        },
+        "silk": {
+          "stock": 40,
+          "target": 26,
+          "production": 1.056,
+          "consumption": 0.8180000000000001
+        },
+        "iron": {
+          "stock": 27,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.5379999999999998
+        },
+        "provisions": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "medicine": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 29,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.346
+        }
+      },
+      "Kavren Quay": {
+        "grain": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8359999999999999,
+          "consumption": 0.9780000000000002
+        },
+        "silk": {
+          "stock": 9,
+          "target": 26,
+          "production": 0.2,
+          "consumption": 1.6980000000000002
+        },
+        "iron": {
+          "stock": 34,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.0900000000000003
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 41,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "pearls": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Veyrgloam": {
+        "grain": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 34,
+          "target": 26,
+          "production": 0.6819999999999997,
+          "consumption": 1.0900000000000003
+        },
+        "silk": {
+          "stock": 35,
+          "target": 26,
+          "production": 0.7699999999999998,
+          "consumption": 1.0260000000000002
+        },
+        "iron": {
+          "stock": 37,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.674
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Cindervale Strand": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 37,
+          "target": 26,
+          "production": 0.9019999999999999,
+          "consumption": 0.9300000000000002
+        },
+        "silk": {
+          "stock": 30,
+          "target": 26,
+          "production": 0.4179999999999999,
+          "consumption": 1.282
+        },
+        "iron": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.346
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Heliovar": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 45,
+          "target": 26,
+          "production": 1.606,
+          "consumption": 0.418
+        },
+        "silk": {
+          "stock": 35,
+          "target": 26,
+          "production": 0.7699999999999998,
+          "consumption": 1.0260000000000002
+        },
+        "iron": {
+          "stock": 29,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.3780000000000001
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Pearlvein Bay": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 45,
+          "target": 26,
+          "production": 1.298,
+          "consumption": 0.642
+        },
+        "silk": {
+          "stock": 39,
+          "target": 26,
+          "production": 1.034,
+          "consumption": 0.8340000000000001
+        },
+        "iron": {
+          "stock": 33,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.154
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 41,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "salt": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Starryn Fall": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 33,
+          "target": 26,
+          "production": 0.6160000000000001,
+          "consumption": 1.138
+        },
+        "silk": {
+          "stock": 34,
+          "target": 26,
+          "production": 0.7259999999999998,
+          "consumption": 1.0580000000000003
+        },
+        "iron": {
+          "stock": 41,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.7700000000000001
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Merid Qasryn": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 39,
+          "target": 26,
+          "production": 1.034,
+          "consumption": 0.8340000000000001
+        },
+        "silk": {
+          "stock": 39,
+          "target": 26,
+          "production": 1.342,
+          "consumption": 0.61
+        },
+        "iron": {
+          "stock": 32,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.186
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 41,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        }
+      },
+      "Aetherreach": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 35,
+          "target": 26,
+          "production": 0.7699999999999998,
+          "consumption": 1.0260000000000002
+        },
+        "silk": {
+          "stock": 42,
+          "target": 26,
+          "production": 1.166,
+          "consumption": 0.7380000000000001
+        },
+        "iron": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9940000000000002
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        }
+      },
+      "Vesperport": {
+        "grain": {
+          "stock": 22,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 36,
+          "target": 26,
+          "production": 1.21,
+          "consumption": 0.7060000000000001
+        },
+        "silk": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "iron": {
+          "stock": 31,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.25
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Eoswatch": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.1219999999999999,
+          "consumption": 0.7700000000000001
+        },
+        "silk": {
+          "stock": 37,
+          "target": 26,
+          "production": 0.9019999999999999,
+          "consumption": 0.9300000000000002
+        },
+        "iron": {
+          "stock": 32,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.186
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Crimsonharrow": {
+        "grain": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8359999999999999,
+          "consumption": 0.9780000000000002
+        },
+        "silk": {
+          "stock": 31,
+          "target": 26,
+          "production": 0.506,
+          "consumption": 1.218
+        },
+        "iron": {
+          "stock": 39,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.61
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.346
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Pearlspirel": {
+        "grain": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 42,
+          "target": 26,
+          "production": 1.166,
+          "consumption": 0.7380000000000001
+        },
+        "silk": {
+          "stock": 38,
+          "target": 26,
+          "production": 0.99,
+          "consumption": 0.8660000000000001
+        },
+        "iron": {
+          "stock": 31,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.218
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "pearls": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Verdigate": {
+        "grain": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "silk": {
+          "stock": 45,
+          "target": 26,
+          "production": 1.562,
+          "consumption": 0.45
+        },
+        "iron": {
+          "stock": 34,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.0900000000000003
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "ceramics": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Cloudhollow": {
+        "grain": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "spice": {
+          "stock": 44,
+          "target": 26,
+          "production": 1.254,
+          "consumption": 0.674
+        },
+        "silk": {
+          "stock": 50,
+          "target": 26,
+          "production": 1.474,
+          "consumption": 0.514
+        },
+        "iron": {
+          "stock": 30,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.314
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 48,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "tea": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Stormholden": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 32,
+          "target": 26,
+          "production": 0.55,
+          "consumption": 1.186
+        },
+        "silk": {
+          "stock": 34,
+          "target": 26,
+          "production": 0.6819999999999997,
+          "consumption": 1.0900000000000003
+        },
+        "iron": {
+          "stock": 43,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.7060000000000001
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.346
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "tea": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 41,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Ossuwhale": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.2859999999999998,
+          "consumption": 1.3780000000000001
+        },
+        "silk": {
+          "stock": 28,
+          "target": 26,
+          "production": 0.2,
+          "consumption": 1.4420000000000002
+        },
+        "iron": {
+          "stock": 35,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.0260000000000002
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 48,
+          "target": 26,
+          "production": 1.43,
+          "consumption": 0.546
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Orrasanct Anchorage": {
+        "grain": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "timber": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 37,
+          "target": 26,
+          "production": 0.9019999999999999,
+          "consumption": 0.9300000000000002
+        },
+        "silk": {
+          "stock": 40,
+          "target": 26,
+          "production": 1.078,
+          "consumption": 0.802
+        },
+        "iron": {
+          "stock": 34,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.0900000000000003
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 34,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 29,
+          "target": 26,
+          "production": 0.32999999999999985,
+          "consumption": 1.346
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      },
+      "Kavrel Haven": {
+        "grain": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "timber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ore": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "herbs": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "spice": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "silk": {
+          "stock": 41,
+          "target": 26,
+          "production": 1.1219999999999999,
+          "consumption": 0.7700000000000001
+        },
+        "iron": {
+          "stock": 35,
+          "target": 26,
+          "production": 0,
+          "consumption": 1.0260000000000002
+        },
+        "provisions": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "medicine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "fittings": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "garments": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        },
+        "salt": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "tea": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "ceramics": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "pearls": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "amber": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "wine": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "copper": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "coal": {
+          "stock": 36,
+          "target": 26,
+          "production": 0.8579999999999999,
+          "consumption": 0.9620000000000002
+        },
+        "glass": {
+          "stock": 41,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.546
+        },
+        "tools": {
+          "stock": 36,
+          "target": 26,
+          "production": 0,
+          "consumption": 0.9620000000000002
+        }
+      }
+    },
+    "productionReports": {},
+    "contractOffers": {},
+    "activeContracts": [],
+    "dockedPortName": null,
+    "completedContracts": 0,
+    "failedContracts": 0,
+    "contractSerial": 1,
+    "factionStanding": {},
+    "factionCharter": null,
+    "laws": { "charter": false },
+    "scenario": {
+      "id": "Cindervale Strand:medicine:staple",
+      "port": "Cindervale Strand",
+      "good": "medicine",
+      "goodName": "Apothecary Medicines",
+      "suppliers": ["Orrasanct Anchorage"],
+      "supplier": "Orrasanct Anchorage",
+      "faction": "Forge Speaker",
+      "routeName": "Saintswater Line",
+      "multiplier": 1.72,
+      "profitTarget": 85,
+      "title": "Cindervale Strand Apothecary Medicines Shortage",
+      "description": "A warehouse fire has gutted the bonded stores. Cindervale Strand is paying exceptional prices for apothecary medicines.",
+      "law": {
+        "kind": "staple",
+        "dailyTransfer": 3.4,
+        "portMultiplier": 0.88,
+        "supplierMultiplier": 1.12,
+        "stockRelief": 20,
+        "protectsRoute": false,
+        "title": "Orrasanct Anchorage Staple Right",
+        "previousTitle": "Open Staple Custom",
+        "previousText": "Orrasanct Anchorage sells its apothecary medicines to the highest bidder, wherever they sail from.",
+        "effect": "Orrasanct Anchorage must offer its apothecary medicines to Cindervale Strand first; daily shipments now arrive."
+      }
+    },
+    "milestone": {
+      "shortageProfit": 0,
+      "shortageExploited": false,
+      "lawChanged": false,
+      "complete": false
+    },
+    "news": [
+      {
+        "day": 1,
+        "title": "Sails on the horizon",
+        "body": "Independent merchants now carry real cargo between the archipelago’s ports. Their arrivals will change local stock and prices."
+      },
+      {
+        "day": 1,
+        "title": "A captain’s prospects",
+        "body": "Open Quests & goals to follow commerce, exploration, and command quests. Track a goal on your course and collect crowns as you complete each step."
+      },
+      {
+        "day": 1,
+        "title": "The first commission",
+        "body": "The Syrrelwake Oarwright Pact has posted three introductory commissions at Orvessa Quay. Fulfill them to build influence."
+      }
+    ],
+    "intelligence": [],
+    "marketNotes": {},
+    "voyageLedger": {
+      "pending": {
+        "sales": 0,
+        "cargoCost": 0,
+        "cargoLost": 0,
+        "commissions": 0,
+        "harbor": 0,
+        "customs": 0,
+        "supplies": 0,
+        "repairs": 0,
+        "wages": 0,
+        "upkeep": 0,
+        "leave": 0,
+        "encounters": 0,
+        "salvage": 0
+      },
+      "active": null,
+      "history": []
+    },
+    "intelOffers": {},
+    "intelSerial": 1,
+    "scheduledEvents": [
+      {
+        "id": "E1",
+        "templateId": "spiceAuction",
+        "startDay": 6,
+        "endDay": 7,
+        "known": false,
+        "started": false,
+        "ended": false
+      },
+      {
+        "id": "E2",
+        "templateId": "marchMobilization",
+        "startDay": 8,
+        "endDay": 10,
+        "known": false,
+        "started": false,
+        "ended": false
+      },
+      {
+        "id": "E3",
+        "templateId": "loomStrike",
+        "startDay": 9,
+        "endDay": 11,
+        "known": false,
+        "started": false,
+        "ended": false
+      },
+      {
+        "id": "E4",
+        "templateId": "courtSeason",
+        "startDay": 11,
+        "endDay": 13,
+        "known": false,
+        "started": false,
+        "ended": false
+      },
+      {
+        "id": "E5",
+        "templateId": "tunnelCollapse",
+        "startDay": 13,
+        "endDay": 15,
+        "known": false,
+        "started": false,
+        "ended": false
+      },
+      {
+        "id": "E6",
+        "templateId": "fenEmbargo",
+        "startDay": 15,
+        "endDay": 17,
+        "known": false,
+        "started": false,
+        "ended": false
+      }
+    ],
+    "activeWorldEvents": [],
+    "worldEventSerial": 7,
+    "regionalCrises": {
+      "arcs": {
+        "loomUnrest": {
+          "id": "loomUnrest",
+          "phase": "dormant",
+          "startDay": 6,
+          "activeDay": null,
+          "endDay": null,
+          "outcome": null
+        },
+        "fenFever": {
+          "id": "fenFever",
+          "phase": "dormant",
+          "startDay": 13,
+          "activeDay": null,
+          "endDay": null,
+          "outcome": null
+        },
+        "delversCollapse": {
+          "id": "delversCollapse",
+          "phase": "dormant",
+          "startDay": 20,
+          "activeDay": null,
+          "endDay": null,
+          "outcome": null
+        }
+      }
+    },
+    "factionWars": {
+      "day": 0,
+      "wars": {
+        "sythrenSuccession": {
+          "id": "sythrenSuccession",
+          "phase": "dormant",
+          "front": 0,
+          "victor": null,
+          "reported": 0
+        },
+        "steppeBanners": {
+          "id": "steppeBanners",
+          "phase": "dormant",
+          "front": 0,
+          "victor": null,
+          "reported": 0
+        },
+        "thornvayleSchism": {
+          "id": "thornvayleSchism",
+          "phase": "dormant",
+          "front": 0,
+          "victor": null,
+          "reported": 0
+        },
+        "solvyrMarch": {
+          "id": "solvyrMarch",
+          "phase": "dormant",
+          "front": 0,
+          "victor": null,
+          "reported": 0
+        },
+        "verdantMandate": {
+          "id": "verdantMandate",
+          "phase": "dormant",
+          "front": 0,
+          "victor": null,
+          "reported": 0
+        }
+      }
+    },
+    "merchantSightings": {
+      "M1": {
+        "name": "Amber Heron",
+        "rivalId": "vale",
+        "captain": "Captain Ilyra Vale",
+        "house": "Vale Maritime Exchange",
+        "day": 1,
+        "origin": "Orvessa Quay",
+        "destination": "Narthkel",
+        "cargoKey": "spice",
+        "cargoUnits": 7
+      },
+      "M7": {
+        "name": "Pearl Cormorant",
+        "rivalId": "nacre",
+        "captain": "Captain Nadi Nacre",
+        "house": "Nacre Coast Combine",
+        "day": 1,
+        "origin": "Orvessa Quay",
+        "destination": "Mirelune",
+        "cargoKey": "wine",
+        "cargoUnits": 7
+      }
+    },
+    "voyageDistance": 0,
+    "voyageWeather": { "distance": 0, "exposure": 0 },
+    "timeOfDay": 0.5,
+    "clock": { "watch": 0, "progress": 0.5 },
+    "voyageDayProgress": 0,
+    "voyageDaysElapsed": 0,
+    "firstMeridianCrossed": false,
+    "departedFromPort": null,
+    "discoveries": { "found": {}, "routeConsequences": [], "rumorLeads": [] },
+    "exploration": {
+      "expeditionSerial": 1,
+      "sites": {},
+      "history": [],
+      "aftermath": []
+    },
+    "operations": {
+      "provisions": 14,
+      "condition": 100,
+      "components": {
+        "hull": 100,
+        "rigging": 100,
+        "rudder": 100,
+        "fittings": 100,
+        "weapons": 100
+      },
+      "morale": 75,
+      "wagesDueDay": 8,
+      "wageArrears": 0,
+      "crew": {
+        "groups": {
+          "deck": {
+            "role": "deck",
+            "count": 8,
+            "experience": 45,
+            "fatigue": 0,
+            "injuries": 0,
+            "loyalty": 70,
+            "traits": []
+          },
+          "marines": {
+            "role": "marines",
+            "count": 2,
+            "experience": 35,
+            "fatigue": 0,
+            "injuries": 0,
+            "loyalty": 70,
+            "traits": []
+          },
+          "artisans": {
+            "role": "artisans",
+            "count": 2,
+            "experience": 35,
+            "fatigue": 0,
+            "injuries": 0,
+            "loyalty": 70,
+            "traits": []
+          },
+          "stewards": {
+            "role": "stewards",
+            "count": 2,
+            "experience": 35,
+            "fatigue": 0,
+            "injuries": 0,
+            "loyalty": 70,
+            "traits": []
+          }
+        },
+        "mutinyPressure": 0,
+        "lastIncidentDay": 0
+      },
+      "obligations": [],
+      "nextObligationId": 1,
+      "routePlan": "balanced",
+      "patchedDay": 0
+    },
+    "regionalEconomy": {
+      "Orvessa Quay": {
+        "infrastructure": 2,
+        "labor": 1.35,
+        "population": 86400,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "grain": 1, "timber": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Narthkel": {
+        "infrastructure": 1,
+        "labor": 0.9258333333333333,
+        "population": 33100,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "ore": 1, "coal": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Velquorin": {
+        "infrastructure": 1,
+        "labor": 1.1316666666666668,
+        "population": 57800,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "timber": 1, "herbs": 1, "silk": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Mirravel": {
+        "infrastructure": 2,
+        "labor": 0.855,
+        "population": 24600,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "spice": 1, "pearls": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Drazh Ovek": {
+        "infrastructure": 1,
+        "labor": 1.2483333333333335,
+        "population": 71800,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "ore": 1, "copper": 1, "coal": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Thrymmor": {
+        "infrastructure": 1,
+        "labor": 0.81,
+        "population": 19200,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "timber": 1, "copper": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Mirelune": {
+        "infrastructure": 1,
+        "labor": 0.7675000000000001,
+        "population": 14100,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "herbs": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Kavren Quay": {
+        "infrastructure": 2,
+        "labor": 1.17,
+        "population": 62400,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "ceramics": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Veyrgloam": {
+        "infrastructure": 1,
+        "labor": 1.0441666666666667,
+        "population": 47300,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "timber": 1, "salt": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Cindervale Strand": {
+        "infrastructure": 2,
+        "labor": 1.165,
+        "population": 61800,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "copper": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Heliovar": {
+        "infrastructure": 2,
+        "labor": 1.35,
+        "population": 112400,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": {},
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Pearlvein Bay": {
+        "infrastructure": 1,
+        "labor": 1.28,
+        "population": 75600,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "salt": 1, "pearls": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Starryn Fall": {
+        "infrastructure": 1,
+        "labor": 1.0841666666666667,
+        "population": 52100,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "salt": 1, "amber": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Merid Qasryn": {
+        "infrastructure": 2,
+        "labor": 1.35,
+        "population": 90300,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "silk": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Aetherreach": {
+        "infrastructure": 1,
+        "labor": 1.22,
+        "population": 68400,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "silk": 1, "tea": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Vesperport": {
+        "infrastructure": 1,
+        "labor": 0.8841666666666667,
+        "population": 28100,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": {},
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Eoswatch": {
+        "infrastructure": 1,
+        "labor": 0.87,
+        "population": 26400,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": {},
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Crimsonharrow": {
+        "infrastructure": 1,
+        "labor": 1.315,
+        "population": 79800,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": {},
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Pearlspirel": {
+        "infrastructure": 1,
+        "labor": 1.0216666666666667,
+        "population": 44600,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "pearls": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Verdigate": {
+        "infrastructure": 2,
+        "labor": 1.35,
+        "population": 138000,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "silk": 1, "tea": 1, "ceramics": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Cloudhollow": {
+        "infrastructure": 1,
+        "labor": 1.1433333333333333,
+        "population": 59200,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "herbs": 1, "tea": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Stormholden": {
+        "infrastructure": 1,
+        "labor": 0.9716666666666667,
+        "population": 38600,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "salt": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Ossuwhale": {
+        "infrastructure": 0,
+        "labor": 0.795,
+        "population": 17400,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": { "amber": 1 },
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Orrasanct Anchorage": {
+        "infrastructure": 1,
+        "labor": 0.8341666666666667,
+        "population": 22100,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": {},
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      },
+      "Kavrel Haven": {
+        "infrastructure": 1,
+        "labor": 0.915,
+        "population": 31800,
+        "unrest": 0,
+        "politicalAttention": 0,
+        "pirateAttention": 0,
+        "resourceHealth": {},
+        "industries": {
+          "forge": { "investment": 0, "collapsed": false, "magnate": null },
+          "victualler": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "apothecary": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "shipwright": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "tailor": { "investment": 0, "collapsed": false, "magnate": null },
+          "glassworks": {
+            "investment": 0,
+            "collapsed": false,
+            "magnate": null
+          },
+          "machinist": { "investment": 0, "collapsed": false, "magnate": null }
+        }
+      }
+    },
+    "legal": {
+      "permits": {},
+      "cultivatedOfficials": {},
+      "offenses": {},
+      "portBans": {},
+      "recentBehavior": 0,
+      "forgedManifest": false,
+      "remoteAnchorage": false,
+      "lastInspection": null
+    },
+    "warehouses": {},
+    "portProjects": {},
+    "fortune": { "arrears": 0, "tier": "modest" },
+    "specialists": {
+      "officers": [
+        {
+          "id": "navigator",
+          "loyalty": 60,
+          "events": 0,
+          "ambition": {
+            "status": "unoffered",
+            "offeredDay": null,
+            "deadline": null
+          }
+        },
+        {
+          "id": "purser",
+          "loyalty": 60,
+          "events": 0,
+          "ambition": {
+            "status": "unoffered",
+            "offeredDay": null,
+            "deadline": null
+          }
+        },
+        {
+          "id": "boatswain",
+          "loyalty": 60,
+          "events": 0,
+          "ambition": {
+            "status": "unoffered",
+            "offeredDay": null,
+            "deadline": null
+          }
+        },
+        {
+          "id": "gunner",
+          "loyalty": 60,
+          "events": 0,
+          "ambition": {
+            "status": "unoffered",
+            "offeredDay": null,
+            "deadline": null
+          }
+        },
+        {
+          "id": "surgeon",
+          "loyalty": 60,
+          "events": 0,
+          "ambition": {
+            "status": "unoffered",
+            "offeredDay": null,
+            "deadline": null
+          }
+        },
+        {
+          "id": "factor",
+          "loyalty": 60,
+          "events": 0,
+          "ambition": {
+            "status": "unoffered",
+            "offeredDay": null,
+            "deadline": null
+          }
+        },
+        {
+          "id": "smuggler",
+          "loyalty": 60,
+          "events": 0,
+          "ambition": {
+            "status": "unoffered",
+            "offeredDay": null,
+            "deadline": null
+          }
+        },
+        {
+          "id": "naturalist",
+          "loyalty": 60,
+          "events": 0,
+          "ambition": {
+            "status": "unoffered",
+            "offeredDay": null,
+            "deadline": null
+          }
+        }
+      ],
+      "lastEventDay": 0,
+      "lastAmbitionDay": 0
+    },
+    "navigation": { "destination": null },
+    "rivals": {
+      "captains": {
+        "vale": {
+          "relationship": 0,
+          "reputation": 20,
+          "wealth": 120,
+          "deliveries": 0,
+          "lastAidDay": 0,
+          "lastMetDay": 0,
+          "dividends": 0,
+          "arc": {
+            "beats": 0,
+            "stage": 0,
+            "path": null,
+            "outcome": null,
+            "outcomeDay": 0
+          },
+          "scheme": null,
+          "sighting": {
+            "x": 1407.5716356022658,
+            "y": 410.53857088648857,
+            "day": 1,
+            "line": "Carrying 7 Moonspice to Narthkel from Orvessa Quay.",
+            "place": ""
+          }
+        },
+        "voss": {
+          "relationship": 0,
+          "reputation": 20,
+          "wealth": 120,
+          "deliveries": 0,
+          "lastAidDay": 0,
+          "lastMetDay": 0,
+          "dividends": 0,
+          "arc": {
+            "beats": 0,
+            "stage": 0,
+            "path": null,
+            "outcome": null,
+            "outcomeDay": 0
+          },
+          "scheme": null,
+          "sighting": null
+        },
+        "cassian": {
+          "relationship": 0,
+          "reputation": 20,
+          "wealth": 120,
+          "deliveries": 0,
+          "lastAidDay": 0,
+          "lastMetDay": 0,
+          "dividends": 0,
+          "arc": {
+            "beats": 0,
+            "stage": 0,
+            "path": null,
+            "outcome": null,
+            "outcomeDay": 0
+          },
+          "scheme": null,
+          "sighting": null
+        },
+        "reed": {
+          "relationship": 0,
+          "reputation": 20,
+          "wealth": 120,
+          "deliveries": 0,
+          "lastAidDay": 0,
+          "lastMetDay": 0,
+          "dividends": 0,
+          "arc": {
+            "beats": 0,
+            "stage": 0,
+            "path": null,
+            "outcome": null,
+            "outcomeDay": 0
+          },
+          "scheme": null,
+          "sighting": null
+        },
+        "brass": {
+          "relationship": 0,
+          "reputation": 20,
+          "wealth": 120,
+          "deliveries": 0,
+          "lastAidDay": 0,
+          "lastMetDay": 0,
+          "dividends": 0,
+          "arc": {
+            "beats": 0,
+            "stage": 0,
+            "path": null,
+            "outcome": null,
+            "outcomeDay": 0
+          },
+          "scheme": null,
+          "sighting": null
+        },
+        "serein": {
+          "relationship": 0,
+          "reputation": 20,
+          "wealth": 120,
+          "deliveries": 0,
+          "lastAidDay": 0,
+          "lastMetDay": 0,
+          "dividends": 0,
+          "arc": {
+            "beats": 0,
+            "stage": 0,
+            "path": null,
+            "outcome": null,
+            "outcomeDay": 0
+          },
+          "scheme": null,
+          "sighting": null
+        },
+        "nacre": {
+          "relationship": 0,
+          "reputation": 20,
+          "wealth": 120,
+          "deliveries": 0,
+          "lastAidDay": 0,
+          "lastMetDay": 0,
+          "dividends": 0,
+          "arc": {
+            "beats": 0,
+            "stage": 0,
+            "path": null,
+            "outcome": null,
+            "outcomeDay": 0
+          },
+          "scheme": null,
+          "sighting": {
+            "x": 1405.3661502450132,
+            "y": 414.2780739857549,
+            "day": 1,
+            "line": "Carrying 7 Heliovar Wine to Mirelune from Orvessa Quay.",
+            "place": ""
+          }
+        },
+        "flint": {
+          "relationship": 0,
+          "reputation": 20,
+          "wealth": 120,
+          "deliveries": 0,
+          "lastAidDay": 0,
+          "lastMetDay": 0,
+          "dividends": 0,
+          "arc": {
+            "beats": 0,
+            "stage": 0,
+            "path": null,
+            "outcome": null,
+            "outcomeDay": 0
+          },
+          "scheme": null,
+          "sighting": null
+        },
+        "morrow": {
+          "relationship": 0,
+          "reputation": 20,
+          "wealth": 120,
+          "deliveries": 0,
+          "lastAidDay": 0,
+          "lastMetDay": 0,
+          "dividends": 0,
+          "arc": {
+            "beats": 0,
+            "stage": 0,
+            "path": null,
+            "outcome": null,
+            "outcomeDay": 0
+          },
+          "scheme": null,
+          "sighting": null
+        }
+      },
+      "claims": [],
+      "playerTrades": [],
+      "playerVoyages": [],
+      "lastSchemeDay": 0
+    },
+    "maritimeHazards": {
+      "lastStormCycle": -1,
+      "lastStormDay": -1000000000,
+      "lastShoalDistance": -1000000000,
+      "encounters": 0
+    },
+    "seaRaid": { "raider": null, "checkedThisVoyage": false, "duel": null },
+    "legacy": {
+      "selected": null,
+      "capstoneComplete": false,
+      "endingSeen": false,
+      "sandbox": false
+    },
+    "quests": {
+      "completed": [],
+      "tracked": null,
+      "progress": {
+        "first-commission": 0,
+        "first-warehouse": 0,
+        "cargo-profit": 0,
+        "industry-patron": 0,
+        "trading-house": 0,
+        "three-harbors": 0,
+        "first-discovery": 0,
+        "first-survey": 0,
+        "shared-charts": 0,
+        "six-discoveries": 0,
+        "first-refit": 0,
+        "officer-promise": 0,
+        "first-fleet-ship": 0,
+        "fleet-deliveries": 0,
+        "two-routes": 0
+      },
+      "visitedPorts": [],
+      "tradeProfit": 0
+    },
+    "legacyProgress": { "piratesRepelled": 0 },
+    "flagship": {
+      "name": "The Vaelith Kest",
+      "christenedDay": 1,
+      "livery": {
+        "hull": "timber",
+        "sails": "canvas",
+        "sailPattern": "plain",
+        "trim": "vermilion",
+        "figurehead": "none"
+      },
+      "record": {
+        "battlesFought": 0,
+        "battlesWon": 0,
+        "raidersEvaded": 0,
+        "stormsWeathered": 0,
+        "battleScars": 0,
+        "lowestHull": 100,
+        "voyages": 0,
+        "discoveries": 0,
+        "portsVisited": []
+      },
+      "honors": {},
+      "logbook": [
+        {
+          "day": 1,
+          "kind": "christening",
+          "title": "The Vaelith Kest is christened",
+          "detail": "A fresh register is opened and the first page of the log inked."
+        }
+      ]
+    },
+    "shipwreck": null,
+    "voyageId": "vmxcuqhje1bdxsi"
+  },
+  "ship": {
+    "x": 1463.2578682419644,
+    "y": 377.90370891738394,
+    "angle": 0,
+    "speed": 0,
+    "turnRate": 2.7,
+    "maxSpeed": 175,
+    "accel": 120,
+    "radius": 15,
+    "trail": [
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 },
+      { "x": 1443.2578682419644, "y": 377.90370891738394 }
+    ],
+    "anchored": true
+  },
+  "merchants": [
+    {
+      "id": "M1",
+      "idNum": 1,
+      "name": "Amber Heron",
+      "rivalId": "vale",
+      "color": "#b24d34",
+      "vesselClass": "cutter",
+      "origin": "Orvessa Quay",
+      "destination": "Narthkel",
+      "points": [
+        [1406.634399073033, 410.887265148373],
+        [1745, 285],
+        [1795, 285],
+        [2025, 435],
+        [2235, 685],
+        [2235, 745],
+        [2261.576084979606, 755.0837475504279],
+        [2275, 585],
+        [2257.017197433637, 515.6331815195813]
+      ],
+      "routeLength": 1342.8092814141453,
+      "distance": 10,
+      "speed": 20,
+      "cargoKey": "spice",
+      "cargoUnits": 7,
+      "legCount": 0,
+      "trackedUntil": 0,
+      "x": 1416.0067643653638,
+      "y": 407.4003225295288,
+      "angle": -0.35617756309107756
+    },
+    {
+      "id": "M2",
+      "idNum": 2,
+      "name": "Silver Wake",
+      "rivalId": "voss",
+      "color": "#496a72",
+      "vesselClass": "sloop",
+      "origin": "Velquorin",
+      "destination": "Narthkel",
+      "points": [
+        [3165, 515],
+        [3055, 515],
+        [2735, 285],
+        [2655, 285],
+        [2505, 365],
+        [2345, 515],
+        [2165, 515],
+        [1835, 305],
+        [1395, 85],
+        [1016.0206607404889, 90],
+        [2275, 85],
+        [2405, 185],
+        [2399.373412647921, 401.02005796957565],
+        [2295, 515],
+        [2257.017197433637, 515.6331815195813]
+      ],
+      "routeLength": 4247.129109326494,
+      "distance": 593.3566879777294,
+      "speed": 23,
+      "cargoKey": "silk",
+      "cargoUnits": 7,
+      "legCount": 1,
+      "trackedUntil": 0,
+      "x": 2646.815754641498,
+      "y": 289.36493085786765,
+      "angle": 2.651635327336065
+    },
+    {
+      "id": "M3",
+      "idNum": 3,
+      "name": "Crown Petrel",
+      "rivalId": "cassian",
+      "color": "#7f5a8d",
+      "vesselClass": "carrack",
+      "origin": "Velquorin",
+      "destination": "Mirravel",
+      "points": [
+        [3165, 515],
+        [3175, 525],
+        [3275, 515],
+        [3375, 455],
+        [3375, 445],
+        [3864.4246060735895, 302.7240740017653],
+        [3635, 355],
+        [3545, 355],
+        [3525, 315],
+        [3515, 245],
+        [3545, 205]
+      ],
+      "routeLength": 1241.6820066954842,
+      "distance": 353.22086983456285,
+      "speed": 26,
+      "cargoKey": "timber",
+      "cargoUnits": 7,
+      "legCount": 2,
+      "trackedUntil": 0,
+      "x": 3482.5103839600683,
+      "y": 413.7466889843201,
+      "angle": -0.28290336153451406
+    },
+    {
+      "id": "M4",
+      "idNum": 4,
+      "name": "Moss Lantern",
+      "rivalId": "reed",
+      "color": "#49714f",
+      "vesselClass": "barque",
+      "origin": "Kavren Quay",
+      "destination": "Mirravel",
+      "points": [
+        [1305, 1805],
+        [1305, 1775],
+        [1412.7973928624551, 1746.371693009963],
+        [1445, 1745],
+        [2215, 1395],
+        [3225, 1395],
+        [3455, 1195],
+        [3465, 1125],
+        [3509.172054452538, 333.0650485386484],
+        [3505, 265],
+        [3545, 205]
+      ],
+      "routeLength": 3338.554541068477,
+      "distance": 1386.6459163791446,
+      "speed": 29,
+      "cargoKey": "garments",
+      "cargoUnits": 7,
+      "legCount": 3,
+      "trackedUntil": 0,
+      "x": 2582.0667794215515,
+      "y": 1395,
+      "angle": 0
+    },
+    {
+      "id": "M5",
+      "idNum": 5,
+      "name": "Iron Minnow",
+      "rivalId": "brass",
+      "color": "#8b6a32",
+      "vesselClass": "brig",
+      "origin": "Kavren Quay",
+      "destination": "Drazh Ovek",
+      "points": [
+        [1305, 1805],
+        [1265, 1825],
+        [1184.421544253697, 1931.392402977781],
+        [1185, 1845],
+        [1125, 1895],
+        [1055, 1905],
+        [975, 1895]
+      ],
+      "routeLength": 494.013921605986,
+      "distance": 280.71962904008035,
+      "speed": 20,
+      "cargoKey": "wine",
+      "cargoUnits": 7,
+      "legCount": 4,
+      "trackedUntil": 0,
+      "x": 1172.5997871018683,
+      "y": 1855.3335107484431,
+      "angle": 2.44685437739309
+    },
+    {
+      "id": "M6",
+      "idNum": 6,
+      "name": "Velvet Gull",
+      "rivalId": "serein",
+      "color": "#9b4e69",
+      "vesselClass": "dhow",
+      "origin": "Orvessa Quay",
+      "destination": "Drazh Ovek",
+      "points": [
+        [1406.634399073033, 410.887265148373],
+        [1425, 385],
+        [1475, 305],
+        [1475, 155],
+        [1455, 125],
+        [1395, 85],
+        [405.59620124765934, 90],
+        [520.0988971744737, 351.0799137809886],
+        [797.557151427508, 395.46298978953683],
+        [845, 545],
+        [855, 805],
+        [785, 955],
+        [795, 1095],
+        [735, 1155],
+        [725, 1185],
+        [795, 1265],
+        [785, 1795],
+        [795, 1855],
+        [855, 1915],
+        [945, 1915],
+        [975, 1895]
+      ],
+      "routeLength": 3687.302239809684,
+      "distance": 2537.3020342696345,
+      "speed": 23,
+      "cargoKey": "grain",
+      "cargoUnits": 7,
+      "legCount": 5,
+      "trackedUntil": 0,
+      "x": 786.0661276350958,
+      "y": 969.925786891341,
+      "angle": 1.4994888620096063
+    },
+    {
+      "id": "M7",
+      "idNum": 7,
+      "name": "Pearl Cormorant",
+      "rivalId": "nacre",
+      "color": "#4f7894",
+      "vesselClass": "cutter",
+      "origin": "Orvessa Quay",
+      "destination": "Mirelune",
+      "points": [
+        [1406.634399073033, 410.887265148373],
+        [1306.5363481310642, 678.5108956536135],
+        [1674.491189621821, 1157.336813141031],
+        [1715, 1235],
+        [1725, 1325],
+        [1725, 1395],
+        [1715, 1415]
+      ],
+      "routeLength": 1160.1132327454168,
+      "distance": 15.320226465490968,
+      "speed": 26,
+      "cargoKey": "wine",
+      "cargoUnits": 7,
+      "legCount": 6,
+      "trackedUntil": 0,
+      "x": 1401.2673703953878,
+      "y": 425.23663245593275,
+      "angle": 1.928712330357968
+    },
+    {
+      "id": "M8",
+      "idNum": 8,
+      "name": "Ashen Star",
+      "rivalId": "flint",
+      "color": "#6a5d52",
+      "vesselClass": "sloop",
+      "origin": "Thrymmor",
+      "destination": "Mirelune",
+      "points": [
+        [665, 1665],
+        [665, 1675],
+        [525, 1795],
+        [526.6943360688219, 1921.0025869663175],
+        [1085, 1925],
+        [1695, 1475],
+        [1715, 1415]
+      ],
+      "routeLength": 1699.9941411474647,
+      "distance": 250.79918561949768,
+      "speed": 29,
+      "cargoKey": "iron",
+      "cargoUnits": 7,
+      "legCount": 7,
+      "trackedUntil": 0,
+      "x": 525.7584445208059,
+      "y": 1851.4031973647498,
+      "angle": 1.557350301606971
+    },
+    {
+      "id": "M9",
+      "idNum": 9,
+      "name": "Reed Swan",
+      "rivalId": "morrow",
+      "color": "#8b8542",
+      "vesselClass": "carrack",
+      "origin": "Thrymmor",
+      "destination": "Drazh Ovek",
+      "points": [
+        [665, 1665],
+        [685, 1665],
+        [785, 1515],
+        [795, 1445],
+        [725, 1175],
+        [755, 965],
+        [835, 865],
+        [855, 785],
+        [845, 545],
+        [615, 405],
+        [600.7245554978253, 404.13303750118087],
+        [695, 455],
+        [725, 505],
+        [722.8798124189343, 519.061362414267],
+        [825, 525],
+        [855, 575],
+        [855, 885],
+        [785, 965],
+        [735, 1095],
+        [725, 1195],
+        [805, 1505],
+        [785, 1815],
+        [835, 1905],
+        [885, 1915],
+        [945, 1915],
+        [975, 1895]
+      ],
+      "routeLength": 3373.4813489099934,
+      "distance": 941.0808522991587,
+      "speed": 20,
+      "cargoKey": "timber",
+      "cargoUnits": 7,
+      "legCount": 8,
+      "trackedUntil": 0,
+      "x": 847.3624234524481,
+      "y": 815.5503061902078,
+      "angle": -1.3258176636680326
+    },
+    {
+      "id": "M10",
+      "idNum": 10,
+      "name": "Gilded Oar",
+      "rivalId": "vale",
+      "color": "#b24d34",
+      "vesselClass": "barque",
+      "origin": "Veyrgloam",
+      "destination": "Orvessa Quay",
+      "points": [
+        [1465, 625],
+        [995, 695],
+        [905, 665],
+        [845, 545],
+        [695, 455],
+        [515, 395],
+        [105, 285],
+        [-565, 285],
+        [-996.2837380991987, 254.4793559694587],
+        [-905, 265],
+        [735, 85],
+        [817.2713899722185, 90],
+        [1355, 85],
+        [1425, 95],
+        [1475, 145],
+        [1475, 275],
+        [1465, 325],
+        [1406.634399073033, 410.887265148373]
+      ],
+      "routeLength": 5383.908916368019,
+      "distance": 2235.0543824599936,
+      "speed": 23,
+      "cargoKey": "iron",
+      "cargoUnits": 7,
+      "legCount": 9,
+      "trackedUntil": 0,
+      "x": -636.4940808638037,
+      "y": 279.9405804124407,
+      "angle": -3.0709434611481448
+    },
+    {
+      "id": "M11",
+      "idNum": 11,
+      "name": "Brine Sparrow",
+      "rivalId": "voss",
+      "color": "#496a72",
+      "vesselClass": "brig",
+      "origin": "Veyrgloam",
+      "destination": "Cindervale Strand",
+      "points": [
+        [1465, 625],
+        [1475, 695],
+        [1555, 765],
+        [1535, 875],
+        [1545, 905],
+        [1585, 975],
+        [1715, 1035],
+        [1725, 1085],
+        [1765, 1115],
+        [1955, 1125],
+        [2035, 1105],
+        [2095, 1025]
+      ],
+      "routeLength": 1017.954383391109,
+      "distance": 572.8749108651097,
+      "speed": 26,
+      "cargoKey": "timber",
+      "cargoUnits": 7,
+      "legCount": 10,
+      "trackedUntil": 0,
+      "x": 1720.615944585101,
+      "y": 1063.0797229255054,
+      "angle": 1.373400766945016
+    },
+    {
+      "id": "M12",
+      "idNum": 12,
+      "name": "Hollow Bell",
+      "rivalId": "cassian",
+      "color": "#7f5a8d",
+      "vesselClass": "dhow",
+      "origin": "Orrasanct Anchorage",
+      "destination": "Cindervale Strand",
+      "points": [
+        [2395, 1335],
+        [2415, 1345],
+        [2525, 1335],
+        [2615, 1205],
+        [2615, 1175],
+        [2595, 1115],
+        [2565, 1085],
+        [2575, 965],
+        [2506.161814326295, 873.8559626717242],
+        [2125, 1015],
+        [2095, 1025]
+      ],
+      "routeLength": 1099.3130128218809,
+      "distance": 769.7280398086328,
+      "speed": 29,
+      "cargoKey": "medicine",
+      "cargoUnits": 7,
+      "legCount": 11,
+      "trackedUntil": 0,
+      "x": 2404.4201275425585,
+      "y": 911.5308605694247,
+      "angle": 2.7869493058834114
+    },
+    {
+      "id": "M13",
+      "idNum": 13,
+      "name": "Lucky Tern",
+      "rivalId": "reed",
+      "color": "#49714f",
+      "vesselClass": "cutter",
+      "origin": "Orrasanct Anchorage",
+      "destination": "Crimsonharrow",
+      "points": [
+        [2395, 1335],
+        [2575, 1485],
+        [2575, 1515],
+        [2565, 1475],
+        [2435, 1395],
+        [2215, 1395],
+        [2045, 1475],
+        [2015, 1565],
+        [2015, 1675],
+        [1865, 1845]
+      ],
+      "routeLength": 1297.6488748188171,
+      "distance": 15.190595499275561,
+      "speed": 20,
+      "cargoKey": "medicine",
+      "cargoUnits": 7,
+      "legCount": 12,
+      "trackedUntil": 0,
+      "x": 2406.6697387122995,
+      "y": 1344.7247822602496,
+      "angle": 0.6947382761967031
+    },
+    {
+      "id": "M14",
+      "idNum": 14,
+      "name": "Night Heron",
+      "rivalId": "brass",
+      "color": "#8b6a32",
+      "vesselClass": "sloop",
+      "origin": "Heliovar",
+      "destination": "Orrasanct Anchorage",
+      "points": [
+        [2535, 1465],
+        [2535, 1375],
+        [2705.6934516005977, 1146.4835196296522],
+        [2595, 1125],
+        [2615, 1155],
+        [2615, 1195],
+        [2575, 1285],
+        [2475, 1345],
+        [2425, 1345],
+        [2395, 1335]
+      ],
+      "routeLength": 860.7746553367186,
+      "distance": 132.86922640247758,
+      "speed": 23,
+      "cargoKey": "spice",
+      "cargoUnits": 7,
+      "legCount": 13,
+      "trackedUntil": 0,
+      "x": 2560.654739927132,
+      "y": 1340.6546234317034,
+      "angle": -0.9292414638041832
+    },
+    {
+      "id": "M15",
+      "idNum": 15,
+      "name": "Morning Tide",
+      "rivalId": "serein",
+      "color": "#9b4e69",
+      "vesselClass": "carrack",
+      "origin": "Heliovar",
+      "destination": "Pearlvein Bay",
+      "points": [
+        [2535, 1465],
+        [2715, 1235],
+        [2715, 1145],
+        [2865, 1325],
+        [2975, 1365],
+        [3045, 1365],
+        [3075, 1315],
+        [3245, 1355],
+        [3275, 1355],
+        [3305, 1325],
+        [3305, 1285]
+      ],
+      "routeLength": 1148.7945444999764,
+      "distance": 332.3648833709938,
+      "speed": 26,
+      "cargoKey": "grain",
+      "cargoUnits": 7,
+      "legCount": 14,
+      "trackedUntil": 0,
+      "x": 2715,
+      "y": 1194.6967539592108,
+      "angle": -1.5707963267948966
+    },
+    {
+      "id": "M16",
+      "idNum": 16,
+      "name": "Quiet Ferry",
+      "rivalId": "nacre",
+      "color": "#4f7894",
+      "vesselClass": "barque",
+      "origin": "Starryn Fall",
+      "destination": "Pearlvein Bay",
+      "points": [
+        [3755, 1095],
+        [3419.4415408924906, 1015.896108823769],
+        [3335, 965],
+        [3465, 1105],
+        [3455, 1185],
+        [3335, 1275],
+        [3305, 1285]
+      ],
+      "routeLength": 896.6454391321605,
+      "distance": 386.60785723984674,
+      "speed": 29,
+      "cargoKey": "amber",
+      "cargoUnits": 7,
+      "legCount": 15,
+      "trackedUntil": 0,
+      "x": 3383.597491924171,
+      "y": 994.2915455046465,
+      "angle": -2.599162494310492
+    },
+    {
+      "id": "M17",
+      "idNum": 17,
+      "name": "Old Barnacle",
+      "rivalId": "flint",
+      "color": "#6a5d52",
+      "vesselClass": "brig",
+      "origin": "Pearlvein Bay",
+      "destination": "Kavrel Haven",
+      "points": [
+        [3305, 1285],
+        [3305, 1335],
+        [3275, 1345],
+        [3505, 1525],
+        [3455, 1575],
+        [3455, 1605],
+        [3565, 1765],
+        [3615, 1775],
+        [3645, 1765]
+      ],
+      "routeLength": 751.1729421776308,
+      "distance": 424.6474640820524,
+      "speed": 20,
+      "cargoKey": "garments",
+      "cargoUnits": 7,
+      "legCount": 16,
+      "trackedUntil": 0,
+      "x": 3468.963681648869,
+      "y": 1561.036318351131,
+      "angle": 2.356194490192345
+    },
+    {
+      "id": "M18",
+      "idNum": 18,
+      "name": "Kelp Runner",
+      "rivalId": "morrow",
+      "color": "#8b8542",
+      "vesselClass": "dhow",
+      "origin": "Starryn Fall",
+      "destination": "Kavrel Haven",
+      "points": [
+        [3755, 1095],
+        [3925, 1225],
+        [3947.4138556316066, 1223.3095061471645],
+        [3955, 1575],
+        [3925, 1635],
+        [3885, 1645],
+        [3885, 1655],
+        [3825, 1775],
+        [3755, 1785],
+        [3645, 1765]
+      ],
+      "routeLength": 1023.2504149586155,
+      "distance": 716.5195359064861,
+      "speed": 23,
+      "cargoKey": "salt",
+      "cargoUnits": 7,
+      "legCount": 17,
+      "trackedUntil": 0,
+      "x": 3880.5514426700815,
+      "y": 1663.8971146598367,
+      "angle": 2.0344439357957027
+    },
+    {
+      "id": "M19",
+      "idNum": 19,
+      "name": "Wandering Shoal",
+      "rivalId": "vale",
+      "color": "#b24d34",
+      "vesselClass": "cutter",
+      "origin": "Kavrel Haven",
+      "destination": "Verdigate",
+      "points": [
+        [3645, 1765],
+        [3755, 1785],
+        [3825, 1775],
+        [4385, 1255],
+        [4445, 1255],
+        [4675, 1025],
+        [4625, 665],
+        [4595, 605],
+        [4575, 385],
+        [4595, 335],
+        [4665, 295],
+        [4905, 285],
+        [5235, 425],
+        [5125, 405],
+        [5065, 355],
+        [4905, 285],
+        [4665, 295],
+        [4595, 335],
+        [4575, 405],
+        [4595, 615],
+        [4645, 785],
+        [4675, 805]
+      ],
+      "routeLength": 3898.964957303434,
+      "distance": 36.39378974382192,
+      "speed": 26,
+      "cargoKey": "glass",
+      "cargoUnits": 7,
+      "legCount": 18,
+      "trackedUntil": 0,
+      "x": 3680.806754643449,
+      "y": 1771.5103190260816,
+      "angle": 0.17985349979247828
+    },
+    {
+      "id": "M20",
+      "idNum": 20,
+      "name": "Patient Anchor",
+      "rivalId": "voss",
+      "color": "#496a72",
+      "vesselClass": "sloop",
+      "origin": "Merid Qasryn",
+      "destination": "Starryn Fall",
+      "points": [
+        [4575, 955],
+        [4585, 1075],
+        [4575, 1125],
+        [4505, 1175],
+        [4475, 1235],
+        [4255, 1325],
+        [4205, 1325],
+        [3985, 1255],
+        [3905, 1205],
+        [3865, 1135],
+        [3815, 1135],
+        [3755, 1095]
+      ],
+      "routeLength": 1140.1500613245003,
+      "distance": 177.54145876940382,
+      "speed": 29,
+      "cargoKey": "tools",
+      "cargoUnits": 7,
+      "legCount": 19,
+      "trackedUntil": 0,
+      "x": 4570.007486512582,
+      "y": 1128.5660810624418,
+      "angle": 2.5213431676069717
+    },
+    {
+      "id": "M21",
+      "idNum": 21,
+      "name": "Lark's Promise",
+      "rivalId": "cassian",
+      "color": "#7f5a8d",
+      "vesselClass": "carrack",
+      "origin": "Merid Qasryn",
+      "destination": "Aetherreach",
+      "points": [
+        [4575, 955],
+        [4865, 1155],
+        [5165, 1255],
+        [5205, 1255],
+        [5585, 1155],
+        [5525, 1165],
+        [5525, 1195],
+        [5625, 1415],
+        [5715, 1425],
+        [5865, 1375],
+        [6005, 1375],
+        [6095, 1335],
+        [6095, 1325]
+      ],
+      "routeLength": 1931.0885763634064,
+      "distance": 550.7048013817545,
+      "speed": 20,
+      "cargoKey": "grain",
+      "cargoUnits": 7,
+      "legCount": 20,
+      "trackedUntil": 0,
+      "x": 5053.243908627889,
+      "y": 1217.7479695426298,
+      "angle": 0.3217505543966422
+    },
+    {
+      "id": "M22",
+      "idNum": 22,
+      "name": "Harbor Wren",
+      "rivalId": "reed",
+      "color": "#49714f",
+      "vesselClass": "barque",
+      "origin": "Vesperport",
+      "destination": "Aetherreach",
+      "points": [
+        [85, 2165],
+        [125, 2165],
+        [215, 2085],
+        [270.8441778877768, 1804.5472802335494],
+        [355, 1845],
+        [855, 1915],
+        [935, 1915],
+        [1125, 1895],
+        [1225, 1825],
+        [1315, 1715],
+        [1365, 1585],
+        [1365, 1525],
+        [1345.5080740098874, 1452.8957305089184],
+        [1295, 1325]
+      ],
+      "routeLength": 1991.3503835041536,
+      "distance": 841.8931099212325,
+      "speed": 23,
+      "cargoKey": "spice",
+      "cargoUnits": 7,
+      "legCount": 21,
+      "trackedUntil": 0,
+      "x": 654.2268298602885,
+      "y": 1886.8917561804403,
+      "angle": 0.13909594148207133
+    },
+    {
+      "id": "M23",
+      "idNum": 23,
+      "name": "Tallow Moon",
+      "rivalId": "brass",
+      "color": "#8b6a32",
+      "vesselClass": "brig",
+      "origin": "Vesperport",
+      "destination": "Eoswatch",
+      "points": [
+        [85, 2165],
+        [71.88533367605669, 2200.8363393744276],
+        [135.10010336957293, 2351.629586773218],
+        [135, 2355]
+      ],
+      "routeLength": 205.04010651460436,
+      "distance": 126.59221900909087,
+      "speed": 26,
+      "cargoKey": "grain",
+      "cargoUnits": 7,
+      "legCount": 22,
+      "trackedUntil": 0,
+      "x": 106.07445878252214,
+      "y": 2282.391476338823,
+      "angle": 1.1738359336303013
+    },
+    {
+      "id": "M24",
+      "idNum": 24,
+      "name": "Brass Cricket",
+      "rivalId": "serein",
+      "color": "#9b4e69",
+      "vesselClass": "dhow",
+      "origin": "Mirelune",
+      "destination": "Eoswatch",
+      "points": [
+        [1715, 1415],
+        [1677.725911969951, 1577.4758325513908],
+        [1235, 1435],
+        [1185, 1435],
+        [1025, 1475],
+        [285, 2145],
+        [235, 2145],
+        [205, 2165],
+        [135, 2355]
+      ],
+      "routeLength": 2133.4960174904973,
+      "distance": 1488.7457480859348,
+      "speed": 29,
+      "cargoKey": "herbs",
+      "cargoUnits": 7,
+      "legCount": 23,
+      "trackedUntil": 0,
+      "x": 549.058046739022,
+      "y": 1905.9204171416964,
+      "angle": 2.4057991540578
+    },
+    {
+      "id": "M25",
+      "idNum": 25,
+      "name": "Hazel Skiff",
+      "rivalId": "nacre",
+      "color": "#4f7894",
+      "vesselClass": "cutter",
+      "origin": "Crimsonharrow",
+      "destination": "Pearlspirel",
+      "points": [
+        [1865, 1845],
+        [1985, 1745],
+        [2035, 1495],
+        [2065, 1465],
+        [2225, 1395],
+        [2445, 1395],
+        [2585, 1495],
+        [2845, 1865],
+        [2975, 2095],
+        [2985, 2195],
+        [2855, 2285],
+        [2845, 2285]
+      ],
+      "routeLength": 2005.297671051434,
+      "distance": 26.04238136841238,
+      "speed": 20,
+      "cargoKey": "iron",
+      "cargoUnits": 7,
+      "legCount": 24,
+      "trackedUntil": 0,
+      "x": 1885.0063115386047,
+      "y": 1828.3280737178295,
+      "angle": -0.6947382761967031
+    },
+    {
+      "id": "M26",
+      "idNum": 26,
+      "name": "Bright Mullet",
+      "rivalId": "flint",
+      "color": "#6a5d52",
+      "vesselClass": "sloop",
+      "origin": "Verdigate",
+      "destination": "Pearlspirel",
+      "points": [
+        [4675, 805],
+        [4675, 995],
+        [4465, 1245],
+        [4235, 1325],
+        [4165, 1315],
+        [4115, 1285],
+        [4085, 1285],
+        [4035, 1255],
+        [3555, 1435],
+        [3015, 2165],
+        [2875, 2275],
+        [2845, 2285]
+      ],
+      "routeLength": 2607.6699466401046,
+      "distance": 389.6121422628161,
+      "speed": 23,
+      "cargoKey": "silk",
+      "cargoUnits": 7,
+      "legCount": 25,
+      "trackedUntil": 0,
+      "x": 4546.61104974256,
+      "y": 1147.8439884017143,
+      "angle": 2.26945615151636
+    },
+    {
+      "id": "M27",
+      "idNum": 27,
+      "name": "Second Chance",
+      "rivalId": "morrow",
+      "color": "#8b8542",
+      "vesselClass": "carrack",
+      "origin": "Verdigate",
+      "destination": "Cloudhollow",
+      "points": [
+        [4675, 805],
+        [4635, 765],
+        [4595, 595],
+        [4575, 385],
+        [4595, 335],
+        [4665, 295],
+        [4905, 285],
+        [5235, 425],
+        [5245, 395],
+        [5275, 385],
+        [5495, 455],
+        [5515, 485],
+        [5515, 505]
+      ],
+      "routeLength": 1525.4816942505704,
+      "distance": 443.18583777866166,
+      "speed": 26,
+      "cargoKey": "ceramics",
+      "cargoUnits": 7,
+      "legCount": 26,
+      "trackedUntil": 0,
+      "x": 4575.380516570026,
+      "y": 384.04870857493455,
+      "angle": -1.1902899496825317
+    },
+    {
+      "id": "M28",
+      "idNum": 28,
+      "name": "Widow's Lamp",
+      "rivalId": "vale",
+      "color": "#b24d34",
+      "vesselClass": "barque",
+      "origin": "Stormholden",
+      "destination": "Cloudhollow",
+      "points": [
+        [3745, 2035],
+        [3679.0212686845825, 1888.8570131086458],
+        [3544.3728599668793, 1787.2159374353198],
+        [4545, 1805],
+        [4715, 1795],
+        [4715, 1765],
+        [5175, 1355],
+        [5365, 1205],
+        [5605, 915],
+        [5655, 805],
+        [5645, 555],
+        [5625, 525],
+        [5515, 505]
+      ],
+      "routeLength": 3283.721891460786,
+      "distance": 1390.3794725220714,
+      "speed": 29,
+      "cargoKey": "salt",
+      "cargoUnits": 7,
+      "legCount": 27,
+      "trackedUntil": 0,
+      "x": 4605.439253619079,
+      "y": 1801.444749787113,
+      "angle": -0.058755822715722696
+    },
+    {
+      "id": "M29",
+      "idNum": 29,
+      "name": "Thistle Sail",
+      "rivalId": "voss",
+      "color": "#496a72",
+      "vesselClass": "brig",
+      "origin": "Stormholden",
+      "destination": "Ossuwhale",
+      "points": [
+        [3745, 2035],
+        [3695, 2035],
+        [3655, 2075],
+        [3675, 2355],
+        [3725, 2355],
+        [3715, 2485],
+        [3755, 2525],
+        [3925, 2535],
+        [4155.23466090546, 2517.2363131461852],
+        [4165, 2485],
+        [4425, 2395],
+        [4485, 2395],
+        [4575, 2495]
+      ],
+      "routeLength": 1528.8028231920043,
+      "distance": 860.0143696947551,
+      "speed": 20,
+      "cargoKey": "glass",
+      "cargoUnits": 7,
+      "legCount": 28,
+      "trackedUntil": 0,
+      "x": 3990.2919478193157,
+      "y": 2529.9624191658345,
+      "angle": -0.07700215063409727
+    },
+    {
+      "id": "M30",
+      "idNum": 30,
+      "name": "Mended Net",
+      "rivalId": "cassian",
+      "color": "#7f5a8d",
+      "vesselClass": "dhow",
+      "origin": "Vesperport",
+      "destination": "Ossuwhale",
+      "points": [
+        [85, 2165],
+        [85, 2175],
+        [15, 2205],
+        [15, 2255],
+        [-65, 2335],
+        [-215, 2375],
+        [-415, 2365],
+        [-415, 2345],
+        [-385, 2065],
+        [-355, 2055],
+        [-275, 2055],
+        [-315, 2055],
+        [-385, 2065],
+        [-415, 2295],
+        [-415, 2365],
+        [-355, 2365],
+        [-225, 2495]
+      ],
+      "routeLength": 1674.5184516863742,
+      "distance": 1171.941287018659,
+      "speed": 23,
+      "cargoKey": "silk",
+      "cargoUnits": 7,
+      "legCount": 29,
+      "trackedUntil": 0,
+      "x": -390.5898931927333,
+      "y": 2107.8558478109553,
+      "angle": 1.7004988639508087
+    },
+    {
+      "id": "M31",
+      "idNum": 31,
+      "name": "Cinder Finch",
+      "rivalId": "reed",
+      "color": "#49714f",
+      "vesselClass": "cutter",
+      "origin": "Merid Qasryn",
+      "destination": "Stormholden",
+      "points": [
+        [4575, 955],
+        [4585, 1095],
+        [4485, 1285],
+        [4475, 1495],
+        [4512.684409752132, 1559.1704084319472],
+        [4285, 1685],
+        [4156.952960623694, 1684.231034648244],
+        [3755, 2005],
+        [3745, 2035]
+      ],
+      "routeLength": 1573.7898892698558,
+      "distance": 28.73789889269945,
+      "speed": 26,
+      "cargoKey": "silk",
+      "cargoUnits": 7,
+      "legCount": 30,
+      "trackedUntil": 0,
+      "x": 4577.047490518956,
+      "y": 983.6648672653791,
+      "angle": 1.4994888620096063
+    },
+    {
+      "id": "M32",
+      "idNum": 32,
+      "name": "Rosin Dove",
+      "rivalId": "brass",
+      "color": "#8b6a32",
+      "vesselClass": "sloop",
+      "origin": "Orrasanct Anchorage",
+      "destination": "Mirravel",
+      "points": [
+        [2395, 1335],
+        [2395, 1345],
+        [2375, 1345],
+        [2018.3554589822352, 1296.0233233787417],
+        [2335, 1345],
+        [2955, 1365],
+        [3275, 1355],
+        [3455, 1195],
+        [3515, 595],
+        [3673.774719657742, 470.8253565317333],
+        [3675, 465],
+        [3635, 395],
+        [3595, 395],
+        [3525, 325],
+        [3515, 245],
+        [3545, 205]
+      ],
+      "routeLength": 3052.463408946327,
+      "distance": 463.21212111511034,
+      "speed": 29,
+      "cargoKey": "timber",
+      "cargoUnits": 7,
+      "legCount": 31,
+      "trackedUntil": 0,
+      "x": 2090.7153978729702,
+      "y": 1307.2155243116695,
+      "angle": 0.15345792937535663
+    },
+    {
+      "id": "M33",
+      "idNum": 33,
+      "name": "Fennel Rose",
+      "rivalId": "serein",
+      "color": "#9b4e69",
+      "vesselClass": "carrack",
+      "origin": "Kavren Quay",
+      "destination": "Pearlspirel",
+      "points": [
+        [1305, 1805],
+        [1275, 1815],
+        [1255, 1875],
+        [1275, 2015],
+        [1545, 2135],
+        [1735, 2135],
+        [1695, 2095],
+        [1685, 1985],
+        [2055, 1465],
+        [2225, 1395],
+        [2445, 1395],
+        [2585, 1495],
+        [2635, 1615],
+        [2635, 1625],
+        [2845, 1835],
+        [2975, 2095],
+        [2985, 2195],
+        [2855, 2285],
+        [2845, 2285]
+      ],
+      "routeLength": 3099.1587610296992,
+      "distance": 890.1610881324364,
+      "speed": 20,
+      "cargoKey": "timber",
+      "cargoUnits": 7,
+      "legCount": 32,
+      "trackedUntil": 0,
+      "x": 1685.8020999828998,
+      "y": 1983.8727243483572,
+      "angle": -0.9523683324223773
+    },
+    {
+      "id": "M34",
+      "idNum": 34,
+      "name": "Gray Abbess",
+      "rivalId": "nacre",
+      "color": "#4f7894",
+      "vesselClass": "barque",
+      "origin": "Cloudhollow",
+      "destination": "Kavrel Haven",
+      "points": [
+        [715, 505],
+        [715, 485],
+        [695, 455],
+        [665, 445],
+        [685, 445],
+        [845, 545],
+        [855, 785],
+        [835, 865],
+        [635, 1135],
+        [405, 1255],
+        [365, 1255],
+        [-55, 1145],
+        [-355, 1255],
+        [-425, 1255],
+        [-965, 1765],
+        [-1180.2246986969676, 1851.1170345408163],
+        [-1155, 1765]
+      ],
+      "routeLength": 3142.4680414896793,
+      "distance": 1334.4790454671593,
+      "speed": 23,
+      "cargoKey": "herbs",
+      "cargoUnits": 7,
+      "legCount": 33,
+      "trackedUntil": 0,
+      "x": 287.58856245424596,
+      "y": 1234.725575880874,
+      "angle": -2.88544127102419
+    }
+  ],
+  "worldEvents": { "shortage": { "active": false, "startDay": 0 } },
+  "exploredMap": "data:image/png;base64,AAAA",
+  "gameStarted": true,
+  "mapSeed": "fixture-seed"
+}

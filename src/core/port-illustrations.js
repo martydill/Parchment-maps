@@ -100,3 +100,40 @@ export function planPortIllustration(port, lands, worldWidth) {
   }
   return null;
 }
+
+// The bounding box `{ x, y, width, height }` of pixels whose alpha exceeds
+// `threshold` in ImageData-like `{ width, height, data }`; null when none do.
+export function opaqueBounds(image, threshold = 24) {
+  const { width, height, data } = image;
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] <= threshold) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  if (right < 0) return null;
+  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+// Which heading an atlas plate draws a town at, from candidates
+// `{ heading, bounds }` with the chart's own heading first. The chart's
+// heading stays unless that leaves the town standing on end (taller than
+// wide) and another reads clearly wider.
+export const PLATE_UPRIGHT_ASPECT = 0.95;
+export function choosePlateHeading(candidates = []) {
+  const aspect = (candidate) =>
+    candidate.bounds.width / Math.max(1, candidate.bounds.height);
+  const [chart] = candidates;
+  if (!chart) return null;
+  if (aspect(chart) >= PLATE_UPRIGHT_ASPECT) return chart;
+  const widest = candidates.reduce((best, candidate) =>
+    aspect(candidate) > aspect(best) ? candidate : best,
+  );
+  return aspect(widest) > aspect(chart) * 1.2 ? widest : chart;
+}

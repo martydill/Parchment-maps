@@ -5,6 +5,7 @@ import {
   orientRoute,
   pathLength,
   pointAlongPath,
+  removePathLoops,
   routesFrom,
   unwrapPath,
 } from "../src/core/routes.js";
@@ -107,4 +108,32 @@ test("routesFrom returns only routes connected to a port", () => {
   const routes = [route, { a: "North", b: "South", points: [] }];
   assert.deepEqual(routesFrom(routes, "East"), [route]);
   assert.deepEqual(routesFrom(routes, "Missing"), []);
+});
+
+test("removePathLoops cuts a stretch that returns to an earlier point", () => {
+  assert.deepEqual(
+    removePathLoops([
+      [0, 0],
+      [10, 0],
+      [10, 50],
+      [10.5, 0.5],
+      [30, 0],
+    ]),
+    [
+      [0, 0],
+      [10, 0],
+      [30, 0],
+    ],
+  );
+  assert.deepEqual(removePathLoops([]), []);
+  assert.deepEqual(
+    removePathLoops(
+      [
+        [0, 0],
+        [3, 0],
+      ],
+      5,
+    ),
+    [[0, 0]],
+  );
 });

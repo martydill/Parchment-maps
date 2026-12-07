@@ -596,20 +596,7 @@ export function resolveCombatAction({
           },
           "The ship would find open water and break pursuit, at some strain to the rigging and crew.",
         )
-      : combatResult(
-          "caught",
-          "The raiders ran the ship down as the crew crowded on sail, raked her and plundered the strongbox.",
-          {
-            componentDamage: {
-              rigging: 8 + strength * 4,
-              hull: 3 + strength * 3,
-            },
-            moraleChange: -6 - strength * 3,
-            coinsLost: fleeCaughtCoins(availableCoins, strength),
-            cargoLossRisk: cargoValue ? 0.4 + strength * 0.12 : 0,
-          },
-          "The raiders would run the ship down, rake her and plunder the strongbox.",
-        );
+      : caughtResult(availableCoins, strength, cargoValue);
   }
 
   if (action === "parley") {
@@ -681,20 +668,54 @@ export function resolveCombatAction({
   // aboard they take a share of it and leave the strongbox; with an empty
   // hold they settle for a smaller purse than a parley would cost.
   const laden = Boolean(cargoValue);
+  const purse = laden ? 0 : Math.min(availableCoins, 7 + strength * 6);
   return combatResult(
     "surrendered",
     laden
       ? "You struck your colors. The raiders came aboard and spared the crew and the strongbox."
-      : "You struck your colors. Finding the hold empty, the raiders took a small purse and spared the crew.",
+      : surrenderedEmptyHold(purse),
     {
       componentDamage: { fittings: 2 + strength },
       moraleChange: -4,
-      coinsLost: laden ? 0 : Math.min(availableCoins, 7 + strength * 6),
+      coinsLost: purse,
       cargoLossRisk: laden ? 0.35 + strength * 0.08 : 0,
     },
     laden
       ? "You would strike your colors; the raiders may take a share of the cargo but leave the strongbox."
-      : "You would strike your colors; with an empty hold, the raiders take a small purse.",
+      : purse
+        ? "You would strike your colors; with an empty hold, the raiders take a small purse."
+        : "You would strike your colors; with an empty hold and purse, the raiders strip some fittings.",
+  );
+}
+
+// Striking with nothing in the hold: the raiders settle for the purse, or,
+// when it is empty too, for whatever fittings they can pry loose.
+export function surrenderedEmptyHold(purse) {
+  return purse
+    ? "You struck your colors. Finding the hold empty, the raiders took a small purse and spared the crew."
+    : "You struck your colors. Finding the hold and the strongbox empty, the raiders stripped some fittings and spared the crew.";
+}
+
+// Run down while fleeing: the strongbox is plundered only if it holds coin.
+function caughtResult(availableCoins, strength, cargoValue) {
+  const coinsLost = fleeCaughtCoins(availableCoins, strength);
+  return combatResult(
+    "caught",
+    coinsLost
+      ? "The raiders ran the ship down as the crew crowded on sail, raked her and plundered the strongbox."
+      : "The raiders ran the ship down as the crew crowded on sail and raked her, but found the strongbox empty.",
+    {
+      componentDamage: {
+        rigging: 8 + strength * 4,
+        hull: 3 + strength * 3,
+      },
+      moraleChange: -6 - strength * 3,
+      coinsLost,
+      cargoLossRisk: cargoValue ? 0.4 + strength * 0.12 : 0,
+    },
+    coinsLost
+      ? "The raiders would run the ship down, rake her and plunder the strongbox."
+      : "The raiders would run the ship down and rake her; the strongbox holds nothing to take.",
   );
 }
 
