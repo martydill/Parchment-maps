@@ -7,6 +7,8 @@ import {
 import { AMMUNITION } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
 import { createNotices } from "./ui/notices.js";
+import { createPreferences } from "./game/preferences.js";
+import { createSettingsMenu } from "./ui/settings-menu.js";
 import { readStoredSave, restoreGame } from "./game/save-game.js";
 import { createUnderway, MAP_MARGIN } from "./game/underway.js";
 import {
@@ -53,9 +55,6 @@ import {
   createAutoQualityTier,
   deviceStartupProfile,
   graphicsQualityProfile,
-  normalizeAdaptiveResolution,
-  normalizeWebglEffects,
-  normalizeGraphicsSetting,
 } from "./core/graphics-quality.js";
 import {
   DEBUG_TOOLS_KEY,
@@ -190,7 +189,6 @@ import {
   resolveOfficerAmbition,
   SPECIALIST_ROSTER,
   specialistCustomsRelief,
-  officerRequestNeedingAction,
 } from "./core/specialists.js";
 import {
   CREW_ROLES,
@@ -301,7 +299,6 @@ import { createAudioEngine } from "./audio-engine.js";
 import {
   ambientMix,
   musicIntensity,
-  normalizeAudioSettings,
   portProximity,
   seasonalKey,
   stormWarningCue,
@@ -312,16 +309,11 @@ import {
   DEBUG_DAMAGE_PRESETS,
   debugWeatherPatterns,
 } from "./data/debug-presets.js";
-import { TIER_LABELS } from "./data/labels.js";
 import {
-  ADAPTIVE_RESOLUTION_KEY,
-  AUDIO_KEY,
   DEBUG_SETTINGS_KEY,
-  GRAPHICS_KEY,
   MAP_SEED_KEY,
   SAVE_BACKUP_KEY,
   SAVE_KEY,
-  WEBGL_EFFECTS_KEY,
 } from "./storage-keys.js";
 import { createConditions } from "./game/conditions.js";
 import { createShipCondition } from "./game/ship-condition.js";
@@ -352,6 +344,7 @@ import { createPortArtSurfaces } from "./ui/port-art-surfaces.js";
 import { createHarborScreens } from "./ui/harbor-screens.js";
 import { createVesselDetails } from "./ui/vessel-details.js";
 import { createReportPanels } from "./ui/report-panels.js";
+import { createLedgerScreens } from "./ui/ledger-screens.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -443,42 +436,34 @@ const playMapOpening = shouldPlayMapOpening(
   { automation: Boolean(automationConfig) },
 );
 if (!playMapOpening) mapOpeningSkip.hidden = true;
-let graphicsSetting = normalizeGraphicsSetting(storage.getItem(GRAPHICS_KEY));
-let adaptiveResolution = normalizeAdaptiveResolution(
-  storage.getItem(ADAPTIVE_RESOLUTION_KEY),
-);
+const preferences = createPreferences({
+  storage,
+  automated: Boolean(automationConfig),
+});
 let detectedTier = startupProfile.initialTier;
-view.graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
-// GPU post-processing is its own toggle, independent of the quality tier.
-let webglEffects = normalizeWebglEffects(storage.getItem(WEBGL_EFFECTS_KEY));
-compositor.setEnabled(webglEffects);
+view.graphics = graphicsQualityProfile(preferences.graphics, detectedTier);
+compositor.setEnabled(preferences.webglEffects);
 const autoGraphicsTier = createAutoQualityTier({
   initialTier: startupProfile.initialTier,
 });
 // Opting in lets the frame-time controller lower resolution below the tier.
 // Otherwise Auto adjusts effects while keeping the full-resolution target.
 function resolutionQuality() {
-  return adaptiveResolution
+  return preferences.adaptiveResolution
     ? Math.min(renderQuality.quality, view.graphics.resolutionScale)
-    : graphicsQualityProfile(graphicsSetting).resolutionScale;
+    : graphicsQualityProfile(preferences.graphics).resolutionScale;
 }
 // Same shape for the sea renderers' continuous detail stride.
 function effectDetail() {
-  return adaptiveResolution
+  return preferences.adaptiveResolution
     ? Math.min(view.graphics.detail, renderQuality.quality)
     : view.graphics.detail;
 }
 function applyGraphicsProfile() {
-  view.graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
+  view.graphics = graphicsQualityProfile(preferences.graphics, detectedTier);
   resize();
   fogCadence.reset();
   updateGraphicsStatus();
-}
-function setGraphicsSetting(next) {
-  graphicsSetting = normalizeGraphicsSetting(next);
-  if (!automationConfig) storage.setItem(GRAPHICS_KEY, graphicsSetting);
-  autoGraphicsTier.reset();
-  applyGraphicsProfile();
 }
 let mapOpening = null;
 const storedMapSeed = automationConfig ? null : storage.getItem(MAP_SEED_KEY);
@@ -543,10 +528,24 @@ const encounters = createEncounterState();
 const encounterOverlay = document.getElementById("encounterIntro");
 let encounterFocus = null;
 let encounterInertElements = [];
-let audioSettings = normalizeAudioSettings(
-  automationConfig ? { enabled: false } : storage.getItem(AUDIO_KEY),
-);
-const soundscape = createAudioEngine({ settings: audioSettings });
+const soundscape = createAudioEngine({ settings: preferences.audio });
+const {
+  setMenuOpen,
+  setNewGameConfirm,
+  updateGraphicsStatus,
+  wireSettingsMenu,
+} = createSettingsMenu({
+  applyGraphicsProfile: (...args) => applyGraphicsProfile(...args),
+  autoGraphicsTier,
+  compositor,
+  preferences,
+  reducedMotion,
+  resetRenderQuality: () => {
+    renderQuality = createRenderQuality();
+  },
+  soundscape,
+  view,
+});
 let soundscapeRefresh = 0;
 let lastStormStage = null;
 let lastSquallAhead = false;
@@ -652,22 +651,6 @@ const {
 // A combat result is applied while the encounter dialog is still open, so the
 // loss is settled once the dialog has closed.
 session.pendingShipwreckCause = null;
-
-function openLeaderboard() {
-  renderLeaderboard(
-    document.getElementById("leaderboardList"),
-    readLeaderboard(),
-    {
-      highlightId: game.voyageId,
-    },
-  );
-  document.getElementById("leaderboardPanel").style.display = "grid";
-  document.getElementById("closeLeaderboard").focus({ preventScroll: true });
-}
-function closeLeaderboard() {
-  document.getElementById("leaderboardPanel").style.display = "none";
-  document.getElementById("leaderboardButton")?.focus({ preventScroll: true });
-}
 
 function showShipwreck() {
   const panel = document.getElementById("shipwreckPanel");
@@ -835,7 +818,7 @@ const {
   parchmentTexture: await loadParchmentTexture(
     "./assets/map-opening/parchment-weathered.jpg",
   ),
-  chartScale: chartBakeScale(graphicsSetting, startupProfile),
+  chartScale: chartBakeScale(preferences.graphics, startupProfile),
   yieldToBrowser,
   onProgress: showChartProgress,
 });
@@ -1306,6 +1289,13 @@ const {
   updateHud,
   wrapX,
 });
+const {
+  closeLeaderboard,
+  openFleetLedger,
+  openLeaderboard,
+  openLedger,
+  openShipRegister,
+} = createLedgerScreens({ game, readLeaderboard, session });
 
 const roughSeaParticles = createRoughSeaParticles(roughSeas, onLand);
 for (const particles of roughSeaParticles) {
@@ -2186,7 +2176,7 @@ const {
   minimapWrap,
   objectivePort,
   openChart,
-  openLedger,
+  openLedger: (...args) => openLedger(...args),
   portVoyageEstimate,
   rememberLocalMarket,
   renderChart,
@@ -2209,7 +2199,7 @@ const {
 } = createReportPanels({
   getPortByName,
   merchantShips,
-  openLedger,
+  openLedger: (...args) => openLedger(...args),
   openTownDetails: (...args) => openTownDetails(...args),
   openVesselDetails,
   session,
@@ -3298,7 +3288,7 @@ function loop(now) {
   }
   if (mapOpening?.active) mapOpening.render(now);
   else {
-    if (adaptiveResolution && renderQuality.sample(frameMs)) {
+    if (preferences.adaptiveResolution && renderQuality.sample(frameMs)) {
       const ratio = renderPixelRatio(
         view.vw,
         view.vh,
@@ -3308,10 +3298,10 @@ function loop(now) {
       if (Math.abs(ratio - view.DPR) > 0.01) resize();
     }
     if (
-      graphicsSetting === "auto" &&
+      preferences.graphics === "auto" &&
       autoGraphicsTier.sample(
         frameMs,
-        adaptiveResolution ? renderQuality.quality : 1,
+        preferences.adaptiveResolution ? renderQuality.quality : 1,
       )
     ) {
       detectedTier = autoGraphicsTier.tier;
@@ -3811,7 +3801,7 @@ const {
   game,
   hideMessage,
   keys,
-  openShipRegister,
+  openShipRegister: (...args) => openShipRegister(...args),
   playerShipLook,
   previewCombatAction,
   renderPortSystems,
@@ -4170,20 +4160,7 @@ document.querySelectorAll(".port-tabs").forEach((bar) => {
 });
 const ledgerButton = document.getElementById("ledgerButton"),
   ledgerPanel = document.getElementById("ledgerPanel");
-// Opens the Captain's Ledger at a section, and for Reports at a sub-report.
-function openLedger(tab = "goals", report = "intel") {
-  const panel = document.getElementById("ledgerPanel");
-  renderLedger();
-  activateSectionTabs(panel, tab);
-  activateLedgerReport(panel, report);
-  panel.style.display = "grid";
-}
 ledgerButton.addEventListener("click", () => openLedger());
-// Opens the Captain's Ledger straight to the Fleet tab — used when a fleet
-// vessel is clicked on the world map or minimap.
-function openFleetLedger() {
-  openLedger("fleet");
-}
 ledgerPanel.querySelectorAll(".activity-tab[data-report]").forEach((tab) => {
   tab.addEventListener("click", () =>
     activateLedgerReport(ledgerPanel, tab.dataset.report),
@@ -4215,19 +4192,6 @@ ledgerPanel.addEventListener("click", (e) => {
 
 const shipButton = document.getElementById("shipButton"),
   shipPanel = document.getElementById("shipPanel");
-function openShipRegister(tab = null) {
-  renderShipPanel();
-  const pendingRequest = officerRequestNeedingAction(
-    game.specialists,
-    session.currentPort?.name ?? null,
-  );
-  activateSectionTabs(
-    shipPanel,
-    tab || (pendingRequest ? "officers" : "vessel"),
-  );
-  shipPanel.style.display = "grid";
-  document.querySelector("#shipPanel .port-tab.active").focus();
-}
 shipButton.addEventListener("click", () => openShipRegister());
 document.getElementById("closeShip").addEventListener("click", () => {
   shipPanel.style.display = "none";
@@ -4243,32 +4207,7 @@ shipPanel.addEventListener("click", (e) => {
   if (e.target === shipPanel) shipPanel.style.display = "none";
 });
 
-const menuButton = document.getElementById("menuButton"),
-  menuPanel = document.getElementById("menuPanel");
-const newGameConfirm = document.getElementById("newGameConfirm");
-// The menu sits over the toast's usual spot, so toasts move up while it shows.
-function setMenuOpen(open) {
-  menuPanel.style.display = open ? "grid" : "none";
-  document.body.classList.toggle("menu-open", open);
-}
-function setNewGameConfirm(open) {
-  newGameConfirm.hidden = !open;
-  document.querySelector("#menuPanel .menu-options").hidden = open;
-  document.getElementById(open ? "cancelNewGame" : "newGameButton").focus();
-}
-menuButton.addEventListener("click", () => {
-  newGameConfirm.hidden = true;
-  document.querySelector("#menuPanel .menu-options").hidden = false;
-  setMenuOpen(true);
-  // Reduced motion can flip outside the session; read it fresh each open.
-  updateGraphicsStatus();
-});
-document
-  .getElementById("closeMenu")
-  .addEventListener("click", () => setMenuOpen(false));
-menuPanel.addEventListener("click", (e) => {
-  if (e.target === menuPanel) setMenuOpen(false);
-});
+wireSettingsMenu();
 function beginNewVoyage() {
   // Abandoning a voyage still enters it; a wreck was entered when she sank.
   if (session.gameStarted && !game.shipwreck)
@@ -4281,12 +4220,6 @@ function beginNewVoyage() {
   storage.setItem(MAP_SEED_KEY, createDistinctMapSeed(mapSeed));
   location.reload();
 }
-document
-  .getElementById("newGameButton")
-  .addEventListener("click", () => setNewGameConfirm(true));
-document
-  .getElementById("cancelNewGame")
-  .addEventListener("click", () => setNewGameConfirm(false));
 document
   .getElementById("confirmNewGame")
   .addEventListener("click", beginNewVoyage);
@@ -4315,96 +4248,6 @@ document.getElementById("loadGameButton").addEventListener("click", () => {
     showMessage(`Voyage restored · Day ${game.day}.`);
   } else showMessage("No saved voyage to load.");
 });
-
-const graphicsQualitySelect = document.getElementById("graphicsQuality");
-const adaptiveResolutionToggle = document.getElementById("adaptiveResolution");
-const webglEffectsToggle = document.getElementById("webglEffects");
-const graphicsStatus = document.getElementById("graphicsStatus");
-function updateGraphicsStatus() {
-  if (!graphicsQualitySelect || !graphicsStatus) return;
-  updateElementProperty(graphicsQualitySelect, "value", graphicsSetting);
-  updateElementProperty(
-    adaptiveResolutionToggle,
-    "checked",
-    adaptiveResolution,
-  );
-  updateElementProperty(webglEffectsToggle, "checked", webglEffects);
-  const tier = TIER_LABELS[view.graphics.tier] || "High";
-  const summary =
-    graphicsSetting === "auto"
-      ? `Auto — detected ${tier} from frame pacing.`
-      : view.graphics.ambientEffects
-        ? `${tier} — resolution, ocean detail, particles, haze, and storm flashes scale with this tier.`
-        : `${tier} — reduced resolution and ocean detail; decorative shadows, underwater detail, glitter, caustics, and depth blur are disabled.`;
-  // Only mention the WebGL toggle when it cannot take effect.
-  const compositing =
-    webglEffects && !compositor.supported
-      ? " WebGL is unavailable, so bloom and grading are skipped."
-      : "";
-  updateElementProperty(
-    graphicsStatus,
-    "textContent",
-    reducedMotion.matches
-      ? `${summary}${compositing} Reduced motion keeps flashes and drifting weather still.`
-      : `${summary}${compositing}`,
-  );
-}
-graphicsQualitySelect.addEventListener("change", () => {
-  setGraphicsSetting(graphicsQualitySelect.value);
-});
-adaptiveResolutionToggle.addEventListener("change", () => {
-  adaptiveResolution = adaptiveResolutionToggle.checked;
-  if (!automationConfig)
-    storage.setItem(ADAPTIVE_RESOLUTION_KEY, String(adaptiveResolution));
-  renderQuality = createRenderQuality();
-  autoGraphicsTier.reset();
-  applyGraphicsProfile();
-});
-webglEffectsToggle.addEventListener("change", () => {
-  webglEffects = webglEffectsToggle.checked;
-  if (!automationConfig)
-    storage.setItem(WEBGL_EFFECTS_KEY, String(webglEffects));
-  compositor.setEnabled(webglEffects);
-  updateGraphicsStatus();
-});
-updateGraphicsStatus();
-
-const audioEnabledToggle = document.getElementById("audioEnabled");
-const audioSliders = ["master", "music", "ambience", "effects"].map(
-  (channel) => [
-    channel,
-    document.getElementById(
-      `audio${channel[0].toUpperCase()}${channel.slice(1)}`,
-    ),
-  ],
-);
-function renderAudioSettings() {
-  updateElementProperty(audioEnabledToggle, "checked", audioSettings.enabled);
-  for (const [channel, slider] of audioSliders) {
-    updateElementProperty(
-      slider,
-      "value",
-      String(Math.round(audioSettings[channel] * 100)),
-    );
-    slider.disabled = !audioSettings.enabled;
-  }
-}
-function setAudioSettings(next) {
-  audioSettings = soundscape.setSettings({ ...audioSettings, ...next });
-  if (!automationConfig)
-    storage.setItem(AUDIO_KEY, JSON.stringify(audioSettings));
-  if (audioSettings.enabled) soundscape.unlock();
-  renderAudioSettings();
-}
-audioEnabledToggle.addEventListener("change", () =>
-  setAudioSettings({ enabled: audioEnabledToggle.checked }),
-);
-for (const [channel, slider] of audioSliders)
-  slider.addEventListener("input", () =>
-    setAudioSettings({ [channel]: Number(slider.value) / 100 }),
-  );
-renderAudioSettings();
-
 const debugButton = document.getElementById("debugButton");
 const debugMenu = document.getElementById("debugMenu");
 const debugShipTypeSelect = document.getElementById("debugShipType");
@@ -4841,7 +4684,7 @@ const panelDismissActions = {
   ledgerPanel: () => document.getElementById("closeLedger").click(),
   shipPanel: () => document.getElementById("closeShip").click(),
   menuPanel: () =>
-    newGameConfirm.hidden
+    document.getElementById("newGameConfirm").hidden
       ? document.getElementById("closeMenu").click()
       : setNewGameConfirm(false),
   vesselPanel: closeVesselDetails,
