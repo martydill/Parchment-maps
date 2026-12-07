@@ -2,10 +2,7 @@ import { automationOptions } from "./core/automation.js";
 import {
   liveryColors,
   recordBattle,
-  recordMilestone,
   recordPortCall,
-  recordRaiderEvaded,
-  recordStormWeathered,
   shipHonorVisuals,
 } from "./core/ship-identity.js";
 import { isFoundering } from "./core/shipwreck.js";
@@ -25,6 +22,7 @@ import {
 import { createGameAutomation } from "./automation.js";
 import { NOTICE_PRIORITY, noticeKind } from "./core/notices.js";
 import { readStoredSave, restoreGame } from "./game/save-game.js";
+import { createUnderway, MAP_MARGIN } from "./game/underway.js";
 import {
   bakeMerchantLanes,
   buildNavigation,
@@ -38,10 +36,7 @@ import {
   recordVoyageEntry,
   voyageProfit,
 } from "./core/voyage-ledger.js";
-import {
-  createVoyageWeather,
-  recordVoyageWeather,
-} from "./core/voyage-weather.js";
+import { createVoyageWeather } from "./core/voyage-weather.js";
 import { harborSuggestion } from "./core/harbor-suggestion.js";
 import { harborFoamObstacles } from "./core/obstacle-foam.js";
 import { createCartographicRendering } from "./cartographic-rendering.js";
@@ -51,7 +46,6 @@ import { labelZoomOpacity } from "./core/cartography.js";
 import { createSeasonalWorldRendering } from "./seasonal-world-rendering.js";
 import { createChartSprayRendering } from "./chart-spray-rendering.js";
 import { createSeaIceRendering } from "./sea-ice-rendering.js";
-import { seaIceSpeed } from "./core/sea-ice.js";
 import {
   seasonalAppearance,
   seasonalFishingBoats,
@@ -81,10 +75,7 @@ import {
   encounterCamera,
   encounterFrame,
 } from "./core/encounters.js";
-import {
-  MAX_LIGHTHOUSE_REACH,
-  sampleCreatureAppearance,
-} from "./core/seascape.js";
+import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
 import { createAlphaPalette } from "./style-palette.js";
 import {
   createRenderCadence,
@@ -117,14 +108,13 @@ import {
 } from "./atmosphere-rendering.js?v=3";
 import { harborHasBeacon } from "./core/harbors.js";
 import {
-  guardedShoalExposure,
   harborWorks,
   lighterageFee,
   portProjectsAt,
   projectBeacon,
 } from "./core/port-projects.js";
 import { GAME_NAME, PORT_NAMES, FACTION_NAMES } from "./names.js";
-import { clamp, normalizeAngle, wrappedDelta } from "./core/math.js";
+import { clamp, wrappedDelta } from "./core/math.js";
 import {
   createWrappedPolygonLookup,
   expandPolygon,
@@ -141,11 +131,8 @@ import {
 import { createRadialStamp } from "./radial-stamp.js";
 import { anchorMapLabels } from "./core/label-layout.js?v=2";
 import {
-  edgeInwardVector,
-  limitOutwardWind,
   isHelmKey,
   readSailingInput,
-  recoverFromShallows,
   shipSpeedKnots,
   worldDistanceToLeagues,
   leaguesText,
@@ -159,7 +146,6 @@ import {
   serializeSave,
 } from "./core/persistence.js";
 import {
-  clockTimeOfDay,
   frameSubsteps,
   MAX_FRAME_SECONDS,
   dayCount,
@@ -179,7 +165,6 @@ import {
 } from "./core/cargo.js";
 import {
   calculateShipIdentity,
-  calculateShipStats,
   SHIP_CLASSES,
   SHIP_UPGRADES,
   UPGRADE_SLOTS,
@@ -188,10 +173,7 @@ import {
   DISCOVERY_DISPOSITIONS,
   seasonalSiteActive,
 } from "./core/discoveries.js";
-import {
-  EXPLORATION_APPROACHES,
-  expeditionConcluded,
-} from "./core/exploration.js";
+import { EXPLORATION_APPROACHES } from "./core/exploration.js";
 import { LIGHTHOUSE_CONDITIONS, portAftermath } from "./core/crises.js";
 import {
   buildTerritoryGrid,
@@ -253,8 +235,6 @@ import {
   courseBearing,
   plotCourse,
   routeGuidance,
-  selectNearPort,
-  shouldMoorOffPort,
 } from "./core/navigation.js";
 import { drawCourseLine } from "./course-rendering.js";
 import {
@@ -290,24 +270,8 @@ import {
   tradeRivalIntelligence,
 } from "./core/rivals.js";
 import { fleetRenderObject } from "./core/fleet.js";
-import {
-  hazardAhead,
-  courseLegHazard,
-  markHazardEncounter,
-  resolveUnderwayHazard,
-  roughSeaAtPosition,
-  shoalAtPosition,
-  shouldTriggerStorm,
-  stormCycle,
-} from "./core/maritime-hazards.js?v=2";
-import {
-  advanceRaider,
-  createSeaRaidState,
-  earlyRaidShelter,
-  raidChance,
-  rollRaiderStrength,
-  spawnRaider,
-} from "./core/sea-raiders.js";
+import { hazardAhead, courseLegHazard } from "./core/maritime-hazards.js?v=2";
+import { createSeaRaidState } from "./core/sea-raiders.js";
 import {
   directionalVisibilityRadius,
   sampleWeatherFront,
@@ -335,12 +299,11 @@ import {
 } from "./core/map-generation.js";
 import { placeTitleCartouche } from "./core/chart-decor.js";
 import {
-  EARLY_GRACE_DAYS,
   gracefulCustomsClearance,
   inEarlyVoyageGrace,
 } from "./core/early-voyage.js";
 import { createWakeSystem } from "./core/wake-crossings.js";
-import { findSeaPath, segmentClear, smoothSeaPath } from "./core/navfield.js";
+import { segmentClear } from "./core/navfield.js";
 import {
   createMapRendering,
   createRoughSeaParticles,
@@ -403,7 +366,6 @@ import { compositorGrade } from "./core/post-grade.js";
 import { createAudioEngine } from "./audio-engine.js";
 import {
   ambientMix,
-  landSighting,
   musicIntensity,
   normalizeAudioSettings,
   portProximity,
@@ -441,6 +403,7 @@ import { createTraffic } from "./game/traffic.js";
 import { createRivalActions } from "./game/rival-actions.js";
 import { createShipwreckFlow } from "./game/shipwreck-flow.js";
 import { createPortActions } from "./game/port-actions.js";
+import { createSeaThreats } from "./game/sea-threats.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -610,16 +573,9 @@ const keys = new Set();
 let last = performance.now();
 session.gameStarted = false;
 session.nearPort = null;
-// How far ahead of the hull's centre (in world units) the bow is checked for
-// land; about half of the drawn bow, so narrow channels stay navigable.
-const SHIP_BOW_CLEARANCE = 14;
 session.nearExplorationSite = null;
 session.nearDiscovery = null;
 session.currentPort = null;
-// A ship within this many world units of a harbor can dock; once in range it
-// stays in range until it passes the wider release radius.
-const DOCK_RADIUS = 78;
-const DOCK_RELEASE_RADIUS = 104;
 session.selectedTown = null;
 let messageTimer = 0;
 // A notice that must not be lost under the message raised by the same action
@@ -660,7 +616,6 @@ let audioSettings = normalizeAudioSettings(
 );
 const soundscape = createAudioEngine({ settings: audioSettings });
 let soundscapeRefresh = 0;
-let landSightingState = {};
 let lastStormStage = null;
 let lastSquallAhead = false;
 function playCue(name, options) {
@@ -4811,8 +4766,6 @@ function readInput() {
   const result = readSailingInput(keys, input, ship.angle);
   return result;
 }
-const MAP_MARGIN = 58;
-const EDGE_RECOVERY_ZONE = 155;
 
 function unlockEncounterAudio(event) {
   if (!event.isTrusted || automationConfig) return;
@@ -4964,229 +4917,51 @@ document.getElementById("encounterSound").addEventListener("click", (event) => {
   if (!encounterSoundEnabled) stopEncounterDrums();
 });
 
-function raiderEncounter(raider) {
-  return {
-    id: `raider:${raider.seed}`,
-    kind: "raider",
-    name: combatEnemyProfile(raider.seed, raider.attackStrength).label,
-    caption: "Hostile sails turn toward you. Prepare to run.",
-    x: raider.x,
-    y: raider.y,
-  };
-}
+const {
+  checkCreatureEncounters,
+  hazardSpeedAdvice,
+  raiderEncounter,
+  raiderOpenWater,
+  raiderRouteToward,
+  raiderSpawnWater,
+  resolveUnderwayDanger,
+  updateSeaRaid,
+} = createSeaThreats({
+  MAP_MARGIN,
+  WORLD,
+  addNews,
+  announceHonors,
+  checkFlagshipFoundering,
+  combatCargoValue,
+  currentVisibilityKm,
+  encounterRollLike,
+  encounters,
+  game,
+  hostileRiskBetween,
+  isWorldCircleInViewport,
+  modalPanelOpen,
+  onLand,
+  openCombatEncounter,
+  operationalShipStats,
+  pointCurrentlyVisible,
+  reducedMotion,
+  seaField,
+  seamanshipBonus,
+  session,
+  ship,
+  showMessage,
+  startEncounterIntro,
+  updateHud,
+});
 
-function checkCreatureEncounters(now) {
-  if (
-    encounters.active ||
-    encounters.cooldown > 0 ||
-    ship.anchored ||
-    session.pendingCombat
-  )
-    return;
-  const time = reducedMotion.matches ? 0 : now;
-  for (const [index, creature] of worldMonsters.entries()) {
-    const [x, y] = creature;
-    if (
-      onLand(x, y) ||
-      !pointCurrentlyVisible(x, y) ||
-      !isWorldCircleInViewport(x, y, 0)
-    )
-      continue;
-    const encounter = creatureEncounter(
-      index,
-      creature,
-      sampleCreatureAppearance(time, index),
-    );
-    if (!encounter) continue;
-    // An open dialog, menu or chart holds the encounter back. Measuring the
-    // panels forces a style and layout pass, so only do it once a creature has
-    // actually surfaced in view rather than on every game frame.
-    if (
-      [
-        ...document.querySelectorAll(
-          "[aria-modal='true'], #menuPanel, #minimapWrap",
-        ),
-      ].some((panel) => panel.getClientRects().length > 0)
-    )
-      return;
-    if (startEncounterIntro(encounter)) return;
-  }
-}
-
-function raiderRouteToward(from, to) {
-  const path = findSeaPath(seaField, from.x, from.y, to.x, to.y, {
-    maxNodes: 6000,
-  });
-  return path ? smoothSeaPath(seaField, path).slice(1) : null;
-}
-function raiderOpenWater(x, y) {
-  return y > MAP_MARGIN + 20 && y < WORLD.h - MAP_MARGIN - 20 && !onLand(x, y);
-}
-// Where a raider may first appear: open water with room for her hull all
-// round, so she is never drawn over a coast.
-const RAIDER_HULL_ROOM = 22;
-function raiderSpawnWater(x, y) {
-  if (!raiderOpenWater(x, y)) return false;
-  for (let step = 0; step < 8; step++) {
-    const angle = (step * Math.PI) / 4;
-    if (
-      onLand(
-        x + Math.cos(angle) * RAIDER_HULL_ROOM,
-        y + Math.sin(angle) * RAIDER_HULL_ROOM,
-      )
-    )
-      return false;
-  }
-  return true;
-}
-function updateSeaRaid(dt) {
-  if (session.pendingEncounterCombat) return;
-  if (
-    !game.seaRaid.checkedThisVoyage &&
-    game.departedFromPort &&
-    game.voyageDistance > 240
-  ) {
-    game.seaRaid.checkedThisVoyage = true;
-    const destination =
-      game.navigation.destination || game.activeContracts[0]?.destination;
-    const risk = destination
-      ? hostileRiskBetween(game.departedFromPort, destination)
-      : 0.2;
-    const seed =
-      game.day * 23 +
-      game.departedFromPort.length * 17 +
-      Math.round(ship.x / 200) * 7 +
-      Math.round(ship.y / 200);
-    const chance = raidChance({
-      risk,
-      cargoValue: combatCargoValue(),
-      deterrence: routePlanEffects(game.operations.routePlan)
-        .hostileRiskMultiplier,
-      shelter: earlyRaidShelter({
-        day: game.day,
-        completedContracts: game.completedContracts,
-        graceDays: EARLY_GRACE_DAYS,
-      }),
-    });
-    if (encounterRollLike(seed) < chance) {
-      game.seaRaid.raider = spawnRaider({
-        player: ship,
-        worldWidth: WORLD.w,
-        isOpen: raiderSpawnWater,
-        seed,
-        attackStrength: rollRaiderStrength(encounterRollLike(seed + 1), {
-          day: game.day,
-          completedContracts: game.completedContracts,
-        }),
-      });
-      if (game.seaRaid.raider)
-        showMessage(
-          "LOOKOUT · An unfamiliar sail lies ahead. Change course or prepare to run.",
-          5,
-        );
-    }
-  }
-  const raider = game.seaRaid.raider;
-  if (!raider) return;
-  const sightRange = Math.max(100, currentVisibilityKm() * 20);
-  const result = advanceRaider({
-    raider,
-    player: ship,
-    dt,
-    worldWidth: WORLD.w,
-    sightRange,
-    hasSight: segmentClear(seaField, raider.x, raider.y, ship.x, ship.y),
-    isOpen: raiderOpenWater,
-  });
-  game.seaRaid.raider = result.raider;
-  if (result.event === "spotted") {
-    startEncounterIntro(raiderEncounter(result.raider));
-    showMessage(
-      "RAIDER · Hostile sails turn toward you! Steer away to escape.",
-      4,
-    );
-  } else if (result.event === "caught") {
-    const stats = operationalShipStats();
-    stats.defense += routePlanEffects(game.operations.routePlan).defenseBonus;
-    const encounter = {
-      encountered: true,
-      attackStrength: raider.attackStrength,
-      seed: raider.seed,
-    };
-    if (encounters.active?.kind !== "raider")
-      startEncounterIntro(raiderEncounter(raider));
-    if (encounters.active) {
-      game.seaRaid.raider = raider;
-      session.pendingEncounterCombat = { encounter, stats };
-    } else openCombatEncounter(encounter, stats);
-  } else if (result.event === "escaped") {
-    showMessage("RAIDER EVADED · The hostile ship falls behind.", 4);
-    addNews(
-      "Raider evaded",
-      "Your course and seamanship shook a hostile ship at sea.",
-    );
-    announceHonors(recordRaiderEvaded(game.flagship, { day: game.day }));
-  } else if (result.raider?.mode === "chase" && !encounters.active) {
-    startEncounterIntro(raiderEncounter(result.raider));
-  }
-}
-
-function resolveUnderwayDanger(type, exposure, speed, label) {
-  const result = resolveUnderwayHazard({
-    type,
-    exposure,
-    speed,
-    seamanship: seamanshipBonus(),
-    stormResistance: operationalShipStats().stormResistance,
-  });
-  if (!result) return false;
-  game.operations = applyComponentDamage(
-    game.operations,
-    result.componentDamage,
-  ).operations;
-  game.operations.morale = clampNumber(
-    game.operations.morale + result.moraleChange,
-    0,
-    100,
-  );
-  ship.speed *= result.speedMultiplier;
-  let cargoText = "";
-  if (
-    game.cargoLots.length &&
-    encounterRollLike(game.day + game.voyageDistance + exposure * 100) <
-      result.cargoLossRisk
-  ) {
-    const lost = game.cargoLots.shift();
-    syncCargoCounts(game, goods);
-    cargoText = ` A ${goods[lost.key].name} lot was lost.`;
-  }
-  const damage = Object.entries(result.componentDamage)
-    .filter(([, amount]) => amount > 0)
-    .map(([key, amount]) => `${SHIP_COMPONENTS[key].label} -${amount}`)
-    .join(", ");
-  addNews(result.outcome, `${label}: ${damage}.${cargoText}`);
-  showMessage(`${result.outcome.toUpperCase()} · ${damage}`, 4);
-  if (checkFlagshipFoundering(`${label} stove in her hull.`)) return true;
-  if (type === "storm")
-    announceHonors(
-      recordStormWeathered(game.flagship, {
-        day: game.day,
-        label,
-        detail: `${damage}.${cargoText}`,
-        hullAfter: game.operations.components.hull,
-      }),
-    );
-  updateHud();
-  return true;
-}
-
-// Hazards only harm a ship above their safe speed, so say whether the
-// current speed already clears it.
-function hazardSpeedAdvice(safeSpeed) {
-  const limit = shipSpeedKnots(safeSpeed).toFixed(1);
-  return ship.speed <= safeSpeed
-    ? `speed safe below ${limit} knots`
-    : `slow below ${limit} knots or steer clear`;
+// Whether an open dialog, menu or chart covers the sea. Measuring the panels
+// forces a style and layout pass, so callers ask only when they must.
+function modalPanelOpen() {
+  return [
+    ...document.querySelectorAll(
+      "[aria-modal='true'], #menuPanel, #minimapWrap",
+    ),
+  ].some((panel) => panel.getClientRects().length > 0);
 }
 
 function updateSeaWarning() {
@@ -5267,10 +5042,57 @@ function updateSeaWarning() {
   const text = lines.join("  ·  ");
   if (warning.textContent !== text) warning.textContent = text;
 }
+const underway = createUnderway({
+  WORLD,
+  advanceUnderwayTime,
+  announceHonors,
+  camera,
+  checkRumorLeads,
+  combatReportOpen,
+  currentWeather,
+  departurePortAtAnchor,
+  encounterTitleShowing: () => !encounterOverlay.hidden,
+  encounters,
+  fundedLighthousePositions,
+  game,
+  localCurrent,
+  localSeaIce,
+  now: () => (automationConfig ? automationTime * 1000 : performance.now()),
+  onLand,
+  playCue,
+  readInput,
+  reducedMotion,
+  resetVoyageTimeState,
+  resolveUnderwayDanger,
+  revealCurrentView,
+  saveGameState,
+  session,
+  ship,
+  showMessage,
+  updateBroadside,
+  updateFleetShips,
+  updateMerchantShips,
+  updateSeaRaid,
+  visibility,
+  wrappedDistance,
+});
 function update(dt) {
   if (session.debugPaused || encounters.active?.preview || game.shipwreck)
     return;
-  // Notices expire on every screen, including while docked or in a duel.
+  tickNotices(dt);
+  chartSpray.update(dt, currentStormArc());
+  if (!reducedMotion.matches) seaIceTime += dt * 1000;
+  const outcome = underway.advance(dt);
+  // Keep the speed, wind and hull readouts live through the duel.
+  if (outcome === "duel") updateHud();
+  if (outcome !== "sailing") return;
+  ui.dock.style.display = session.nearPort ? "block" : "none";
+  ui.explore.style.display = session.nearExplorationSite ? "block" : "none";
+  updateSeaWarning();
+  updateHud();
+}
+// Notices expire on every screen, including while docked or in a duel.
+function tickNotices(dt) {
   if (messageTimer > 0) {
     messageTimer -= dt;
     if (messageTimer <= 0) ui.message.classList.remove("show");
@@ -5285,332 +5107,6 @@ function update(dt) {
     const next = queuedNotices.shift();
     showMessage(next.text, next.seconds);
   }
-  chartSpray.update(dt, currentStormArc());
-  if (!reducedMotion.matches) seaIceTime += dt * 1000;
-  // Fleet vessels trade autonomously in real time and keep sailing even while
-  // the player is docked or has a town dossier open — otherwise commissioning a
-  // ship, assigning a route, and checking the Fleet tab from port would appear
-  // to do nothing. Rivals (updateMerchantShips) stay paused at port as ambient
-  // traffic, unchanged.
-  if (session.gameStarted) {
-    // The sun is read from the calendar clock, which only runs underway.
-    game.timeOfDay = clockTimeOfDay(game.clock.watch, game.clock.progress);
-    updateFleetShips(dt);
-  }
-  if (session.broadside && session.gameStarted) {
-    updateMerchantShips(dt);
-    updateBroadside(dt);
-    // Keep the speed, wind and hull readouts live through the duel.
-    updateHud();
-    return;
-  }
-  if (
-    !session.gameStarted ||
-    session.currentPort ||
-    session.selectedTown ||
-    session.selectedMerchant ||
-    session.pendingCombat ||
-    combatReportOpen()
-  )
-    return;
-  updateMerchantShips(dt);
-  session.edgeMessageCooldown = Math.max(0, session.edgeMessageCooldown - dt);
-  const inp = readInput();
-  const edge = edgeInwardVector(ship.y, WORLD.h, EDGE_RECOVERY_ZONE);
-  session.edgeRecoveryActive = edge.strength > 0.56;
-  if (ship.anchored) {
-    ship.speed = 0;
-    if (inp.active) {
-      const departurePort = departurePortAtAnchor();
-      if (game.departedFromPort === null && departurePort) {
-        game.departedFromPort = departurePort.name;
-        resetVoyageTimeState();
-      }
-      ship.anchored = false;
-    }
-  }
-  if (inp.active) {
-    const diff = normalizeAngle(inp.desiredAngle - ship.angle);
-    const edgeTurnBoost = edge.strength > 0.35 ? 1 + edge.strength * 2.8 : 1;
-    const maxTurn =
-      ship.turnRate *
-      edgeTurnBoost *
-      dt *
-      (1.2 - Math.min(0.45, (ship.speed / ship.maxSpeed) * 0.45));
-    ship.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
-    const alignment = Math.max(0, Math.cos(diff));
-    const thrustFactor =
-      alignment < 0.15 ? 0 : 0.12 + 0.88 * alignment * alignment;
-    ship.speed += ship.accel * inp.power * thrustFactor * dt;
-  } else if (edge.strength > 0.72 && !ship.anchored) {
-    const inwardAngle = Math.atan2(edge.y, edge.x);
-    const diff = normalizeAngle(inwardAngle - ship.angle);
-    const maxTurn = ship.turnRate * 2.2 * dt;
-    ship.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
-  }
-  ship.speed *= Math.pow(inp.active ? 0.992 : 0.978, dt * 60);
-  const ice = localSeaIce(ship);
-  ship.speed = seaIceSpeed(ship.speed, ship.maxSpeed, ice, dt);
-  const windPush = ship.anchored
-    ? 0
-    : game.windStrength * 18 * calculateShipStats(game.shipUpgrades).windDrift;
-  const safeWind = limitOutwardWind(
-    Math.cos(game.windAngle) * windPush,
-    Math.sin(game.windAngle) * windPush,
-    ship.y,
-    WORLD.h,
-    MAP_MARGIN,
-    EDGE_RECOVERY_ZONE,
-  );
-  const recoveryPush =
-    !inp.active && edge.strength > 0.55 ? 30 * edge.strength : 0;
-  const current = ship.anchored ? { x: 0, y: 0 } : localCurrent();
-  const currentPush = 34;
-  let nx =
-    ship.x +
-    (Math.cos(ship.angle) * ship.speed +
-      safeWind.x +
-      current.x * currentPush +
-      edge.x * recoveryPush) *
-      dt *
-      ice.speedMultiplier;
-  let ny =
-    ship.y +
-    (Math.sin(ship.angle) * ship.speed +
-      safeWind.y +
-      current.y * currentPush +
-      edge.y * recoveryPush) *
-      dt *
-      ice.speedMultiplier;
-  const hitBoundary = ny < MAP_MARGIN || ny > WORLD.h - MAP_MARGIN;
-  // The hull is drawn well forward of its centre, so probe the bow as well:
-  // otherwise a ship sailing head-on into a coast parks half its length on
-  // the drawn land before the centre point touches it.
-  const bowX = nx + Math.cos(ship.angle) * SHIP_BOW_CLEARANCE;
-  const bowY = ny + Math.sin(ship.angle) * SHIP_BOW_CLEARANCE;
-  const centreAground = !hitBoundary && onLand(nx, ny);
-  const bowAground =
-    !hitBoundary && !centreAground && ship.speed > 0 && onLand(bowX, bowY);
-  const hitLand = centreAground || bowAground;
-  if (hitBoundary) {
-    const inward = edgeInwardVector(
-      nx,
-      clamp(ny, MAP_MARGIN, WORLD.h - MAP_MARGIN),
-    );
-    const requestedAngle = inp.active
-      ? inp.desiredAngle
-      : Math.atan2(inward.y, inward.x);
-    const requestedDot =
-      Math.cos(requestedAngle) * inward.x + Math.sin(requestedAngle) * inward.y;
-    const recoveryAngle =
-      requestedDot > 0.12 ? requestedAngle : Math.atan2(inward.y, inward.x);
-    const diff = normalizeAngle(recoveryAngle - ship.angle);
-    const maxTurn = ship.turnRate * 4 * dt;
-    ship.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
-    ship.speed = Math.min(14, ship.speed * 0.18);
-    ship.x = ship.x + inward.x * 24 * dt;
-    ship.y = clamp(
-      ship.y + inward.y * 24 * dt,
-      MAP_MARGIN,
-      WORLD.h - MAP_MARGIN,
-    );
-    session.edgeRecoveryActive = true;
-    if (session.edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
-      showMessage(
-        "The chart ends here. Point the wheel back toward open water — the crew is pushing the bow inward.",
-        2.5,
-      );
-      session.edgeMessageCooldown = 2.8;
-    }
-  } else if (hitLand) {
-    // Back the bow off the shallows. A hard stop here pins the ship against
-    // the coast — wind drift keeps biasing the next proposed step back onto
-    // land — so recover the way the chart-edge branch does: point the bow at
-    // the nearest open water off the seaward normal and march the hull to a
-    // position with clear water ahead, which wind can't immediately undo.
-    const recovered = recoverFromShallows({
-      x: ship.x,
-      y: ship.y,
-      blockedX: bowAground ? bowX : nx,
-      blockedY: bowAground ? bowY : ny,
-      isOpen: (px, py) => !onLand(px, py),
-    });
-    const diff = normalizeAngle(recovered.heading - ship.angle);
-    const maxTurn = ship.turnRate * 4 * dt;
-    ship.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
-    ship.speed = Math.min(14, ship.speed * 0.18);
-    ship.x = recovered.x;
-    ship.y = clamp(recovered.y, MAP_MARGIN, WORLD.h - MAP_MARGIN);
-    // Hold the notice back while a cinematic title is on screen.
-    if (session.edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
-      showMessage(
-        "Shallows ahead — the crew is dragging the bow toward open water.",
-        1.8,
-      );
-      session.edgeMessageCooldown = 2;
-    }
-  } else {
-    const oldCycle = Math.floor(ship.x / WORLD.w),
-      newCycle = Math.floor(nx / WORLD.w);
-    const d = Math.hypot(nx - ship.x, ny - ship.y);
-    game.voyageDistance += d;
-    recordVoyageWeather(game.voyageWeather, d, currentWeather().roughness);
-    if (d > 0.1) advanceUnderwayTime(dt);
-    ship.x = nx;
-    ship.y = ny;
-
-    // Wind and weather change continuously with distance and time
-    game.windAngle += 0.003 * dt + 0.25 * (d / 620);
-    const windPhase =
-      (game.day * 620 + game.voyageDistance) / 250 +
-      (automationConfig ? automationTime * 1000 : performance.now()) / 15000;
-    game.windStrength = 0.08 + (Math.sin(windPhase) + 1) * 0.07;
-
-    const weather = currentWeather();
-    game.weatherName = weather.name;
-    game.weatherVisibilityKm = weather.visibilityKm;
-
-    const shoal = shoalAtPosition(ship, worldShoals, WORLD.w);
-    if (shoal)
-      shoal.exposure = guardedShoalExposure(
-        ship,
-        shoal.exposure,
-        fundedLighthousePositions(),
-        WORLD.w,
-      );
-    if (
-      shoal &&
-      game.voyageDistance - game.maritimeHazards.lastShoalDistance > 180 &&
-      resolveUnderwayDanger("shoal", shoal.exposure, ship.speed, shoal.name)
-    ) {
-      game.maritimeHazards = markHazardEncounter(game.maritimeHazards, {
-        type: "shoal",
-        voyageDistance: game.voyageDistance,
-      });
-      saveGameState();
-    } else {
-      const squall = roughSeaAtPosition(ship, roughSeas, WORLD.w);
-      if (
-        squall &&
-        shouldTriggerStorm(game.maritimeHazards, {
-          day: game.day,
-          voyageDistance: game.voyageDistance,
-          roughness: squall.exposure,
-          minRoughness: 0.55,
-        }) &&
-        resolveUnderwayDanger(
-          "storm",
-          squall.exposure,
-          ship.speed,
-          "Squall waters",
-        )
-      ) {
-        game.maritimeHazards = markHazardEncounter(game.maritimeHazards, {
-          type: "storm",
-          cycle: stormCycle(game.day, game.voyageDistance),
-          voyageDistance: game.voyageDistance,
-          day: game.day,
-        });
-        saveGameState();
-      }
-    }
-
-    if (oldCycle !== newCycle && !game.firstMeridianCrossed) {
-      game.firstMeridianCrossed = true;
-      announceHonors(
-        recordMilestone(game.flagship, {
-          day: game.day,
-          title: "Crossed the first meridian",
-          detail: "The chart wraps on around the globe.",
-        }),
-      );
-      showMessage(
-        "FIRST MERIDIAN CROSSED · the world continues around the globe.",
-        3.8,
-      );
-    }
-  }
-  if (!encounters.active || reducedMotion.matches) {
-    camera.x += (ship.x - camera.x) * Math.min(1, dt * 4.5);
-    camera.y += (ship.y - camera.y) * Math.min(1, dt * 4.5);
-  }
-  visibility.revealCooldown -= dt;
-  if (visibility.revealCooldown <= 0) {
-    revealCurrentView();
-    visibility.revealCooldown = 0.12;
-    const sighting = landSighting(landSightingState, {
-      landVisible: Boolean(visibility.landInSight),
-      voyageDistance: game.voyageDistance,
-    });
-    landSightingState = sighting.state;
-    if (sighting.sighted && !session.nearPort) {
-      playCue("land");
-      showMessage("LAND HO · a coast rises over the horizon.", 2.8);
-    }
-  }
-  ship.trail.unshift({
-    x: ship.x - Math.cos(ship.angle) * 20,
-    y: ship.y - Math.sin(ship.angle) * 20,
-  });
-  if (ship.trail.length > 28) ship.trail.pop();
-  if (!ship.anchored) updateSeaRaid(dt);
-  checkRumorLeads();
-  const previousNearPort = session.nearPort;
-  session.nearPort = selectNearPort(ports, ship, {
-    radius: DOCK_RADIUS,
-    releaseRadius: DOCK_RELEASE_RADIUS,
-    previous: previousNearPort,
-    distance: (a, b) => wrappedDistance(a.x, a.y, b.x, b.y),
-  });
-  if (
-    shouldMoorOffPort({
-      nearPort: session.nearPort,
-      anchored: ship.anchored,
-      steering: inp.active,
-      speed: ship.speed,
-      voyageDistance: game.voyageDistance,
-    })
-  ) {
-    ship.anchored = true;
-    ship.speed = 0;
-  }
-  ui.dock.style.display = session.nearPort ? "block" : "none";
-  session.nearExplorationSite = null;
-  if (!session.nearPort && ship.speed < 8) {
-    let nearestSiteDistance = Infinity;
-    for (const site of explorationSites) {
-      if (expeditionConcluded(game.exploration.sites[site.id])) continue;
-      const distance = wrappedDistance(ship.x, ship.y, site.x, site.y);
-      if (distance <= site.radius && distance < nearestSiteDistance) {
-        nearestSiteDistance = distance;
-        session.nearExplorationSite = site;
-      }
-    }
-  }
-  ui.explore.style.display = session.nearExplorationSite ? "block" : "none";
-  session.nearDiscovery = null;
-  if (!session.nearPort && !session.nearExplorationSite) {
-    let nearestDiscoveryDistance = Infinity;
-    // A clear day (or a taller mast) lets you spot a find from farther off,
-    // while fog forces you close. Current sight range sets the detection
-    // radius, floored at the site's own radius so one you're atop is always
-    // investigable regardless of weather.
-    const sight = Math.max(visibility.radius, 0);
-    for (const site of discoverySites) {
-      if (site.requiresExpedition) continue;
-      if (game.discoveries.found[site.id]) continue;
-      const distance = wrappedDistance(ship.x, ship.y, site.x, site.y);
-      if (
-        distance <= Math.max(site.radius, sight) &&
-        distance < nearestDiscoveryDistance
-      ) {
-        nearestDiscoveryDistance = distance;
-        session.nearDiscovery = site;
-      }
-    }
-  }
-  updateSeaWarning();
-  updateHud();
 }
 const fpsCounter = document.getElementById("fpsCounter");
 let fpsSampleStart = 0;
