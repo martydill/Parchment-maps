@@ -3578,9 +3578,13 @@ body.menu-open #message {
 #hud #plottedCourse {
   --hud-accent: #446b5f;
 }
+#hud #plottedCourse.danger {
+  --hud-accent: #a33d2c;
+}
 #plottedCourse .course-kicker {
   color: var(--hud-accent);
 }
+#courseCard[hidden],
 #plottedCourse[hidden] {
   display: none;
 }

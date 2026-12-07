@@ -9,6 +9,7 @@ import {
   purseReserveWarning,
   sellQuoteLabel,
 } from "../core/market-order.js?v=1";
+import { marketOrderLimit } from "../core/market-order.js?v=1";
 import {
   contractDeadline,
   contractsByUrgency,
@@ -373,11 +374,34 @@ export function updateHud() {
     destination = null;
   }
   updateElementProperty(ui.plottedCourse, "hidden", !destination);
+  // A course plotted for the objective's own harbor says everything the
+  // objective card would, so the two become one card (headed by the
+  // objective) instead of stacking over the sea.
+  const merged =
+    Boolean(destination) &&
+    objective.action === "map" &&
+    objective.destination === destination.name;
+  updateElementProperty(ui.course, "hidden", merged);
+  updateElementProperty(
+    ui.plottedCourseKicker,
+    "textContent",
+    merged
+      ? objective.title +
+          (Number.isFinite(objective.deadline)
+            ? ` · due Day ${objective.deadline}`
+            : "")
+      : "Plotted course",
+  );
+  updateElementProperty(
+    ui.plottedCourse,
+    "className",
+    merged && objective.urgency === "danger" ? "danger" : "",
+  );
   // The objective card above already opens the chart; one button is enough.
   updateElementProperty(
     ui.plottedCourseOpen,
     "hidden",
-    objectiveAction === "Open chart →",
+    !merged && objectiveAction === "Open chart →",
   );
   if (destination) {
     // Steer for the next waypoint of the drawn route; the straight line to
@@ -939,8 +963,8 @@ function focusOrderControl() {
   target?.focus();
 }
 
-function marketOrder(key, direction, quantity) {
-  return planMarketOrder({
+function marketOrderInput(key, direction, quantity) {
+  return {
     direction,
     quantity,
     pricing: pricingOptions(currentPort, key),
@@ -950,8 +974,17 @@ function marketOrder(key, direction, quantity) {
     coins: game.coins,
     holdUsed: cargoCount(),
     holdMax: game.holdMax,
-  });
+  };
 }
+
+function marketOrder(key, direction, quantity) {
+  return planMarketOrder(marketOrderInput(key, direction, quantity));
+}
+
+// After an order goes through, its button stays disabled for a moment, so a
+// double click places one order, not two.
+const ORDER_SETTLE_MS = 600;
+let marketOrderSettlingUntil = 0;
 
 function renderMarketOrder() {
   const root = document.getElementById("marketOrder");
@@ -964,12 +997,24 @@ function renderMarketOrder() {
     return;
   }
   const status = legalStatusAt(currentPort, key);
-  // Nothing aboard leaves nothing to sell, so the order falls back to buying.
+  // Nothing aboard leaves nothing to sell, so the order falls back to buying;
+  // a market with none in stock leaves nothing to buy, so with the good
+  // aboard it opens on selling.
+  const stocked = Math.floor(pricingOptions(currentPort, key).state.stock) >= 1;
   if (direction === "sell" && !(game.cargo[key] > 0)) {
     marketSelection.direction = "buy";
     return renderMarketOrder();
   }
-  root.innerHTML = `<div class="order-good"><span class="exchange-illustration">${goodsIllustration(key)}</span><h3>${goods[key].name}</h3></div><div class="order-directions" role="group" aria-label="Transaction direction"><button type="button" data-direction="buy" aria-pressed="${direction === "buy"}">Buy</button><button type="button" data-direction="sell" aria-pressed="${direction === "sell"}"${game.cargo[key] > 0 ? "" : ' disabled title="None of this good is aboard."'}>Sell</button></div><label class="quantity-label" for="orderQuantity">Quantity</label><div class="order-quantity"><button type="button" id="orderLess" aria-label="Decrease quantity">−</button><input id="orderQuantity" type="number" min="1" max="70" step="1" value="${quantity}" inputmode="numeric"><button type="button" id="orderMore" aria-label="Increase quantity">+</button><button type="button" id="orderMax">Max</button></div><div id="orderSummary" class="order-summary" aria-live="polite"></div><button class="parchment order-confirm" type="button" id="confirmOrder"></button><div id="orderReason" class="order-reason" role="status"></div><div class="order-manifest"></div>`;
+  if (direction === "buy" && !stocked && game.cargo[key] > 0) {
+    marketSelection.direction = "sell";
+    marketSelection.quantity = Math.max(
+      1,
+      Math.min(marketSelection.quantity || 1, game.cargo[key]),
+    );
+    return renderMarketOrder();
+  }
+  const limit = marketOrderLimit(marketOrderInput(key, direction, 1));
+  root.innerHTML = `<div class="order-good"><span class="exchange-illustration">${goodsIllustration(key)}</span><h3>${goods[key].name}</h3></div><div class="order-directions" role="group" aria-label="Transaction direction"><button type="button" data-direction="buy" aria-pressed="${direction === "buy"}"${stocked || !(game.cargo[key] > 0) ? "" : ' disabled title="None in stock at this market."'}>Buy</button><button type="button" data-direction="sell" aria-pressed="${direction === "sell"}"${game.cargo[key] > 0 ? "" : ' disabled title="None of this good is aboard."'}>Sell</button></div><label class="quantity-label" for="orderQuantity">Quantity</label><div class="order-quantity"><button type="button" id="orderLess" aria-label="Decrease quantity">−</button><input id="orderQuantity" type="number" min="1" max="${Math.max(1, limit)}" step="1" value="${quantity}" inputmode="numeric"><button type="button" id="orderMore" aria-label="Increase quantity">+</button><button type="button" id="orderMax">Max</button></div><div id="orderSummary" class="order-summary" aria-live="polite"></div><button class="parchment order-confirm" type="button" id="confirmOrder"></button><div id="orderReason" class="order-reason" role="status"></div><div class="order-manifest"></div>`;
   root.querySelectorAll("[data-direction]").forEach((button) => {
     button.onclick = () => {
       marketSelection.direction = button.dataset.direction;
@@ -1001,15 +1046,8 @@ function renderMarketOrder() {
   root.querySelector("#orderLess").onclick = () =>
     change(Math.max(1, (input.valueAsNumber || 1) - 1));
   root.querySelector("#orderMore").onclick = () =>
-    change(Math.min(70, (input.valueAsNumber || 0) + 1));
-  root.querySelector("#orderMax").onclick = () => {
-    let maximum = 0;
-    for (let count = 1; count <= 70; count++) {
-      if (!marketOrder(key, marketSelection.direction, count).ok) break;
-      maximum = count;
-    }
-    change(Math.max(1, maximum));
-  };
+    change(Math.min(Math.max(1, limit), (input.valueAsNumber || 0) + 1));
+  root.querySelector("#orderMax").onclick = () => change(Math.max(1, limit));
   root.querySelector("#confirmOrder").onclick = executeMarketOrder;
   const access = canTrade({
     state: game.legal,
@@ -1066,7 +1104,12 @@ function updateOrderPreview() {
   document.getElementById("orderSummary").innerHTML =
     `<div><span>${direction === "buy" ? "Total cost" : "Sale proceeds"}</span><strong>${plan.total === undefined ? "—" : plan.total} <small>crowns</small></strong></div><div><span>Purse after</span><b>${plan.ok ? plan.coinsAfter : "—"}</b></div><div><span>Hold after</span><b>${plan.ok ? plan.holdAfter : "—"} / ${game.holdMax}</b></div>`;
   const confirm = document.getElementById("confirmOrder");
-  confirm.disabled = !plan.ok;
+  const settling = marketOrderSettlingUntil - Date.now();
+  confirm.disabled = !plan.ok || settling > 0;
+  if (settling > 0)
+    setTimeout(() => {
+      if (confirm.isConnected) updateOrderPreview();
+    }, settling + 10);
   const verb = direction === "buy" ? "Buy" : "Sell";
   confirm.textContent =
     Number.isInteger(quantity) && quantity > 0 && plan.total !== undefined
@@ -1196,7 +1239,7 @@ export function tradeAtPort(key, direction, quantity) {
   const embargoed = flagged.filter((status) => status === "embargoed");
   const cargoWarning = [
     counterfeit.length
-      ? ` ⚠ ${counterfeit.length} lot${counterfeit.length === 1 ? " proved" : "s proved"} counterfeit: worth 18% less at sale, and inspectors may confiscate ${counterfeit.length === 1 ? "it" : "them"} and mark your reputation. A concealed locker (Dock → Cargo) hides ${counterfeit.length === 1 ? "it" : "them"} from most inspections.`
+      ? ` ⚠ ${counterfeit.length} lot${counterfeit.length === 1 ? " proved" : "s proved"} counterfeit: worth 18% less at sale, and inspectors may confiscate ${counterfeit.length === 1 ? "it" : "them"} and mark your reputation. ${cargoCapacities().concealed > 0 ? `A concealed locker (Dock → Cargo) hides ${counterfeit.length === 1 ? "it" : "them"} from most inspections.` : `Selling ${counterfeit.length === 1 ? "it" : "them"} soon limits the risk; Smuggler’s lockers from the shipyard would conceal such cargo.`}`
       : "",
     embargoed.length
       ? ` ⚠ ${embargoed.length} lot${embargoed.length === 1 ? " is" : "s are"} embargoed goods: worth more, but inspectors may confiscate ${embargoed.length === 1 ? "it" : "them"}.`
@@ -1204,7 +1247,13 @@ export function tradeAtPort(key, direction, quantity) {
   ].join("");
   document.getElementById("marketReceipt").textContent =
     `${direction === "buy" ? "Purchased" : "Sold"} ${quantity} ${goods[key].name} · ${plan.total} crowns · ${plan.holdAfter}/${game.holdMax} hold.${cargoWarning}`;
-  marketSelection.quantity = 1;
+  // The chosen quantity stays (within what can still be traded), so a quick
+  // second press repeats the order the button named rather than a 1-unit one.
+  marketSelection.quantity = Math.max(
+    1,
+    Math.min(quantity, marketOrderLimit(marketOrderInput(key, direction, 1))),
+  );
+  marketOrderSettlingUntil = Date.now() + ORDER_SETTLE_MS;
   renderPortSystems();
   updateHud();
   saveGameState();
@@ -2172,6 +2221,7 @@ export function openExploration() {
     ship,
     approaches: EXPLORATION_APPROACHES,
     onLaunch: undertakeExpedition,
+    reserve: panelContext.deliveryReserve?.() ?? null,
     returnFocus: ui.explore,
   });
 }

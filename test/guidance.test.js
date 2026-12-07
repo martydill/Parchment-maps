@@ -61,6 +61,11 @@ test("currentObjective guides the first commission from docking through delivery
     "dock",
   );
   assert.equal(currentObjective({ game: contracted }).id, "sail-contract");
+  // At sea the plotted-course card gives the heading; the objective names
+  // the deadline for it to show instead of repeating "open the chart".
+  const atSea = currentObjective({ game: contracted });
+  assert.equal(atSea.deadline, contracted.activeContracts[0].deadline);
+  assert.doesNotMatch(atSea.detail, /chart/i);
 });
 
 test("currentObjective warns under-provisioned captains and advances milestones", () => {

@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   planMarketOrder,
   purseReserveWarning,
+  marketOrderLimit,
+  MAX_ORDER_UNITS,
   PURSE_RESERVE,
   sellQuoteLabel,
 } from "../src/core/market-order.js";
@@ -193,7 +195,7 @@ test("invalid quantities name the largest order that can go through", () => {
   );
   assert.equal(
     planMarketOrder(order({ quantity: 71, holdUsed: 10 })).reason,
-    "Choose a quantity from 1 to 8.",
+    "Not enough room in the hold. Choose a quantity from 1 to 8.",
   );
   const lots = [0, 1].map((sequence) =>
     createCargoLot({ sequence, key: "silk", cost: 30, origin: "Elsewhere" }),
@@ -201,6 +203,10 @@ test("invalid quantities name the largest order that can go through", () => {
   assert.equal(
     planMarketOrder(order({ direction: "sell", quantity: 2.5, lots })).reason,
     "Choose a quantity from 1 to 2.",
+  );
+  assert.equal(
+    planMarketOrder(order({ direction: "sell", quantity: 3, lots })).reason,
+    "Not enough of this good aboard. Choose a quantity from 1 to 2.",
   );
 });
 
@@ -213,12 +219,46 @@ test("invalid quantities name the largest order the purse can afford", () => {
   const coins = first + second + third - 1;
   assert.equal(
     planMarketOrder(order({ quantity: 999, coins })).reason,
-    "Choose a quantity from 1 to 2.",
+    "Need 1 more crowns. Choose a quantity from 1 to 2.",
   );
   assert.match(
     planMarketOrder(order({ quantity: 999, coins: 1 })).reason,
     /crowns|afford|purse/i,
   );
+});
+
+test("too large an order reads alike whether in range or not", () => {
+  // 18 free hold with plenty of stock: 25 and 999 both name the hold.
+  const roomy = { ...order().pricing, state: { stock: 60, target: 26 } };
+  const expected =
+    "Not enough room in the hold. Choose a quantity from 1 to 18.";
+  for (const quantity of [25, 999])
+    assert.equal(
+      planMarketOrder(order({ quantity, pricing: roomy })).reason,
+      expected,
+    );
+  // The binding limit is named even when an earlier check also fails.
+  assert.equal(
+    planMarketOrder(order({ quantity: 25 })).reason,
+    "Not enough stock in this market. Choose a quantity from 1 to 12.",
+  );
+  // An unaffordable order keeps its total.
+  assert.ok(planMarketOrder(order({ quantity: 12, coins: 100 })).total > 100);
+});
+
+test("an order capped only by the per-order maximum says so", () => {
+  const plenty = {
+    ...order().pricing,
+    state: { stock: 500, target: 26 },
+  };
+  assert.equal(
+    planMarketOrder(
+      order({ quantity: 80, holdMax: 200, coins: 1e9, pricing: plenty }),
+    ).reason,
+    `One order moves at most ${MAX_ORDER_UNITS} units. Choose a quantity from 1 to ${MAX_ORDER_UNITS}.`,
+  );
+  assert.equal(marketOrderLimit(order({ direction: "transfer" })), 0);
+  assert.equal(marketOrderLimit(order()), 12);
 });
 
 test("invalid quantities explain why no order is possible", () => {

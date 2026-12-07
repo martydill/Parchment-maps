@@ -103,9 +103,10 @@ export function currentObjective({
     return {
       id: "sail-contract",
       title: `Sail to ${contract.destination}`,
-      detail: `Deliver ${contract.cargoName} by Day ${contract.deadline} for ${rewardFor(contract)} crowns. Open the chart to check your course.`,
+      detail: `Deliver ${contract.cargoName} by Day ${contract.deadline} for ${rewardFor(contract)} crowns.`,
       action: "map",
       destination: contract.destination,
+      deadline: contract.deadline,
       urgency: daysLeft <= 1 ? "danger" : "normal",
     };
   }

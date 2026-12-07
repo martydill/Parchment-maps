@@ -5114,6 +5114,7 @@ const ui = {
   plottedCourseTitle: document.getElementById("plottedCourseTitle"),
   plottedCourseDetail: document.getElementById("plottedCourseDetail"),
   plottedCourseOpen: document.getElementById("plottedCourseOpen"),
+  plottedCourseKicker: document.getElementById("plottedCourseKicker"),
   plottedCourseClear: document.getElementById("plottedCourseClear"),
 };
 const panelContext = {
@@ -5186,6 +5187,7 @@ const panelContext = {
     amount: crewWeeklyWage(game.operations.crew),
     day: game.operations.wagesDueDay,
   }),
+  deliveryReserve,
   routeGuidanceTo: (destination) =>
     routeGuidance(planCourse(ship, destination), WORLD.w),
   // The first charted shoal or squall on the leg the course card steers.
@@ -5630,6 +5632,46 @@ function marketAssessment(port, key) {
   return { buy, sell, label };
 }
 
+// Stores and days for a passage of `distance` with this ship and crew.
+function voyageEstimateFor(distance) {
+  const stats = operationalShipStats();
+  const crew = crewVoyageModifiers(game.operations.crew);
+  return estimateVoyageReadiness(
+    distance,
+    {
+      ...stats,
+      stormResistance: stats.stormResistance * crew.stormResistance,
+      crewProvisionMultiplier: crew.provisionMultiplier,
+    },
+    game.operations.routePlan,
+  );
+}
+
+// The passage from the ship's position to the next delivery due, so a shore
+// party can be sized to leave it stocked and on time.
+function deliveryReserve() {
+  const name = nextContractDestination(game.activeContracts, null);
+  const destination = name ? getPortByName(name) : null;
+  if (!destination) return null;
+  const contract = game.activeContracts
+    .filter((entry) => entry.destination === name)
+    .sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))[0];
+  const distance =
+    routeGuidance(
+      planEstimateCourse({ x: ship.x, y: ship.y }, destination),
+      WORLD.w,
+    )?.distance ??
+    wrappedDistance(ship.x, ship.y, destination.x, destination.y);
+  const estimate = voyageEstimateFor(distance);
+  return {
+    destination: name,
+    provisions: estimate.provisionsNeeded,
+    days: estimate.days,
+    deadline: Number.isFinite(contract?.deadline) ? contract.deadline : null,
+    day: game.day,
+  };
+}
+
 function portVoyageEstimate(origin, destination) {
   const key = `${origin.x},${origin.y}:${destination.x},${destination.y}`;
   // Measured along the course the chart would plot, so the atlas, the
@@ -5651,18 +5693,8 @@ function portVoyageEstimate(origin, destination) {
   const distance = direct
     ? wrappedDistance(origin.x, origin.y, destination.x, destination.y)
     : (courseDistance ?? laneDistance);
-  const stats = operationalShipStats();
-  const crew = crewVoyageModifiers(game.operations.crew);
   return {
-    ...estimateVoyageReadiness(
-      distance,
-      {
-        ...stats,
-        stormResistance: stats.stormResistance * crew.stormResistance,
-        crewProvisionMultiplier: crew.provisionMultiplier,
-      },
-      game.operations.routePlan,
-    ),
+    ...voyageEstimateFor(distance),
     distance: Math.round(distance),
     direct,
   };
@@ -5871,7 +5903,7 @@ function renderDepartureReadiness() {
   const shortage = estimate
     ? Math.max(0, estimate.provisionsNeeded - ops.provisions)
     : 0;
-  root.innerHTML = `<label class="town-kicker" for="departureDestination">Next passage</label><select id="departureDestination" aria-label="Next destination"><option value="">Choose a destination</option></select><div class="departure-metrics"><span>${estimate ? `~${dayCount(estimate.days)} · ${estimate.provisionsNeeded} stores${estimate.direct ? " · direct estimate" : ""}` : ""}</span></div><span class="departure-status ${shortage || ops.condition < 40 || ops.components.hull <= HULL_CRITICAL ? "needs-attention" : ""}">${shortage ? `Need ${shortage} more provisions before this passage` : ops.components.hull <= HULL_CRITICAL ? "Hull critical · she may founder at sea; visit the shipyard" : ops.condition < 40 ? "Critical vessel damage · visit the shipyard" : estimate ? "Stores cover the passage · weather may change" : ""}</span>`;
+  root.innerHTML = `<label class="town-kicker" for="departureDestination">Next passage</label><select id="departureDestination" aria-label="Next destination"><option value="">Choose a destination</option></select><div class="departure-metrics"><span>${estimate ? `~${dayCount(estimate.days)} · ${estimate.provisionsNeeded} stores${estimate.direct ? " · direct estimate" : ""}` : ""}</span></div><span class="departure-status ${shortage || ops.condition < 40 || ops.components.hull <= HULL_CRITICAL ? "needs-attention" : ""}">${shortage ? `Need ${shortage} more provisions before this passage` : ops.components.hull <= HULL_CRITICAL ? "Hull critical · she may founder at sea; repair her under Dock → Systems" : ops.condition < 40 ? "Critical vessel damage · repair her under Dock → Systems" : estimate ? "Stores cover the passage · weather may change" : ""}</span>`;
   const crew = crewReadiness(ops);
   const crewButton = document.createElement("button");
   crewButton.type = "button";
@@ -6358,10 +6390,19 @@ function animatePortPanels(now) {
   }
 }
 
+// A port atlas opened from the chart returns to the chart when it closes, so
+// several ports can be compared without reopening the chart each time.
+let townReturnsToChart = false;
 function openTownDetails(port) {
   if (!port) return;
+  const fromChart =
+    minimapWrap.style.display === "grid" ||
+    (townReturnsToChart &&
+      document.getElementById("townPanel").style.display === "grid");
   if (currentPort === port) {
+    townReturnsToChart = false;
     closeTownDetails();
+    if (fromChart) minimapWrap.style.display = "none";
     renderPortSystems();
     const panel = document.getElementById("portPanel");
     activateSectionTabs(panel, "city");
@@ -6369,6 +6410,8 @@ function openTownDetails(port) {
     panel.querySelector(".port-tab.active").focus();
     return;
   }
+  townReturnsToChart = fromChart;
+  if (fromChart) minimapWrap.style.display = "none";
   selectedTown = port;
   document.getElementById("townRealm").textContent =
     port.realm + " · " + port.land;
@@ -6574,6 +6617,13 @@ function openTownDetails(port) {
 function closeTownDetails() {
   document.getElementById("townPanel").style.display = "none";
   selectedTown = null;
+  if (townReturnsToChart) {
+    townReturnsToChart = false;
+    minimapWrap.style.display = "grid";
+    renderChart();
+    document.getElementById("closeMap").focus({ preventScroll: true });
+    return;
+  }
   if (
     currentPort &&
     document.getElementById("portPanel").style.display === "grid"
@@ -11031,6 +11081,8 @@ document.getElementById("townCourseButton").addEventListener("click", () => {
     );
     showMessage(`Course plotted for ${destination}.`);
   }
+  // A plotted course sends the captain back to the helm, not to the chart.
+  townReturnsToChart = false;
   closeTownDetails();
   minimapWrap.style.display = "none";
   updateHud();

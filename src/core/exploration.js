@@ -27,6 +27,58 @@ const APPROACHES = Object.freeze({
 
 export const EXPLORATION_APPROACHES = APPROACHES;
 
+// How an approach sits with the delivery under way. `reserve` is the active
+// delivery's passage from here: `{ destination, provisions, days, deadline,
+// day }`. Returns a caution, or "" when the approach leaves that passage
+// stocked and on time.
+export function expeditionDeliveryWarning(plan, provisions, reserve) {
+  if (!reserve || !plan) return "";
+  const left = provisions - plan.provisions;
+  if (left < reserve.provisions)
+    return `Leaves ${Math.max(0, left)} of the ${reserve.provisions} stores needed to reach ${reserve.destination}`;
+  if (
+    Number.isFinite(reserve.deadline) &&
+    reserve.day + plan.days + reserve.days > reserve.deadline
+  )
+    return `Risks the Day ${reserve.deadline} deadline at ${reserve.destination}`;
+  return "";
+}
+
+// The approach a shore party should default to: the full expedition when the
+// stores and the active delivery allow it, else the richest approach that
+// keeps the delivery covered, else the cheapest the stores can pay for.
+// Returns null when none can be afforded.
+export function recommendExpeditionApproach(
+  approaches,
+  provisions,
+  reserve = null,
+) {
+  const affordable = Object.entries(approaches)
+    .filter(([, plan]) => plan.provisions <= provisions)
+    .map(([id]) => id);
+  if (!affordable.length) return null;
+  const preference = [
+    "standard",
+    ...affordable
+      .filter((id) => id !== "standard")
+      .sort(
+        (a, b) =>
+          approaches[b].rewardScale - approaches[a].rewardScale ||
+          a.localeCompare(b),
+      ),
+  ].filter((id) => affordable.includes(id));
+  const safe = preference.find(
+    (id) => !expeditionDeliveryWarning(approaches[id], provisions, reserve),
+  );
+  if (safe) return safe;
+  if (!reserve) return preference[0];
+  return [...affordable].sort(
+    (a, b) =>
+      approaches[a].provisions - approaches[b].provisions ||
+      approaches[a].days - approaches[b].days,
+  )[0];
+}
+
 export function createExplorationState() {
   return {
     expeditionSerial: 1,
