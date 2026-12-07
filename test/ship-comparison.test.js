@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareShipStats } from "../src/core/ship-comparison.js";
+import {
+  compareShipStats,
+  formatStatChange,
+} from "../src/core/ship-comparison.js";
 import {
   BASE_SHIP_STATS,
   SHIP_CLASSES,
@@ -90,4 +93,27 @@ test("missing statistics are read as zero", () => {
     rows.map((row) => row.current),
     ["0", "0.0 kn", "0", "0 m", "0%", "0%"],
   );
+});
+
+test("fitting changes read in the units the captain sees", () => {
+  assert.match(formatStatChange("maxSpeed", 22), /^\+\d+(\.\d)? kn top speed$/);
+  assert.match(formatStatChange("maxSpeed", -22), /^-\d+(\.\d)? kn top speed$/);
+  assert.equal(
+    formatStatChange("stormResistance", -0.18),
+    "-18% storm resistance",
+  );
+  assert.equal(formatStatChange("crewComfort", 0.18), "+18% crew comfort");
+  assert.equal(formatStatChange("windDrift", -0.12), "-12% wind drift");
+  assert.equal(
+    formatStatChange("inspectionRisk", 0.14),
+    "+14% inspection risk",
+  );
+  assert.equal(formatStatChange("holdMax", 6), "+6 hold");
+  assert.equal(formatStatChange("accel", -14), "-14 acceleration");
+  assert.equal(formatStatChange("turnRate", 0.24), "+0.24 turning");
+  assert.equal(formatStatChange("waterlineLengthFt", 30), "+30 ft waterline");
+  assert.equal(formatStatChange("visibilityHeightM", 4), "+4 m lookout height");
+  assert.equal(formatStatChange("defense", 2), "+2 defense");
+  assert.equal(formatStatChange("mystery", 3), "+3 mystery");
+  assert.equal(formatStatChange("mystery", "x"), "0 mystery");
 });

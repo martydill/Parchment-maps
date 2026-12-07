@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   generateFleetShipName,
+  isletName,
+  ISLET_KINDS,
+  ISLET_WORDS,
   FLEET_NAME_PREFIXES,
   FLEET_NAME_NOUNS,
   merchantShipName,
@@ -87,4 +90,14 @@ test("restoredMerchantShipName migrates old numbered names and keeps others", ()
   assert.equal(restoredMerchantShipName("Custom Name", 12), "Custom Name");
   assert.equal(restoredMerchantShipName(undefined, 12), merchantShipName(12));
   assert.equal(restoredMerchantShipName("", 2.7), merchantShipName(2));
+});
+
+test("islet names read as places and stay distinct", () => {
+  const names = Array.from({ length: 200 }, (_, index) => isletName(index));
+  assert.equal(new Set(names).size, names.length);
+  for (const name of names) assert.doesNotMatch(name, /\d/);
+  assert.equal(isletName(0), `${ISLET_WORDS[0]} ${ISLET_KINDS[0]}`);
+  assert.equal(isletName(-4), isletName(0));
+  assert.equal(isletName("x"), isletName(0));
+  assert.match(isletName(ISLET_WORDS.length * ISLET_KINDS.length), /^Outer /);
 });

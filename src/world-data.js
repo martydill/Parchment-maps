@@ -4,6 +4,7 @@ import {
   FACTION_NAMES,
   PERSON_NAMES,
   ROUTE_NAMES,
+  isletName,
 } from "./names.js";
 // Static world, economy catalog, and map annotation data.
 // Keep browser state and rendering behavior in app.js; this module is data-only.
@@ -1155,8 +1156,14 @@ function landSiteCount(land) {
   return 1;
 }
 
-function explorationLandName(land, index) {
+// The name an unnamed islet's sites were first saved under: their ids keep
+// it so saved surveys still match, while the chart shows a proper name.
+function explorationLandKey(land, index) {
   return land.name || `Outer Islet ${String(index + 1).padStart(2, "0")}`;
+}
+
+function explorationLandName(land, index) {
+  return land.name || isletName(index);
 }
 
 function explorationSlug(text) {
@@ -1168,6 +1175,7 @@ function explorationSlug(text) {
 
 function createGeneratedExplorationSites() {
   return lands.flatMap((land, landIndex) => {
+    const landKey = explorationLandKey(land, landIndex);
     const landName = explorationLandName(land, landIndex);
     return landSamplePoints(land, landSiteCount(land)).map(
       (point, siteIndex) => {
@@ -1175,7 +1183,7 @@ function createGeneratedExplorationSites() {
           explorationNouns[(landIndex + siteIndex) % explorationNouns.length];
         const difficulty = 5 + ((landIndex * 3 + siteIndex * 5) % 15);
         return {
-          id: `${explorationSlug(landName)}-${explorationSlug(noun)}-${siteIndex + 1}`,
+          id: `${explorationSlug(landKey)}-${explorationSlug(noun)}-${siteIndex + 1}`,
           name: `${landName} ${noun}`,
           objective:
             explorationObjectives[

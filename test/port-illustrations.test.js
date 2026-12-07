@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { planPortIllustration } from "../src/core/port-illustrations.js";
+import {
+  choosePlateHeading,
+  opaqueBounds,
+  planPortIllustration,
+} from "../src/core/port-illustrations.js";
 import { pointInWrappedPolygon } from "../src/core/geometry.js";
 
 const island = {
@@ -117,4 +121,34 @@ test("invalid ports and missing land have no placement", () => {
     planPortIllustration({ x: 0, y: 0, land: "Missing" }, [island], 200),
     null,
   );
+});
+
+test("opaqueBounds finds the drawn pixels of an image", () => {
+  const width = 6;
+  const height = 5;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const paint = (x, y, alpha = 255) => (data[(y * width + x) * 4 + 3] = alpha);
+  assert.equal(opaqueBounds({ width, height, data }), null);
+  paint(1, 1);
+  paint(4, 3);
+  paint(5, 4, 10); // too faint to count
+  assert.deepEqual(opaqueBounds({ width, height, data }), {
+    x: 1,
+    y: 1,
+    width: 4,
+    height: 3,
+  });
+});
+
+test("an atlas plate turns a town only when it would stand on end", () => {
+  const box = (width, height) => ({ x: 0, y: 0, width, height });
+  const wide = { heading: 0, bounds: box(120, 60) };
+  const tall = { heading: 0, bounds: box(50, 120) };
+  const turned = { heading: 1, bounds: box(120, 50) };
+  const alsoTall = { heading: 2, bounds: box(55, 118) };
+  assert.equal(choosePlateHeading([]), null);
+  assert.equal(choosePlateHeading([wide, turned]), wide);
+  assert.equal(choosePlateHeading([tall, alsoTall, turned]), turned);
+  assert.equal(choosePlateHeading([tall, alsoTall]), tall);
+  assert.equal(choosePlateHeading([tall]), tall);
 });

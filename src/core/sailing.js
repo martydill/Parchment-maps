@@ -34,6 +34,12 @@ export function worldDistanceToLeagues(distance) {
   return Math.round(value);
 }
 
+// A distance as words: "1 league", "16 leagues".
+export function leaguesText(distance) {
+  const leagues = worldDistanceToLeagues(distance);
+  return `${leagues} league${leagues === 1 ? "" : "s"}`;
+}
+
 const HELM_KEYS = new Set([
   "arrowleft",
   "arrowright",

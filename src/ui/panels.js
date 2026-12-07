@@ -9,6 +9,11 @@ import {
   purseReserveWarning,
   sellQuoteLabel,
 } from "../core/market-order.js?v=1";
+import { marketOrderLimit } from "../core/market-order.js?v=1";
+import { leaguesText } from "../core/sailing.js";
+import { goodPronoun } from "../core/guidance.js";
+import { weatherReading } from "../core/weather.js";
+import { sceneLighting } from "../core/lighting.js";
 import {
   contractDeadline,
   contractsByUrgency,
@@ -37,11 +42,7 @@ import {
   renderWarehouse,
   upgradeEffects,
 } from "./port-panels.js?v=15";
-import {
-  assignCaptain,
-  clearFleetRoute,
-  decommissionFleetShip,
-} from "../core/fleet.js";
+import { assignCaptain, decommissionFleetShip } from "../core/fleet.js";
 import { drawShip } from "../rendering.js?v=5";
 import { renderOfficerCards } from "./officer-ambitions.js";
 import { officerRequestNeedingAction } from "../core/specialists.js";
@@ -137,9 +138,10 @@ let acceptContract,
   nearPort,
   startFleetRoute,
   fleetRouteSuggestions,
-  ports,
-  routeGuidanceTo,
-  worldDistanceToLeagues;
+  fleetLayUpPreview,
+  layUpFleetShip,
+  knownFleetPorts,
+  routeGuidanceTo;
 
 export function configureUiPanels(context) {
   panelContext = context;
@@ -152,7 +154,6 @@ function syncPanelContext() {
     clearCourse,
     courseBearing,
     routeGuidanceTo,
-    worldDistanceToLeagues,
     bestCargoCompartment,
     syncCargoCounts,
     RIVAL_CAPTAINS,
@@ -228,7 +229,9 @@ function syncPanelContext() {
     wrapX,
     startFleetRoute,
     fleetRouteSuggestions,
-    ports,
+    fleetLayUpPreview,
+    layUpFleetShip,
+    knownFleetPorts,
   } = panelContext);
   ship = panelContext.inventory.ship;
   currentPort = panelContext.currentPort;
@@ -295,7 +298,11 @@ export function updateHud() {
   // One line: in heavy weather the storm phrase comes last and is clipped
   // first, with the whole reading kept in the tooltip.
   const visibilityReading =
-    game.weatherName +
+    weatherReading(game.weatherName, {
+      night: sceneLighting(panelContext.sceneTimeOfDay?.() ?? game.timeOfDay)
+        .night,
+      visibilityKm: km,
+    }) +
     " · " +
     (km < 10 ? km.toFixed(1) : Math.round(km)) +
     " km sight · " +
@@ -321,6 +328,11 @@ export function updateHud() {
     hullCondition < 25 ? "critical" : hullCondition < 60 ? "worn" : "",
   );
   updateElementProperty(ui.coins, "textContent", formatCrowns(game.coins));
+  // The port header shows the purse too: keep it in step with actions taken
+  // from the ledger or the HUD while docked.
+  const portCoins = document.getElementById("portCoins");
+  if (portCoins)
+    updateElementProperty(portCoins, "textContent", formatCrowns(game.coins));
   const calendar = seasonAtDay(game.day);
   updateElementProperty(
     ui.day,
@@ -373,11 +385,34 @@ export function updateHud() {
     destination = null;
   }
   updateElementProperty(ui.plottedCourse, "hidden", !destination);
+  // A course plotted for the objective's own harbor says everything the
+  // objective card would, so the two become one card (headed by the
+  // objective) instead of stacking over the sea.
+  const merged =
+    Boolean(destination) &&
+    objective.action === "map" &&
+    objective.destination === destination.name;
+  updateElementProperty(ui.course, "hidden", merged);
+  updateElementProperty(
+    ui.plottedCourseKicker,
+    "textContent",
+    merged
+      ? objective.title +
+          (Number.isFinite(objective.deadline)
+            ? ` · due Day ${objective.deadline}`
+            : "")
+      : "Plotted course",
+  );
+  updateElementProperty(
+    ui.plottedCourse,
+    "className",
+    merged && objective.urgency === "danger" ? "danger" : "",
+  );
   // The objective card above already opens the chart; one button is enough.
   updateElementProperty(
     ui.plottedCourseOpen,
     "hidden",
-    objectiveAction === "Open chart →",
+    !merged && objectiveAction === "Open chart →",
   );
   if (destination) {
     // Steer for the next waypoint of the drawn route; the straight line to
@@ -401,7 +436,7 @@ export function updateHud() {
       "textContent",
       nearPort?.name === destination.name
         ? "In docking range · drop sail and dock"
-        : `${worldDistanceToLeagues(bearing.distance)} leagues by route · ` +
+        : `${leaguesText(bearing.distance)} by route · ` +
             `steer ${compassBearingDegrees(bearing.angle)}°` +
             (hazard
               ? ` · ⚠ ${hazard.type === "shoal" ? `${hazard.name} on this leg, slow down or bear away` : "squall water on this leg"}`
@@ -431,7 +466,7 @@ export function renderMilestone(root) {
         ? Math.round(game.milestone.shortageProfit) +
           " crowns of shortage profit"
         : worldEvents.shortage.active
-          ? `Buy cheap ${plan.goodName} in ${plan.suppliers.join(" or ")}, then sell it in ${plan.port} · ` +
+          ? `Buy cheap ${plan.goodName} in ${plan.suppliers.join(" or ")}, then sell ${goodPronoun(plan.goodName)} in ${plan.port} · ` +
             Math.round(game.milestone.shortageProfit) +
             `/${plan.profitTarget} profit`
           : "Complete two contracts to trigger a regional market event",
@@ -939,8 +974,8 @@ function focusOrderControl() {
   target?.focus();
 }
 
-function marketOrder(key, direction, quantity) {
-  return planMarketOrder({
+function marketOrderInput(key, direction, quantity) {
+  return {
     direction,
     quantity,
     pricing: pricingOptions(currentPort, key),
@@ -950,8 +985,17 @@ function marketOrder(key, direction, quantity) {
     coins: game.coins,
     holdUsed: cargoCount(),
     holdMax: game.holdMax,
-  });
+  };
 }
+
+function marketOrder(key, direction, quantity) {
+  return planMarketOrder(marketOrderInput(key, direction, quantity));
+}
+
+// After an order goes through, its button stays disabled for a moment, so a
+// double click places one order, not two.
+const ORDER_SETTLE_MS = 600;
+let marketOrderSettlingUntil = 0;
 
 function renderMarketOrder() {
   const root = document.getElementById("marketOrder");
@@ -964,12 +1008,24 @@ function renderMarketOrder() {
     return;
   }
   const status = legalStatusAt(currentPort, key);
-  // Nothing aboard leaves nothing to sell, so the order falls back to buying.
+  // Nothing aboard leaves nothing to sell, so the order falls back to buying;
+  // a market with none in stock leaves nothing to buy, so with the good
+  // aboard it opens on selling.
+  const stocked = Math.floor(pricingOptions(currentPort, key).state.stock) >= 1;
   if (direction === "sell" && !(game.cargo[key] > 0)) {
     marketSelection.direction = "buy";
     return renderMarketOrder();
   }
-  root.innerHTML = `<div class="order-good"><span class="exchange-illustration">${goodsIllustration(key)}</span><h3>${goods[key].name}</h3></div><div class="order-directions" role="group" aria-label="Transaction direction"><button type="button" data-direction="buy" aria-pressed="${direction === "buy"}">Buy</button><button type="button" data-direction="sell" aria-pressed="${direction === "sell"}"${game.cargo[key] > 0 ? "" : ' disabled title="None of this good is aboard."'}>Sell</button></div><label class="quantity-label" for="orderQuantity">Quantity</label><div class="order-quantity"><button type="button" id="orderLess" aria-label="Decrease quantity">−</button><input id="orderQuantity" type="number" min="1" max="70" step="1" value="${quantity}" inputmode="numeric"><button type="button" id="orderMore" aria-label="Increase quantity">+</button><button type="button" id="orderMax">Max</button></div><div id="orderSummary" class="order-summary" aria-live="polite"></div><button class="parchment order-confirm" type="button" id="confirmOrder"></button><div id="orderReason" class="order-reason" role="status"></div><div class="order-manifest"></div>`;
+  if (direction === "buy" && !stocked && game.cargo[key] > 0) {
+    marketSelection.direction = "sell";
+    marketSelection.quantity = Math.max(
+      1,
+      Math.min(marketSelection.quantity || 1, game.cargo[key]),
+    );
+    return renderMarketOrder();
+  }
+  const limit = marketOrderLimit(marketOrderInput(key, direction, 1));
+  root.innerHTML = `<div class="order-good"><span class="exchange-illustration">${goodsIllustration(key)}</span><h3>${goods[key].name}</h3></div><div class="order-directions" role="group" aria-label="Transaction direction"><button type="button" data-direction="buy" aria-pressed="${direction === "buy"}"${stocked || !(game.cargo[key] > 0) ? "" : ' disabled title="None in stock at this market."'}>Buy</button><button type="button" data-direction="sell" aria-pressed="${direction === "sell"}"${game.cargo[key] > 0 ? "" : ' disabled title="None of this good is aboard."'}>Sell</button></div><label class="quantity-label" for="orderQuantity">Quantity</label><div class="order-quantity"><button type="button" id="orderLess" aria-label="Decrease quantity">−</button><input id="orderQuantity" type="number" min="1" max="${Math.max(1, limit)}" step="1" value="${quantity}" inputmode="numeric"><button type="button" id="orderMore" aria-label="Increase quantity">+</button><button type="button" id="orderMax">Max</button></div><div id="orderSummary" class="order-summary" aria-live="polite"></div><button class="parchment order-confirm" type="button" id="confirmOrder"></button><div id="orderReason" class="order-reason" role="status"></div><div class="order-manifest"></div>`;
   root.querySelectorAll("[data-direction]").forEach((button) => {
     button.onclick = () => {
       marketSelection.direction = button.dataset.direction;
@@ -1001,15 +1057,8 @@ function renderMarketOrder() {
   root.querySelector("#orderLess").onclick = () =>
     change(Math.max(1, (input.valueAsNumber || 1) - 1));
   root.querySelector("#orderMore").onclick = () =>
-    change(Math.min(70, (input.valueAsNumber || 0) + 1));
-  root.querySelector("#orderMax").onclick = () => {
-    let maximum = 0;
-    for (let count = 1; count <= 70; count++) {
-      if (!marketOrder(key, marketSelection.direction, count).ok) break;
-      maximum = count;
-    }
-    change(Math.max(1, maximum));
-  };
+    change(Math.min(Math.max(1, limit), (input.valueAsNumber || 0) + 1));
+  root.querySelector("#orderMax").onclick = () => change(Math.max(1, limit));
   root.querySelector("#confirmOrder").onclick = executeMarketOrder;
   const access = canTrade({
     state: game.legal,
@@ -1066,7 +1115,13 @@ function updateOrderPreview() {
   document.getElementById("orderSummary").innerHTML =
     `<div><span>${direction === "buy" ? "Total cost" : "Sale proceeds"}</span><strong>${plan.total === undefined ? "—" : plan.total} <small>crowns</small></strong></div><div><span>Purse after</span><b>${plan.ok ? plan.coinsAfter : "—"}</b></div><div><span>Hold after</span><b>${plan.ok ? plan.holdAfter : "—"} / ${game.holdMax}</b></div>`;
   const confirm = document.getElementById("confirmOrder");
-  confirm.disabled = !plan.ok;
+  const settling = marketOrderSettlingUntil - Date.now();
+  confirm.disabled = !plan.ok || settling > 0;
+  if (settling > 0)
+    setTimeout(() => {
+      syncPanelContext();
+      if (confirm.isConnected && currentPort) updateOrderPreview();
+    }, settling + 10);
   const verb = direction === "buy" ? "Buy" : "Sell";
   confirm.textContent =
     Number.isInteger(quantity) && quantity > 0 && plan.total !== undefined
@@ -1196,7 +1251,7 @@ export function tradeAtPort(key, direction, quantity) {
   const embargoed = flagged.filter((status) => status === "embargoed");
   const cargoWarning = [
     counterfeit.length
-      ? ` ⚠ ${counterfeit.length} lot${counterfeit.length === 1 ? " proved" : "s proved"} counterfeit: worth 18% less at sale, and inspectors may confiscate ${counterfeit.length === 1 ? "it" : "them"} and mark your reputation. A concealed locker (Dock → Cargo) hides ${counterfeit.length === 1 ? "it" : "them"} from most inspections.`
+      ? ` ⚠ ${counterfeit.length} lot${counterfeit.length === 1 ? " proved" : "s proved"} counterfeit: worth 18% less at sale, and inspectors may confiscate ${counterfeit.length === 1 ? "it" : "them"} and mark your reputation. ${cargoCapacities().concealed > 0 ? `A concealed locker (Dock → Cargo) hides ${counterfeit.length === 1 ? "it" : "them"} from most inspections.` : `Selling ${counterfeit.length === 1 ? "it" : "them"} soon limits the risk; Smuggler’s lockers from the shipyard would conceal such cargo.`}`
       : "",
     embargoed.length
       ? ` ⚠ ${embargoed.length} lot${embargoed.length === 1 ? " is" : "s are"} embargoed goods: worth more, but inspectors may confiscate ${embargoed.length === 1 ? "it" : "them"}.`
@@ -1204,7 +1259,13 @@ export function tradeAtPort(key, direction, quantity) {
   ].join("");
   document.getElementById("marketReceipt").textContent =
     `${direction === "buy" ? "Purchased" : "Sold"} ${quantity} ${goods[key].name} · ${plan.total} crowns · ${plan.holdAfter}/${game.holdMax} hold.${cargoWarning}`;
-  marketSelection.quantity = 1;
+  // The chosen quantity stays (within what can still be traded), so a quick
+  // second press repeats the order the button named rather than a 1-unit one.
+  marketSelection.quantity = Math.max(
+    1,
+    Math.min(quantity, marketOrderLimit(marketOrderInput(key, direction, 1))),
+  );
+  marketOrderSettlingUntil = Date.now() + ORDER_SETTLE_MS;
   renderPortSystems();
   updateHud();
   saveGameState();
@@ -1434,8 +1495,10 @@ function renderFleet() {
 function fleetStatusLabel(ship) {
   if (ship.status === "repairing")
     return `In repair · ${ship.repairDaysLeft} day${ship.repairDaysLeft === 1 ? "" : "s"}`;
+  if (ship.status === "awaitingStores")
+    return `Waiting in ${ship.origin} for stores`;
   if (ship.status === "sailing" && ship.route) return "Under way";
-  return "Laid up";
+  return ship.origin ? `Laid up in ${ship.origin}` : "Laid up";
 }
 
 function renderFleetShipCard(ship, suggestions, assignments) {
@@ -1541,8 +1604,24 @@ function renderFleetRouteSection(ship, suggestions) {
     const layUp = document.createElement("button");
     layUp.className = "parchment";
     layUp.textContent = "Lay up";
+    // Cargo aboard is sold where she lies: say so, and ask once more,
+    // before she is laid up.
+    let confirming = false;
     layUp.onclick = () => {
-      clearFleetRoute(game, ship.id);
+      const sale = fleetLayUpPreview(ship.id);
+      if (sale?.units > 0 && !confirming) {
+        confirming = true;
+        const goodName = goods[sale.key]?.name || sale.key;
+        layUp.textContent = `Sell ${sale.units} ${goodName} for ${sale.proceeds} crowns and lay up`;
+        layUp.title = `Her cargo is sold in ${sale.port}.`;
+        return;
+      }
+      const result = layUpFleetShip(ship.id);
+      if (!result.ok) return showMessage(result.reason);
+      const sold = result.sale?.units
+        ? ` Her ${result.sale.units} ${goods[result.sale.key]?.name || result.sale.key} sold for ${result.sale.proceeds} crowns.`
+        : "";
+      showMessage(`${ship.name} laid up in ${ship.origin}.${sold}`);
       saveGameState();
       renderFleet();
       updateHud();
@@ -1556,7 +1635,9 @@ function renderFleetRouteSection(ship, suggestions) {
   note.textContent =
     ship.status === "repairing"
       ? "Awaiting repair before she can sail again."
-      : "No route assigned. Choose a template below.";
+      : suggestions.length
+        ? "No route assigned. Choose a template below."
+        : "No route assigned. Chart at least two harbors joined by a sea lane to plan one.";
   section.append(note);
 
   const select = document.createElement("select");
@@ -1580,6 +1661,7 @@ function renderFleetRouteSection(ship, suggestions) {
     if (!select.value) return showMessage("Pick a route to assign.");
     const result = startFleetRoute(ship.id, select.value);
     if (!result.ok) return showMessage(result.reason);
+    showMessage(fleetRouteNotice(ship, result));
     saveGameState();
     renderFleet();
     updateHud();
@@ -1590,6 +1672,21 @@ function renderFleetRouteSection(ship, suggestions) {
   return section;
 }
 
+// What assigning a route set in motion, including any crowns it spent.
+function fleetRouteNotice(ship, result) {
+  const joining = result.route?.approach
+    ? ` She sails from ${result.route.approach.a} to join it.`
+    : "";
+  const loaded = result.loaded;
+  const cargo =
+    loaded?.units > 0
+      ? ` Loaded ${loaded.units} ${goods[loaded.cargoKey]?.name || loaded.cargoKey} at ${loaded.port} for ${loaded.cost} crowns.`
+      : loaded?.reason === "purse"
+        ? " She sails empty: the purse cannot spare crowns for cargo."
+        : "";
+  return `${ship.name} assigned to ${result.route.ports.join(" → ")}.${joining}${cargo}`;
+}
+
 function renderFleetCustomBuilder(ship) {
   const builder = document.createElement("div");
   builder.className = "fleet-custom-route";
@@ -1598,8 +1695,10 @@ function renderFleetCustomBuilder(ship) {
   heading.textContent = "Or plot a custom route:";
   builder.append(heading);
 
-  const portNames = ports.map((port) => port.name);
-  const stops = [ship.homePort || portNames[0] || "", ""];
+  // Only harbors on the captain's chart can be stops.
+  const portNames = knownFleetPorts();
+  const berth = ship.origin || ship.homePort;
+  const stops = [portNames.includes(berth) ? berth : portNames[0] || "", ""];
 
   const stopWrap = document.createElement("div");
   stopWrap.className = "fleet-stops";
@@ -1659,8 +1758,11 @@ function renderFleetCustomBuilder(ship) {
     const chosen = stops.filter(Boolean);
     if (chosen.length < 2)
       return showMessage("A route needs at least two ports.");
+    if (new Set(chosen).size < 2)
+      return showMessage("Choose two different ports.");
     const result = startFleetRoute(ship.id, chosen);
     if (!result.ok) return showMessage(result.reason);
+    showMessage(fleetRouteNotice(ship, result));
     saveGameState();
     renderFleet();
     updateHud();
@@ -2021,7 +2123,7 @@ export function renderDiscoveries() {
     card.innerHTML =
       `<div class="intel-head"><h4>🗺 ${lead.title || "Rumor lead"}</h4><span class="contract-tag">${status}</span></div>` +
       `<div class="town-kicker">${lead.source} · ${lead.origin}${lead.interpreted ? " · interpreted" : ""}</div>` +
-      `<p class="small">“${lead.clue}”</p><p><b>Search zone:</b> broad circle on the chart, radius ${worldDistanceToLeagues(lead.radius)} leagues.</p>`;
+      `<p class="small">“${lead.clue}”</p><p><b>Search zone:</b> broad circle on the chart, radius ${leaguesText(lead.radius)}.</p>`;
     root.append(card);
   }
   for (const record of records) {
@@ -2172,6 +2274,7 @@ export function openExploration() {
     ship,
     approaches: EXPLORATION_APPROACHES,
     onLaunch: undertakeExpedition,
+    reserve: panelContext.deliveryReserve?.() ?? null,
     returnFocus: ui.explore,
   });
 }

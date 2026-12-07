@@ -23,6 +23,7 @@ import {
   broadsideReadout,
   broadsideResult,
   createBroadsideState,
+  nearestOpenWater,
   enemyBroadsideGuns,
   restoreBroadsideState,
   openingEnemyStation,
@@ -30,6 +31,7 @@ import {
   stepBroadside,
 } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
+import { NOTICE_PRIORITY, noticeKind } from "./core/notices.js";
 import { createPassagePlanner } from "./core/passages.js";
 import { crewReadiness, previewShoreLeave } from "./core/crew-readiness.js";
 import { normalizeMarketNotes } from "./core/market-memory.js";
@@ -175,6 +177,7 @@ import {
   recoverFromShallows,
   shipSpeedKnots,
   worldDistanceToLeagues,
+  leaguesText,
 } from "./core/sailing.js";
 import {
   advanceEconomyState,
@@ -189,6 +192,7 @@ import {
   pathLength,
   pointAlongPath,
   routesFrom as findRoutesFrom,
+  unwrapPath,
 } from "./core/routes.js";
 import {
   addNews as recordNews,
@@ -211,6 +215,7 @@ import {
 import {
   createSaveData,
   parseSave,
+  savedMapSeed as readSavedMapSeed,
   serializeSave,
 } from "./core/persistence.js";
 import {
@@ -455,10 +460,13 @@ import {
 } from "./core/rivals.js";
 import {
   assignRoute,
+  clearFleetRoute,
+  fleetLayUpSale,
   fleetRenderObject,
   loadDepartureCargo,
   normalizeFleetState,
   resolveFleetArrival,
+  resumeFleetShip,
   runFleetDay,
   suggestRouteTemplates,
   updateFleetShip,
@@ -730,9 +738,20 @@ function setGraphicsSetting(next) {
 }
 let mapOpening = null;
 const MAP_SEED_KEY = "parchment-maps-map-seed";
+const SAVE_KEY = "parchment-maps-save";
 const storedMapSeed = automationConfig ? null : storage.getItem(MAP_SEED_KEY);
+// A save carries the seed of the world it was made on. It wins over the
+// separately stored seed, which can be missing or newer (storage cleared on a
+// running page that then saved again as it closed), so a saved ship never
+// wakes on a different map from the one it sailed.
+const saveMapSeed = automationConfig
+  ? null
+  : readSavedMapSeed(storage.getItem(SAVE_KEY));
 const mapSeed =
-  automationConfig?.seed || storedMapSeed || createDistinctMapSeed("");
+  automationConfig?.seed ||
+  saveMapSeed ||
+  storedMapSeed ||
+  createDistinctMapSeed("");
 if (!automationConfig) storage.setItem(MAP_SEED_KEY, mapSeed);
 const mapTransform = createMapTransform(mapSeed);
 const WORLD = { w: mapTransform.width, h: mapTransform.height };
@@ -861,7 +880,11 @@ let selectedTown = null;
 let messageTimer = 0;
 // A notice that must not be lost under the message raised by the same action
 // (shore leave, docking, a dawn at sea). It shows once the current one ends.
-let queuedNotice = null;
+// Notices waiting for the one on screen to finish (see showMessage).
+const queuedNotices = [];
+const MAX_QUEUED_NOTICES = 3;
+const NOTICE_HOLD_MS = 1500;
+let messageShownAt = -Infinity;
 let edgeRecoveryActive = false;
 let edgeMessageCooldown = 0;
 let pendingCombat = null;
@@ -919,7 +942,6 @@ let debugPreviewPanels = [];
 let suppressSaving = false;
 // The saved chart while it is still being decoded; null once it is painted.
 let pendingExploredMap = null;
-const SAVE_KEY = "parchment-maps-save";
 // A save this version cannot read (damaged, or written by a newer version)
 // is copied here before the new game's autosave replaces it.
 const SAVE_BACKUP_KEY = "parchment-maps-save-unreadable";
@@ -2041,10 +2063,13 @@ const courseField = () =>
     height: WORLD.h,
     conservative: true,
   });
-const planCourse = createCoursePlanner(
-  blockSeaEllipses(courseField(), worldShoals),
-  courseField(),
-);
+const courseSeaField = blockSeaEllipses(courseField(), worldShoals);
+const courseLandField = courseField();
+const planCourse = createCoursePlanner(courseSeaField, courseLandField);
+// Port-to-port estimates (the atlas, commissions, departure readiness) plot
+// the same course the chart steers, with a planner of their own so they never
+// evict the course the ship is following from its cache.
+const planEstimateCourse = createCoursePlanner(courseSeaField, courseLandField);
 for (const route of merchantRoutePaths) {
   route.points = routeLaneAroundLand(seaField, route.points);
 }
@@ -3065,13 +3090,13 @@ function settleElapsedTime(days, watches) {
   // A lapse otherwise only reaches the ledger's news, so the cargo simply
   // vanishes from the hold; say so where the captain is looking.
   if (lapsed.length)
-    queuedNotice = {
+    queuedNotices.push({
       text:
         lapsed.length === 1
           ? `COMMISSION LAPSED · ${lapsed[0].title} was cancelled · −3 standing with ${lapsed[0].faction}.`
           : `COMMISSIONS LAPSED · ${lapsed.length} commissions were cancelled. See Ledger → Reports → News.`,
       seconds: 6,
-    };
+    });
   maybeStartShortage();
   updateMilestoneCompletion();
   if (days && document.getElementById("shipPanel").style.display === "grid") {
@@ -3323,7 +3348,7 @@ function surveyLeadFor(contract) {
     }
   }
   const bearing = courseBearing(ship, nearest, WORLD.w);
-  return `Nearest matching site: ~${worldDistanceToLeagues(bearing.distance)} leagues ${compassDirection(bearing.angle)} of your ship${harbor ? `, nearest ${harbor.name}` : ""}.`;
+  return `Nearest matching site: ~${leaguesText(bearing.distance)} ${compassDirection(bearing.angle)} of your ship${harbor ? `, nearest ${harbor.name}` : ""}.`;
 }
 function contractRewardFor(contract) {
   return promisedContractReward(
@@ -3885,6 +3910,26 @@ function fleetContext() {
     hazardsEnabled: true,
     fortunePressure: fortuneStanding(game).pressure,
     portX: (name) => getPortByName(name)?.x ?? 0,
+    isKnownPort: (name) => {
+      const port = getPortByName(name);
+      return Boolean(port && isWorldPointExplored(port.x, port.y));
+    },
+    planPassage: (originName, destinationName) => {
+      const origin = getPortByName(originName);
+      const destination = getPortByName(destinationName);
+      if (!origin || !destination) return null;
+      const passage = passagePlanner.plan(origin, destination);
+      if (!passage) return null;
+      return unwrapPath(
+        [
+          [origin.x, origin.y],
+          ...passage.points,
+          [destination.x, destination.y],
+        ],
+        origin.x,
+        WORLD.w,
+      );
+    },
     economyState: (name, key) => {
       const port = getPortByName(name);
       return port ? economyState(port, key) : null;
@@ -3916,30 +3961,48 @@ function updateFleetShips(dt) {
   if (!fleet || !Array.isArray(fleet.ships) || fleet.ships.length === 0) return;
   const ctx = fleetContext();
   for (const ship of fleet.ships) {
+    if (ship.status === "awaitingStores") {
+      reportFleetEvents(ship, resumeFleetShip(game, ship, ctx));
+      continue;
+    }
     const ice = localSeaIce(ship);
     const { arrived } = updateFleetShip(ship, dt * ice.speedMultiplier, ctx);
     ship.speed *= ice.speedMultiplier;
     if (!arrived) continue;
-    const events = resolveFleetArrival(game, ship, ctx);
-    for (const event of events) {
-      if (event.type === "delivery") {
-        const goodName = goods[event.key]?.name || event.key;
-        const line = `${ship.name} delivered ${event.units} ${goodName} to ${event.port}.`;
-        if (event.significant) addNews("Fleet delivery", line);
-        else showMessage(line, 2.4);
-      } else if (event.type === "storm") {
-        const line = `${ship.name} rode out a storm${event.damage ? ` · ${event.damage} damage` : ""}.`;
-        if (event.significant) addNews("Fleet vessel storms", line);
-        else showMessage(line, 2.4);
-      } else if (event.type === "pirate") {
-        const line = event.repelled
-          ? `${ship.name} repelled a pirate attack.`
-          : `${ship.name} was raided · ${event.coinsLost} crowns and ${event.cargoLost} cargo lost.`;
-        addNews(
-          event.repelled ? "Pirates repelled" : "Fleet vessel raided",
-          line,
-        );
-      }
+    reportFleetEvents(ship, resolveFleetArrival(game, ship, ctx));
+  }
+}
+
+function reportFleetEvents(ship, events) {
+  for (const event of events) {
+    if (event.type === "delivery") {
+      const goodName = goods[event.key]?.name || event.key;
+      const line = `${ship.name} delivered ${event.units} ${goodName} to ${event.port}.`;
+      if (event.significant) addNews("Fleet delivery", line);
+      else showMessage(line, 2.4);
+    } else if (event.type === "load") {
+      const goodName = goods[event.key]?.name || event.key;
+      showMessage(
+        `${ship.name} loaded ${event.units} ${goodName} at ${event.port} for ${event.cost} crowns.`,
+        2.4,
+      );
+    } else if (event.type === "stores") {
+      addNews(
+        "Fleet vessel waiting",
+        `${ship.name} waits in ${event.port}: her stores cost ${event.cost} crowns and the purse cannot pay.`,
+      );
+    } else if (event.type === "storm") {
+      const line = `${ship.name} rode out a storm${event.damage ? ` · ${event.damage} damage` : ""}.`;
+      if (event.significant) addNews("Fleet vessel storms", line);
+      else showMessage(line, 2.4);
+    } else if (event.type === "pirate") {
+      const line = event.repelled
+        ? `${ship.name} repelled a pirate attack.`
+        : `${ship.name} was raided · ${event.coinsLost} crowns and ${event.cargoLost} cargo lost.`;
+      addNews(
+        event.repelled ? "Pirates repelled" : "Fleet vessel raided",
+        line,
+      );
     }
   }
 }
@@ -3949,12 +4012,33 @@ function startFleetRoute(shipId, ports) {
   const result = assignRoute(game, shipId, ports, ctx);
   if (!result.ok) return result;
   const ship = game.fleet?.ships?.find((entry) => entry.id === shipId);
-  if (ship) loadDepartureCargo(game, ship, ctx);
-  return result;
+  const loaded = ship ? loadDepartureCargo(game, ship, ctx) : null;
+  // Say what the first cargo cost, so the purse never shrinks unexplained.
+  return { ...result, loaded: loaded?.ok ? loaded : null };
 }
 
 function fleetRouteSuggestions() {
   return suggestRouteTemplates(fleetContext());
+}
+
+function fleetShipById(shipId) {
+  return game.fleet?.ships?.find((entry) => entry.id === shipId) ?? null;
+}
+
+function fleetLayUpPreview(shipId) {
+  const vessel = fleetShipById(shipId);
+  return vessel ? fleetLayUpSale(vessel, fleetContext()) : null;
+}
+
+function layUpFleetShip(shipId) {
+  return clearFleetRoute(game, shipId, fleetContext());
+}
+
+// Harbors the captain has charted, which alone can be fleet stops.
+function knownFleetPorts() {
+  return ports
+    .filter((port) => isWorldPointExplored(port.x, port.y))
+    .map((port) => port.name);
 }
 
 function pointCurrentlyVisible(x, y) {
@@ -5110,6 +5194,7 @@ const ui = {
   plottedCourseTitle: document.getElementById("plottedCourseTitle"),
   plottedCourseDetail: document.getElementById("plottedCourseDetail"),
   plottedCourseOpen: document.getElementById("plottedCourseOpen"),
+  plottedCourseKicker: document.getElementById("plottedCourseKicker"),
   plottedCourseClear: document.getElementById("plottedCourseClear"),
 };
 const panelContext = {
@@ -5182,6 +5267,8 @@ const panelContext = {
     amount: crewWeeklyWage(game.operations.crew),
     day: game.operations.wagesDueDay,
   }),
+  deliveryReserve,
+  sceneTimeOfDay,
   routeGuidanceTo: (destination) =>
     routeGuidance(planCourse(ship, destination), WORLD.w),
   // The first charted shoal or squall on the leg the course card steers.
@@ -5312,6 +5399,9 @@ const panelContext = {
   ports,
   startFleetRoute,
   fleetRouteSuggestions,
+  fleetLayUpPreview,
+  layUpFleetShip,
+  knownFleetPorts,
   harborBeacon,
 };
 configureUiPanels(panelContext);
@@ -5459,13 +5549,24 @@ ui.plottedCourseClear.addEventListener("click", () => {
 });
 
 function showMessage(text, seconds = 2.2) {
-  const kind = /\b(storm|squall)\b|^COMMISSIONS? LAPSED/i.test(text)
-    ? "danger"
-    : /\bcontracts? delivered\b/i.test(text)
-      ? "delivery"
-      : /^(DISCOVERY|EXPEDITION|STORY ARC RESOLVED|Course complete)/i.test(text)
-        ? "discovery"
-        : "normal";
+  const kind = noticeKind(text);
+  // A confirmation the captain needs (a delivery paid, a danger) is not cut
+  // short by a lesser notice raised in the same moment (the port news that
+  // arrival triggers): that one waits its turn. Later feedback, such as the
+  // result of a button the captain presses, still shows at once.
+  if (
+    messageTimer > 0.4 &&
+    performance.now() - messageShownAt < NOTICE_HOLD_MS &&
+    ui.message.classList.contains("show") &&
+    NOTICE_PRIORITY[kind] < NOTICE_PRIORITY[ui.message.dataset.kind || "normal"]
+  ) {
+    if (
+      queuedNotices.length < MAX_QUEUED_NOTICES &&
+      !queuedNotices.some((notice) => notice.text === text)
+    )
+      queuedNotices.push({ text, seconds });
+    return;
+  }
   ui.message.classList.remove("show");
   ui.message.classList.toggle("event", kind !== "normal");
   ui.message.dataset.kind = kind;
@@ -5473,6 +5574,90 @@ function showMessage(text, seconds = 2.2) {
   if (kind !== "normal") void ui.message.offsetWidth;
   ui.message.classList.add("show");
   messageTimer = seconds;
+  messageShownAt = performance.now();
+  messagePlacementTimer = 0;
+  placeMessage();
+}
+
+// Panels a notice must never cover. The notice is fixed above them all, so
+// while one is open it is moved into space the panel leaves free.
+const MESSAGE_CLEAR_PANELS = [
+  "portPanel",
+  "townPanel",
+  "explorationPanel",
+  "ledgerPanel",
+  "shipPanel",
+  "menuPanel",
+  "leaderboardPanel",
+  "shipwreckPanel",
+  "reportPanel",
+  "combatReport",
+];
+const MESSAGE_MARGIN = 6;
+const MESSAGE_MIN_WIDTH = 220;
+let messagePlacementTimer = 0;
+
+function openNoticePanel() {
+  for (const id of MESSAGE_CLEAR_PANELS) {
+    const panel = document.getElementById(id);
+    if (
+      panel &&
+      !panel.hidden &&
+      getComputedStyle(panel).display !== "none" &&
+      panel.getClientRects().length
+    )
+      return panel;
+  }
+  return null;
+}
+
+// Width of a block's text, not of the box it stretches to fill.
+function textRight(element) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect().right;
+}
+
+function placeMessage() {
+  const style = ui.message.style;
+  style.left = style.top = style.bottom = style.maxWidth = "";
+  if (!ui.message.classList.contains("show")) return;
+  const panel = openNoticePanel();
+  if (!panel) return;
+  const height = ui.message.offsetHeight;
+  // In harbor the header has a gap between the port's name and the purse
+  // readouts: the notice sits there, clear of the tabs and the purse.
+  const header = panel.querySelector(".port-header");
+  const identity = header?.querySelector(".port-identity");
+  const stats = header?.querySelector(".port-grid");
+  if (identity && stats) {
+    const statsBox = stats.getBoundingClientRect();
+    const headerBox = header.getBoundingClientRect();
+    const start = textRight(identity) + MESSAGE_MARGIN * 2;
+    const end = statsBox.left - MESSAGE_MARGIN * 2;
+    const sameRow = statsBox.top < identity.getBoundingClientRect().bottom;
+    if (sameRow && end - start >= MESSAGE_MIN_WIDTH) {
+      style.left = `${(start + end) / 2}px`;
+      style.maxWidth = `${Math.min(540, end - start)}px`;
+      style.top = `${Math.max(
+        MESSAGE_MARGIN,
+        headerBox.top + (headerBox.height - ui.message.offsetHeight) / 2,
+      )}px`;
+      style.bottom = "auto";
+      return;
+    }
+  }
+  // A centred dialog usually leaves a band above or below its paper.
+  const paper = panel.firstElementChild?.getBoundingClientRect();
+  if (!paper) return;
+  style.bottom = "auto";
+  if (paper.top >= height + MESSAGE_MARGIN * 2)
+    style.top = `${Math.max(MESSAGE_MARGIN, (paper.top - height) / 2)}px`;
+  else if (innerHeight - paper.bottom >= height + MESSAGE_MARGIN * 2)
+    style.top = `${paper.bottom + (innerHeight - paper.bottom - height) / 2}px`;
+  // A dialog that fills the screen (a harbor on a phone): the top edge holds
+  // its title, never its controls.
+  else style.top = `${MESSAGE_MARGIN}px`;
 }
 
 function hideMessage() {
@@ -5543,31 +5728,69 @@ function marketAssessment(port, key) {
   return { buy, sell, label };
 }
 
-function portVoyageEstimate(origin, destination) {
-  const laneDistance = routeDistanceBetween(origin.name, destination.name);
-  const key = `${origin.x},${origin.y}:${destination.x},${destination.y}`;
-  let passageDistance = passageDistances.get(key);
-  if (passageDistance === undefined) {
-    passageDistance =
-      passagePlanner.plan(origin, destination)?.distance ?? null;
-    passageDistances.set(key, passageDistance);
-  }
-  const direct = passageDistance === null && laneDistance === null;
-  const distance = direct
-    ? wrappedDistance(origin.x, origin.y, destination.x, destination.y)
-    : Math.max(passageDistance ?? 0, laneDistance ?? 0);
+// Stores and days for a passage of `distance` with this ship and crew.
+function voyageEstimateFor(distance) {
   const stats = operationalShipStats();
   const crew = crewVoyageModifiers(game.operations.crew);
+  return estimateVoyageReadiness(
+    distance,
+    {
+      ...stats,
+      stormResistance: stats.stormResistance * crew.stormResistance,
+      crewProvisionMultiplier: crew.provisionMultiplier,
+    },
+    game.operations.routePlan,
+  );
+}
+
+// The passage from the ship's position to the next delivery due, so a shore
+// party can be sized to leave it stocked and on time.
+function deliveryReserve() {
+  const name = nextContractDestination(game.activeContracts, null);
+  const destination = name ? getPortByName(name) : null;
+  if (!destination) return null;
+  const contract = game.activeContracts
+    .filter((entry) => entry.destination === name)
+    .sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))[0];
+  const distance =
+    routeGuidance(
+      planEstimateCourse({ x: ship.x, y: ship.y }, destination),
+      WORLD.w,
+    )?.distance ??
+    wrappedDistance(ship.x, ship.y, destination.x, destination.y);
+  const estimate = voyageEstimateFor(distance);
   return {
-    ...estimateVoyageReadiness(
-      distance,
-      {
-        ...stats,
-        stormResistance: stats.stormResistance * crew.stormResistance,
-        crewProvisionMultiplier: crew.provisionMultiplier,
-      },
-      game.operations.routePlan,
-    ),
+    destination: name,
+    provisions: estimate.provisionsNeeded,
+    days: estimate.days,
+    deadline: Number.isFinite(contract?.deadline) ? contract.deadline : null,
+    day: game.day,
+  };
+}
+
+function portVoyageEstimate(origin, destination) {
+  const key = `${origin.x},${origin.y}:${destination.x},${destination.y}`;
+  // Measured along the course the chart would plot, so the atlas, the
+  // commission board and the plotted-course card agree on a passage.
+  let courseDistance = passageDistances.get(key);
+  if (courseDistance === undefined) {
+    courseDistance =
+      routeGuidance(planEstimateCourse(origin, destination), WORLD.w)
+        ?.distance ??
+      passagePlanner.plan(origin, destination)?.distance ??
+      null;
+    passageDistances.set(key, courseDistance);
+  }
+  const laneDistance =
+    courseDistance === null
+      ? routeDistanceBetween(origin.name, destination.name)
+      : null;
+  const direct = courseDistance === null && laneDistance === null;
+  const distance = direct
+    ? wrappedDistance(origin.x, origin.y, destination.x, destination.y)
+    : (courseDistance ?? laneDistance);
+  return {
+    ...voyageEstimateFor(distance),
     distance: Math.round(distance),
     direct,
   };
@@ -5776,7 +5999,7 @@ function renderDepartureReadiness() {
   const shortage = estimate
     ? Math.max(0, estimate.provisionsNeeded - ops.provisions)
     : 0;
-  root.innerHTML = `<label class="town-kicker" for="departureDestination">Next passage</label><select id="departureDestination" aria-label="Next destination"><option value="">Choose a destination</option></select><div class="departure-metrics"><span>${estimate ? `~${dayCount(estimate.days)} · ${estimate.provisionsNeeded} stores${estimate.direct ? " · direct estimate" : ""}` : ""}</span></div><span class="departure-status ${shortage || ops.condition < 40 || ops.components.hull <= HULL_CRITICAL ? "needs-attention" : ""}">${shortage ? `Need ${shortage} more provisions before this passage` : ops.components.hull <= HULL_CRITICAL ? "Hull critical · she may founder at sea; visit the shipyard" : ops.condition < 40 ? "Critical vessel damage · visit the shipyard" : estimate ? "Stores cover the passage · weather may change" : ""}</span>`;
+  root.innerHTML = `<label class="town-kicker" for="departureDestination">Next passage</label><select id="departureDestination" aria-label="Next destination"><option value="">Choose a destination</option></select><div class="departure-metrics"><span>${estimate ? `~${dayCount(estimate.days)} · ${estimate.provisionsNeeded} stores${estimate.direct ? " · direct estimate" : ""}` : ""}</span></div><span class="departure-status ${shortage || ops.condition < 40 || ops.components.hull <= HULL_CRITICAL ? "needs-attention" : ""}">${shortage ? `Need ${shortage} more provisions before this passage` : ops.components.hull <= HULL_CRITICAL ? "Hull critical · she may founder at sea; repair her under Dock → Systems" : ops.condition < 40 ? "Critical vessel damage · repair her under Dock → Systems" : estimate ? "Stores cover the passage · weather may change" : ""}</span>`;
   const crew = crewReadiness(ops);
   const crewButton = document.createElement("button");
   crewButton.type = "button";
@@ -5922,7 +6145,7 @@ function renderTownOverview(port) {
     ...port.factions.map((f) => game.factionStanding[f.name] || 0),
   );
   const privilege = factionPrivilege(standing);
-  root.innerHTML = `<div class="atlas-overview-grid"><article class="atlas-opportunity"><div class="town-kicker">A reason to call here</div><h3>${reason}</h3><p>${detail}</p><button class="parchment" type="button" data-town-section="market">Inspect prices →</button></article><article class="atlas-passage"><div class="town-kicker">Captain’s passage</div><h3>${atPort ? "You are in this harbor" : estimate ? `~${dayCount(estimate.days)} at sea` : "Chart your approach"}</h3><p>${estimate ? `From ${origin.name} · ${worldDistanceToLeagues(estimate.distance)} leagues · ${estimate.provisionsNeeded} provisions${estimate.direct ? ". Direct estimate; actual sailing may take longer." : ". Estimated along a navigable sea route; weather and steering may change arrival."}` : atPort ? "Dock to trade, commission a vessel, or prepare the next voyage." : `${worldDistanceToLeagues(wrappedDistance(ship.x, ship.y, port.x, port.y))} leagues from your ship. Inspect the chart before departing.`}</p><span class="atlas-note">${estimate ? `${game.operations.provisions >= estimate.provisionsNeeded ? "Stores cover this passage" : `Load ${estimate.provisionsNeeded - game.operations.provisions} more provisions`}` : "Your course is shown on the world chart"}</span></article></div><div class="atlas-section-heading"><div><div class="town-kicker">Local exchange</div><h3>Demand & supply</h3></div><span class="small">Live estimates · Day ${game.day}</span></div><div id="townDemand" class="town-demand"></div><div class="atlas-overview-grid"><article class="atlas-conditions"><div class="town-kicker">Before you arrive</div><h3>Law & local standing</h3><p>${currentLawText(port)}</p><span class="atlas-note">${privilege.label} · ${standing} standing · ${privilege.privilege}</span><button class="parchment" type="button" data-town-section="politics">Inspect factions →</button></article><article class="atlas-connections"><div class="town-kicker">Charted connections</div><h3>Where next?</h3><div id="townConnections"></div></article></div>`;
+  root.innerHTML = `<div class="atlas-overview-grid"><article class="atlas-opportunity"><div class="town-kicker">A reason to call here</div><h3>${reason}</h3><p>${detail}</p><button class="parchment" type="button" data-town-section="market">Inspect prices →</button></article><article class="atlas-passage"><div class="town-kicker">Captain’s passage</div><h3>${atPort ? "You are in this harbor" : estimate ? `~${dayCount(estimate.days)} at sea` : "Chart your approach"}</h3><p>${estimate ? `From ${origin.name} · ${leaguesText(estimate.distance)} · ${estimate.provisionsNeeded} provisions${estimate.direct ? ". Direct estimate; actual sailing may take longer." : ". Estimated along a navigable sea route; weather and steering may change arrival."}` : atPort ? "Dock to trade, commission a vessel, or prepare the next voyage." : `${leaguesText(wrappedDistance(ship.x, ship.y, port.x, port.y))} from your ship. Inspect the chart before departing.`}</p><span class="atlas-note">${estimate ? `${game.operations.provisions >= estimate.provisionsNeeded ? "Stores cover this passage" : `Load ${estimate.provisionsNeeded - game.operations.provisions} more provisions`}` : "Your course is shown on the world chart"}</span></article></div><div class="atlas-section-heading"><div><div class="town-kicker">Local exchange</div><h3>Demand & supply</h3></div><span class="small">Live estimates · Day ${game.day}</span></div><div id="townDemand" class="town-demand"></div><div class="atlas-overview-grid"><article class="atlas-conditions"><div class="town-kicker">Before you arrive</div><h3>Law & local standing</h3><p>${currentLawText(port)}</p><span class="atlas-note">${privilege.label} · ${standing} standing · ${privilege.privilege}</span><button class="parchment" type="button" data-town-section="politics">Inspect factions →</button></article><article class="atlas-connections"><div class="town-kicker">Charted connections</div><h3>Where next?</h3><div id="townConnections"></div></article></div>`;
   const available = availableMarketGoods(
     game.regionalEconomy[port.name],
     productionChains,
@@ -6263,10 +6486,19 @@ function animatePortPanels(now) {
   }
 }
 
+// A port atlas opened from the chart returns to the chart when it closes, so
+// several ports can be compared without reopening the chart each time.
+let townReturnsToChart = false;
 function openTownDetails(port) {
   if (!port) return;
+  const fromChart =
+    minimapWrap.style.display === "grid" ||
+    (townReturnsToChart &&
+      document.getElementById("townPanel").style.display === "grid");
   if (currentPort === port) {
+    townReturnsToChart = false;
     closeTownDetails();
+    if (fromChart) minimapWrap.style.display = "none";
     renderPortSystems();
     const panel = document.getElementById("portPanel");
     activateSectionTabs(panel, "city");
@@ -6274,6 +6506,8 @@ function openTownDetails(port) {
     panel.querySelector(".port-tab.active").focus();
     return;
   }
+  townReturnsToChart = fromChart;
+  if (fromChart) minimapWrap.style.display = "none";
   selectedTown = port;
   document.getElementById("townRealm").textContent =
     port.realm + " · " + port.land;
@@ -6479,6 +6713,13 @@ function openTownDetails(port) {
 function closeTownDetails() {
   document.getElementById("townPanel").style.display = "none";
   selectedTown = null;
+  if (townReturnsToChart) {
+    townReturnsToChart = false;
+    minimapWrap.style.display = "grid";
+    renderChart();
+    document.getElementById("closeMap").focus({ preventScroll: true });
+    return;
+  }
   if (
     currentPort &&
     document.getElementById("portPanel").style.display === "grid"
@@ -8217,10 +8458,16 @@ function update(dt) {
   if (messageTimer > 0) {
     messageTimer -= dt;
     if (messageTimer <= 0) ui.message.classList.remove("show");
+    // A panel opened or resized under a showing notice moves it again.
+    messagePlacementTimer -= dt;
+    if (messagePlacementTimer <= 0) {
+      messagePlacementTimer = 0.2;
+      placeMessage();
+    }
   }
-  if (queuedNotice && messageTimer <= 0) {
-    showMessage(queuedNotice.text, queuedNotice.seconds);
-    queuedNotice = null;
+  if (queuedNotices.length && messageTimer <= 0) {
+    const next = queuedNotices.shift();
+    showMessage(next.text, next.seconds);
   }
   chartSpray.update(dt, currentStormArc());
   if (!reducedMotion.matches) seaIceTime += dt * 1000;
@@ -9568,7 +9815,7 @@ function renderCombatActions() {
   const parley = previewCombatAction("parley");
   document.getElementById("combatHint-parley").textContent = parley.coinsLost
     ? `Pay ${formatCrowns(parley.coinsLost)}`
-    : "Risk ship damage";
+    : "No coin · they take it from the ship";
   document.querySelectorAll("[data-combat-action]").forEach((button) => {
     const action = button.dataset.combatAction;
     const tooltip = document.getElementById(`combatTooltip-${action}`);
@@ -9737,7 +9984,12 @@ function openCombatReport(aftermath, accuracyNote = "") {
   document.getElementById("combatReportKicker").textContent =
     aftermath.kicker ?? "After the encounter";
   document.getElementById("combatReportLinesTitle").textContent =
-    aftermath.linesTitle ?? "What you lost";
+    aftermath.linesTitle ??
+    (aftermath.gains?.length
+      ? aftermath.losses?.length
+        ? "What it cost and earned"
+        : "What you gained"
+      : "What you lost");
   document.getElementById("combatReportTitle").textContent = aftermath.title;
   document.getElementById("combatReportDescription").textContent =
     `${aftermath.description}${accuracyNote}`;
@@ -9834,6 +10086,13 @@ function startBroadside() {
   const raider = game.seaRaid.raider;
   const { profile, stats, encounter, seed } = pendingCombat;
   hideCombatTooltip();
+  // Just after casting off the hull can overlap the coast. Float her onto the
+  // nearest open water first, so the duel never opens with the ship ashore.
+  const afloat = nearestOpenWater(ship.x, ship.y, raiderOpenWater);
+  if (afloat && afloat.distance > 0) {
+    ship.x = afloat.x;
+    ship.y = afloat.y;
+  }
   const enemy = openingEnemyStation({
     player: ship,
     enemy: raider
@@ -10226,9 +10485,11 @@ function finishBroadside() {
   document.body.classList.remove("broadside-active");
   const aftermath = applyCombatResult(action, result);
   const accuracy = Math.round(result.accuracy * 100);
-  const tally = state.tally.playerShotsFired
-    ? ` ${accuracy}% of your shot struck home.`
-    : "";
+  const tally = !state.tally.playerShotsFired
+    ? " Your guns never fired."
+    : state.tally.playerHits
+      ? ` ${accuracy}% of your shot struck home.`
+      : " None of your shot struck home.";
   closeCombatEncounter();
   announceCombatAftermath("BROADSIDE", aftermath, tally);
   settlePendingShipwreck();
@@ -10715,8 +10976,10 @@ function undertakeExpedition(site, approach) {
     )
     .join(", ");
   const damageText = damageSummary ? ` Ship damage: ${damageSummary}.` : "";
+  // Each note already reads "Who: what happened", so it follows the report
+  // as its own sentence rather than after a second label and colon.
   const aftermathText = aftermathNotes.length
-    ? ` Aftermath: ${aftermathNotes.join(" ")}`
+    ? ` In the aftermath — ${aftermathNotes.join(" ")}`
     : "";
   const outcome = result.record.success
     ? `${site.name} was surveyed${result.record.exceptional ? " with exceptional results" : ""}. The landmass is now inked on your chart, and ${result.record.reward} crowns of specimens and salvage were recovered${recovery}.${hazardSummary}${damageText}${aftermathText}`
@@ -10923,6 +11186,8 @@ document.getElementById("townCourseButton").addEventListener("click", () => {
     );
     showMessage(`Course plotted for ${destination}.`);
   }
+  // A plotted course sends the captain back to the helm, not to the chart.
+  townReturnsToChart = false;
   closeTownDetails();
   minimapWrap.style.display = "none";
   updateHud();
@@ -11626,13 +11891,16 @@ minimap.addEventListener("pointercancel", () => (chartDrag = null));
 minimapWrap.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
   const step = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
-  if (step && panChart(step * Math.max(40, minimap.clientWidth / 4)))
+  if (step && panChart(step * Math.max(40, minimap.clientWidth / 4))) {
     e.preventDefault();
+    renderChart();
+  }
 });
 minimap.addEventListener("pointerup", (e) => {
   const dragged = chartDrag?.id === e.pointerId && chartDrag.moved > 6;
   chartDrag = null;
-  if (dragged) return;
+  // Lay the callouts out again for the part of the chart now in view.
+  if (dragged) return renderChart();
   const point = chartWorldPoint(
     e.clientX,
     e.clientY,

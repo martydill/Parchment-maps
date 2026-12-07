@@ -103,9 +103,10 @@ export function currentObjective({
     return {
       id: "sail-contract",
       title: `Sail to ${contract.destination}`,
-      detail: `Deliver ${contract.cargoName} by Day ${contract.deadline} for ${rewardFor(contract)} crowns. Open the chart to check your course.`,
+      detail: `Deliver ${contract.cargoName} by Day ${contract.deadline} for ${rewardFor(contract)} crowns.`,
       action: "map",
       destination: contract.destination,
+      deadline: contract.deadline,
       urgency: daysLeft <= 1 ? "danger" : "normal",
     };
   }
@@ -160,7 +161,7 @@ export function currentObjective({
       title: game.milestone.shortageProfit
         ? `Continue the ${plan.goodName} trade`
         : `Exploit ${plan.port}’s ${plan.goodName} shortage`,
-      detail: `Buy ${goodLabel} cheaply in ${plan.suppliers.join(" or ")}, then sell it in ${plan.port} until you earn ${plan.profitTarget} crowns of shortage profit.${shortageCustomsNote(plan, legalStatusAt)}`,
+      detail: `Buy ${goodLabel} cheaply in ${plan.suppliers.join(" or ")}, then sell ${goodPronoun(plan.goodName)} in ${plan.port} until you earn ${plan.profitTarget} crowns of shortage profit.${shortageCustomsNote(plan, legalStatusAt)}`,
       action: "map",
       destination: game.milestone.shortageProfit
         ? plan.port
@@ -236,4 +237,10 @@ export function voyageWarnings(operations, estimate, contracts = []) {
     );
   }
   return warnings;
+}
+
+// "it" for a mass good (Crown Grain, Starweave Silk), "them" for a plural one
+// (Nacre Pearls, Ship Fittings).
+export function goodPronoun(name) {
+  return /s$/i.test(String(name ?? "").trim()) ? "them" : "it";
 }

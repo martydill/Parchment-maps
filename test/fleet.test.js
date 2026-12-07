@@ -8,7 +8,12 @@ import {
   clearFleetRoute,
   commissionFleetShip,
   createFleetState,
+  currentFleetLeg,
   decommissionFleetShip,
+  fleetHullCost,
+  fleetLayUpSale,
+  fleetProvisionCost,
+  resumeFleetShip,
   fleetMovementSpeed,
   fleetOutcomeSeed,
   fleetRenderObject,
@@ -31,6 +36,9 @@ import {
   FLEET_MIN_BUY,
   FLEET_PALETTE,
   FLEET_PROVISION_COST,
+  FLEET_PURSE_RESERVE,
+  FLEET_REPAIR_COST_PER_POINT,
+  FLEET_STARTER_HULL_COST,
 } from "../src/core/fleet.js";
 import { createSpecialistState } from "../src/core/specialists.js";
 import {
@@ -856,8 +864,10 @@ test("resolveFleetArrival sells, books revenue, advances the leg, and reloads", 
   const revenueBefore = ship.totalRevenue;
 
   const events = resolveFleetArrival(game, ship, ctx);
-  assert.equal(events.length, 1);
-  assert.equal(events[0].type, "delivery");
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["delivery", "load"],
+  );
   assert.equal(events[0].units, loadedUnits);
   assert.ok(events[0].proceeds > 0);
   assert.ok(ship.totalRevenue > revenueBefore);
@@ -903,7 +913,10 @@ test("resolveFleetArrival advances empty vessels without selling", () => {
   assignRoute(game, ship.id, ["A", "B", "C"], ctx);
 
   const events = resolveFleetArrival(game, ship, ctx);
-  assert.equal(events.length, 0);
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["load"],
+  );
   assert.equal(ship.origin, "B");
   assert.ok(ship.cargoUnits > 0);
 });
@@ -1092,7 +1105,7 @@ test("a clean passage raises no hazard events", () => {
   const game = {
     specialists: ctx.specialistState,
     legacyProgress: {},
-    coins: 100,
+    coins: 1_000,
   };
   const ship = freshShip(game, "cutter");
   ship.legCount = clean.leg;
@@ -1352,4 +1365,271 @@ test("pirates hunt a rich captain's fleet routes more often, with stronger ships
   assert.ok(rich.met > quiet.met, `${rich.met} > ${quiet.met}`);
   assert.ok(rich.lost > quiet.lost, `${rich.lost} > ${quiet.lost}`);
   assert.deepEqual(tally(undefined), quiet);
+});
+
+test("a starter cutter costs a real hull price, and classes keep theirs", () => {
+  assert.equal(fleetHullCost({ cost: 0 }), FLEET_STARTER_HULL_COST);
+  assert.equal(fleetHullCost(null), FLEET_STARTER_HULL_COST);
+  assert.equal(fleetHullCost({ cost: 900 }), 900);
+  const game = makeGame(FLEET_STARTER_HULL_COST);
+  assert.equal(commissionFleetShip(game, "cutter").ok, false);
+  game.coins = FLEET_STARTER_HULL_COST + FLEET_COMMISSION_FITTING_FEE;
+  const result = commissionFleetShip(game, "cutter", "Tern", {
+    homePort: "B",
+  });
+  assert.equal(result.ok, true);
+  assert.equal(game.coins, 0);
+  assert.equal(result.ship.homePort, "B");
+  assert.equal(result.ship.origin, "B");
+});
+
+test("assignRoute refuses uncharted and repeated ports", () => {
+  const ctx = { ...makeEconomyCtx(), isKnownPort: (port) => port !== "C" };
+  const game = makeGame(20_000);
+  const { ship } = commissionFleetShip(game, "cutter");
+  assert.deepEqual(assignRoute(game, ship.id, ["A", "C"], ctx), {
+    ok: false,
+    reason: "C is not on your chart yet.",
+  });
+  assert.deepEqual(assignRoute(game, ship.id, ["A", "A"], ctx), {
+    ok: false,
+    reason: "Choose two different ports.",
+  });
+  assert.equal(
+    assignRoute(game, ship.id, ["A", "B", "B"], ctx).reason,
+    "Consecutive stops must be different ports.",
+  );
+  assert.equal(ship.route, null);
+});
+
+test("assignRoute starts the loop at the harbor a vessel lies in", () => {
+  const ctx = makeEconomyCtx();
+  const game = makeGame(20_000);
+  const { ship } = commissionFleetShip(game, "cutter", "Tern", {
+    homePort: "B",
+  });
+  assert.equal(assignRoute(game, ship.id, ["A", "B", "C"], ctx).ok, true);
+  assert.deepEqual(ship.route.ports, ["B", "C", "A"]);
+  assert.equal(ship.origin, "B");
+  assert.equal(ship.destination, "C");
+  assert.equal(ship.x, 300);
+  assert.equal(ship.route.approach, undefined);
+});
+
+test("assignRoute sails a vessel from her berth to join a distant route", () => {
+  const ctx = makeEconomyCtx();
+  const game = makeGame(20_000);
+  const { ship } = commissionFleetShip(game, "cutter", "Tern", {
+    homePort: "C",
+  });
+  assert.equal(assignRoute(game, ship.id, ["A", "B"], ctx).ok, true);
+  assert.equal(currentFleetLeg(ship.route), ship.route.approach);
+  assert.equal(ship.origin, "C");
+  assert.equal(ship.destination, "A");
+  assert.equal(ship.x, 500);
+
+  // The approach ends at the route's first port, and the loop begins there.
+  resolveFleetArrival(game, ship, ctx);
+  assert.equal(ship.route.approach, undefined);
+  assert.equal(ship.route.legIndex, 0);
+  assert.equal(ship.origin, "A");
+  assert.equal(ship.destination, "B");
+
+  // The approach survives a save.
+  const sailing = commissionFleetShip(game, "cutter", "Wren", {
+    homePort: "C",
+  }).ship;
+  assignRoute(game, sailing.id, ["A", "B"], ctx);
+  const restored = normalizeFleetShip(JSON.parse(JSON.stringify(sailing)));
+  assert.equal(restored.route.approach.a, "C");
+
+  // No lane from the berth: refused, the vessel stays put.
+  const stranded = commissionFleetShip(game, "cutter", "Gull", {
+    homePort: "D",
+  }).ship;
+  assert.deepEqual(assignRoute(game, stranded.id, ["A", "B"], ctx), {
+    ok: false,
+    reason: "No known sea lane from D, where Gull lies, to A.",
+  });
+  assert.equal(stranded.route, null);
+  assert.equal(currentFleetLeg(null), null);
+});
+
+test("a vessel already under way changes route without a teleport leg", () => {
+  const ctx = makeEconomyCtx();
+  const game = makeGame(20_000);
+  const { ship } = commissionFleetShip(game, "cutter");
+  assignRoute(game, ship.id, ["A", "B"], ctx);
+  assert.equal(assignRoute(game, ship.id, ["B", "C"], ctx).ok, true);
+  assert.equal(ship.route.approach, undefined);
+  assert.equal(ship.origin, "B");
+});
+
+test("fleet legs sail a looping lane once and prefer a far shorter passage", () => {
+  const ctx = makeEconomyCtx();
+  ctx.routes = [
+    {
+      a: "A",
+      b: "B",
+      points: [
+        [100, 0],
+        [150, 0],
+        [150, 400],
+        [150, 0],
+        [300, 0],
+      ],
+    },
+  ];
+  const game = makeGame(20_000);
+  const { ship } = commissionFleetShip(game, "cutter");
+  assignRoute(game, ship.id, ["A", "B"], ctx);
+  assert.deepEqual(ship.route.legs[0].points, [
+    [100, 0],
+    [150, 0],
+    [300, 0],
+  ]);
+
+  ctx.routes[0].points = [
+    [100, 0],
+    [100, 300],
+    [300, 300],
+    [300, 0],
+  ];
+  ctx.planPassage = () => [
+    [100, 0],
+    [200, 10],
+    [300, 0],
+  ];
+  assignRoute(game, ship.id, ["A", "B"], ctx);
+  assert.deepEqual(ship.route.legs[0].points, ctx.planPassage());
+  // A passage no shorter than the lane leaves the lane in place.
+  ctx.planPassage = () => [
+    [100, 0],
+    [100, 600],
+    [300, 0],
+  ];
+  assignRoute(game, ship.id, ["A", "B"], ctx);
+  assert.equal(ship.route.legs[0].points.length, 4);
+});
+
+test("suggested routes only join charted harbors", () => {
+  const ctx = { ...makeEconomyCtx(), isKnownPort: (port) => port !== "C" };
+  const templates = suggestRouteTemplates(ctx);
+  assert.ok(templates.length > 0);
+  for (const template of templates)
+    assert.ok(!template.ports.includes("C"), template.name);
+});
+
+test("laying up sells the cargo aboard into the harbor's market", () => {
+  const ctx = makeEconomyCtx({ stock: 30 });
+  const game = makeGame(20_000);
+  game.specialists = createSpecialistState();
+  const { ship } = commissionFleetShip(game, "carrack");
+  assignRoute(game, ship.id, ["A", "B"], ctx);
+  loadDepartureCargo(game, ship, ctx);
+  const units = ship.cargoUnits;
+  const key = ship.cargoKey;
+  assert.ok(units > 0);
+  const preview = fleetLayUpSale(ship, ctx);
+  assert.equal(preview.units, units);
+  assert.equal(preview.port, "A");
+  assert.ok(preview.proceeds > 0);
+
+  const stock = ctx.economyState("A", key).stock;
+  const coins = game.coins;
+  const result = clearFleetRoute(game, ship.id, ctx);
+  assert.equal(result.ok, true);
+  assert.equal(result.sale.proceeds, preview.proceeds);
+  assert.equal(game.coins, coins + preview.proceeds);
+  assert.equal(ctx.economyState("A", key).stock, stock + units);
+  assert.equal(ship.cargoUnits, 0);
+  assert.equal(ship.origin, "A");
+  assert.equal(ship.status, "laidUp");
+
+  // Nothing aboard, or no market to sell into, sells nothing.
+  assert.equal(fleetLayUpSale(ship, ctx).proceeds, 0);
+  assert.equal(fleetLayUpSale(null, ctx).units, 0);
+  assert.equal(
+    fleetLayUpSale({ cargoUnits: 3, cargoKey: "spice", origin: "A" }, null)
+      .proceeds,
+    0,
+  );
+  assert.equal(
+    fleetLayUpSale(
+      { cargoUnits: 3, cargoKey: "spice", origin: "A" },
+      { pricingOptions: () => null },
+    ).proceeds,
+    0,
+  );
+  assert.equal(clearFleetRoute(game, "F404").ok, false);
+});
+
+test("fleet cargo is bought only from the purse above its reserve", () => {
+  const ctx = makeEconomyCtx({ stock: 30 });
+  const game = makeGame(20_000);
+  game.specialists = createSpecialistState();
+  const { ship } = commissionFleetShip(game, "carrack");
+  assignRoute(game, ship.id, ["A", "B"], ctx);
+
+  game.coins = FLEET_PURSE_RESERVE + 10;
+  const broke = loadDepartureCargo(game, ship, ctx);
+  assert.equal(broke.units, 0);
+  assert.equal(broke.reason, "purse");
+  assert.equal(game.coins, FLEET_PURSE_RESERVE + 10);
+
+  game.coins = FLEET_PURSE_RESERVE + 200;
+  const some = loadDepartureCargo(game, ship, ctx);
+  assert.ok(some.units >= 2);
+  assert.ok(game.coins >= FLEET_PURSE_RESERVE);
+  assert.ok(some.cost <= 200);
+});
+
+test("a vessel waits in harbor for stores the purse cannot pay", () => {
+  const ctx = makeEconomyCtx({ stock: 30 });
+  const game = makeGame(20_000);
+  game.specialists = createSpecialistState();
+  const { ship } = commissionFleetShip(game, "cutter");
+  assignRoute(game, ship.id, ["A", "B"], ctx);
+  game.coins = 0;
+
+  const events = resolveFleetArrival(game, ship, ctx);
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["stores"],
+  );
+  assert.equal(events[0].cost, fleetProvisionCost(game, ship));
+  assert.equal(ship.status, "awaitingStores");
+  assert.equal(game.coins, 0);
+  assert.equal(normalizeStatus("awaitingStores"), "awaitingStores");
+
+  // Still broke: no repeated notice.
+  assert.deepEqual(resumeFleetShip(game, ship, ctx), []);
+  assert.equal(ship.status, "awaitingStores");
+
+  game.coins = 1_000;
+  const resumed = resumeFleetShip(game, ship, ctx);
+  assert.equal(ship.status, "sailing");
+  assert.ok(resumed.some((event) => event.type === "load"));
+  assert.ok(game.coins < 1_000);
+  // Not waiting: nothing to resume.
+  assert.deepEqual(resumeFleetShip(game, ship, ctx), []);
+  assert.deepEqual(resumeFleetShip(game, null, ctx), []);
+});
+
+test("a repaired vessel waits in the yard until the purse can pay", () => {
+  const game = makeGame(20_000);
+  const { ship } = commissionFleetShip(game, "cutter");
+  ship.status = "repairing";
+  ship.repairDaysLeft = 1;
+  ship.operations.condition = 50;
+  game.coins = 10;
+  game.day = 3;
+  runFleetDay(game);
+  assert.equal(ship.status, "repairing");
+  assert.equal(game.coins, 10);
+
+  game.coins = 50 * FLEET_REPAIR_COST_PER_POINT;
+  runFleetDay(game);
+  assert.equal(ship.status, "laidUp");
+  assert.equal(game.coins, 0);
 });

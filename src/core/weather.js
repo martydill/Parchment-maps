@@ -170,3 +170,19 @@ export function directionalVisibilityRadius({
     }).visibilityKm * worldUnitsPerKm
   );
 }
+
+// The weather as the HUD names it. A pattern's name describes the sky by day,
+// so "Bright" at midnight or "Clear" in a thick wash of mist reads as a
+// contradiction: at night a fair sky is a clear night, and a fair sky the
+// captain can barely see through by day is named for the murk.
+export function weatherReading(
+  name,
+  { night = 0, visibilityKm = Infinity } = {},
+) {
+  const label = String(name || "Clear");
+  const fair = /^(clear|bright)$/i.test(label);
+  if (!fair) return label;
+  if (night > 0.6) return "Clear night";
+  if (visibilityKm < 6) return "Murky";
+  return label;
+}

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  visibleSheetBounds,
   centeredPan,
   chartPointToWorld,
   chartScreenXs,
@@ -164,4 +165,24 @@ test("a framed chart turns the wrapping world to put the ship mid-frame", () => 
       .originX,
     -0,
   );
+});
+
+test("visibleSheetBounds gives the stretch of a panned sheet in view", () => {
+  // A 1000px sheet seen through a 300px view panned 100px in.
+  assert.deepEqual(visibleSheetBounds(250, 100, 300, 1000, 500), {
+    x: 100,
+    width: 300,
+    height: 500,
+  });
+  // Panned past the seam: the view shows 850..1000 then 0..150.
+  assert.deepEqual(visibleSheetBounds(50, 850, 300, 1000, 500), {
+    x: -150,
+    width: 300,
+    height: 500,
+  });
+  // Out of view: the whole sheet.
+  assert.deepEqual(visibleSheetBounds(600, 100, 300, 1000, 500), {
+    width: 1000,
+    height: 500,
+  });
 });

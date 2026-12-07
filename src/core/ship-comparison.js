@@ -62,3 +62,36 @@ export function compareShipStats(current, candidate, keys = []) {
       return { key, label, current: shownBefore, next: shownAfter, outcome };
     });
 }
+
+// How a fitting's change to one statistic reads: in the units the captain sees
+// elsewhere (knots, percent, feet), signed. Unknown statistics read raw.
+const CHANGE_FORMATS = Object.freeze({
+  holdMax: (value) => `${signedNumber(Math.round(value))} hold`,
+  maxSpeed: (value) =>
+    `${signedNumber(Number((Math.sign(value) * shipSpeedKnots(value)).toFixed(1)))} kn top speed`,
+  accel: (value) => `${signedNumber(Math.round(value))} acceleration`,
+  turnRate: (value) => `${signedNumber(Number(value.toFixed(2)))} turning`,
+  waterlineLengthFt: (value) =>
+    `${signedNumber(Math.round(value))} ft waterline`,
+  visibilityHeightM: (value) =>
+    `${signedNumber(Math.round(value))} m lookout height`,
+  defense: (value) => `${signedNumber(Math.round(value))} defense`,
+  stormResistance: (value) => `${signedPercent(value)} storm resistance`,
+  crewComfort: (value) => `${signedPercent(value)} crew comfort`,
+  windDrift: (value) => `${signedPercent(value)} wind drift`,
+  inspectionRisk: (value) => `${signedPercent(value)} inspection risk`,
+});
+
+function signedNumber(value) {
+  return value > 0 ? `+${value}` : String(value);
+}
+
+function signedPercent(value) {
+  return `${signedNumber(Math.round(value * 100))}%`;
+}
+
+export function formatStatChange(key, value) {
+  const amount = Number(value) || 0;
+  const format = CHANGE_FORMATS[key];
+  return format ? format(amount) : `${signedNumber(amount)} ${key}`;
+}

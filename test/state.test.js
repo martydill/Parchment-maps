@@ -13,6 +13,7 @@ import {
   createSaveData,
   parseSave,
   SAVE_VERSION,
+  savedMapSeed,
   serializeSave,
 } from "../src/core/persistence.js";
 
@@ -132,4 +133,24 @@ test("normalizeCampaignCounters repairs damaged counters and keeps valid ones", 
   );
   assert.equal(normalizeCampaignCounters({ coins: -30, day: 0 }).coins, 0);
   assert.equal(normalizeCampaignCounters({ day: Infinity }).day, 1);
+});
+
+test("savedMapSeed reads the world seed a save was made on", () => {
+  const save = (extra) =>
+    serializeSave({
+      version: 1,
+      game: {},
+      ship: {},
+      merchants: [],
+      worldEvents: {},
+      gameStarted: true,
+      ...extra,
+    });
+  assert.equal(savedMapSeed(save({ mapSeed: "tide-42" })), "tide-42");
+  assert.equal(savedMapSeed(save({ game: { mapSeed: "older" } })), "older");
+  assert.equal(savedMapSeed(save({})), null);
+  assert.equal(savedMapSeed(save({ mapSeed: "" })), null);
+  assert.equal(savedMapSeed(save({ mapSeed: 7 })), null);
+  assert.equal(savedMapSeed("not json"), null);
+  assert.equal(savedMapSeed(null), null);
 });

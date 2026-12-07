@@ -55,9 +55,10 @@ import {
 import {
   commissionFleetShip,
   FLEET_COMMISSION_FITTING_FEE,
+  fleetHullCost,
 } from "../core/fleet.js";
 import { shipSpeedKnots } from "../core/sailing.js";
-import { compareShipStats } from "../core/ship-comparison.js";
+import { compareShipStats, formatStatChange } from "../core/ship-comparison.js";
 import {
   portProjectOptions,
   portProjectsAt,
@@ -151,27 +152,10 @@ function syncPortPanelContext() {
   } = panelContext);
 }
 
-function signed(value) {
-  return value > 0 ? "+" + value : String(value);
-}
 export function upgradeEffects(item) {
-  const labels = {
-    holdMax: "hold",
-    maxSpeed: "top speed",
-    accel: "acceleration",
-    turnRate: "turning",
-    visibilityHeightM: "lookout height",
-    windDrift: "wind drift",
-    inspectionRisk: "inspection risk",
-    stormResistance: "storm resistance",
-    crewComfort: "crew comfort",
-    defense: "defense",
-    waterlineLengthFt: "ft waterline",
-  };
-  const effects = Object.entries(item.modifiers).map(
-    ([key, value]) => signed(value) + " " + (labels[key] || key),
-  );
-  return effects.join(" · ");
+  return Object.entries(item.modifiers)
+    .map(([key, value]) => formatStatChange(key, value))
+    .join(" · ");
 }
 // A stat-by-stat table of the current vessel against a candidate, each new
 // value colored by whether the change helps or hurts.
@@ -1109,7 +1093,7 @@ export function renderProductionChains() {
       button.type = "button";
       button.className =
         "production-good" + (input.shortfall ? " input-limited" : "");
-      button.innerHTML = `<span class="resource-icon-frame"><svg class="resource-icon" aria-hidden="true"><use href="#resource-${input.key}"/></svg></span><span><b>${goods[input.key].name}</b><small>${formatUnits(input.required)} needed${input.fuel ? " · includes fuel" : ""}</small><small>${formatUnits(input.stock)} in market${input.shortfall ? ` · ${formatUnits(input.shortfall)} short` : " · supplied"}</small></span>`;
+      button.innerHTML = `<span class="resource-icon-frame"><svg class="resource-icon" aria-hidden="true"><use href="#resource-${input.key}"/></svg></span><span><b>${goods[input.key].name}</b><small>${formatUnits(input.required)} needed${input.fuel ? " · includes fuel" : ""}</small><small>${Math.floor(input.stock)} in market${input.shortfall ? ` · ${formatUnits(input.shortfall)} short` : " · supplied"}</small></span>`;
       button.setAttribute(
         "aria-label",
         `Inspect ${goods[input.key].name} in the market${input.shortfall ? "; stock below one batch" : ""}`,
@@ -1476,7 +1460,7 @@ export function renderShipyard() {
   const fleetGrid = document.createElement("div");
   fleetGrid.className = "ship-class-grid";
   for (const item of Object.values(SHIP_CLASSES)) {
-    const cost = item.cost + FLEET_COMMISSION_FITTING_FEE;
+    const cost = fleetHullCost(item) + FLEET_COMMISSION_FITTING_FEE;
     const row = document.createElement("div");
     row.className = "ship-class-option";
     row.dataset.artKind = "vessel";
@@ -1499,13 +1483,18 @@ export function renderShipyard() {
       : "Needs your shipyard";
     button.disabled = !buildable || game.coins < cost;
     button.onclick = () => {
-      const result = commissionFleetShip(game, item.id, undefined, site);
+      const result = commissionFleetShip(game, item.id, undefined, {
+        ...site,
+        homePort: currentPort.name,
+      });
       if (!result.ok) return showMessage(result.reason);
       addNews(
         "Fleet vessel commissioned",
-        `${result.ship.name} joins your fleet and awaits a route.`,
+        `${result.ship.name} joins your fleet in ${currentPort.name} and awaits a route.`,
       );
-      showMessage(`${result.ship.name} commissioned.`);
+      showMessage(
+        `${result.ship.name} commissioned for ${result.cost} crowns. Assign her a route from the ledger.`,
+      );
       renderPortSystems();
       updateHud();
       saveGameState();
@@ -1559,7 +1548,18 @@ export function renderShipyard() {
         : owned
           ? "Equip"
           : "Buy " + item.cost;
-      button.disabled = equipped || (!owned && game.coins < item.cost);
+      const shortfall = owned ? 0 : Math.max(0, item.cost - game.coins);
+      button.disabled = equipped || shortfall > 0;
+      // A fitting the purse cannot pay for says why its button is idle.
+      if (shortfall > 0) {
+        const reason = `Need ${shortfall} more crown${shortfall === 1 ? "" : "s"}.`;
+        button.title = reason;
+        button.setAttribute("aria-description", reason);
+        const note = document.createElement("span");
+        note.className = "upgrade-shortfall small";
+        note.textContent = reason;
+        details.append(note);
+      }
       button.onclick = () => {
         const result = buyOrEquipUpgrade(game, slot.id, item.id, cargoCount());
         if (!result.ok) return showMessage(result.reason);
