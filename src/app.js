@@ -6582,15 +6582,15 @@ function renderFog(time, lighting) {
   const sun = lighting.daylight;
   wash.addColorStop(
     0,
-    `rgba(${104 + sun * 99 + season.autumn * 8 - season.snow * 8},${111 + sun * 87 + season.snow * 9},${99 + sun * 61 + season.snow * 43 - season.autumn * 12},${0.86 - sun * 0.07})`,
+    `rgba(${104 + sun * 118 + season.autumn * 8 - season.snow * 8},${111 + sun * 91 + season.snow * 9},${99 + sun * 58 + season.snow * 43 - season.autumn * 12},${0.86 - sun * 0.07})`,
   );
   wash.addColorStop(
     0.55,
-    `rgba(${118 + sun * 95 + season.autumn * 8 - season.snow * 8},${119 + sun * 81 + season.snow * 9},${99 + sun * 62 + season.snow * 43 - season.autumn * 12},${0.85 - sun * 0.07})`,
+    `rgba(${118 + sun * 108 + season.autumn * 8 - season.snow * 8},${119 + sun * 87 + season.snow * 9},${99 + sun * 62 + season.snow * 43 - season.autumn * 12},${0.85 - sun * 0.07})`,
   );
   wash.addColorStop(
     1,
-    `rgba(${95 + sun * 98 + season.autumn * 8 - season.snow * 8},${103 + sun * 81 + season.snow * 9},${88 + sun * 58 + season.snow * 43 - season.autumn * 12},${0.86 - sun * 0.07})`,
+    `rgba(${95 + sun * 117 + season.autumn * 8 - season.snow * 8},${103 + sun * 88 + season.snow * 9},${88 + sun * 58 + season.snow * 43 - season.autumn * 12},${0.86 - sun * 0.07})`,
   );
   f.fillStyle = wash;
   f.fillRect(0, 0, vw, vh);
