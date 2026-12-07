@@ -191,7 +191,7 @@ export function createCombatSession(ctx) {
       result.componentDamage.hull >= game.operations.components.hull
     )
       parts.push(
-        game.fleet.ships.length
+        game.fleet?.ships?.length
           ? "SHIP FOUNDERS · cargo lost"
           : "SHIP FOUNDERS · voyage ends",
       );

@@ -4,12 +4,7 @@ import {
   recordPortCall,
   shipHonorVisuals,
 } from "./core/ship-identity.js";
-import {
-  AMMUNITION,
-  broadsideReadout,
-  enemyBroadsideGuns,
-  sideAngle,
-} from "./core/broadside.js";
+import { AMMUNITION, enemyBroadsideGuns } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
 import { NOTICE_PRIORITY, noticeKind } from "./core/notices.js";
 import { readStoredSave, restoreGame } from "./game/save-game.js";
@@ -388,6 +383,9 @@ import { createPortActions } from "./game/port-actions.js";
 import { createSeaThreats } from "./game/sea-threats.js";
 import { createCombatSession } from "./game/combat-session.js";
 import { createBroadsideSession } from "./game/broadside-session.js";
+import { createEncounterAudio } from "./encounter-audio.js";
+import { createBroadsideHud } from "./ui/broadside-hud.js";
+import { createBroadsideRendering } from "./broadside-rendering.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -588,10 +586,6 @@ const encounters = createEncounterState();
 const encounterOverlay = document.getElementById("encounterIntro");
 let encounterFocus = null;
 let encounterInertElements = [];
-let encounterAudio = null;
-let encounterAudioGain = null;
-let encounterDrums = [];
-let encounterSoundEnabled = true;
 let audioSettings = normalizeAudioSettings(
   automationConfig ? { enabled: false } : storage.getItem(AUDIO_KEY),
 );
@@ -4748,58 +4742,9 @@ function readInput() {
   return result;
 }
 
-function unlockEncounterAudio(event) {
-  if (!event.isTrusted || automationConfig) return;
-  // One shared context serves the soundscape, the cues, and the encounter
-  // drums, so the menu's volume settings govern all of them.
-  const context = soundscape.unlock();
-  if (!context || encounterAudio) return;
-  try {
-    encounterAudio = context;
-    encounterAudioGain = context.createGain();
-    encounterAudioGain.gain.value = 0.6;
-    encounterAudioGain.connect(
-      soundscape.bus("effects") ?? context.destination,
-    );
-  } catch {
-    // The visual entrance also works in browsers without Web Audio.
-    encounterAudio = null;
-  }
-}
-addEventListener("pointerdown", unlockEncounterAudio, { capture: true });
-addEventListener("keydown", unlockEncounterAudio, { capture: true });
-
-function stopEncounterDrums() {
-  for (const drum of encounterDrums) drum.stop();
-  encounterDrums = [];
-}
-
-function playEncounterDrums() {
-  stopEncounterDrums();
-  if (!encounterSoundEnabled || encounterAudio?.state !== "running") return;
-  const beats = [0, 0.24, 0.52, 1.03];
-  for (const [index, offset] of beats.entries()) {
-    const start = encounterAudio.currentTime + offset;
-    const drum = encounterAudio.createOscillator();
-    const gain = encounterAudio.createGain();
-    drum.type = "sine";
-    drum.frequency.setValueAtTime(145 - index * 12, start);
-    drum.frequency.exponentialRampToValueAtTime(38, start + 0.22);
-    gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(0.85, start + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.5);
-    drum.connect(gain);
-    gain.connect(encounterAudioGain);
-    drum.onended = () => {
-      drum.disconnect();
-      gain.disconnect();
-      encounterDrums = encounterDrums.filter((source) => source !== drum);
-    };
-    drum.start(start);
-    drum.stop(start + 0.55);
-    encounterDrums.push(drum);
-  }
-}
+const encounterAudio = createEncounterAudio({ soundscape, automationConfig });
+addEventListener("pointerdown", encounterAudio.unlock, { capture: true });
+addEventListener("keydown", encounterAudio.unlock, { capture: true });
 
 function startEncounterIntro(encounter) {
   if (!beginEncounter(encounters, encounter, camera)) return false;
@@ -4845,13 +4790,13 @@ function startEncounterIntro(encounter) {
   encounterOverlay.hidden = false;
   document.body.classList.add("encounter-active");
   document.getElementById("skipEncounter").focus({ preventScroll: true });
-  playEncounterDrums();
+  encounterAudio.play();
   return true;
 }
 
 function finishEncounterIntro(active = encounters.active) {
   encounters.active = null;
-  stopEncounterDrums();
+  encounterAudio.stop();
   encounterOverlay.hidden = true;
   document.body.classList.remove("encounter-active");
   for (const element of encounterInertElements) element.inert = false;
@@ -4887,15 +4832,9 @@ encounterOverlay.addEventListener("keydown", (event) => {
   }
 });
 document.getElementById("encounterSound").addEventListener("click", (event) => {
-  encounterSoundEnabled = !encounterSoundEnabled;
-  event.currentTarget.setAttribute(
-    "aria-pressed",
-    String(encounterSoundEnabled),
-  );
-  event.currentTarget.textContent = encounterSoundEnabled
-    ? "Drums on"
-    : "Drums off";
-  if (!encounterSoundEnabled) stopEncounterDrums();
+  const enabled = encounterAudio.setEnabled(!encounterAudio.enabled());
+  event.currentTarget.setAttribute("aria-pressed", String(enabled));
+  event.currentTarget.textContent = enabled ? "Drums on" : "Drums off";
 });
 
 const {
@@ -6036,8 +5975,6 @@ function closeCombatEncounter() {
 }
 
 const broadsideHud = document.getElementById("broadsideHud");
-const BROADSIDE_PORT_COLOR = "rgba(176, 52, 38, 0.6)";
-const BROADSIDE_STARBOARD_COLOR = "rgba(54, 128, 74, 0.6)";
 const duel = createBroadsideSession({
   WORLD,
   announceBroadside: (text) => announceBroadside(text),
@@ -6076,6 +6013,12 @@ const {
   stepDuel,
   strikeColors,
 } = duel;
+const { drawBroadsideLayer } = createBroadsideRendering({
+  broadsideEffects,
+  camera,
+  nearestWrappedX,
+  session,
+});
 
 function startBroadside() {
   hideCombatTooltip();
@@ -6143,111 +6086,11 @@ function updateBroadside(dt) {
   if (session.broadside.outcome) finishBroadside();
 }
 
-function broadsideMeters(id, values) {
-  const list = document.getElementById(id);
-  const rows = [
-    ["Hull", values.hull],
-    ["Rigging", values.rigging],
-    ["Crew", values.crew],
-  ];
-  if (list.children.length !== rows.length) {
-    list.replaceChildren(
-      ...rows.map(([label]) => {
-        const item = document.createElement("div");
-        const term = document.createElement("dt");
-        const value = document.createElement("dd");
-        const bar = document.createElement("span");
-        const fill = document.createElement("span");
-        const text = document.createElement("span");
-        bar.className = "broadside-bar";
-        bar.setAttribute("aria-hidden", "true");
-        text.className = "broadside-value";
-        term.textContent = label;
-        bar.append(fill);
-        value.append(bar, text);
-        item.append(term, value);
-        return item;
-      }),
-    );
-  }
-  rows.forEach(([, share], index) => {
-    const item = list.children[index];
-    const percent = Math.round(clamp(share, 0, 1) * 100);
-    const fill = item.querySelector(".broadside-bar > span");
-    const width = `${percent}%`;
-    if (fill.style.width !== width) fill.style.width = width;
-    fill.dataset.level = percent < 30 ? "low" : percent < 60 ? "mid" : "high";
-    updateElementProperty(
-      item.querySelector(".broadside-value"),
-      "textContent",
-      `${percent}%`,
-    );
-  });
-}
-
-function updateBroadsideHud(
-  readout = session.broadside && broadsideReadout(session.broadside),
-) {
-  if (!readout) return;
-  broadsideMeters("broadsidePlayerMeters", readout.player);
-  broadsideMeters("broadsideEnemyMeters", readout.enemy);
-  const ammo = AMMUNITION[session.broadside.player.ammo];
-  const distanceText = `Range ${Math.round(readout.distance)} · ${ammo.short} reaches ${Math.round(ammo.range * (readout.weatherGauge ? 1.15 : 1))}`;
-  updateElementProperty(
-    document.getElementById("broadsideRange"),
-    "textContent",
-    distanceText,
-  );
-  updateElementProperty(
-    document.getElementById("broadsideGauge"),
-    "textContent",
-    readout.weatherGauge
-      ? "You hold the weather gauge"
-      : readout.enemyGauge
-        ? "Raider holds the weather gauge"
-        : `Point of sail ${Math.round(readout.sailFactor * 100)}%`,
-  );
-  const intents = {
-    engage: "Raider maneuvers for a broadside",
-    board: "Raider closes to board — load grape!",
-    flee: "Raider is breaking off",
-  };
-  updateElementProperty(
-    document.getElementById("broadsideIntent"),
-    "textContent",
-    readout.boarding >= 1
-      ? `Hand to hand on deck · your crew ${Math.round(readout.player.crew * 100)}% vs theirs ${Math.round(readout.enemy.crew * 100)}%`
-      : readout.boarding > 0
-        ? `Grappled · boarders crossing ${Math.round(readout.boarding * 100)}% · sail clear to cut free`
-        : intents[readout.enemyIntent],
-  );
-  for (const side of ["port", "starboard"]) {
-    const button = broadsideHud.querySelector(
-      `[data-broadside-fire="${side}"]`,
-    );
-    const ready = readout.player.ready[side];
-    button.classList.toggle("ready", ready);
-    button.classList.toggle(
-      "bears",
-      readout.bearingSide === side && readout.inRange,
-    );
-    const fill = button.querySelector(".broadside-reload > span");
-    const width = `${Math.round(clamp(readout.player.reload[side], 0, 1) * 100)}%`;
-    if (fill.style.width !== width) fill.style.width = width;
-    updateElementProperty(
-      button.querySelector(".broadside-fire-label"),
-      "textContent",
-      ready ? `Fire ${side}` : `Reloading ${side}`,
-    );
-  }
-  broadsideHud.querySelectorAll("[data-broadside-ammo]").forEach((button) => {
-    const pressed = String(
-      button.dataset.broadsideAmmo === session.broadside.player.ammo,
-    );
-    if (button.getAttribute("aria-pressed") !== pressed)
-      button.setAttribute("aria-pressed", pressed);
-  });
-}
+const { updateBroadsideHud } = createBroadsideHud({
+  broadsideHud,
+  session,
+  updateElementProperty,
+});
 
 function finishBroadside() {
   const { aftermath, tally } = settleBroadside();
@@ -6282,110 +6125,6 @@ addEventListener("keydown", (event) => {
   else return;
   event.preventDefault();
 });
-
-function drawBroadsideArcs(c, z) {
-  const player = session.broadside.player;
-  const readout = broadsideReadout(session.broadside);
-  const reach =
-    AMMUNITION[player.ammo].range * (readout.weatherGauge ? 1.15 : 1);
-  const x = nearestWrappedX(player.x, camera.x);
-  for (const [side, color] of [
-    ["port", BROADSIDE_PORT_COLOR],
-    ["starboard", BROADSIDE_STARBOARD_COLOR],
-  ]) {
-    const center = sideAngle(player.angle, side);
-    const ready = readout.player.ready[side];
-    c.beginPath();
-    c.moveTo(x, player.y);
-    c.arc(x, player.y, reach, center - 0.42, center + 0.42);
-    c.closePath();
-    c.fillStyle = color.replace("0.6)", ready ? "0.1)" : "0.04)");
-    c.fill();
-    c.setLineDash(ready ? [] : [6 / z, 6 / z]);
-    c.strokeStyle = color;
-    c.lineWidth = (ready ? 1.6 : 1) / z;
-    c.stroke();
-    c.setLineDash([]);
-  }
-}
-
-function drawBroadsideLayer(c, z) {
-  if (!session.broadside) return;
-  drawBroadsideArcs(c, z);
-  for (const effect of broadsideEffects()) {
-    const t = effect.age / effect.life;
-    const x = nearestWrappedX(effect.x, camera.x);
-    if (effect.type === "smoke") {
-      c.beginPath();
-      c.arc(x, effect.y, effect.size * (1 + t * 2.2), 0, Math.PI * 2);
-      c.fillStyle = `rgba(226, 216, 196, ${0.5 * (1 - t)})`;
-      c.fill();
-    } else if (effect.type === "flash") {
-      c.beginPath();
-      c.arc(
-        x + Math.cos(effect.angle) * 6,
-        effect.y + Math.sin(effect.angle) * 6,
-        6 * (1 - t) + 2,
-        0,
-        Math.PI * 2,
-      );
-      c.fillStyle = `rgba(255, 214, 120, ${1 - t})`;
-      c.fill();
-    } else if (effect.type === "splash") {
-      c.beginPath();
-      c.ellipse(x, effect.y, 3 + t * 11, 2 + t * 7, 0, 0, Math.PI * 2);
-      c.strokeStyle = `rgba(240, 248, 250, ${0.85 * (1 - t)})`;
-      c.lineWidth = 1.5 / z;
-      c.stroke();
-    } else if (effect.type === "hit") {
-      for (let shard = 0; shard < 5; shard++) {
-        const angle = shard * 1.256 + effect.x * 0.01;
-        const reach = 4 + t * 14;
-        c.fillStyle = `rgba(92, 54, 28, ${1 - t})`;
-        c.fillRect(
-          x + Math.cos(angle) * reach,
-          effect.y + Math.sin(angle) * reach,
-          2.4 / z + 1,
-          2.4 / z + 1,
-        );
-      }
-      c.beginPath();
-      c.arc(x, effect.y, 4 + t * 8, 0, Math.PI * 2);
-      c.fillStyle = `rgba(255, 170, 80, ${0.6 * (1 - t)})`;
-      c.fill();
-    }
-  }
-  for (const shot of session.broadside.shots) {
-    const x = nearestWrappedX(shot.x, camera.x);
-    const speed = Math.hypot(shot.vx, shot.vy) || 1;
-    c.beginPath();
-    c.moveTo(x, shot.y);
-    c.lineTo(x - (shot.vx / speed) * 9, shot.y - (shot.vy / speed) * 9);
-    c.strokeStyle = "rgba(40, 30, 22, 0.45)";
-    c.lineWidth = 1.6;
-    c.stroke();
-    c.beginPath();
-    c.arc(x, shot.y, shot.ammo === "grape" ? 1.6 : 2.4, 0, Math.PI * 2);
-    c.fillStyle = "#1f1914";
-    c.fill();
-  }
-  const enemy = session.broadside.enemy;
-  const ex = nearestWrappedX(enemy.x, camera.x);
-  const share = enemy.hull / enemy.maxHull;
-  const width = 46 / z;
-  c.fillStyle = "rgba(31, 18, 10, 0.75)";
-  c.fillRect(ex - width / 2, enemy.y - 34 / z, width, 5 / z);
-  c.fillStyle = share < 0.3 ? "#c0392b" : share < 0.6 ? "#d9a441" : "#7fae5a";
-  c.fillRect(ex - width / 2, enemy.y - 34 / z, width * share, 5 / z);
-  c.fillStyle = "#8c261b";
-  c.font = `bold ${11 / z}px Georgia`;
-  c.textAlign = "center";
-  c.fillText(
-    session.pendingCombat?.profile.label || "Raider",
-    ex,
-    enemy.y - 38 / z,
-  );
-}
 
 const { claimDiscovery, handleDiscoveryDisposition, undertakeExpedition } =
   createExplorationFlow({
@@ -7403,7 +7142,7 @@ if ((introSkipRequested || !playMapOpening) && mapOpening.active)
 
 if (automationConfig) {
   mapOpening.finish();
-  encounterSoundEnabled = false;
+  encounterAudio.setEnabled(false);
   for (const id of ["newGameButton", "saveGameButton", "loadGameButton"]) {
     document.getElementById(id).disabled = true;
   }

@@ -7,8 +7,10 @@ import { LEGACY_SCENARIO } from "../../src/core/merchant-scenario.js";
 import { createMerchantRoutePaths } from "../../src/data/merchant-lanes.js";
 import { createEncounterState } from "../../src/core/encounters.js";
 import { createWrappedPolygonLookup } from "../../src/core/geometry.js";
+import { createBroadsideSession } from "../../src/game/broadside-session.js";
 import { createCalendar } from "../../src/game/calendar.js";
 import { createCampaign } from "../../src/game/campaign.js";
+import { createCombatSession } from "../../src/game/combat-session.js";
 import { createConditions } from "../../src/game/conditions.js";
 import { createContractsFlow } from "../../src/game/contracts-flow.js";
 import { createEconomySetup } from "../../src/game/economy-setup.js";
@@ -28,7 +30,14 @@ import {
   buildNavigation,
   transformWorldData,
 } from "../../src/game/world-setup.js";
-import { lands, ports, worldShoals } from "../../src/world-data.js";
+import {
+  discoverySites,
+  explorationSites,
+  lands,
+  ports,
+  roughSeas,
+  worldShoals,
+} from "../../src/world-data.js";
 import { createEffects, createFixture } from "./game-fixture.js";
 
 export const TEST_SEED = "test-world";
@@ -97,8 +106,13 @@ export function getTestWorld(overrides = {}) {
     isWorldCircleInViewport: () => true,
     fundedLighthousePositions: () => [],
     briskPassageDays: (days) => days,
-    combatCargoValue: () => 0,
-    encounterRollLike: () => 0.5,
+    duelView: () => ({
+      zoom: 1,
+      minZoom: 0.25,
+      maxZoom: 3,
+      width: 1280,
+      height: 800,
+    }),
     modalPanelOpen: () => false,
     combatReportOpen: () => false,
     encounterTitleShowing: () => false,
@@ -130,7 +144,9 @@ export function getTestWorld(overrides = {}) {
   install(createRivalActions);
   install(createTraffic);
   install(createShipwreckFlow);
+  install(createCombatSession);
   install(createSeaThreats);
+  install(createBroadsideSession);
   install(createUnderway);
   return { ...deps, effects, game, ship, session, visibility };
 }
@@ -164,6 +180,7 @@ const UI_CALLS = [
   "startEncounterIntro",
   "updateBroadside",
   "revealCurrentView",
+  "announceBroadside",
 ];
 
 function uiCalls(log) {
@@ -171,4 +188,47 @@ function uiCalls(log) {
   return Object.fromEntries(
     UI_CALLS.map((name) => [name, (...args) => log.ui.push({ name, args })]),
   );
+}
+
+// Open water clear of harbors, coasts, hazards, sites and the chart's edges.
+export function openSea(world) {
+  const { WORLD, onLand, wrappedDistance } = world;
+  const shoals = worldShoals.map(([x, y, rx, ry]) => ({
+    x,
+    y,
+    r: Math.max(rx, ry),
+  }));
+  const seas = roughSeas.map((sea) => ({
+    ...sea,
+    r: Math.max(sea.rx, sea.ry),
+  }));
+  const sites = [...explorationSites, ...discoverySites].map((site) => ({
+    ...site,
+    r: 200,
+  }));
+  const keepClear = [
+    ...ports.map((port) => ({ x: port.x, y: port.y, r: 250 })),
+    ...shoals,
+    ...seas,
+    ...sites,
+  ];
+  for (let y = 400; y < WORLD.h - 400; y += 37)
+    for (let x = 0; x < WORLD.w; x += 41) {
+      if (onLand(x, y)) continue;
+      const coastClear = [0, 1, 2, 3, 4, 5, 6, 7].every(
+        (step) =>
+          !onLand(
+            x + Math.cos((step * Math.PI) / 4) * 90,
+            y + Math.sin((step * Math.PI) / 4) * 90,
+          ),
+      );
+      if (
+        coastClear &&
+        keepClear.every(
+          (item) => wrappedDistance(x, y, item.x, item.y) > item.r + 30,
+        )
+      )
+        return { x, y };
+    }
+  throw new Error("no open sea");
 }

@@ -14,7 +14,7 @@ import {
   worldShoals,
 } from "../src/world-data.js";
 import { createShip } from "./helpers/game-fixture.js";
-import { getTestWorld } from "./helpers/test-world.js";
+import { getTestWorld, openSea } from "./helpers/test-world.js";
 
 const calm = { strength: 0, x: 0, y: 0 };
 const helm = (desiredAngle, power = 1) => ({
@@ -54,49 +54,6 @@ test("near the chart's edge the crew turns harder, and brings her round unbidden
   steer(anchored, idleHelm, { strength: 0.9, x: 0, y: 1 }, 0.1);
   assert.equal(anchored.angle, 0);
 });
-
-// Open water clear of harbors, coasts, hazards, sites and the chart's edges.
-function openSea(world) {
-  const { WORLD, onLand, wrappedDistance } = world;
-  const shoals = worldShoals.map(([x, y, rx, ry]) => ({
-    x,
-    y,
-    r: Math.max(rx, ry),
-  }));
-  const seas = roughSeas.map((sea) => ({
-    ...sea,
-    r: Math.max(sea.rx, sea.ry),
-  }));
-  const sites = [...explorationSites, ...discoverySites].map((site) => ({
-    ...site,
-    r: 200,
-  }));
-  const keepClear = [
-    ...ports.map((port) => ({ x: port.x, y: port.y, r: 250 })),
-    ...shoals,
-    ...seas,
-    ...sites,
-  ];
-  for (let y = 400; y < WORLD.h - 400; y += 37)
-    for (let x = 0; x < WORLD.w; x += 41) {
-      if (onLand(x, y)) continue;
-      const coastClear = [0, 1, 2, 3, 4, 5, 6, 7].every(
-        (step) =>
-          !onLand(
-            x + Math.cos((step * Math.PI) / 4) * 90,
-            y + Math.sin((step * Math.PI) / 4) * 90,
-          ),
-      );
-      if (
-        coastClear &&
-        keepClear.every(
-          (item) => wrappedDistance(x, y, item.x, item.y) > item.r + 30,
-        )
-      )
-        return { x, y };
-    }
-  throw new Error("no open sea");
-}
 
 function sailing(overrides = {}, { input = idleHelm } = {}) {
   const world = getTestWorld({ readInput: () => input, ...overrides });
