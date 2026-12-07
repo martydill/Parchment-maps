@@ -118,6 +118,13 @@ body {
 #game.composited {
   opacity: 0;
 }
+/* A light hand-tinting grade on the finished frame: deeper sea pigment and
+   crisper ink without repainting each layer. The compositor overlay takes the
+   same grade so the chart looks alike with GPU effects on or off. */
+#game,
+.compositor-overlay {
+  filter: var(--chart-grade, saturate(1.18) contrast(1.07));
+}
 .resource-icon-sprite {
   position: absolute;
   width: 0;
