@@ -130,11 +130,6 @@ import {
 import { EXPLORATION_APPROACHES } from "./core/exploration.js";
 import { LIGHTHOUSE_CONDITIONS, portAftermath } from "./core/crises.js";
 import {
-  buildTerritoryGrid,
-  warClaims,
-  warFronts,
-} from "./core/faction-wars.js";
-import {
   componentEfficiency,
   factionPrivilege,
   fulfillObligationsAtPort,
@@ -199,7 +194,6 @@ import {
   rivalArcSummary,
   rivalMergerCost,
   rivalRelationshipLabel,
-  rivalSightings,
 } from "./core/rivals.js";
 import { fleetRenderObject } from "./core/fleet.js";
 import { hazardAhead, courseLegHazard } from "./core/maritime-hazards.js?v=2";
@@ -208,7 +202,6 @@ import { directionalVisibilityRadius } from "./core/weather.js";
 import {
   bioluminescentSeas,
   discoverySites,
-  explorationSites,
   goods,
   HOME_PORT,
   lands,
@@ -252,8 +245,6 @@ import {
   chartIsPannable,
   chartWorldPoint,
   panChart,
-  recenterChart,
-  renderChartPanel,
 } from "./ui/chart-panel.js?v=10";
 import { renderRivalDossier } from "./ui/rival-dossier.js";
 import {
@@ -325,6 +316,7 @@ import { createHarborScreens } from "./ui/harbor-screens.js";
 import { createVesselDetails } from "./ui/vessel-details.js";
 import { createReportPanels } from "./ui/report-panels.js";
 import { createLedgerScreens } from "./ui/ledger-screens.js";
+import { createChartScreen } from "./ui/chart-screen.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -2155,11 +2147,11 @@ const {
   marketAssessment,
   minimapWrap,
   objectivePort,
-  openChart,
+  openChart: (...args) => openChart(...args),
   openLedger: (...args) => openLedger(...args),
   portVoyageEstimate,
   rememberLocalMarket,
-  renderChart,
+  renderChart: (...args) => renderChart(...args),
   routeRisk,
   routesFrom,
   saveGameState,
@@ -4281,76 +4273,34 @@ const { closeDebugMenu, wireDebugMenu } = createDebugMenu({
 });
 wireDebugMenu();
 
-let territoryCache = null;
-function chartTerritories() {
-  const claims = warClaims(game.factionWars, portsByName, WORLD.w);
-  const key = JSON.stringify(
-    Object.entries(claims).map(([name, claim]) => [name, Math.round(claim)]),
-  );
-  if (territoryCache?.key !== key)
-    territoryCache = {
-      key,
-      grid: buildTerritoryGrid({
-        lands,
-        ports,
-        claims,
-        width: WORLD.w,
-        height: WORLD.h,
-        cell: 24,
-      }),
-    };
-  return territoryCache.grid;
-}
-function renderChart() {
-  renderChartPanel({
-    charterPath: game.laws.charter ? scenarioCharterPath() : null,
-    territories: chartTerritories(),
-    warFronts: warFronts(game.factionWars, portsByName, WORLD.w),
-    activeRumorLeads,
-    buildVisibilityPolygon,
-    chartedCities,
-    planCourse,
-    currentObjective: objectiveFor,
-    currentPort: session.currentPort,
-    drawShipOptions: {
-      angle: ship.angle,
-      classId: game.shipUpgrades.activeClass,
-      windAngle: game.windAngle,
-      windStrength: game.windStrength,
-    },
-    eventTemplates,
-    exploredMask,
-    explorationSites,
-    game,
-    getPortByName,
-    homePortName: HOME_PORT.name,
-    isWorldPointExplored,
-    mapLayer,
-    mapTypography,
-    merchantShips,
-    merchantVisible,
-    minimap,
-    minimapCtx,
-    minimapFog,
-    minimapFogCtx,
-    minimapWrap,
-    nearPort: session.nearPort,
-    onOpenTown: openTownDetails,
-    ports,
-    punchCurrentVisibility,
-    rivalSightings: rivalSightings(game.rivals, game.day),
-    rivalSightingList: document.getElementById("rivalSightings"),
-    ship,
-    world: WORLD,
-    wrapX,
-  });
-}
-// Each opening centers the chart on the ship; panning holds until it closes.
-function openChart() {
-  recenterChart();
-  minimapWrap.style.display = "grid";
-  renderChart();
-}
+const { openChart, renderChart } = createChartScreen({
+  WORLD,
+  activeRumorLeads,
+  buildVisibilityPolygon,
+  chartedCities,
+  exploredMask,
+  game,
+  getPortByName,
+  isWorldPointExplored,
+  mapLayer,
+  mapTypography,
+  merchantShips,
+  merchantVisible,
+  minimap,
+  minimapCtx,
+  minimapFog,
+  minimapFogCtx,
+  minimapWrap,
+  objectiveFor,
+  openTownDetails,
+  planCourse,
+  portsByName,
+  punchCurrentVisibility,
+  scenarioCharterPath,
+  session,
+  ship,
+  wrapX,
+});
 mapButton.addEventListener("click", openChart);
 new ResizeObserver(() => {
   if (minimapWrap.style.display === "grid") renderChart();
