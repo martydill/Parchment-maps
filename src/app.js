@@ -1,17 +1,14 @@
 import { automationOptions } from "./core/automation.js";
 import {
-  applyLivery,
   liveryColors,
   recordBattle,
-  recordDiscoveryLog,
   recordMilestone,
   recordPortCall,
   recordRaiderEvaded,
   recordStormWeathered,
-  renameShip,
   shipHonorVisuals,
 } from "./core/ship-identity.js";
-import { isFoundering, resolveShipwreck } from "./core/shipwreck.js";
+import { isFoundering } from "./core/shipwreck.js";
 import {
   AMMUNITION,
   broadsideGunCount,
@@ -34,7 +31,7 @@ import {
   landSightGeometry,
   transformWorldData,
 } from "./game/world-setup.js";
-import { crewReadiness, previewShoreLeave } from "./core/crew-readiness.js";
+import { crewReadiness } from "./core/crew-readiness.js";
 import {
   arriveVoyageReceipt,
   beginVoyageReceipt,
@@ -126,13 +123,7 @@ import {
   portProjectsAt,
   projectBeacon,
 } from "./core/port-projects.js";
-import { fortuneStanding } from "./core/fortune.js";
-import {
-  GAME_NAME,
-  PORT_NAMES,
-  FACTION_NAMES,
-  merchantShipName,
-} from "./names.js";
+import { GAME_NAME, PORT_NAMES, FACTION_NAMES } from "./names.js";
 import { clamp, normalizeAngle, wrappedDelta } from "./core/math.js";
 import {
   createWrappedPolygonLookup,
@@ -160,12 +151,8 @@ import {
   leaguesText,
 } from "./core/sailing.js";
 import { formatCrowns } from "./core/economy.js";
-import { pathLength, pointAlongPath, unwrapPath } from "./core/routes.js";
 import { createGameState } from "./core/state.js?v=3";
-import {
-  createMerchantScenario,
-  SCENARIO_LAW_COST,
-} from "./core/merchant-scenario.js";
+import { createMerchantScenario } from "./core/merchant-scenario.js";
 import {
   createSaveData,
   savedMapSeed as readSavedMapSeed,
@@ -179,7 +166,7 @@ import {
   watchesToDays,
   WATCHES_PER_DAY,
 } from "./core/voyage-time.js";
-import { beginAtHomePort, recoverNavigablePosition } from "./core/startup.js";
+import { beginAtHomePort } from "./core/startup.js";
 import {
   bestCargoCompartment,
   CARGO_COMPARTMENTS,
@@ -187,7 +174,6 @@ import {
   cargoLotDescription,
   cargoValueMultiplier,
   createCargoLot,
-  grantCargo,
   resolveVoyageCargo,
   syncCargoCounts,
 } from "./core/cargo.js";
@@ -200,27 +186,13 @@ import {
 } from "./core/upgrades.js";
 import {
   DISCOVERY_DISPOSITIONS,
-  discoverySample,
-  recordDiscovery,
-  resolveDiscovery,
   seasonalSiteActive,
 } from "./core/discoveries.js";
 import {
-  RUMOR_COST,
-  createRumorLead,
-  expireRumorLeads,
-  targetMatchesFaction,
-} from "./core/rumors.js";
-import {
   EXPLORATION_APPROACHES,
   expeditionConcluded,
-  resolveExpedition,
 } from "./core/exploration.js";
-import {
-  applyCrisisAftermath,
-  LIGHTHOUSE_CONDITIONS,
-  portAftermath,
-} from "./core/crises.js";
+import { LIGHTHOUSE_CONDITIONS, portAftermath } from "./core/crises.js";
 import {
   buildTerritoryGrid,
   warClaims,
@@ -229,20 +201,15 @@ import {
 } from "./core/faction-wars.js";
 import {
   applyComponentDamage,
-  adjustedIntelCost,
   combatActionOdds,
   combatEnemyProfile,
-  promisedContractReward,
   componentEfficiency,
-  contractOutcome,
   factionPrivilege,
   fulfillObligationsAtPort,
   intelligenceFreshness,
-  maybeCreateObligation,
   resolveCombatAction,
   routePlanEffects,
   SHIP_COMPONENTS,
-  weatherRoughness,
 } from "./core/operations.js";
 import { combatAftermath } from "./core/combat-aftermath.js";
 import {
@@ -264,17 +231,7 @@ import {
   resolveCustoms,
   tradeQuote,
 } from "./core/jurisdictions.js";
-import {
-  contractCargoCount as countContractCargo,
-  contractDeadline,
-  contractOffersForPort,
-  createContractOffer,
-  deliveryScheduleConflict,
-  nextContractDestination,
-  createSurveyContractOffer,
-  surveyContractProgress,
-  surveyMatchingSites,
-} from "./core/contracts.js";
+import { nextContractDestination } from "./core/contracts.js";
 import {
   bestTradeOpportunity as findBestTradeOpportunity,
   intelActionLabel,
@@ -282,18 +239,9 @@ import {
 } from "./core/intelligence.js";
 import { currentObjective } from "./core/guidance.js";
 import { recordQuestPort, updateQuestProgress } from "./core/quests.js";
-import {
-  addLeaderboardEntry,
-  createLeaderboardEntry,
-  createVoyageId,
-  findLeaderboardRank,
-  parseLeaderboard,
-  serializeLeaderboard,
-  voyageWorthRecording,
-} from "./core/leaderboard.js";
+import { createVoyageId, findLeaderboardRank } from "./core/leaderboard.js";
 import { renderLeaderboard } from "./ui/leaderboard-panel.js";
 import {
-  completeLegacyCapstone,
   continueLegacySandbox,
   legacyChecklist,
   legacyReadyForCapstone,
@@ -311,15 +259,12 @@ import {
 import { drawCourseLine } from "./course-rendering.js";
 import {
   adjustSpecialistLoyalty,
-  normalizeSpecialistState,
   OFFICER_AMBITIONS,
   resolveOfficerAmbition,
   SPECIALIST_ROSTER,
   specialistCombatBonus,
   specialistCustomsRelief,
-  specialistExplorationBonus,
   specialistPower,
-  specialistRewardMultiplier,
   officerRequestNeedingAction,
 } from "./core/specialists.js";
 import {
@@ -330,18 +275,10 @@ import {
   woundCrewInBattle,
 } from "./core/crew.js";
 import {
-  acceptRivalMerger,
   activeRivalRumors,
   aidRival,
-  answerRivalRumor,
-  collectRivalDividends,
-  describeRivalActivity,
   recordPlayerCompetition,
   recordPlayerTrade,
-  recordPlayerVoyage,
-  recordRivalDelivery,
-  recordRivalSighting,
-  resolveRivalDuel,
   RIVAL_CAPTAINS,
   RUMOR_ANSWER_COST,
   rivalArcSummary,
@@ -349,21 +286,10 @@ import {
   rivalForMerchant,
   rivalMergerCost,
   rivalRelationshipLabel,
-  rivalShadowTarget,
   rivalSightings,
   tradeRivalIntelligence,
 } from "./core/rivals.js";
-import {
-  assignRoute,
-  clearFleetRoute,
-  fleetLayUpSale,
-  fleetRenderObject,
-  loadDepartureCargo,
-  resolveFleetArrival,
-  resumeFleetShip,
-  suggestRouteTemplates,
-  updateFleetShip,
-} from "./core/fleet.js";
+import { fleetRenderObject } from "./core/fleet.js";
 import {
   hazardAhead,
   courseLegHazard,
@@ -484,13 +410,8 @@ import {
   seasonalKey,
   stormWarningCue,
 } from "./core/soundscape.js";
-import { contractCargoNames, contractRoutes } from "./data/contract-routes.js";
 import { eventTemplates } from "./data/world-events.js";
-import {
-  createMerchantRoutePaths,
-  merchantColors,
-  merchantVesselClasses,
-} from "./data/merchant-lanes.js";
+import { createMerchantRoutePaths } from "./data/merchant-lanes.js";
 import {
   DEBUG_DAMAGE_PRESETS,
   debugWeatherPatterns,
@@ -501,7 +422,6 @@ import {
   AUDIO_KEY,
   DEBUG_SETTINGS_KEY,
   GRAPHICS_KEY,
-  LEADERBOARD_KEY,
   MAP_SEED_KEY,
   SAVE_BACKUP_KEY,
   SAVE_KEY,
@@ -514,6 +434,13 @@ import { createEconomySetup } from "./game/economy-setup.js";
 import { createRoutePlanning } from "./game/route-planning.js";
 import { createCalendar } from "./game/calendar.js";
 import { createCampaign } from "./game/campaign.js";
+import { createContractsFlow } from "./game/contracts-flow.js";
+import { createIntelFlow } from "./game/intel-flow.js";
+import { createExplorationFlow } from "./game/exploration-flow.js";
+import { createTraffic } from "./game/traffic.js";
+import { createRivalActions } from "./game/rival-actions.js";
+import { createShipwreckFlow } from "./game/shipwreck-flow.js";
+import { createPortActions } from "./game/port-actions.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -521,7 +448,7 @@ import { createCampaign } from "./game/campaign.js";
 // app.js reads (an extracted module cannot reassign an app.js binding).
 const session = {};
 const automationConfig = automationOptions(window.location.search);
-let automation = null;
+session.automation = null;
 let automationTime = 0;
 
 // Startup builds the whole chart before the opening scene can play, which
@@ -826,7 +753,7 @@ const {
   seaProvisionStatus,
   shipDamageState,
 } = createShipCondition({
-  contractCargoCount,
+  contractCargoCount: (...args) => contractCargoCount(...args),
   currentWeather,
   game,
   session,
@@ -837,79 +764,7 @@ const {
 
 // A combat result is applied while the encounter dialog is still open, so the
 // loss is settled once the dialog has closed.
-let pendingShipwreckCause = null;
-function settlePendingShipwreck() {
-  // A sinking ship's after-action report is read first; closing it settles
-  // the loss.
-  if (combatReportOpen()) return;
-  const cause = pendingShipwreckCause;
-  pendingShipwreckCause = null;
-  if (cause) checkFlagshipFoundering(cause);
-}
-
-// A flagship whose hull is gone founders. The captain takes command of the
-// soundest fleet vessel, or, with none left, the voyage ends.
-function checkFlagshipFoundering(cause) {
-  if (game.shipwreck || !isFoundering(game.operations)) return false;
-  const result = resolveShipwreck(game, { day: game.day, cause });
-  syncCargoCounts(game, goods);
-  ship.speed = 0;
-  ship.trail = [];
-  if (result.ended) {
-    addNews(`${result.lost} foundered`, cause);
-    recordVoyageOnLeaderboard("foundered");
-    hideMessage();
-    showShipwreck();
-    saveGameState();
-    return true;
-  }
-  const port = result.replacement.port
-    ? ports.find((entry) => entry.name === result.replacement.port)
-    : null;
-  const target = port
-    ? { x: port.spawnX, y: port.spawnY }
-    : { x: result.replacement.x, y: result.replacement.y };
-  const position = recoverNavigablePosition({
-    position: target,
-    fallback: { x: HOME_PORT.spawnX, y: HOME_PORT.spawnY },
-    isBlocked: onLand,
-    wrapX,
-  });
-  ship.x = position.x;
-  ship.y = position.y;
-  camera.x = ship.x;
-  camera.y = ship.y;
-  applyShipUpgrades();
-  addNews(
-    `${result.lost} foundered`,
-    `${cause} Her cargo went down with her. The crew took to the boats and you hoisted your flag aboard the ${result.replacement.name}.`,
-  );
-  showMessage(
-    `SHIP LOST · ${result.lost} foundered. You now command the ${result.replacement.name}.`,
-    7,
-  );
-  updateHud();
-  saveGameState();
-  return true;
-}
-
-function readLeaderboard() {
-  return parseLeaderboard(storage.getItem(LEADERBOARD_KEY));
-}
-
-// Enter (or update) the current voyage on the hall of fame. Automated runs
-// never touch the player's board.
-function recordVoyageOnLeaderboard(outcome) {
-  if (automationConfig || !voyageWorthRecording(game)) return null;
-  const entry = createLeaderboardEntry(game, {
-    outcome,
-    endedAt: new Date().toISOString().slice(0, 10),
-  });
-  const result = addLeaderboardEntry(readLeaderboard(), entry);
-  if (!storage.setItem(LEADERBOARD_KEY, serializeLeaderboard(result.board)))
-    console.warn("Unable to save the hall of fame.");
-  return result;
-}
+session.pendingShipwreckCause = null;
 
 function openLeaderboard() {
   renderLeaderboard(
@@ -925,20 +780,6 @@ function openLeaderboard() {
 function closeLeaderboard() {
   document.getElementById("leaderboardPanel").style.display = "none";
   document.getElementById("leaderboardButton")?.focus({ preventScroll: true });
-}
-
-// A legacy fulfilled ends the campaign proper, so it earns its entry.
-function completeLegacyCapstoneAndRecord(target) {
-  const result = completeLegacyCapstone(target);
-  if (result.ok) {
-    const placed = recordVoyageOnLeaderboard("legacy");
-    if (placed?.rank)
-      addNews(
-        "Entered in the Hall of Fame",
-        `Your voyage ranks #${placed.rank} with ${placed.entry.renown.toLocaleString()} renown.`,
-      );
-  }
-  return result;
 }
 
 function showShipwreck() {
@@ -1164,53 +1005,6 @@ function playerShipLook(livery = game.flagship.livery) {
   };
 }
 
-function announceHonors(honors) {
-  for (const honor of honors) {
-    addNews(`Battle honor: ${honor.name}`, honor.description);
-    showMessage(`HONOR AWARDED · ${honor.name}`, 4.5);
-  }
-}
-
-function renameFlagship(name) {
-  const result = renameShip(game.flagship, name, game.day);
-  // A name that already ends in a stop needs no second one.
-  showMessage(
-    result.ok
-      ? `She sails now as ${result.name}${/[.!?…]$/.test(result.name) ? "" : "."}`
-      : result.reason,
-  );
-  if (!result.ok) return false;
-  renderShipPanel();
-  saveGameState();
-  return true;
-}
-
-function refitFlagship(changes) {
-  if (!session.currentPort) {
-    showMessage("Dock at a port to have a shipwright paint and carve her.");
-    return false;
-  }
-  const result = applyLivery(game.flagship, changes, {
-    day: game.day,
-    coins: game.coins,
-  });
-  if (!result.ok) {
-    showMessage(result.reason);
-    return false;
-  }
-  game.coins -= result.cost;
-  recordVoyageEntry(
-    game.voyageLedger,
-    "repairs",
-    result.cost,
-    session.currentPort.name,
-  );
-  showMessage(`REFIT COMPLETE · ${game.flagship.name} wears her new colors.`);
-  renderShipPanel();
-  updateHud();
-  saveGameState();
-  return true;
-}
 const {
   activeEventsAt,
   bestTradeOpportunity,
@@ -1369,305 +1163,7 @@ function revealContractDestination(port) {
   exploredCtx.restore();
   explorationSampler.invalidate();
 }
-function makeContractOffer(origin, index) {
-  const result = createContractOffer({
-    origin,
-    index,
-    day: game.day,
-    serial: game.contractSerial,
-    destinations: contractRoutes[origin.name],
-    cargoNames: contractCargoNames,
-    getPort: getPortByName,
-    distanceBetween: (destination, source) =>
-      routeDistanceBetween(source.name, destination.name) ??
-      wrappedDistance(destination.x, destination.y, source.x, source.y),
-    estimateDays: (_distance, { origin: source, destination }) =>
-      portVoyageEstimate(source, destination).days,
-    estimateWatches: (_distance, { origin: source, destination }) =>
-      portVoyageEstimate(source, destination).watches,
-  });
-  game.contractSerial = result.nextSerial;
-  return result.offer;
-}
-function makeSurveyContractOffer(origin, index) {
-  const result = createSurveyContractOffer({
-    origin,
-    index,
-    day: game.day,
-    serial: game.contractSerial,
-  });
-  game.contractSerial = result.nextSerial;
-  return result.offer;
-}
-function ensureContractOffers(port) {
-  const cache = contractOffersForPort({
-    cache: game.contractOffers[port.name],
-    day: game.day,
-    createOffer: (index) =>
-      index === 2
-        ? makeSurveyContractOffer(port, index)
-        : makeContractOffer(port, index),
-  });
-  game.contractOffers[port.name] = cache;
-  // Refresh unaccepted legacy offers and quotes after ship or route-plan changes.
-  // Existing commissions retain their agreed deadlines.
-  for (const offer of cache.offers) {
-    if (!offer.destination) continue;
-    const estimate = portVoyageEstimate(port, getPortByName(offer.destination));
-    offer.estimatedDays = estimate.days;
-    offer.estimatedWatches = estimate.watches;
-  }
-  return cache.offers;
-}
-function contractCargoCount() {
-  return countContractCargo(game.activeContracts);
-}
-function acceptContract(id) {
-  if (!session.currentPort) return;
-  const offers = ensureContractOffers(session.currentPort),
-    index = offers.findIndex((c) => c.id === id);
-  if (index < 0) return;
-  const contract = offers[index];
-  const conflict = contractConflict(
-    contract,
-    game.activeContracts,
-    game.factionCharter,
-  );
-  if (conflict) return showMessage(conflict);
-  if (game.activeContracts.length >= 3)
-    return showMessage("You can manage at most three active commissions.");
-  if (cargoCount() + contract.cargoUnits > game.holdMax)
-    return showMessage("Not enough hold space for the sealed contract cargo.");
-  contract.acceptedDay = game.day;
-  contract.deadline = contractDeadline(contract, game.day, {
-    newCaptain: inEarlyVoyageGrace(game),
-  });
-  game.activeContracts.push(contract);
-  offers.splice(index, 1);
-  let coursePlotted = false;
-  if (contract.destination) {
-    revealContractDestination(getPortByName(contract.destination));
-    if (!game.navigation.destination)
-      coursePlotted = plotCourse(
-        game.navigation,
-        contract.destination,
-        ports.map((port) => port.name),
-      );
-  }
-  addNews(
-    "Contract accepted",
-    contract.title +
-      " for " +
-      contractRewardFor(contract) +
-      " crowns. Due by Day " +
-      contract.deadline +
-      ".",
-  );
-  // Warn when no order of passages delivers every commission on time.
-  const schedule = deliveryScheduleConflict({
-    origin: session.currentPort.name,
-    day: game.day,
-    contracts: game.activeContracts,
-    travelDays: (from, to) =>
-      briskPassageDays(
-        portVoyageEstimate(getPortByName(from), getPortByName(to)),
-      ),
-  });
-  const deadlineWarning = schedule
-    ? `⚠ Deadlines clash: ${schedule.late.map((late) => `${late.title} (Day ${late.deadline})`).join(", ")} cannot be met alongside your other commissions.`
-    : "";
-  if (deadlineWarning) addNews("Deadline warning", deadlineWarning.slice(2));
-  showMessage(
-    (contract.kind === "survey"
-      ? `${contract.title} accepted. Review its requirements in Ledger → Contracts.`
-      : `${contract.title} accepted. ${coursePlotted ? "Course plotted" : "Destination added to your chart"}.`) +
-      (deadlineWarning ? ` ${deadlineWarning}` : ""),
-    deadlineWarning ? 6 : 3,
-  );
-  renderPortSystems();
-  updateHud();
-  saveGameState();
-}
-function completeSurveyContracts(event) {
-  const remaining = [];
-  for (const contract of game.activeContracts) {
-    const progress = surveyContractProgress(contract, event);
-    if (!progress?.complete) {
-      remaining.push(contract);
-      if (progress)
-        addNews(
-          "Survey progress",
-          `${contract.title}: ${progress.completed}/${progress.required} logged.`,
-        );
-      continue;
-    }
-    const rewards = contract.survey.rewards;
-    game.coins += rewards.coins;
-    recordVoyageEntry(
-      game.voyageLedger,
-      "commissions",
-      rewards.coins,
-      session.currentPort?.name,
-    );
-    changeStanding(contract.faction, rewards.standing);
-    game.completedContracts++;
-    playCue("contract");
-    addNews(
-      "Survey commission fulfilled",
-      `${contract.title} earned ${formatCrowns(rewards.coins)}, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
-    );
-  }
-  game.activeContracts = remaining;
-}
-// A pointer to the nearest site that would count toward a survey commission:
-// its distance and direction from the ship and the harbor it lies nearest.
-function surveyLeadFor(contract) {
-  const sites = surveyMatchingSites(contract, {
-    discovery: discoverySites,
-    exploration: explorationSites,
-  });
-  let nearest = null;
-  let best = Infinity;
-  for (const site of sites) {
-    const distance = wrappedDistance(ship.x, ship.y, site.x, site.y);
-    if (distance < best) {
-      best = distance;
-      nearest = site;
-    }
-  }
-  if (!nearest) return null;
-  let harbor = null;
-  let harborDistance = Infinity;
-  for (const port of ports) {
-    const distance = wrappedDistance(port.x, port.y, nearest.x, nearest.y);
-    if (distance < harborDistance) {
-      harborDistance = distance;
-      harbor = port;
-    }
-  }
-  const bearing = courseBearing(ship, nearest, WORLD.w);
-  return `Nearest matching site: ~${leaguesText(bearing.distance)} ${compassDirection(bearing.angle)} of your ship${harbor ? `, nearest ${harbor.name}` : ""}.`;
-}
-function contractRewardFor(contract) {
-  return promisedContractReward(
-    contract,
-    game.factionStanding[contract.faction] || 0,
-    specialistRewardMultiplier(game.specialists),
-  );
-}
 
-function resolveContractsAtPort(port, arrivalDay = game.day) {
-  const remaining = [];
-  const resolved = [];
-  for (const contract of game.activeContracts) {
-    if (contract.kind === "survey" || contract.destination !== port.name) {
-      remaining.push(contract);
-    } else {
-      resolved.push(contract);
-    }
-  }
-
-  if (resolved.length === 0) return;
-
-  let rewardTotal = 0;
-  const influenceGains = {};
-
-  for (const contract of resolved) {
-    const standing = game.factionStanding[contract.faction] || 0;
-    const outcome = contractOutcome(contract, arrivalDay, standing);
-    outcome.reward = Math.round(
-      outcome.reward * specialistRewardMultiplier(game.specialists),
-    );
-    game.coins += outcome.reward;
-    recordVoyageEntry(
-      game.voyageLedger,
-      "commissions",
-      outcome.reward,
-      port.name,
-    );
-    rewardTotal += outcome.reward;
-    changeStanding(contract.faction, outcome.standing);
-    if (outcome.standing !== 0) {
-      influenceGains[contract.faction] =
-        (influenceGains[contract.faction] || 0) + outcome.standing;
-    }
-
-    if (outcome.completed) {
-      game.completedContracts++;
-      playCue("contract");
-      const patron = scenario().faction;
-      if (
-        (contract.origin === scenario().port ||
-          contract.origin === PORT_NAMES.orvessaQuay) &&
-        contract.faction !== patron
-      ) {
-        changeStanding(patron, 4);
-        influenceGains[patron] = (influenceGains[patron] || 0) + 4;
-      }
-      addNews(
-        "Contract fulfilled",
-        contract.title +
-          " earned " +
-          outcome.reward +
-          " crowns and +" +
-          contract.influence +
-          " influence with " +
-          contract.faction +
-          ".",
-      );
-      const obligation = maybeCreateObligation(
-        game.operations,
-        contract.faction,
-        game.factionStanding[contract.faction] || 0,
-        game.day,
-      );
-      game.operations = obligation.operations;
-      if (obligation.obligation)
-        addNews(
-          "Favor carries an obligation",
-          `${contract.faction} now expects you to call at one of its ports by Day ${obligation.obligation.dueDay}.`,
-        );
-    } else {
-      game.failedContracts++;
-      addNews(
-        outcome.grade + " delivery",
-        contract.title +
-          (outcome.reward
-            ? " arrived late. You received " + outcome.reward + " crowns."
-            : contract.perishable
-              ? " spoiled in the hold and was refused without payment."
-              : " was refused without payment."),
-      );
-    }
-  }
-
-  game.activeContracts = remaining;
-
-  const influenceEntries = Object.entries(influenceGains);
-  let influenceText = "";
-  if (influenceEntries.length > 0) {
-    influenceText =
-      " Reputation: " +
-      influenceEntries
-        .map(([f, amt]) => (amt > 0 ? "+" + amt : amt) + " " + f)
-        .join(", ");
-  }
-
-  if (resolved.length === 1) {
-    showMessage(
-      `${resolved[0].title} delivered. Earned ${rewardTotal} crowns.${influenceText}`,
-      4.5,
-    );
-  } else {
-    showMessage(
-      `${resolved.length} contracts delivered. Earned ${rewardTotal} crowns.${influenceText}`,
-      5,
-    );
-  }
-
-  maybeStartShortage();
-  updateMilestoneCompletion();
-}
 const {
   canPassConvoyLaw,
   currentLawText,
@@ -1732,510 +1228,142 @@ const {
   shiftFactionInfluence,
   ship,
   showMessage,
-  trackRivalShips,
+  trackRivalShips: (...args) => trackRivalShips(...args),
   visibility,
   worldEvents,
+  wrappedDistance,
+});
+const {
+  announceHonors,
+  applyCrewVoyageEvent,
+  describeCargoRequirements,
+  grantShoreLeave,
+  leadingVoyageMentor,
+  passConvoyLaw,
+  refitFlagship,
+  renameFlagship,
+  resolveCrisisIntervention,
+} = createPortActions({
+  addNews,
+  advanceDays,
+  canPassConvoyLaw,
+  changeStanding,
+  dominantFaction,
+  economyState,
+  game,
+  getPortByName,
+  rememberLocalMarket,
+  renderPortSystems,
+  renderShipPanel,
+  saveGameState,
+  scenario,
+  session,
+  showMessage,
+  updateHud,
+  updateMilestoneCompletion,
+  worldEvents,
+});
+const {
+  acceptContract,
+  completeSurveyContracts,
+  contractCargoCount,
+  contractRewardFor,
+  ensureContractOffers,
+  resolveContractsAtPort,
+  surveyLeadFor,
+} = createContractsFlow({
+  WORLD,
+  addNews,
+  briskPassageDays,
+  cargoCount,
+  changeStanding,
+  game,
+  getPortByName,
+  maybeStartShortage,
+  playCue,
+  portVoyageEstimate,
+  renderPortSystems,
+  revealContractDestination,
+  routeDistanceBetween,
+  saveGameState,
+  scenario,
+  session,
+  ship,
+  showMessage,
+  updateHud,
+  updateMilestoneCompletion,
   wrappedDistance,
 });
 initializeCargoState();
 initializeEconomy();
 initializeWorldSchedule();
-function passConvoyLaw() {
-  if (!canPassConvoyLaw())
-    return showMessage(
-      `You have not yet secured enough contracts, proof of trade, and influence with the ${scenario().faction}.`,
-    );
-  const plan = scenario();
-  changeStanding(plan.faction, -SCENARIO_LAW_COST);
-  game.laws.charter = true;
-  game.milestone.lawChanged = true;
-  worldEvents.shortage.active = false;
-  const relief = economyState(getPortByName(plan.port), plan.good);
-  relief.stock = clampNumber(relief.stock + plan.law.stockRelief, 0, 70);
-  addNews(
-    `${plan.law.title} Passed`,
-    `Your petition passed with the backing of the ${plan.faction}. ${plan.law.effect}`,
-  );
-  showMessage(
-    `LAW CHANGED · The ${plan.law.title} is now in force. Regional ${plan.goodName} trade has shifted.`,
-    5,
-  );
-  updateMilestoneCompletion();
-  renderPortSystems();
-  updateHud();
-}
 
-function chooseMerchantCargo(origin, destination) {
-  let best = "spice",
-    score = -Infinity;
-  for (const key of Object.keys(goods)) {
-    const source = economyState(origin, key),
-      dest = economyState(destination, key);
-    const s = source.stock / source.target - dest.stock / dest.target;
-    if (s > score) {
-      score = s;
-      best = key;
-    }
-  }
-  return best;
-}
-function chooseNextMerchantLeg(merchant) {
-  const origin = getPortByName(merchant.destination);
-  const choices = routesFrom(origin.name);
-  const shadowTarget = rivalShadowTarget(
-    game.rivals,
-    merchant.rivalId,
-    origin.name,
-    game.day,
-  );
-  const route =
-    choices.find(
-      (entry) => shadowTarget && [entry.a, entry.b].includes(shadowTarget),
-    ) || choices[(merchant.legCount + merchant.idNum) % choices.length];
-  const destination = route.a === origin.name ? route.b : route.a;
-  const dest = getPortByName(destination),
-    cargoKey = chooseMerchantCargo(origin, dest),
-    state = economyState(origin, cargoKey);
-  const units = Math.max(2, Math.min(8, Math.floor(state.stock - 5)));
-  state.stock = clampNumber(state.stock - units, 0, 70);
-  merchant.origin = origin.name;
-  merchant.destination = destination;
-  merchant.cargoKey = cargoKey;
-  merchant.cargoUnits = units;
-  merchant.points = orientRoute(route, merchant.origin, merchant.destination);
-  merchant.routeLength = pathLength(merchant.points);
-  merchant.distance = 0;
-  merchant.legCount++;
-}
-function deliverMerchantCargo(merchant) {
-  const destination = getPortByName(merchant.destination),
-    state = economyState(destination, merchant.cargoKey);
-  state.stock = clampNumber(state.stock + merchant.cargoUnits, 0, 70);
-  const rival = rivalForMerchant(merchant);
-  if (rival)
-    game.rivals = recordRivalDelivery(game.rivals, rival.id, {
-      port: destination.name,
-      goodKey: merchant.cargoKey,
-      units: merchant.cargoUnits,
-      day: game.day,
-      unitValue: sellPriceFor(destination, merchant.cargoKey),
-    });
-  if (economyCondition(destination, merchant.cargoKey) === "Shortage")
-    addNews(
-      "Merchant relief arrives",
-      merchant.name +
-        " delivered " +
-        merchant.cargoUnits +
-        " units of " +
-        goods[merchant.cargoKey].name +
-        " to " +
-        destination.name +
-        ".",
-    );
-  chooseNextMerchantLeg(merchant);
-}
-function initializeMerchantShips() {
-  merchantRoutePaths.forEach((route, i) => {
-    const forward = i % 2 === 0,
-      origin = forward ? route.a : route.b,
-      destination = forward ? route.b : route.a,
-      points = orientRoute(route, origin, destination),
-      cargoKey = chooseMerchantCargo(
-        getPortByName(origin),
-        getPortByName(destination),
-      );
-    const state = economyState(getPortByName(origin), cargoKey),
-      units = Math.max(3, Math.min(7, Math.floor(state.stock - 6)));
-    state.stock = clampNumber(state.stock - units, 0, 70);
-    merchantShips.push({
-      id: "M" + (i + 1),
-      idNum: i + 1,
-      name: merchantShipName(i),
-      rivalId: RIVAL_CAPTAINS[i % RIVAL_CAPTAINS.length].id,
-      color: merchantColors[i % merchantColors.length],
-      vesselClass: merchantVesselClasses[i % merchantVesselClasses.length],
-      origin,
-      destination,
-      points,
-      routeLength: pathLength(points),
-      distance: pathLength(points) * ((i * 0.137) % 0.82),
-      speed: 20 + (i % 4) * 3,
-      cargoKey,
-      cargoUnits: units,
-      legCount: i,
-      trackedUntil: 0,
-      x: points[0][0],
-      y: points[0][1],
-      angle: 0,
-    });
-  });
-}
-function updateMerchantShips(dt) {
-  for (const merchant of merchantShips) {
-    merchant.distance +=
-      merchant.speed * localSeaIce(merchant).speedMultiplier * dt;
-    if (merchant.distance >= merchant.routeLength) {
-      deliverMerchantCargo(merchant);
-    }
-    const p = pointAlongPath(merchant.points, merchant.distance);
-    merchant.x = p.x;
-    merchant.y = p.y;
-    merchant.angle = p.angle;
-  }
-  updateRivalSightings(dt);
-}
+const {
+  fleetLayUpPreview,
+  fleetRouteSuggestions,
+  initializeMerchantShips,
+  knownFleetPorts,
+  layUpFleetShip,
+  merchantActivityLine,
+  merchantEta,
+  merchantVisible,
+  nearestFleetShip,
+  nearestVisibleMerchant,
+  noteRivalSighting,
+  pointCurrentlyVisible,
+  recordMerchantSighting,
+  startFleetRoute,
+  trackRivalShips,
+  updateFleetShips,
+  updateMerchantShips,
+} = createTraffic({
+  WORLD,
+  addNews,
+  applyRivalEvents,
+  economyCondition,
+  economyState,
+  game,
+  getPortByName,
+  goodName,
+  isWorldPointExplored,
+  localSeaIce,
+  merchantRoutePaths,
+  merchantShips,
+  nearestWrappedX,
+  orientRoute,
+  passagePlanner,
+  pricingOptions,
+  routesFrom,
+  sellPriceFor,
+  ship,
+  showMessage,
+  visibility,
+  wrapX,
+});
 
-function merchantActivityLine(merchant) {
-  return describeRivalActivity(game.rivals, merchant.rivalId, {
-    origin: merchant.origin,
-    destination: merchant.destination,
-    cargoName: `${merchant.cargoUnits} ${goodName(merchant.cargoKey)}`,
-    day: game.day,
-    goodName,
-  });
-}
-function noteRivalSighting(merchant, place = "") {
-  if (!merchant?.rivalId) return;
-  recordRivalSighting(game.rivals, merchant.rivalId, {
-    x: wrapX(merchant.x),
-    y: merchant.y,
-    day: game.day,
-    line: merchantActivityLine(merchant),
-    place,
-  });
-}
-// Throttled so the visibility polygon test runs a few times a second rather
-// than once per merchant per frame.
-let rivalSightingClock = 0;
-function updateRivalSightings(dt) {
-  rivalSightingClock -= dt;
-  if (rivalSightingClock > 0) return;
-  rivalSightingClock = 0.75;
-  for (const merchant of merchantShips)
-    if (merchant.rivalId && pointCurrentlyVisible(merchant.x, merchant.y))
-      noteRivalSighting(merchant);
-}
-function trackRivalShips(rivalId, untilDay) {
-  for (const merchant of merchantShips)
-    if (merchant.rivalId === rivalId)
-      merchant.trackedUntil = Math.max(merchant.trackedUntil, untilDay);
-}
-// On docking: log the passage for rivals to study, collect merger dividends,
-// and note which rival ships are lying in the same roads.
-function rivalsAtDocking(port, fromPort) {
-  if (fromPort)
-    game.rivals = recordPlayerVoyage(game.rivals, {
-      from: fromPort,
-      to: port.name,
-      day: game.day,
-    });
-  const dividends = collectRivalDividends(game.rivals);
-  game.rivals = dividends.state;
-  if (dividends.coins > 0) {
-    game.coins += dividends.coins;
-    addNews(
-      "Partnership dividends",
-      `Your merged houses paid ${formatCrowns(dividends.coins)} into your account at ${port.name}.`,
-    );
-  }
-  for (const merchant of merchantShips)
-    if (
-      merchant.rivalId &&
-      wrappedDistance(merchant.x, merchant.y, port.x, port.y) < 110
-    )
-      noteRivalSighting(merchant, `In the roads off ${port.name}`);
-  const rumors = activeRivalRumors(game.rivals, port.name, game.day);
-  if (rumors.length) {
-    const rival = RIVAL_CAPTAINS.find(
-      (entry) => entry.id === rumors[0].rivalId,
-    );
-    showMessage(
-      `WHISPERS · ${rival.captain} has been talking about you here. Answer it in Ledger → Relations.`,
-      5,
-    );
-  }
-}
-function rivalDuelStrength() {
-  const stats = operationalShipStats();
-  return (
-    2 +
-    stats.defense +
-    crewVoyageModifiers(game.operations.crew).defense +
-    specialistCombatBonus(game.specialists)
-  );
-}
-function challengeRival(rivalId) {
-  const result = resolveRivalDuel(game.rivals, rivalId, {
-    day: game.day,
-    strength: rivalDuelStrength(),
-    coins: game.coins,
-  });
-  if (!result.ok) return showMessage(result.reason);
-  game.rivals = result.state;
-  game.coins = result.coins;
-  game.operations.components.hull = clampNumber(
-    game.operations.components.hull - result.hullDamage,
-    0,
-    100,
-  );
-  addNews(result.title, result.body);
-  showMessage(`${result.won ? "DUEL WON" : "DUEL LOST"} · ${result.title}`, 5);
-  if (
-    !session.currentPort &&
-    checkFlagshipFoundering("A rival's broadsides sent her to the bottom.")
-  )
-    return;
-  updateHud();
-  saveGameState();
-}
-function mergeWithRival(rivalId) {
-  const result = acceptRivalMerger(game.rivals, rivalId, {
-    day: game.day,
-    coins: game.coins,
-  });
-  if (!result.ok) return showMessage(result.reason);
-  game.rivals = result.state;
-  game.coins = result.coins;
-  addNews(result.title, result.body);
-  showMessage(`MERGER · ${result.title}`, 5);
-  updateHud();
-  saveGameState();
-}
-function answerRumor(rivalId) {
-  if (!session.currentPort)
-    return showMessage("Dock at the port to answer the whispers.");
-  const result = answerRivalRumor(game.rivals, rivalId, {
-    port: session.currentPort.name,
-    day: game.day,
-    coins: game.coins,
-  });
-  if (!result.ok) return showMessage(result.reason);
-  game.rivals = result.state;
-  game.coins = result.coins;
-  changeStanding(
-    dominantFaction(session.currentPort).name,
-    result.standingRestored,
-  );
-  const rival = RIVAL_CAPTAINS.find((entry) => entry.id === rivalId);
-  addNews(
-    "Whispers answered",
-    `You stood a round in ${session.currentPort.name} and put ${rival.captain}'s tales to rest.`,
-  );
-  applyRivalEvents(result.events);
-  updateHud();
-  saveGameState();
-}
-
-function fleetContext() {
-  return {
-    routes: merchantRoutePaths,
-    worldWidth: WORLD.w,
-    hazardsEnabled: true,
-    fortunePressure: fortuneStanding(game).pressure,
-    portX: (name) => getPortByName(name)?.x ?? 0,
-    isKnownPort: (name) => {
-      const port = getPortByName(name);
-      return Boolean(port && isWorldPointExplored(port.x, port.y));
-    },
-    planPassage: (originName, destinationName) => {
-      const origin = getPortByName(originName);
-      const destination = getPortByName(destinationName);
-      if (!origin || !destination) return null;
-      const passage = passagePlanner.plan(origin, destination);
-      if (!passage) return null;
-      return unwrapPath(
-        [
-          [origin.x, origin.y],
-          ...passage.points,
-          [destination.x, destination.y],
-        ],
-        origin.x,
-        WORLD.w,
-      );
-    },
-    economyState: (name, key) => {
-      const port = getPortByName(name);
-      return port ? economyState(port, key) : null;
-    },
-    pricingOptions: (name, key) => {
-      const port = getPortByName(name);
-      return port ? pricingOptions(port, key) : null;
-    },
-    good: (key) => ({ ...(goods[key] || {}), key }),
-    goodsKeys: () => Object.keys(goods),
-    day: game.day,
-    specialistState: game.specialists,
-    recordCompetition: (portName, key, day) => {
-      const port = getPortByName(portName);
-      if (!port) return;
-      const competition = recordPlayerCompetition(game.rivals, {
-        port: port.name,
-        goodKey: key,
-        day,
-      });
-      game.rivals = competition.state;
-      applyRivalEvents(competition.events);
-    },
-  };
-}
-
-function updateFleetShips(dt) {
-  const fleet = game.fleet;
-  if (!fleet || !Array.isArray(fleet.ships) || fleet.ships.length === 0) return;
-  const ctx = fleetContext();
-  for (const ship of fleet.ships) {
-    if (ship.status === "awaitingStores") {
-      reportFleetEvents(ship, resumeFleetShip(game, ship, ctx));
-      continue;
-    }
-    const ice = localSeaIce(ship);
-    const { arrived } = updateFleetShip(ship, dt * ice.speedMultiplier, ctx);
-    ship.speed *= ice.speedMultiplier;
-    if (!arrived) continue;
-    reportFleetEvents(ship, resolveFleetArrival(game, ship, ctx));
-  }
-}
-
-function reportFleetEvents(ship, events) {
-  for (const event of events) {
-    if (event.type === "delivery") {
-      const goodName = goods[event.key]?.name || event.key;
-      const line = `${ship.name} delivered ${event.units} ${goodName} to ${event.port}.`;
-      if (event.significant) addNews("Fleet delivery", line);
-      else showMessage(line, 2.4);
-    } else if (event.type === "load") {
-      const goodName = goods[event.key]?.name || event.key;
-      showMessage(
-        `${ship.name} loaded ${event.units} ${goodName} at ${event.port} for ${event.cost} crowns.`,
-        2.4,
-      );
-    } else if (event.type === "stores") {
-      addNews(
-        "Fleet vessel waiting",
-        `${ship.name} waits in ${event.port}: her stores cost ${event.cost} crowns and the purse cannot pay.`,
-      );
-    } else if (event.type === "storm") {
-      const line = `${ship.name} rode out a storm${event.damage ? ` · ${event.damage} damage` : ""}.`;
-      if (event.significant) addNews("Fleet vessel storms", line);
-      else showMessage(line, 2.4);
-    } else if (event.type === "pirate") {
-      const line = event.repelled
-        ? `${ship.name} repelled a pirate attack.`
-        : `${ship.name} was raided · ${event.coinsLost} crowns and ${event.cargoLost} cargo lost.`;
-      addNews(
-        event.repelled ? "Pirates repelled" : "Fleet vessel raided",
-        line,
-      );
-    }
-  }
-}
-
-function startFleetRoute(shipId, ports) {
-  const ctx = fleetContext();
-  const result = assignRoute(game, shipId, ports, ctx);
-  if (!result.ok) return result;
-  const ship = game.fleet?.ships?.find((entry) => entry.id === shipId);
-  const loaded = ship ? loadDepartureCargo(game, ship, ctx) : null;
-  // Say what the first cargo cost, so the purse never shrinks unexplained.
-  return { ...result, loaded: loaded?.ok ? loaded : null };
-}
-
-function fleetRouteSuggestions() {
-  return suggestRouteTemplates(fleetContext());
-}
-
-function fleetShipById(shipId) {
-  return game.fleet?.ships?.find((entry) => entry.id === shipId) ?? null;
-}
-
-function fleetLayUpPreview(shipId) {
-  const vessel = fleetShipById(shipId);
-  return vessel ? fleetLayUpSale(vessel, fleetContext()) : null;
-}
-
-function layUpFleetShip(shipId) {
-  return clearFleetRoute(game, shipId, fleetContext());
-}
-
-// Harbors the captain has charted, which alone can be fleet stops.
-function knownFleetPorts() {
-  return ports
-    .filter((port) => isWorldPointExplored(port.x, port.y))
-    .map((port) => port.name);
-}
-
-function pointCurrentlyVisible(x, y) {
-  const wx = nearestWrappedX(x, ship.x);
-  if (Math.hypot(wx - ship.x, y - ship.y) > visibility.radius + 8) return false;
-  let inside = false;
-  const poly = visibility.polygon;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i],
-      b = poly[j];
-    if (
-      a.y > y !== b.y > y &&
-      wx < ((b.x - a.x) * (y - a.y)) / (b.y - a.y + 0.00001) + a.x
-    )
-      inside = !inside;
-  }
-  return inside;
-}
-function merchantVisible(merchant) {
-  return (
-    pointCurrentlyVisible(merchant.x, merchant.y) ||
-    merchant.trackedUntil >= game.day
-  );
-}
-function recordMerchantSighting(merchant) {
-  const rival = rivalForMerchant(merchant);
-  game.merchantSightings[merchant.id] = {
-    name: merchant.name,
-    rivalId: rival?.id,
-    captain: rival?.captain,
-    house: rival?.house,
-    day: game.day,
-    origin: merchant.origin,
-    destination: merchant.destination,
-    cargoKey: merchant.cargoKey,
-    cargoUnits: merchant.cargoUnits,
-  };
-}
-function nearestVisibleMerchant(x, y, radius) {
-  let best = null,
-    dBest = radius;
-  for (const merchant of merchantShips) {
-    if (!merchantVisible(merchant)) continue;
-    const d = Math.hypot(x - nearestWrappedX(merchant.x, x), y - merchant.y);
-    if (d < dBest) {
-      dBest = d;
-      best = merchant;
-    }
-  }
-  return best;
-}
-function nearestFleetShip(x, y, radius) {
-  let best = null,
-    dBest = radius;
-  for (const ship of game.fleet?.ships || []) {
-    if (ship.status === "laidUp") continue;
-    const d = Math.hypot(x - nearestWrappedX(ship.x, x), y - ship.y);
-    if (d < dBest) {
-      dBest = d;
-      best = ship;
-    }
-  }
-  return best;
-}
-function merchantEta(merchant) {
-  return Math.max(
-    1,
-    Math.ceil(
-      (merchant.routeLength - merchant.distance) /
-        Math.max(1, merchant.speed) /
-        12,
-    ),
-  );
-}
+const {
+  answerRumor,
+  challengeRival,
+  mergeWithRival,
+  rivalDuelStrength,
+  rivalsAtDocking,
+} = createRivalActions({
+  addNews,
+  applyRivalEvents,
+  changeStanding,
+  checkFlagshipFoundering: (...args) => checkFlagshipFoundering(...args),
+  clampNumber,
+  dominantFaction,
+  game,
+  merchantShips,
+  noteRivalSighting,
+  operationalShipStats,
+  saveGameState,
+  session,
+  showMessage,
+  updateHud,
+  wrappedDistance,
+});
 
 function openVesselDetails(merchant) {
   if (!merchant) return;
@@ -2376,104 +1504,35 @@ function closeVesselDetails() {
   document.getElementById("vesselPanel").style.display = "none";
   session.selectedMerchant = null;
 }
-function makeIntelOffers(port) {
-  const event =
-    upcomingEvents(12).find(
-      (e) => eventTemplates[e.templateId].port === port.name,
-    ) || upcomingEvents(12)[0];
-  const opportunity = bestTradeOpportunity();
-  const connected = merchantShips.filter(
-    (m) => m.origin === port.name || m.destination === port.name,
-  );
-  const merchant =
-    connected[(game.day + port.name.length) % Math.max(1, connected.length)] ||
-    merchantShips[(game.day + port.name.length) % merchantShips.length];
-  const offers = [];
-  if (event) {
-    const t = eventTemplates[event.templateId];
-    offers.push({
-      id: "I" + game.intelSerial++,
-      type: "forecast",
-      title: "Political and market forecast",
-      cost: 16,
-      confidence: 88,
-      eventId: event.id,
-      affectedPort: t.port,
-      startDay: event.startDay,
-      expiresDay: event.endDay,
-      body:
-        t.forecast +
-        " Expected near Day " +
-        event.startDay +
-        " in " +
-        t.port +
-        ".",
-    });
-  }
-  const buyPort = getPortByName(opportunity.buy),
-    sellPort = getPortByName(opportunity.sell),
-    buyQuote = buyPriceFor(buyPort, opportunity.key),
-    sellQuote = sellPriceFor(sellPort, opportunity.key);
-  offers.push({
-    id: "I" + game.intelSerial++,
-    type: "market",
-    title: "Factor’s price circular",
-    cost: 10,
-    confidence: 94,
-    goodKey: opportunity.key,
-    buyPort: opportunity.buy,
-    sellPort: opportunity.sell,
-    buyQuote,
-    sellQuote,
-    margin: sellQuote - buyQuote,
-    expiresDay: game.day + watchesToDays(3),
-    body:
-      "Buy " +
-      goods[opportunity.key].name +
-      " in " +
-      opportunity.buy +
-      " for about " +
-      buyQuote +
-      " crowns and sell in " +
-      opportunity.sell +
-      " for about " +
-      sellQuote +
-      ". Estimated executable margin: " +
-      (sellQuote - buyQuote) +
-      " crowns per unit before prices move.",
-  });
-  offers.push({
-    id: "I" + game.intelSerial++,
-    type: "shipping",
-    title: "Harbormaster’s sailing list",
-    cost: 8,
-    confidence: 96,
-    merchantId: merchant.id,
-    expiresDay: game.day + watchesToDays(5),
-    body:
-      merchant.name +
-      " is carrying " +
-      merchant.cargoUnits +
-      " units of " +
-      goods[merchant.cargoKey].name +
-      " from " +
-      merchant.origin +
-      " to " +
-      merchant.destination +
-      ". The vessel will be tracked on your chart through Day " +
-      (game.day + watchesToDays(5)) +
-      ".",
-  });
-  return offers;
-}
-function ensureIntelOffers(port) {
-  let cache = game.intelOffers[port.name];
-  if (!cache || game.day - cache.refreshedDay >= watchesToDays(3)) {
-    cache = { refreshedDay: game.day, offers: makeIntelOffers(port) };
-    game.intelOffers[port.name] = cache;
-  }
-  return cache.offers;
-}
+const {
+  activeRumorLeads,
+  buyIntel,
+  buyRumorLead,
+  checkRumorLeads,
+  ensureIntelOffers,
+} = createIntelFlow({
+  WORLD,
+  addNews,
+  bestTradeOpportunity,
+  buyPriceFor,
+  claimDiscovery: (...args) => claimDiscovery(...args),
+  game,
+  getPortByName,
+  merchantShips,
+  recordMerchantSighting,
+  renderPortSystems,
+  revealContractDestination,
+  revealExplorationSurvey,
+  saveGameState,
+  sellPriceFor,
+  session,
+  ship,
+  showIntelReport,
+  showMessage,
+  upcomingEvents,
+  updateHud,
+  wrappedDistance,
+});
 function performIntelAction(report) {
   document.getElementById("reportPanel").style.display = "none";
   if (report.type === "forecast") {
@@ -2514,61 +1573,6 @@ function showIntelReport(report) {
   document.getElementById("reportPanel").style.display = "grid";
   document.getElementById("closeReport").focus();
 }
-function buyIntel(id) {
-  if (!session.currentPort) return;
-  const offers = ensureIntelOffers(session.currentPort),
-    offer = offers.find((o) => o.id === id);
-  if (!offer) return;
-  const localStanding = Math.max(
-    0,
-    ...session.currentPort.factions.map(
-      (faction) => game.factionStanding[faction.name] || 0,
-    ),
-  );
-  const cost = adjustedIntelCost(offer.cost, localStanding);
-  if (game.coins < cost)
-    return showMessage("You cannot afford that intelligence report.");
-  game.coins -= cost;
-  offer.boughtDay = game.day;
-  offer.origin = session.currentPort.name;
-  const purchased = { ...offer };
-  game.intelligence.unshift(purchased);
-  offers.splice(offers.indexOf(offer), 1);
-  if (offer.eventId) {
-    const event = game.scheduledEvents.find((e) => e.id === offer.eventId);
-    if (event) {
-      event.known = true;
-      const t = eventTemplates[event.templateId];
-      revealContractDestination(getPortByName(t.port));
-    }
-  }
-  if (offer.type === "market") {
-    revealContractDestination(getPortByName(offer.buyPort));
-    revealContractDestination(getPortByName(offer.sellPort));
-  }
-  if (offer.merchantId) {
-    const merchant = merchantShips.find((m) => m.id === offer.merchantId);
-    if (merchant) {
-      merchant.trackedUntil = Math.max(
-        merchant.trackedUntil,
-        game.day + watchesToDays(5),
-      );
-      recordMerchantSighting(merchant);
-    }
-  }
-  addNews(
-    "Intelligence purchased",
-    offer.title +
-      " acquired in " +
-      session.currentPort.name +
-      " for " +
-      cost +
-      " crowns.",
-  );
-  renderPortSystems();
-  updateHud();
-  showIntelReport(purchased);
-}
 
 initializeMerchantShips();
 
@@ -2576,6 +1580,30 @@ const onLand = createWrappedPolygonLookup(
   lands.map(({ poly }) => poly),
   WORLD.w,
 );
+const {
+  checkFlagshipFoundering,
+  completeLegacyCapstoneAndRecord,
+  readLeaderboard,
+  recordVoyageOnLeaderboard,
+  settlePendingShipwreck,
+} = createShipwreckFlow({
+  addNews,
+  applyShipUpgrades,
+  automationConfig,
+  camera,
+  combatReportOpen,
+  game,
+  hideMessage,
+  onLand,
+  saveGameState,
+  session,
+  ship,
+  showMessage,
+  showShipwreck,
+  storage,
+  updateHud,
+  wrapX,
+});
 
 const roughSeaParticles = createRoughSeaParticles(roughSeas, onLand);
 for (const particles of roughSeaParticles) {
@@ -3211,8 +2239,8 @@ const panelContext = {
   factionRivals,
   SPECIALIST_ROSTER,
   recordPlayerCompetition,
-  undertakeExpedition,
-  handleDiscoveryDisposition,
+  undertakeExpedition: (...args) => undertakeExpedition(...args),
+  handleDiscoveryDisposition: (...args) => handleDiscoveryDisposition(...args),
   acceptContract,
   addNews,
   availableMarketGoods,
@@ -3715,40 +2743,6 @@ function renderHarborBrief() {
     root.append(button);
   }
   root.hidden = !root.children.length;
-}
-
-function grantShoreLeave() {
-  if (!session.currentPort)
-    return { ok: false, reason: "Dock before granting shore leave." };
-  const preview = previewShoreLeave(
-    game.operations,
-    game.coins,
-    game.day,
-    game.activeContracts,
-  );
-  if (!preview.ok)
-    return { ok: false, reason: "Not enough crowns for shore leave." };
-  game.operations = preview.operations;
-  game.coins -= preview.cost;
-  recordVoyageEntry(
-    game.voyageLedger,
-    "leave",
-    preview.cost,
-    session.currentPort.name,
-  );
-  const coinsBeforeDay = game.coins;
-  advanceDays(preview.days);
-  rememberLocalMarket();
-  // Wages and other charges that fell due while the crew was ashore.
-  const dueAshore = Math.max(0, coinsBeforeDay - game.coins);
-  showMessage(
-    `Shore leave restored the crew · ${preview.cost} crowns · 1 day${dueAshore ? ` · ${dueAshore} crowns in wages and dues paid while ashore` : ""}.`,
-    5,
-  );
-  renderPortSystems();
-  updateHud();
-  saveGameState();
-  return { ok: true, cost: preview.cost, days: preview.days };
 }
 
 document.getElementById("crewReadiness").onclick = () => {
@@ -6733,9 +5727,9 @@ function loop(now) {
   // substeps so low frame rates do not slow the voyage down.
   const dt = Math.min(MAX_FRAME_SECONDS, Math.max(0, frameMs / 1000));
   last = now;
-  if (automation) {
+  if (session.automation) {
     try {
-      automation.frame(frameMs / 1000);
+      session.automation.frame(frameMs / 1000);
     } catch (error) {
       console.error("Automation stopped:", error);
     }
@@ -6962,78 +5956,6 @@ canvas.addEventListener("pointermove", (e) => {
         : "default";
   }
 });
-
-function describeCargoRequirements(requirements) {
-  return Object.entries(requirements || {})
-    .map(([key, units]) => `${units} ${goods[key]?.name || key}`)
-    .join(" + ");
-}
-
-function resolveCrisisIntervention(result, body, standingReward) {
-  game.regionalCrises = result.state;
-  if (Number.isFinite(result.coins)) game.coins = result.coins;
-  applyCrisisAftermath(
-    game.regionalEconomy[session.currentPort.name],
-    result.template,
-    "resolved",
-  );
-  changeStanding(dominantFaction(session.currentPort).name, standingReward);
-  addNews(result.template.title + ": intervention succeeds", body);
-  showMessage(
-    `STORY ARC RESOLVED · ${result.template.title} leaves a lasting recovery.`,
-    5,
-  );
-  renderPortSystems();
-  updateHud();
-  saveGameState();
-}
-
-function leadingVoyageMentor(specialists) {
-  const officer = normalizeSpecialistState(specialists)
-    .officers.filter((candidate) => candidate.loyalty >= 70)
-    .sort((a, b) => b.loyalty - a.loyalty || b.events - a.events)[0];
-  return officer?.id || null;
-}
-
-function applyCrewVoyageEvent(event) {
-  for (const [component, amount] of Object.entries(event.repair || {})) {
-    if (game.operations.components[component] === undefined) continue;
-    game.operations.components[component] = clampNumber(
-      game.operations.components[component] + amount,
-      0,
-      100,
-    );
-  }
-  if (event.provisions) {
-    game.operations.provisions = clampNumber(
-      game.operations.provisions + event.provisions,
-      0,
-      30,
-    );
-  }
-  game.operations.condition =
-    Object.values(game.operations.components).reduce(
-      (sum, value) => sum + value,
-      0,
-    ) / Object.values(game.operations.components).length;
-  game.operations.morale = clampNumber(
-    game.operations.morale + event.morale,
-    0,
-    100,
-  );
-  if (event.officer && event.officerLoyalty) {
-    game.specialists = adjustSpecialistLoyalty(
-      game.specialists,
-      event.officer,
-      event.officerLoyalty,
-    );
-  }
-  addNews(
-    event.title,
-    `${event.body} ${event.roleLabel} gained ${event.traitLabel}.`,
-  );
-  showMessage(`CREW PROGRESSION · ${event.traitLabel} gained.`, 4);
-}
 
 function openPort() {
   if (!session.nearPort || session.currentPort) return;
@@ -7622,7 +6544,7 @@ function renderCombatActions() {
   document.querySelectorAll("[data-combat-action]").forEach((button) => {
     const action = button.dataset.combatAction;
     const tooltip = document.getElementById(`combatTooltip-${action}`);
-    const duel = action === "fight" && !automation;
+    const duel = action === "fight" && !session.automation;
     const preview = duel ? null : describeCombatPreview(action);
     tooltip.querySelector(".combat-tooltip-description").textContent = duel
       ? `Take the helm against ${session.pendingCombat.encounter.attackStrength > 2 ? "a heavy boarding ship" : "the raider"}. Steer to bring a battery to bear, fire on the roll, and choose round, chain, or grape shot.`
@@ -7662,7 +6584,7 @@ function showCombatTooltip(option, pinned = false) {
 
 function chooseCombatAction(action) {
   if (!session.pendingCombat || session.broadside) return;
-  if (action === "fight" && !automation) {
+  if (action === "fight" && !session.automation) {
     startBroadside();
     return;
   }
@@ -7746,7 +6668,7 @@ function applyCombatResult(action, result) {
     `Sea encounter: ${result.outcome}`,
     `${result.description}${cargoText}${result.prizeValue ? ` Prize salvage yielded ${result.prizeValue} crowns.` : ""}`,
   );
-  pendingShipwreckCause = isFoundering(game.operations)
+  session.pendingShipwreckCause = isFoundering(game.operations)
     ? "Raiders holed her below the waterline."
     : null;
   return combatAftermath({
@@ -7761,7 +6683,7 @@ function applyCombatResult(action, result) {
     moraleAfter: game.operations.morale,
     cargoSeized,
     prizeValue: result.prizeValue,
-    founders: Boolean(pendingShipwreckCause),
+    founders: Boolean(session.pendingShipwreckCause),
     crewInjured: wounds.injured,
   });
 }
@@ -7772,7 +6694,7 @@ function applyCombatResult(action, result) {
 function announceCombatAftermath(prefix, aftermath, accuracyNote = "") {
   // The HUD behind the report shows the ship as the fight left her.
   updateHud();
-  if (aftermath.report && !automation) {
+  if (aftermath.report && !session.automation) {
     openCombatReport(aftermath, accuracyNote);
     return;
   }
@@ -7841,7 +6763,7 @@ function combatReportGuarded() {
 function closeCombatReport() {
   if (combatReport.hidden) return;
   combatReport.hidden = true;
-  if (pendingShipwreckCause) {
+  if (session.pendingShipwreckCause) {
     settlePendingShipwreck();
     if (game.shipwreck) return;
   }
@@ -8443,181 +7365,29 @@ function drawBroadsideLayer(c, z) {
   );
 }
 
-function activeRumorLeads() {
-  return game.discoveries.rumorLeads.filter(
-    (lead) =>
-      !lead.resolvedDay && !lead.expiredDay && game.day <= lead.expiresDay,
-  );
-}
-function hasRumorSpecialist() {
-  return game.specialists.officers.some(
-    (officer) =>
-      ["navigator", "naturalist"].includes(officer.id) && officer.loyalty >= 45,
-  );
-}
-function rumorTargetsForPort(port) {
-  const localFactions = port.factions.map((faction) => faction.name);
-  const known = new Set([
-    ...Object.keys(game.discoveries.found),
-    ...Object.keys(game.exploration.sites),
-    ...game.discoveries.rumorLeads
-      .filter((lead) => !lead.resolvedDay && !lead.expiredDay)
-      .map((lead) => lead.targetId),
-  ]);
-  const candidates = [
-    ...discoverySites.filter((site) => !known.has(site.id)),
-    ...explorationSites.filter((site) => !known.has(site.id)),
-  ];
-  const factional = candidates.filter((target) =>
-    targetMatchesFaction(target, localFactions),
-  );
-  return factional.length ? factional : candidates;
-}
-function buyRumorLead() {
-  if (!session.currentPort) return;
-  if (game.coins < RUMOR_COST)
-    return showMessage("You cannot afford tavern rumors.");
-  const targets = rumorTargetsForPort(session.currentPort);
-  if (!targets.length) return showMessage("No fresh rumors circulate here.");
-  const target = targets[game.day % targets.length];
-  const lead = createRumorLead({
-    port: session.currentPort,
-    target,
-    day: game.day,
-    worldWidth: WORLD.w,
-    factionRelated: targetMatchesFaction(
-      target,
-      session.currentPort.factions.map((f) => f.name),
-    ),
-    specialistBonus: hasRumorSpecialist(),
-    falseLead: game.day % 9 === 0,
+const { claimDiscovery, handleDiscoveryDisposition, undertakeExpedition } =
+  createExplorationFlow({
+    addNews,
+    advanceDays,
+    announceHonors,
+    cargoCapacities,
+    changeStanding,
+    checkFlagshipFoundering,
+    closeExpeditionPanel,
+    completeSurveyContracts,
+    currentVisibilityKm,
+    currentWeather,
+    game,
+    openCombatReport,
+    openDiscoveryDetails,
+    operationalShipStats,
+    renderLedger,
+    revealExplorationSurvey,
+    saveGameState,
+    session,
+    showMessage,
+    updateHud,
   });
-  game.coins -= RUMOR_COST;
-  game.discoveries.rumorLeads.unshift(lead);
-  addNews(
-    "Rumor purchased",
-    `${session.currentPort.name} whispers point ${lead.clue} The search circle has been marked on your chart through Day ${lead.expiresDay}.`,
-  );
-  showMessage(`RUMOR LEAD · ${lead.clue}`, 4);
-  renderPortSystems();
-  updateHud();
-  saveGameState();
-}
-function resolveRumorLead(lead) {
-  lead.resolvedDay = game.day;
-  if (lead.falseLead) {
-    addNews("False rumor", `${lead.clue} led only to empty water.`);
-    showMessage("FALSE RUMOR · the clue found only empty water", 3.5);
-    return;
-  }
-  if (lead.targetKind === "expedition") {
-    const site = explorationSites.find((entry) => entry.id === lead.targetId);
-    if (site) {
-      revealExplorationSurvey(site, false);
-      addNews(
-        "Expedition lead confirmed",
-        `${site.name} has been sketched onto your chart. Sail there slowly to launch an expedition.`,
-      );
-      showMessage(`EXPEDITION LEAD · ${site.name} marked`, 4);
-    }
-    return;
-  }
-  const site = discoverySites.find((entry) => entry.id === lead.targetId);
-  if (site) claimDiscovery(site);
-}
-function checkRumorLeads() {
-  for (const lead of expireRumorLeads(game.discoveries.rumorLeads, game.day))
-    addNews("Rumor expired", `${lead.clue} is no longer considered reliable.`);
-  for (const lead of activeRumorLeads()) {
-    const distance = wrappedDistance(ship.x, ship.y, lead.x, lead.y);
-    if (distance <= lead.radius) resolveRumorLead(lead);
-  }
-}
-
-function handleDiscoveryDisposition(id, disposition) {
-  const result = resolveDiscovery(
-    game.discoveries,
-    discoverySites,
-    id,
-    disposition,
-    game.day,
-  );
-  if (!result.ok) {
-    showMessage(result.reason);
-    return;
-  }
-  game.coins += result.consequence.coins;
-  if (result.consequence.standing)
-    changeStanding(
-      result.consequence.standing.faction,
-      result.consequence.standing.amount,
-    );
-  completeSurveyContracts({
-    type: "discovery",
-    site: result.site,
-    disposition,
-  });
-  let outcome;
-  if (disposition === "secret") {
-    outcome = "The coordinates remain in your private log.";
-  } else if (result.consequence.route) {
-    const route = result.consequence.route;
-    const perDay = Math.round(route.units);
-    outcome = `A trade route has opened: about ${perDay} unit${perDay === 1 ? "" : "s"} of ${goods[route.good]?.name || route.good} per day will move from ${route.origin} to ${route.destination}, beginning Day ${route.maturesDay}.`;
-  } else {
-    outcome = "The information is now public.";
-  }
-  addNews("Fate of " + result.site.name, outcome);
-  showMessage(
-    result.site.name +
-      " · " +
-      DISCOVERY_DISPOSITIONS[disposition].label +
-      (result.consequence.coins
-        ? " · +" + result.consequence.coins + " crowns"
-        : ""),
-    3.5,
-  );
-  updateHud();
-  renderLedger();
-  saveGameState();
-}
-function claimDiscovery(site) {
-  if (!site || game.discoveries.found[site.id]) return;
-  const record = recordDiscovery(game.discoveries, site.id, game.day);
-  announceHonors(
-    recordDiscoveryLog(game.flagship, {
-      day: game.day,
-      name: site.name,
-      detail: site.description,
-    }),
-  );
-  let recovery = "";
-  const sample = discoverySample(site);
-  if (sample) {
-    const grant = grantCargo(
-      game,
-      sample.good,
-      sample.units,
-      goods,
-      cargoCapacities(),
-      { origin: site.name, day: game.day },
-    );
-    record.recovered = { good: sample.good, units: grant.granted };
-    if (grant.granted > 0)
-      recovery = `Recovered ${grant.granted} ${goods[sample.good].name}`;
-  }
-  addNews(
-    "Discovery: " + site.name,
-    `${site.description}${recovery ? ` ${recovery}.` : ""} Decide in the Captain’s Ledger whether to keep, sell, or share it.`,
-  );
-  showMessage(
-    `DISCOVERY · ${site.name}${recovery ? ` · ${recovery}` : ""}`,
-    4.5,
-  );
-  updateHud();
-  saveGameState();
-  openDiscoveryDetails(site);
-}
 function openDiscoveryDetails(site) {
   if (!site) return;
   renderDiscoveryPanel(site.id);
@@ -8625,249 +7395,6 @@ function openDiscoveryDetails(site) {
 }
 function closeDiscoveryDetails() {
   document.getElementById("discoveryPanel").style.display = "none";
-}
-
-function explorationHazardContext() {
-  const weather = currentWeather();
-  const stats = operationalShipStats();
-  const equipped = game.shipUpgrades.equipped || {};
-  const naturalist = specialistPower(game.specialists, "naturalist") * 10;
-  return {
-    hasSoundingGear:
-      equipped.navigation === "brass-sextant" ||
-      equipped.navigation === "tall-mast" ||
-      game.shipUpgrades.activeClass === "barque" ||
-      calculateShipIdentity(game.shipUpgrades).id === "explorer",
-    hullCondition: game.operations.components.hull,
-    visibilityKm: currentVisibilityKm(),
-    weatherRoughness: weatherRoughness(weather, stats.stormResistance),
-    hasClimberOrGuide: specialistPower(game.specialists, "navigator") >= 0.85,
-    hasScholar: specialistPower(game.specialists, "naturalist") >= 0.85,
-    hazardSpecialistBonus: naturalist,
-  };
-}
-
-function applyExpeditionAftermath(events) {
-  const notes = [];
-  for (const event of events || []) {
-    if (event.type === "crew-treatment") {
-      const group =
-        game.operations.crew.groups[event.role] ||
-        game.operations.crew.groups.deck;
-      group.injuries = Math.min(group.count, group.injuries + event.injuries);
-      notes.push(`${event.title}: ${event.summary}`);
-    } else if (event.type === "crew-trait") {
-      const group = game.operations.crew.groups[event.role];
-      if (!group) continue;
-      group.experience = clamp(group.experience + event.experience, 0, 100);
-      group.loyalty = clamp(group.loyalty + event.loyalty, 0, 100);
-      group.traits = Array.from(
-        new Set([...(group.traits || []), event.trait]),
-      );
-      notes.push(`${event.title}: ${event.summary}`);
-    } else if (event.type === "rival-interest") {
-      const rival = RIVAL_CAPTAINS[event.rivalIndex % RIVAL_CAPTAINS.length];
-      const standing = game.rivals.captains[rival.id];
-      standing.reputation = clamp(
-        standing.reputation + event.reputation,
-        0,
-        100,
-      );
-      standing.relationship = clamp(
-        standing.relationship + event.relationship,
-        -100,
-        100,
-      );
-      notes.push(`${rival.captain}: ${event.summary}`);
-    } else if (event.type === "exclusive-demand") {
-      changeStanding(event.faction, event.standing);
-      notes.push(`${event.faction}: ${event.summary}`);
-    } else if (event.type === "stranded-party") {
-      game.operations.provisions = Math.max(
-        0,
-        game.operations.provisions - event.provisions,
-      );
-      advanceDays(event.days);
-      notes.push(event.summary);
-    } else if (event.type === "artifact-omen") {
-      notes.push(
-        `${event.summary} Watch for trouble near day ${event.triggerDay}.`,
-      );
-    } else if (event.type === "named-anchorage") {
-      notes.push(event.summary);
-    }
-  }
-  // The expedition's own news entry carries these notes.
-  return notes;
-}
-
-function undertakeExpedition(site, approach) {
-  const before = {
-    day: game.day,
-    provisions: game.operations.provisions,
-    morale: game.operations.morale,
-    coins: game.coins,
-    components: { ...game.operations.components },
-  };
-  const result = resolveExpedition({
-    state: game.exploration,
-    site,
-    approach,
-    day: game.day,
-    provisions: game.operations.provisions,
-    morale: game.operations.morale,
-    specialistBonus: specialistExplorationBonus(game.specialists),
-    hazardContext: explorationHazardContext(),
-  });
-  if (!result.ok) {
-    showMessage(result.reason);
-    return;
-  }
-  game.operations.provisions = Math.max(
-    0,
-    game.operations.provisions - result.provisionsUsed,
-  );
-  const hazardDamage = result.record.hazard?.damage || {};
-  const damageResult = applyComponentDamage(game.operations, hazardDamage);
-  game.operations = damageResult.operations;
-  if (
-    !session.currentPort &&
-    checkFlagshipFoundering("The expedition's hazards broke her hull.")
-  )
-    return;
-  advanceDays(result.days);
-  game.operations.morale = clamp(
-    game.operations.morale + result.moraleChange,
-    0,
-    100,
-  );
-  game.coins += result.record.reward;
-  const discovery = discoverySites.find(
-    (entry) => entry.id === result.discoveryId,
-  );
-  let recovery = "";
-  if (discovery && !game.discoveries.found[discovery.id]) {
-    const record = recordDiscovery(game.discoveries, discovery.id, game.day);
-    announceHonors(
-      recordDiscoveryLog(game.flagship, {
-        day: game.day,
-        name: discovery.name,
-        detail: "Charted by an expedition ashore.",
-      }),
-    );
-    if (result.record.success) {
-      const sample = discoverySample(discovery);
-      if (sample) {
-        const grant = grantCargo(
-          game,
-          sample.good,
-          sample.units,
-          goods,
-          cargoCapacities(),
-          { origin: discovery.name, day: game.day },
-        );
-        record.recovered = { good: sample.good, units: grant.granted };
-        if (grant.granted > 0)
-          recovery = `, plus ${grant.granted} ${goods[sample.good].name} for the hold`;
-      }
-    }
-  }
-  const aftermathNotes = applyExpeditionAftermath(result.record.aftermath);
-  revealExplorationSurvey(site, result.record.success);
-  if (result.record.success)
-    completeSurveyContracts({ type: "exploration", site });
-  const hazardSummary = result.record.hazard?.notes?.length
-    ? ` Hazard: ${result.record.hazard.notes.join(" ")}`
-    : "";
-  const damageSummary = Object.entries(damageResult.applied)
-    .filter(([, amount]) => amount > 0)
-    .map(
-      ([component, amount]) =>
-        `${amount} ${SHIP_COMPONENTS[component].label.toLowerCase()}`,
-    )
-    .join(", ");
-  const damageText = damageSummary ? ` Ship damage: ${damageSummary}.` : "";
-  // Each note already reads "Who: what happened", so it follows the report
-  // as its own sentence rather than after a second label and colon.
-  const aftermathText = aftermathNotes.length
-    ? ` In the aftermath — ${aftermathNotes.join(" ")}`
-    : "";
-  const outcome = result.record.success
-    ? `${site.name} was surveyed${result.record.exceptional ? " with exceptional results" : ""}. The landmass is now inked on your chart, and ${result.record.reward} crowns of specimens and salvage were recovered${recovery}.${hazardSummary}${damageText}${aftermathText}`
-    : `The expedition returned without completing its objective, but the landing area was added to your chart. ${result.record.injuries} crew members were injured.${hazardSummary}${damageText}${aftermathText}`;
-  addNews("Shore expedition: " + site.name, outcome);
-  closeExpeditionPanel();
-  updateHud();
-  saveGameState();
-  const report = expeditionReport(site, approach, result, before, outcome);
-  if (automation) showMessage(report.notice, 4.5);
-  else openCombatReport(report);
-}
-
-// What a shore expedition actually cost, against what its card promised,
-// for the report the captain reads on returning to the ship.
-function expeditionReport(site, approach, result, before, description) {
-  const plan = EXPLORATION_APPROACHES[approach];
-  const losses = [];
-  const gains = [];
-  const days = Math.max(0, game.day - before.day);
-  losses.push({
-    label: "Days ashore",
-    value: `${days}`,
-    detail:
-      days > plan.days
-        ? `planned ${plan.days} · hazards and weather kept the party longer`
-        : `planned ${plan.days}`,
-  });
-  const stores = Math.max(0, before.provisions - game.operations.provisions);
-  losses.push({
-    label: "Provisions",
-    value: `−${stores}`,
-    detail: `planned ${plan.provisions} · ${game.operations.provisions} left`,
-  });
-  if (result.record.injuries > 0)
-    losses.push({
-      label: "Crew injured",
-      value: `${result.record.injuries}`,
-      detail: "landing-party injuries need treatment",
-    });
-  for (const [key, component] of Object.entries(SHIP_COMPONENTS)) {
-    const lost = Math.round(
-      (before.components[key] ?? 0) - (game.operations.components[key] ?? 0),
-    );
-    if (lost > 0)
-      losses.push({
-        label: component.label,
-        value: `−${lost}%`,
-        detail: `now ${Math.round(game.operations.components[key])}%`,
-      });
-  }
-  const morale = Math.round(game.operations.morale - before.morale);
-  if (morale)
-    (morale < 0 ? losses : gains).push({
-      label: "Crew morale",
-      value: `${morale > 0 ? "+" : "−"}${Math.abs(morale)}`,
-      detail: `now ${Math.round(game.operations.morale)}`,
-    });
-  if (result.record.reward > 0)
-    gains.push({
-      label: "Specimens and salvage",
-      value: `+${result.record.reward}`,
-      detail: `purse now ${game.coins}`,
-    });
-  return {
-    kicker: "Shore expedition",
-    linesTitle: "What it cost and earned",
-    title: result.record.success
-      ? `${site.name} surveyed`
-      : `Expedition failed · ${site.name}`,
-    description,
-    losses,
-    gains,
-    notice: result.record.success
-      ? `EXPEDITION SUCCESS · ${site.name} charted · +${result.record.reward} crowns`
-      : "EXPEDITION FAILED · landing area charted",
-  };
 }
 
 ui.dock.addEventListener("click", openPort);
@@ -9858,7 +8385,7 @@ if (automationConfig) {
   for (const id of ["newGameButton", "saveGameButton", "loadGameButton"]) {
     document.getElementById(id).disabled = true;
   }
-  automation = createGameAutomation(automationConfig, {
+  session.automation = createGameAutomation(automationConfig, {
     game,
     ship,
     ports,
@@ -9928,7 +8455,7 @@ if (automationConfig) {
       animatePortPanels(automationTime * 1000);
     },
   });
-  window.parchmentAutomation = automation;
+  window.parchmentAutomation = session.automation;
 }
 
 if (!automationConfig) window.setInterval(saveGameState, 5000);
