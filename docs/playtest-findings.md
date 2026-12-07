@@ -186,3 +186,147 @@ delivery paid was the "Voyage result" line.
   finish.
 - The voyage receipt explained a confusing loss (customs seizure, fines,
   wages), and its numbers add up.
+
+---
+
+# Session 2 — 2026-12-07
+
+A second session, again in headless Chromium at desktop and phone sizes. I
+covered the fleet (commission, routes, lay up), the ledger, fittings and
+workshops, scripted encounters (surrender, flee, parley, duel), reloads and
+storage resets, port-tab keyboard navigation, touch steering, and rapid
+repeated clicks. The console showed no errors this time either.
+
+## Bugs
+
+### 16. Clearing storage on a running page loads the old save onto a new world
+
+- **What happened:** with the game open, I cleared `localStorage` and
+  reloaded. `pagehide` saved the running game again, but the world seed was
+  not saved with it, so a new seed was generated. The old save then loaded
+  onto the new map. The ship started at its old coordinates, (1427, 1210),
+  far from the new home port and possibly on land. The objective read "Return
+  to Orvessa Quay" on Day 1. The intro-seen flag was also written back, so
+  the intro did not play.
+- **Where:** the world seed comes from its own key, `parchment-maps-map-seed`
+  (`src/app.js:732-735`). `loadGameState` then sets `game.mapSeed = mapSeed`
+  (`src/app.js:4667`). The save's own `savedMapSeed` (`src/app.js:4786`) is
+  used only to decide whether to remap older saves. It is never compared
+  with the world seed.
+- **Suggested fix:** prefer the save's map seed when there is one, or start a
+  new game when the two seeds differ.
+- **Repro:** play a while, then run `localStorage.clear()` in the console and
+  reload.
+
+### 17. A fleet ship loads its full cargo when the purse can't pay for it
+
+- **What happened:** with 22 crowns, I laid up a fleet cutter and assigned it
+  a route. It loaded 12 iron (120 crowns) and the purse went to 0. Later,
+  during normal fleet trading, a ship bought 12 silk (447 crowns) while the
+  purse held 312. Selling that nearly free cargo took the purse from 0 to 333.
+- **Where:** `loadDepartureCargo` (`src/core/fleet.js:605`) does
+  `game.coins = Math.max(0, coins - cost)`. It clamps the purse to 0 and still
+  loads every unit. Fleet provisions (`:669`) and fleet repairs (`:810`) clamp
+  the same way, so they are free when the purse is empty.
+- **Suggested fix:** buy only the units the purse can cover, or skip the
+  load.
+
+### 18. A rapid second click on Buy places a second order
+
+After an order goes through, the confirm button stays enabled and resets to
+"Buy 1". A quick second click buys 1 more unit, and the receipt shows only
+that last order.
+
+- **Repro:** in a market, set Quantity to 3 and click the confirm button
+  twice quickly. The button read "Buy 3 · 21 crowns", then "Buy 1 · 7
+  crowns". The purse went from 231 to 203 (28 crowns) and cargo from 7 to 11.
+  The receipt read "Purchased 1 Crown Grain · 7 crowns". This first showed up
+  as 5 + 1 units with a real double click.
+- **Where:** `#confirmOrder` in `src/ui/panels.js:972`. Consider disabling it
+  briefly after an order, or keeping the chosen quantity.
+
+### 19. Assigning a route teleports the fleet ship and spends coins silently
+
+- `assignRoute` (`src/core/fleet.js:401`) sets the ship's origin to the
+  route's first port, wherever the ship actually is. A cutter at Orvessa
+  Quay was at Drazh Ovek on Day 1 and had already bought that port's cargo.
+- That purchase (108 crowns) took coins from the player's purse with no
+  notice. Fleet trading has no budget cap, so it can drain the purse to 0
+  while the player is buying their own cargo.
+
+### 20. Laying up a fleet ship throws its cargo away
+
+`clearFleetRoute` (`src/core/fleet.js:423`) discards the cargo aboard. Laying
+up a ship that had just loaded 108 crowns of iron gave no warning and no
+refund.
+
+### 21. A generated fleet route loops back on itself
+
+The Drazh Ovek → Orvessa Quay route goes north to the map edge (y ≈ 85) and
+back down through the same points ((1085, 595) to (1085, 615) twice). The
+route measures 3,499 px, much longer than the direct passage, so the ship
+takes much longer to arrive and spends more on provisions.
+
+### 22. The port header purse goes stale after ledger actions
+
+After fleet actions in the Ledger, the port header still showed 130 crowns
+while the real purse was 22. It updated only after switching tabs.
+
+## UX issues
+
+### 23. A fleet cutter costs only 50 crowns
+
+The cutter's class cost is 0 because it is the starting ship. Commissioning
+one for the fleet costs only the 50-crown fitting fee (`src/core/fleet.js:300`).
+A whole trading ship that cheap is very likely unintended.
+
+### 24. Fleet route menus list ports you haven't found
+
+The route-template and custom-route selects list all 25 ports. The departure
+select shows only the 3 the player has discovered. This gives away the map
+and lets fleet ships trade at ports the captain has never seen.
+
+### 25. Ledger messages stay up and some read oddly
+
+- "No known sea lane between Orvessa Quay and Orvessa Quay" stays on screen
+  after later actions. When both ports are the same, it should just ask for
+  two different ports.
+- "Track" on a quest has no "Untrack". The button just disappears.
+
+### 26. Advice that doesn't fit the ship
+
+The counterfeit-goods warning tells you to use a concealed locker. The
+starting cutter shows "Concealed locker 0/0", so it has none.
+
+### 27. Fitting and workshop numbers use raw units
+
+- Fittings list "+22 top speed" (the HUD shows knots) and "-0.18 storm
+  resistance".
+- A disabled "Buy 300" fitting button gives no reason.
+- Workshops show "34.41 in market", while the goods list shows whole numbers.
+
+### 28. Encounter wording doesn't match the situation
+
+- With 0 crowns, the parley option was "Offer payment" in one encounter and
+  "Risk ship damage" in another.
+- With an empty purse, surrender says the raiders "took a small purse", and
+  flee says they "plundered the strongbox".
+- The duel report says "0% of your shot struck home" when no shot was fired
+  in range. It should say that no shot was fired.
+
+### 29. Phone chart labels still overlap
+
+At 390×844, the Velquorin label sits under Orvessa Quay's marker
+("Vel●rin"), the "You" pin sits beside a port marker, and a rival flag label
+("Nacre · today") is cut off at the screen edge. At this size the explored
+area is very small on the chart.
+
+## Worked well in session 2
+
+- New Game works. Focus is trapped in the intro, and clicks behind it are
+  blocked.
+- A broadside duel picks up where it left off after a reload.
+- Strike colors and Flee each show an aftermath report.
+- Arrow, Home and End keys move between the port tabs.
+- Clicking Accept Commission three times accepted it only once.
+- The touch joystick steers the ship.
