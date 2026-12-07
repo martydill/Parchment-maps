@@ -210,3 +210,128 @@ test("settled border wars install an occupying council once", () => {
   };
   assert.equal(world.applyWarOccupation(template, null), null);
 });
+
+test("harbor works lapse when upkeep goes unpaid and relight once paid", () => {
+  const world = newVoyage();
+  const { game } = world;
+  game.portProjects[ports[0].name] = { lighthouse: true };
+  game.coins = 0;
+  world.advanceDays(1);
+  const titles = () => game.news.map((item) => item.title);
+  assert.ok(titles().includes("Harbor works unpaid"));
+  assert.ok(game.fortune.arrears > 0);
+  assert.ok(
+    world.effects.log.messages.some((m) => m.text.startsWith("UPKEEP UNPAID")),
+  );
+  game.coins = 10000;
+  world.advanceDays(1);
+  assert.ok(titles().includes("Harbor works paid up"));
+  assert.equal(game.fortune.arrears, 0);
+});
+
+test("an obligation missed costs standing with its faction", () => {
+  const world = newVoyage();
+  const { game } = world;
+  const faction = ports[0].factions[0].name;
+  game.factionStanding[faction] = 20;
+  game.operations.obligations = [
+    { id: "O1", faction, dueDay: game.day, fulfilled: false },
+  ];
+  world.advanceDays(2);
+  assert.equal(game.factionStanding[faction] < 20, true);
+  assert.ok(
+    game.news.some((item) => item.title === "Faction obligation broken"),
+  );
+});
+
+test("the scenario shortage starts after two commissions and the early grace", () => {
+  const world = newVoyage();
+  const { game, worldEvents } = world;
+  world.maybeStartShortage();
+  assert.equal(worldEvents.shortage.active, false, "too early");
+  game.completedContracts = 2;
+  game.day = 40;
+  world.maybeStartShortage();
+  assert.equal(worldEvents.shortage.active, true);
+  assert.equal(worldEvents.shortage.startDay, 40);
+  const plan = world.scenario();
+  assert.ok(
+    world.economyState(world.getPortByName(plan.port), plan.good).stock <= 3,
+  );
+  assert.match(world.effects.log.messages[0].text, /^PORT NEWS: /);
+  world.maybeStartShortage();
+  assert.equal(world.effects.log.messages.length, 1, "starts once");
+});
+
+test("the merchant prince milestone pays out once its three goals are met", () => {
+  const world = newVoyage();
+  const { game } = world;
+  world.updateMilestoneCompletion();
+  assert.equal(game.milestone.complete, false);
+  Object.assign(game.milestone, { shortageExploited: true, lawChanged: true });
+  game.completedContracts = 3;
+  const coins = game.coins;
+  world.updateMilestoneCompletion();
+  world.updateMilestoneCompletion();
+  assert.equal(game.milestone.complete, true);
+  assert.equal(game.coins, coins + 250);
+});
+
+test("the charter law moves goods daily from the supplier to its port", () => {
+  const world = newVoyage();
+  const { game } = world;
+  const plan = world.scenario();
+  const source = world.economyState(
+    world.getPortByName(plan.supplier),
+    plan.good,
+  );
+  source.stock = 60;
+  game.laws.charter = true;
+  world.advanceDays(1);
+  assert.ok(source.stock < 60);
+});
+
+test("a shared discovery's trade route moves its goods each day", () => {
+  const world = newVoyage();
+  const { game } = world;
+  const lane = world.merchantRoutePaths[0];
+  const good = Object.keys(game.economy[lane.b])[0];
+  const origin = game.economy[lane.a][good];
+  origin.stock = 50;
+  game.discoveries.routeConsequences.push(
+    {
+      discoveryId: "none",
+      origin: lane.a,
+      destination: lane.b,
+      good,
+      units: 3,
+      maturesDay: 1,
+      active: true,
+    },
+    {
+      discoveryId: "none",
+      origin: "Nowhere",
+      destination: lane.b,
+      good,
+      units: 3,
+      maturesDay: 1,
+      active: true,
+    },
+  );
+  world.advanceDays(1);
+  assert.ok(origin.stock < 50);
+});
+
+test("a long campaign runs its wars, crises and fortunes without error", () => {
+  const world = newVoyage();
+  const { game } = world;
+  game.coins = 60000;
+  game.completedContracts = 6;
+  for (const [index, port] of ports.entries())
+    game.factionStanding[port.factions[0].name] = (index % 5) * 12;
+  world.advanceDays(400);
+  assert.equal(game.day, 401);
+  const titles = game.news.map((item) => item.title).join("\n");
+  assert.ok(titles.length > 0);
+  assert.ok(Number.isFinite(game.coins));
+});
