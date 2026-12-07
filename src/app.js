@@ -7,6 +7,9 @@ import {
 import { AMMUNITION } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
 import { createNotices } from "./ui/notices.js";
+import { steppedZoom } from "./core/gestures.js";
+import { wireHelmInput } from "./input/helm-input.js";
+import { wireMapPointer } from "./input/map-pointer.js";
 import { createPreferences } from "./game/preferences.js";
 import { createSettingsMenu } from "./ui/settings-menu.js";
 import { createDebugMenu } from "./ui/debug-menu.js";
@@ -88,11 +91,7 @@ import {
   unprojectMapPoint,
   visibleWorldCopies,
 } from "./core/projection.js";
-import {
-  isHelmKey,
-  readSailingInput,
-  worldDistanceToLeagues,
-} from "./core/sailing.js";
+import { readSailingInput, worldDistanceToLeagues } from "./core/sailing.js";
 import { createGameState } from "./core/state.js?v=3";
 import { createMerchantScenario } from "./core/merchant-scenario.js";
 import {
@@ -192,11 +191,6 @@ import {
   hasPortMiniature,
 } from "./port-miniatures.js?v=6";
 import { planPortIllustration } from "./core/port-illustrations.js";
-import {
-  chartIsPannable,
-  chartWorldPoint,
-  panChart,
-} from "./ui/chart-panel.js?v=10";
 import { renderRivalDossier } from "./ui/rival-dossier.js";
 import {
   configureUiPanels,
@@ -2763,11 +2757,8 @@ function startEncounterIntro(encounter) {
     );
     for (const element of encounterInertElements) element.inert = true;
   }
-  keys.clear();
-  input.x = input.y = input.power = 0;
-  joyPointer = null;
-  stick.style.transform = "translate(0,0)";
-  canvasTapStart = null;
+  releaseHelm();
+  cancelTap();
   encounterOverlay.dataset.kind = encounter.kind;
   document.getElementById("encounterEyebrow").textContent = {
     raider: "Hostile sails · encounter",
@@ -3165,191 +3156,23 @@ requestAnimationFrame(loop);
 
 function changeZoom(direction) {
   if (encounters.active) return;
-  const targetZoom = Math.max(
-    MIN_ZOOM,
-    Math.min(
-      MAX_ZOOM,
-      camera.zoom * (direction > 0 ? ZOOM_STEP : 1 / ZOOM_STEP),
-    ),
-  );
+  const targetZoom = steppedZoom(camera.zoom, direction, {
+    min: MIN_ZOOM,
+    max: MAX_ZOOM,
+    step: ZOOM_STEP,
+  });
   userZoom = targetZoom / viewportZoom;
   camera.zoom = targetZoom;
 }
 
-// Open panels, dialogs and tab lists keep the helm keys for their own controls.
-const HELM_KEY_FOCUS_TRAPS = [
-  "[role='dialog']",
-  "[aria-modal='true']",
-  "[role='tablist']",
-  "#minimapWrap",
-  "#ledgerPanel",
-  "#shipPanel",
-  "#menuPanel",
-].join(", ");
-addEventListener("keydown", (e) => {
-  if (encounters.active || e.defaultPrevented) return;
-  if (e.target.closest?.("input, textarea, select, [contenteditable='true']"))
-    return;
-  // Closing a panel returns focus to its HUD button. Buttons do nothing with
-  // the helm keys, so let those steer unless focus is inside an open dialog
-  // or tab list, where they belong to that control.
-  if (
-    e.target.closest?.("button, summary, a") &&
-    (!isHelmKey(e.key) || e.target.closest(HELM_KEY_FOCUS_TRAPS))
-  )
-    return;
-  const zoomIn = e.key === "+" || e.key === "=" || e.code === "NumpadAdd";
-  const zoomOut = e.key === "-" || e.key === "_" || e.code === "NumpadSubtract";
-  if (zoomIn || zoomOut) {
-    changeZoom(zoomIn ? 1 : -1);
-    e.preventDefault();
-    return;
-  }
-  keys.add(e.key.toLowerCase());
-  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key))
-    e.preventDefault();
-});
-addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
-// A key held while the window loses focus never sends its keyup, so release
-// the helm rather than letting the ship sail on unattended.
-addEventListener("blur", () => keys.clear());
-
-canvas.addEventListener(
-  "wheel",
-  (e) => {
-    changeZoom(e.deltaY < 0 ? 1 : -1);
-    e.preventDefault();
-  },
-  { passive: false },
-);
-
-// touch joystick
-const joy = document.getElementById("joystick"),
-  stick = document.getElementById("stick");
-let joyPointer = null;
-function moveJoy(e) {
-  const r = joy.getBoundingClientRect();
-  let dx = e.clientX - (r.left + r.width / 2),
-    dy = e.clientY - (r.top + r.height / 2);
-  const max = 42,
-    rawLen = Math.hypot(dx, dy),
-    len = rawLen || 1;
-  if (len > max) {
-    dx = (dx / len) * max;
-    dy = (dy / len) * max;
-  }
-  stick.style.transform = `translate(${dx}px,${dy}px)`;
-  input.x = dx / max;
-  input.y = dy / max;
-  input.power = Math.min(1, rawLen / max);
-}
-joy.addEventListener("pointerdown", (e) => {
-  joyPointer = e.pointerId;
-  joy.setPointerCapture(e.pointerId);
-  moveJoy(e);
-});
-joy.addEventListener("pointermove", (e) => {
-  if (e.pointerId === joyPointer) moveJoy(e);
-});
-function endJoy(e) {
-  if (e.pointerId === joyPointer) {
-    joyPointer = null;
-    input.x = 0;
-    input.y = 0;
-    input.power = 0;
-    stick.style.transform = "translate(0,0)";
-  }
-}
-joy.addEventListener("pointerup", endJoy);
-joy.addEventListener("pointercancel", endJoy);
-
-let canvasTapStart = null;
-canvas.addEventListener("pointerdown", (e) => {
-  if (!session.gameStarted || session.selectedTown || session.currentPort)
-    return;
-  canvasTapStart = { x: e.clientX, y: e.clientY };
-});
-canvas.addEventListener("pointerup", (e) => {
-  if (
-    !canvasTapStart ||
-    !session.gameStarted ||
-    session.selectedTown ||
-    session.currentPort
-  ) {
-    canvasTapStart = null;
-    return;
-  }
-  const moved = Math.hypot(
-    e.clientX - canvasTapStart.x,
-    e.clientY - canvasTapStart.y,
-  );
-  canvasTapStart = null;
-  if (moved > 12) return;
-  const world = screenToWorld(e.clientX, e.clientY);
-  const fleetShip = nearestFleetShip(
-    world.x,
-    world.y,
-    Math.max(34, 26 / camera.zoom),
-  );
-  if (fleetShip) {
-    openFleetLedger();
-    return;
-  }
-  const merchant = nearestVisibleMerchant(
-    world.x,
-    world.y,
-    Math.max(34, 26 / camera.zoom),
-  );
-  if (merchant) {
-    openVesselDetails(merchant);
-    return;
-  }
-  if (session.nearDiscovery) {
-    const dx = nearestWrappedX(session.nearDiscovery.x, world.x) - world.x;
-    if (
-      Math.hypot(dx, session.nearDiscovery.y - world.y) <
-      Math.max(30, 18 / camera.zoom)
-    ) {
-      claimDiscovery(session.nearDiscovery);
-      return;
-    }
-  }
-  const discovery = discoveryAtPoint(
-    world.x,
-    world.y,
-    Math.max(30, 18 / camera.zoom),
-  );
-  if (discovery) {
-    openDiscoveryDetails(discovery);
-    return;
-  }
-  const port = nearestKnownPort(
-    world.x,
-    world.y,
-    Math.max(45, 34 / camera.zoom),
-  );
-  if (port) openTownDetails(port);
-});
-canvas.addEventListener("pointermove", (e) => {
-  if (
-    matchMedia("(pointer:fine)").matches &&
-    session.gameStarted &&
-    !session.selectedTown &&
-    !session.currentPort
-  ) {
-    const world = screenToWorld(e.clientX, e.clientY);
-    canvas.style.cursor =
-      nearestFleetShip(world.x, world.y, Math.max(34, 26 / camera.zoom)) ||
-      nearestVisibleMerchant(
-        world.x,
-        world.y,
-        Math.max(34, 26 / camera.zoom),
-      ) ||
-      discoveryAtPoint(world.x, world.y, Math.max(30, 18 / camera.zoom)) ||
-      nearestKnownPort(world.x, world.y, Math.max(45, 34 / camera.zoom))
-        ? "pointer"
-        : "default";
-  }
+const { releaseHelm } = wireHelmInput({
+  canvas,
+  changeZoom,
+  encounters,
+  input,
+  joystick: document.getElementById("joystick"),
+  keys,
+  stick: document.getElementById("stick"),
 });
 
 function openPort() {
@@ -4180,53 +4003,25 @@ mapButton.addEventListener("click", openChart);
 new ResizeObserver(() => {
   if (minimapWrap.style.display === "grid") renderChart();
 }).observe(minimap);
-// A chart narrower than the world pans by dragging; a short press is a tap.
-let chartDrag = null;
-minimap.addEventListener("pointerdown", (e) => {
-  chartDrag = { id: e.pointerId, x: e.clientX, moved: 0 };
-  if (chartIsPannable()) minimap.setPointerCapture?.(e.pointerId);
-});
-minimap.addEventListener("pointermove", (e) => {
-  if (!chartDrag || chartDrag.id !== e.pointerId) return;
-  const dx = e.clientX - chartDrag.x;
-  chartDrag.x = e.clientX;
-  chartDrag.moved += Math.abs(dx);
-  if (chartDrag.moved > 6) panChart(-dx);
-});
-minimap.addEventListener("pointercancel", () => (chartDrag = null));
-minimapWrap.addEventListener("keydown", (e) => {
-  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-  const step = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
-  if (step && panChart(step * Math.max(40, minimap.clientWidth / 4))) {
-    e.preventDefault();
-    renderChart();
-  }
-});
-minimap.addEventListener("pointerup", (e) => {
-  const dragged = chartDrag?.id === e.pointerId && chartDrag.moved > 6;
-  chartDrag = null;
-  // Lay the callouts out again for the part of the chart now in view.
-  if (dragged) return renderChart();
-  const point = chartWorldPoint(
-    e.clientX,
-    e.clientY,
-    minimap.getBoundingClientRect(),
-    WORLD,
-  );
-  if (!point) return;
-  const { x, y } = point;
-  const fleetShip = nearestFleetShip(x, y, 58);
-  if (fleetShip) {
-    openFleetLedger();
-    return;
-  }
-  const merchant = nearestVisibleMerchant(x, y, 58);
-  if (merchant) {
-    openVesselDetails(merchant);
-    return;
-  }
-  const port = nearestKnownPort(x, y, 72);
-  if (port) openTownDetails(port);
+const { cancelTap } = wireMapPointer({
+  WORLD,
+  camera,
+  canvas,
+  claimDiscovery,
+  discoveryAtPoint,
+  minimap,
+  minimapWrap,
+  nearestFleetShip,
+  nearestKnownPort,
+  nearestVisibleMerchant,
+  nearestWrappedX,
+  openDiscoveryDetails,
+  openFleetLedger,
+  openTownDetails,
+  openVesselDetails,
+  renderChart,
+  screenToWorld,
+  session,
 });
 document
   .getElementById("closeMap")
