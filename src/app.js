@@ -174,14 +174,7 @@ import {
   worldDistanceToLeagues,
   leaguesText,
 } from "./core/sailing.js";
-import {
-  advanceEconomyState,
-  buyPrice,
-  createEconomyState,
-  economyCondition as classifyEconomy,
-  formatCrowns,
-  sellPrice,
-} from "./core/economy.js";
+import { advanceEconomyState, formatCrowns } from "./core/economy.js";
 import {
   orientRoute as buildOrientedRoute,
   pathLength,
@@ -199,8 +192,6 @@ import {
   LEGACY_SCENARIO,
   SCENARIO_LAW_COST,
   scenarioDailyTransfer,
-  scenarioLawPriceMultiplier,
-  scenarioShortagePriceMultiplier,
 } from "./core/merchant-scenario.js";
 import {
   createSaveData,
@@ -263,8 +254,6 @@ import {
   advanceCrises,
   applyCrisisAftermath,
   CRISIS_TEMPLATES,
-  crisisAtPort,
-  crisisEconomyModifiers,
   LIGHTHOUSE_CONDITIONS,
   portAftermath,
 } from "./core/crises.js";
@@ -273,7 +262,6 @@ import {
   buildTerritoryGrid,
   FACTION_WARS,
   warClaims,
-  warEconomyModifiers,
   warFronts,
   warsAtPort,
   warSettlementInfluence,
@@ -302,7 +290,6 @@ import { combatAftermath } from "./core/combat-aftermath.js";
 import {
   advanceRegionalResources,
   availableMarketGoods,
-  createRegionalState,
   dockingFee,
   portEvolution,
   regionalSummary,
@@ -317,7 +304,6 @@ import {
 import {
   buyPermit,
   canTrade,
-  jurisdictionLaw,
   lawDetails,
   resolveCustoms,
   tradeQuote,
@@ -338,7 +324,6 @@ import {
   bestTradeOpportunity as findBestTradeOpportunity,
   intelActionLabel,
   intelEffectText,
-  upcomingEvents as findUpcomingEvents,
 } from "./core/intelligence.js";
 import { currentObjective } from "./core/guidance.js";
 import { recordQuestPort, updateQuestProgress } from "./core/quests.js";
@@ -412,7 +397,6 @@ import {
   rivalDuelOdds,
   rivalForMerchant,
   rivalMergerCost,
-  rivalPriceMultiplier,
   rivalRelationshipLabel,
   rivalShadowTarget,
   rivalSightings,
@@ -577,6 +561,8 @@ import {
 } from "./storage-keys.js";
 import { createConditions } from "./game/conditions.js";
 import { createShipCondition } from "./game/ship-condition.js";
+import { createMarket } from "./game/market.js";
+import { createEconomySetup } from "./game/economy-setup.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -1027,93 +1013,6 @@ function showShipwreck() {
   document.getElementById("shipwreckNewGame").focus({ preventScroll: true });
 }
 
-Object.assign(contractRoutes, {
-  [PORT_NAMES.veyrgloam]: [
-    PORT_NAMES.orvessaQuay,
-    PORT_NAMES.cindervaleStrand,
-    PORT_NAMES.orrasanctAnchorage,
-  ],
-  [PORT_NAMES.cindervaleStrand]: [
-    PORT_NAMES.veyrgloam,
-    PORT_NAMES.heliovar,
-    PORT_NAMES.orrasanctAnchorage,
-  ],
-  [PORT_NAMES.heliovar]: [
-    PORT_NAMES.cindervaleStrand,
-    PORT_NAMES.pearlveinBay,
-    PORT_NAMES.orrasanctAnchorage,
-  ],
-  [PORT_NAMES.pearlveinBay]: [
-    PORT_NAMES.heliovar,
-    PORT_NAMES.starrynFall,
-    PORT_NAMES.kavrelHaven,
-  ],
-  [PORT_NAMES.starrynFall]: [
-    PORT_NAMES.pearlveinBay,
-    PORT_NAMES.meridQasryn,
-    PORT_NAMES.kavrelHaven,
-  ],
-  [PORT_NAMES.meridQasryn]: [
-    PORT_NAMES.starrynFall,
-    PORT_NAMES.aetherreach,
-    PORT_NAMES.stormholden,
-  ],
-  [PORT_NAMES.aetherreach]: [
-    PORT_NAMES.meridQasryn,
-    PORT_NAMES.vesperport,
-    PORT_NAMES.veyrgloam,
-  ],
-  [PORT_NAMES.vesperport]: [
-    PORT_NAMES.aetherreach,
-    PORT_NAMES.eoswatch,
-    PORT_NAMES.ossuwhale,
-  ],
-  [PORT_NAMES.eoswatch]: [
-    PORT_NAMES.vesperport,
-    PORT_NAMES.mirelune,
-    PORT_NAMES.crimsonharrow,
-  ],
-  [PORT_NAMES.crimsonharrow]: [
-    PORT_NAMES.orrasanctAnchorage,
-    PORT_NAMES.pearlspirel,
-    PORT_NAMES.eoswatch,
-  ],
-  [PORT_NAMES.pearlspirel]: [
-    PORT_NAMES.crimsonharrow,
-    PORT_NAMES.verdigate,
-    PORT_NAMES.kavrenQuay,
-  ],
-  [PORT_NAMES.verdigate]: [
-    PORT_NAMES.pearlspirel,
-    PORT_NAMES.cloudhollow,
-    PORT_NAMES.kavrelHaven,
-  ],
-  [PORT_NAMES.cloudhollow]: [
-    PORT_NAMES.verdigate,
-    PORT_NAMES.stormholden,
-    PORT_NAMES.kavrelHaven,
-  ],
-  [PORT_NAMES.stormholden]: [
-    PORT_NAMES.cloudhollow,
-    PORT_NAMES.ossuwhale,
-    PORT_NAMES.meridQasryn,
-  ],
-  [PORT_NAMES.ossuwhale]: [
-    PORT_NAMES.stormholden,
-    PORT_NAMES.vesperport,
-    PORT_NAMES.cloudhollow,
-  ],
-  [PORT_NAMES.orrasanctAnchorage]: [
-    PORT_NAMES.cindervaleStrand,
-    PORT_NAMES.heliovar,
-    PORT_NAMES.crimsonharrow,
-  ],
-  [PORT_NAMES.kavrelHaven]: [
-    PORT_NAMES.pearlveinBay,
-    PORT_NAMES.starrynFall,
-    PORT_NAMES.verdigate,
-  ],
-});
 // The Merchant Prince shortage. Its port, good and text come from the
 // seeded scenario (game.scenario); only its progress is saved here.
 const worldEvents = {
@@ -1438,16 +1337,23 @@ function ensureFutureEvents() {
     });
   }
 }
-function activeEventsAt(portName) {
-  return game.activeWorldEvents.filter(
-    (e) => !e.ended && eventTemplates[e.templateId].port === portName,
-  );
-}
-function eventForRoute(routeName) {
-  return game.activeWorldEvents.find(
-    (e) => !e.ended && eventTemplates[e.templateId].routeName === routeName,
-  );
-}
+const {
+  activeEventsAt,
+  bestTradeOpportunity,
+  buyPriceFor,
+  dynamicEventModifiers,
+  economyCondition,
+  economyState,
+  eventForRoute,
+  goodName,
+  legalStatusAt,
+  marketAssessment,
+  pricingOptions,
+  rememberLocalMarket,
+  rememberMarket,
+  sellPriceFor,
+  upcomingEvents,
+} = createMarket({ dominantFaction, game, scenario, session, worldEvents });
 function processWorldEventsForDay() {
   for (const event of game.activeWorldEvents) {
     if (!event.ended && game.day > event.endDay) {
@@ -1482,25 +1388,6 @@ function processWorldEventsForDay() {
     showMessage("BREAKING PORT NEWS · " + t.title + " in " + t.port, 4.5);
   }
   ensureFutureEvents();
-}
-function dynamicEventModifiers(port, key) {
-  let price = 1,
-    production = 0,
-    consumption = 0;
-  for (const e of activeEventsAt(port.name)) {
-    const t = eventTemplates[e.templateId];
-    if (t.good === key) {
-      price *= t.priceMultiplier;
-      production += t.productionDelta;
-      consumption += t.consumptionDelta;
-    }
-  }
-  const crisis = crisisEconomyModifiers(game.regionalCrises, port.name, key);
-  price *= crisis.price;
-  price *= warEconomyModifiers(game.factionWars, port.name, key).price;
-  production += crisis.production;
-  consumption += crisis.consumption;
-  return { price, production, consumption };
 }
 function processRegionalCrisesForDay() {
   const result = advanceCrises(game.regionalCrises, game.day);
@@ -1696,112 +1583,11 @@ function fundedLighthousePositions() {
     return works.lighthouse && !works.lapsed;
   });
 }
-function initializeEconomy() {
-  configurePortIndustries();
-  game.economy = createEconomyState(ports, goods);
-  game.regionalEconomy = createRegionalState(
-    regionalPortSpecifications(),
-    productionChains,
-  );
-  // Deliberately strong regional identities make trade intelligence useful.
-  game.economy[PORT_NAMES.narthkel].iron.stock = 48;
-  game.economy[PORT_NAMES.drazhOvek].iron.stock = 52;
-  game.economy[PORT_NAMES.velquorin].silk.stock = 49;
-  game.economy[PORT_NAMES.mirravel].spice.stock = 47;
-  game.economy[PORT_NAMES.orvessaQuay].iron.stock = 15;
-  game.economy[PORT_NAMES.kavrenQuay].silk.stock = 9;
-  game.scenario = generateScenario(mapSeed);
-}
-function prosperityInfrastructure(port) {
-  if (port.prosperity.includes("Very high") || port.prosperity === "Booming")
-    return 2;
-  if (port.prosperity === "High") return 1;
-  if (port.prosperity.includes("Poor")) return 0;
-  return 1;
-}
-function regionalPortSpecifications() {
-  return ports.map((port) => {
-    const resourceText = port.resources.join(" ").toLowerCase();
-    return {
-      name: port.name,
-      infrastructure: prosperityInfrastructure(port),
-      labor: clampNumber(0.65 + port.population / 120000, 0.7, 1.35),
-      population: port.population,
-      extractiveGoods: Object.entries(goods)
-        .filter(([, good]) =>
-          good.terms.some((term) => resourceText.includes(term)),
-        )
-        .map(([key]) => key)
-        .filter((key) => !goods[key].processed),
-    };
-  });
-}
-function portTradeText(port) {
-  return [...port.resources, ...port.exports, ...port.imports]
-    .join(" ")
-    .toLowerCase();
-}
-function configurePortIndustries() {
-  for (const port of ports) {
-    const text = portTradeText(port);
-    for (const [key, good] of Object.entries(goods)) {
-      if (port.bias[key]) continue;
-      const locallyNamed = good.terms.some((term) => text.includes(term));
-      const imported = port.imports.some((item) =>
-        good.terms.some((term) => item.toLowerCase().includes(term)),
-      );
-      port.bias[key] = imported ? 1.28 : locallyNamed ? 0.78 : 1.04;
-    }
-    port.industries = Object.fromEntries(
-      productionChains.map((chain) => {
-        const outputTerms = Object.keys(chain.outputs).flatMap(
-          (key) => goods[key].terms,
-        );
-        const inputTerms = Object.keys(chain.inputs).flatMap(
-          (key) => goods[key].terms,
-        );
-        const outputMatch = outputTerms.some((term) => text.includes(term));
-        const inputMatch = inputTerms.some((term) => text.includes(term));
-        return [chain.id, outputMatch ? 1.25 : inputMatch ? 0.7 : 0.18];
-      }),
-    );
-  }
-}
-function initializeCargoState() {
-  for (const key of Object.keys(goods)) {
-    game.cargo[key] = 0;
-    game.cargoCost[key] = [];
-  }
-  game.cargoLots = [];
-}
+const { initializeCargoState, initializeEconomy, regionalPortSpecifications } =
+  createEconomySetup({ game, generateScenario, mapSeed });
 initializeCargoState();
 initializeEconomy();
 initializeWorldSchedule();
-function economyState(port, key) {
-  return game.economy[port.name][key];
-}
-function economyCondition(port, key) {
-  return classifyEconomy(economyState(port, key));
-}
-function eventPriceMultiplier(port, key) {
-  let multiplier = scenarioShortagePriceMultiplier(
-    scenario(),
-    worldEvents.shortage.active,
-    port.name,
-    key,
-  );
-  multiplier *= dynamicEventModifiers(port, key).price;
-  multiplier *= rivalPriceMultiplier(game.rivals, port.name, key, game.day);
-  return multiplier;
-}
-function lawPriceMultiplier(port, key) {
-  return scenarioLawPriceMultiplier(
-    scenario(),
-    game.laws.charter,
-    port.name,
-    key,
-  );
-}
 function runEconomyDay() {
   for (const port of ports) {
     const regional = game.regionalEconomy[port.name];
@@ -2775,9 +2561,6 @@ function updateMerchantShips(dt) {
   updateRivalSightings(dt);
 }
 
-function goodName(key) {
-  return goods[key]?.name || key;
-}
 function merchantActivityLine(merchant) {
   return describeRivalActivity(game.rivals, merchant.rivalId, {
     origin: merchant.origin,
@@ -3312,17 +3095,6 @@ function openVesselDetails(merchant) {
 function closeVesselDetails() {
   document.getElementById("vesselPanel").style.display = "none";
   selectedMerchant = null;
-}
-function upcomingEvents(days = 9) {
-  return findUpcomingEvents(game.scheduledEvents, game.day, days);
-}
-function bestTradeOpportunity() {
-  return findBestTradeOpportunity(
-    Object.keys(goods),
-    ports,
-    buyPriceFor,
-    sellPriceFor,
-  );
 }
 function makeIntelOffers(port) {
   const event =
@@ -4575,14 +4347,6 @@ function fillChips(elementId, items) {
     chip.textContent = item;
     root.append(chip);
   });
-}
-function marketAssessment(port, key) {
-  const buy = buyPriceFor(port, key),
-    sell = sellPriceFor(port, key),
-    mid = (buy + sell) / 2,
-    ratio = mid / goods[key].base;
-  const label = ratio < 0.84 ? "Bargain" : ratio > 1.22 ? "Expensive" : "Fair";
-  return { buy, sell, label };
 }
 
 // Stores and days for a passage of `distance` with this ship and crew.
@@ -7976,53 +7740,6 @@ canvas.addEventListener("pointermove", (e) => {
         : "default";
   }
 });
-
-function pricingOptions(port, key) {
-  return {
-    state: economyState(port, key),
-    good: { ...goods[key], key },
-    bias: port.bias[key],
-    day: game.day,
-    portName: port.name,
-    eventMultiplier: eventPriceMultiplier(port, key),
-    lawMultiplier: lawPriceMultiplier(port, key),
-  };
-}
-function buyPriceFor(port, key) {
-  return buyPrice(pricingOptions(port, key));
-}
-function sellPriceFor(port, key) {
-  return sellPrice(pricingOptions(port, key));
-}
-function rememberLocalMarket() {
-  if (session.currentPort) rememberMarket(session.currentPort);
-}
-// Records a harbor's sale quotes in the ledger: on a visit, or daily from a
-// trading post's factor.
-function rememberMarket(port) {
-  game.marketNotes[port.name] = {
-    day: game.day,
-    prices: Object.fromEntries(
-      [
-        ...availableMarketGoods(
-          game.regionalEconomy[port.name],
-          productionChains,
-          Object.keys(goods),
-          port.industries,
-        ),
-      ].map((key) => [
-        key,
-        tradeQuote(sellPriceFor(port, key), legalStatusAt(port, key), "sell"),
-      ]),
-    ),
-  };
-}
-function legalStatusAt(port, key) {
-  return jurisdictionLaw(port.name, key, {
-    crises: crisisAtPort(game.regionalCrises, port.name),
-    dominantFaction: dominantFaction(port).name,
-  });
-}
 
 function describeCargoRequirements(requirements) {
   return Object.entries(requirements || {})
