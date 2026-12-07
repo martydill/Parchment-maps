@@ -1,3 +1,5 @@
+import { LEGACY_SCENARIO } from "./merchant-scenario.js";
+
 export const LEGACY_PATHS = Object.freeze({
   tradeMagnate: legacyPath(
     "tradeMagnate",
@@ -129,7 +131,7 @@ export function legacyChecklist(game) {
       ),
       step(
         "law",
-        "Pass the Royal Amber Convoy law",
+        `Pass the ${game?.scenario?.law?.title || LEGACY_SCENARIO.law.title} law`,
         game?.milestone?.lawChanged,
       ),
     ],

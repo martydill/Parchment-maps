@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createNotices } from "../src/ui/notices.js";
+
+function fakeElement() {
+  const classes = new Set();
+  return {
+    classList: {
+      add: (name) => classes.add(name),
+      remove: (name) => classes.delete(name),
+      contains: (name) => classes.has(name),
+      toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
+    },
+    dataset: {},
+    style: {},
+    textContent: "",
+    offsetWidth: 0,
+    offsetHeight: 20,
+  };
+}
+
+function notices() {
+  let clock = 0;
+  const element = fakeElement();
+  const api = createNotices({
+    element,
+    document: { getElementById: () => null },
+    now: () => clock,
+    panelIds: ["portPanel"],
+  });
+  return { api, element, advance: (ms) => (clock += ms) };
+}
+
+test("a delivery is held against routine news, which follows it", () => {
+  const { api, element, advance } = notices();
+  api.showMessage("2 contracts delivered. Earned 40 crowns.", 2);
+  assert.equal(element.dataset.kind, "delivery");
+  advance(100);
+  api.showMessage("PORT NEWS: grain is dear.");
+  assert.match(element.textContent, /delivered/);
+  api.tickNotices(2.1);
+  assert.equal(element.textContent, "PORT NEWS: grain is dear.");
+  assert.ok(element.classList.contains("show"));
+  api.tickNotices(3);
+  assert.equal(element.classList.contains("show"), false);
+});
+
+test("queued notices show in turn, and hiding clears the timer", () => {
+  const { api, element } = notices();
+  api.showMessage("Under way.", 1);
+  api.queueNotice("Dawn at sea.", 1);
+  api.tickNotices(0.5);
+  assert.equal(element.textContent, "Under way.");
+  api.hideMessage();
+  assert.equal(element.classList.contains("show"), false);
+  api.tickNotices(0.01);
+  assert.equal(element.textContent, "Dawn at sea.");
+  assert.equal(api.openNoticePanel(), null);
+});

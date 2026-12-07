@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   advanceEconomyState,
+  formatCrowns,
   buyPrice,
   createEconomyState,
   economyCondition,
@@ -107,4 +108,12 @@ test("advanceEconomyState applies modifiers and clamps stock", () => {
     advanceEconomyState({ stock: 1, production: 0, consumption: 5 }).stock,
     0,
   );
+});
+
+test("formatCrowns uses the singular for exactly one crown", () => {
+  assert.equal(formatCrowns(1), "1 crown");
+  assert.equal(formatCrowns(-1), "-1 crown");
+  assert.equal(formatCrowns(0), "0 crowns");
+  assert.equal(formatCrowns(12), "12 crowns");
+  assert.equal(formatCrowns(undefined), "0 crowns");
 });

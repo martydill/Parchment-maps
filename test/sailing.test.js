@@ -12,6 +12,7 @@ import {
   shipSpeedKnots,
   WORLD_UNITS_PER_LEAGUE,
   worldDistanceToLeagues,
+  leaguesText,
 } from "../src/core/sailing.js";
 import { SAILING_SECONDS_PER_DAY } from "../src/core/voyage-time.js";
 import { SHIP_CLASSES } from "../src/core/upgrades.js";
@@ -372,6 +373,9 @@ test("leagues agree with the knots readout and the voyage calendar", () => {
   assert.ok(Math.abs(175 / WORLD_UNITS_PER_LEAGUE - leaguesPerSecond) < 1e-9);
   assert.equal(worldDistanceToLeagues(WORLD_UNITS_PER_LEAGUE * 10), 10);
   assert.equal(worldDistanceToLeagues(0), 0);
+  assert.equal(leaguesText(WORLD_UNITS_PER_LEAGUE), "1 league");
+  assert.equal(leaguesText(WORLD_UNITS_PER_LEAGUE * 16), "16 leagues");
+  assert.equal(leaguesText(0), "0 leagues");
   assert.equal(worldDistanceToLeagues(-50), 0);
   assert.equal(worldDistanceToLeagues("x"), 0);
 });

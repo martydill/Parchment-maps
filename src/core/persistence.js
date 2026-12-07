@@ -46,3 +46,13 @@ export function parseSave(serialized) {
     return null;
   }
 }
+
+// The world seed a save was made on, read without restoring it; null when
+// there is no readable save or it predates seeded worlds. The world must be
+// built from this seed, not from a separately stored one that may have been
+// cleared or replaced since (a running page re-saves on leaving).
+export function savedMapSeed(serialized) {
+  const data = parseSave(serialized);
+  const seed = data?.mapSeed ?? data?.game?.mapSeed;
+  return typeof seed === "string" && seed ? seed : null;
+}

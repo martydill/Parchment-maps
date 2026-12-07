@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CALLOUT_OFFSETS,
+  boxInside,
   layoutMapLabels,
   placeCallout,
 } from "../src/core/label-layout.js";
@@ -19,17 +20,64 @@ test("important labels claim space first and avoid the ship", () => {
   assert.equal(placed[1].x, 119);
 });
 
-test("labels stay in the viewport and disappear when all sides are blocked", () => {
+test("labels stay in the viewport and are kept even when all sides are blocked", () => {
   const edge = { id: "edge", x: 14, y: 20, width: 35, height: 18, priority: 1 };
   assert.deepEqual(layoutMapLabels([edge], [], 120, 100), [
     { ...edge, x: 33, y: 11 },
   ]);
+  const blocked = { id: "blocked", x: 50, y: 50, width: 60, height: 20 };
   assert.deepEqual(
     layoutMapLabels(
-      [{ id: "blocked", x: 50, y: 50, width: 60, height: 20, priority: 1 }],
+      [{ ...blocked, priority: 1 }],
       [{ x: 0, y: 0, width: 120, height: 120 }],
       120,
       120,
+    ),
+    [{ ...blocked, priority: 1, x: 20, y: 68 }],
+  );
+});
+
+test("a crowded label takes the least-covered spot instead of vanishing", () => {
+  const label = { id: "port", x: 100, y: 100, width: 40, height: 20 };
+  // Every position is covered; the diagonal above and right least of all.
+  const blockers = [
+    { x: 0, y: 95, width: 200, height: 105 },
+    { x: 0, y: 0, width: 200, height: 70 },
+  ];
+  const [placed] = layoutMapLabels(
+    [{ ...label, priority: 1 }],
+    blockers,
+    200,
+    200,
+  );
+  assert.equal(placed.id, "port");
+  assert.deepEqual([placed.x, placed.y], [112, 66]);
+});
+
+test("a label next to a neighbouring marker moves to a diagonal", () => {
+  const label = { id: "port", x: 100, y: 100, width: 40, height: 20 };
+  const blockers = [
+    { x: 88, y: 115, width: 24, height: 30 },
+    { x: 88, y: 55, width: 24, height: 30 },
+    { x: 115, y: 88, width: 60, height: 24 },
+    { x: 25, y: 88, width: 60, height: 24 },
+  ];
+  const [placed] = layoutMapLabels(
+    [{ ...label, priority: 1 }],
+    blockers,
+    300,
+    300,
+  );
+  assert.deepEqual([placed.x, placed.y], [112, 114]);
+});
+
+test("a label whose every position leaves the view is left out", () => {
+  assert.deepEqual(
+    layoutMapLabels(
+      [{ id: "wide", x: 50, y: 50, width: 200, height: 20, priority: 1 }],
+      [],
+      100,
+      100,
     ),
     [],
   );
@@ -129,4 +177,24 @@ test("bounded callouts prefer a clear spot to an on-chart collision", () => {
     bounds,
   );
   assert.deepEqual(crowded, { x: 47, y: 35, width: 30, height: 15 });
+});
+
+test("boxInside honours bounds that start away from the origin", () => {
+  const box = { x: 110, y: 10, width: 20, height: 10 };
+  assert.equal(boxInside(box, null), true);
+  assert.equal(boxInside(box, { width: 120, height: 50 }), false);
+  assert.equal(boxInside(box, { x: 100, width: 40, height: 50 }), true);
+  assert.equal(boxInside(box, { x: 100, y: 15, width: 40, height: 50 }), false);
+});
+
+test("a callout prefers the spot inside offset bounds", () => {
+  const box = placeCallout(
+    { x: 100, y: 100 },
+    { width: 60, height: 15 },
+    [],
+    CALLOUT_OFFSETS,
+    { x: 0, width: 150, height: 300 },
+  );
+  // The default right-hand spot would run past x = 150, so it sits left.
+  assert.deepEqual(box, { x: 27, y: 85, width: 60, height: 15 });
 });

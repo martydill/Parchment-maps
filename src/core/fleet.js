@@ -19,8 +19,14 @@ import {
   resolveHostileEncounter,
 } from "./operations.js";
 import { crewWeeklyWage } from "./crew.js";
+import { fleetPirateModifiers } from "./fortune.js";
 import { SPECIALIST_ROSTER, specialistPower } from "./specialists.js";
-import { orientRoute, pathLength, pointAlongPath } from "./routes.js";
+import {
+  orientRoute,
+  pathLength,
+  pointAlongPath,
+  removePathLoops,
+} from "./routes.js";
 import { buyPrice, sellPrice, economyCondition } from "./economy.js";
 import { createCargoLot } from "./cargo.js";
 import { generateFleetShipName, RESERVED_SHIP_NAMES } from "../names.js";
@@ -48,6 +54,15 @@ export const FLEET_LAYUP_WAGE_MULTIPLIER = 0.5;
 export const FLEET_PROVISION_COST = 3;
 export const FLEET_PIRATE_CARGO_LOSS_FRACTION = 0.5;
 export const FLEET_SIGNIFICANT_DAMAGE = 4;
+// The starting cutter is free to the captain, but a second hull of the class
+// is not: the fleet pays this for one.
+export const FLEET_STARTER_HULL_COST = 420;
+// Fleet buying never takes the captain's purse below this, so automated trade
+// cannot drain the crowns the captain is trading with.
+export const FLEET_PURSE_RESERVE = 100;
+// A lane this much longer than the charted passage between its ports is
+// replaced by the passage.
+export const FLEET_LANE_DETOUR_LIMIT = 1.3;
 export const FLEET_PALETTE = Object.freeze([
   "#7a9e7e",
   "#6f8aa6",
@@ -56,7 +71,14 @@ export const FLEET_PALETTE = Object.freeze([
   "#6a8c8a",
 ]);
 
-const FLEET_STATUSES = new Set(["sailing", "laidUp", "repairing"]);
+// "awaitingStores": in harbor between legs, waiting for the purse to cover
+// provisions before sailing on.
+const FLEET_STATUSES = new Set([
+  "sailing",
+  "laidUp",
+  "repairing",
+  "awaitingStores",
+]);
 
 export function createFleetState() {
   return { ships: [], templates: [], captainAssignments: {}, nextId: 1 };
@@ -184,7 +206,13 @@ function normalizeFleetRoute(raw) {
     0,
     cleanLegs.length - 1,
   );
-  return { ports, legs: cleanLegs, legIndex };
+  const approach = raw.approach ? normalizeFleetLeg(raw.approach) : null;
+  return {
+    ports,
+    legs: cleanLegs,
+    legIndex,
+    ...(approach ? { approach } : {}),
+  };
 }
 
 function normalizeFleetLeg(raw) {
@@ -286,6 +314,12 @@ function buildFleetShip({ id, classId, name, color, hullCost }) {
   };
 }
 
+// What a fleet hull of this class costs, before the fitting fee.
+export function fleetHullCost(shipClass) {
+  const cost = Number(shipClass?.cost) || 0;
+  return cost > 0 ? cost : FLEET_STARTER_HULL_COST;
+}
+
 export function commissionFleetShip(game, classId, name, options = {}) {
   const shipClass = SHIP_CLASSES[classId];
   if (!shipClass) return { ok: false, reason: "Unknown ship class." };
@@ -296,7 +330,8 @@ export function commissionFleetShip(game, classId, name, options = {}) {
     };
 
   const state = ensureFleetState(game);
-  const cost = shipClass.cost + FLEET_COMMISSION_FITTING_FEE;
+  const hullCost = fleetHullCost(shipClass);
+  const cost = hullCost + FLEET_COMMISSION_FITTING_FEE;
   if (Number(game.coins) < cost)
     return { ok: false, reason: "Not enough crowns." };
 
@@ -320,8 +355,14 @@ export function commissionFleetShip(game, classId, name, options = {}) {
     classId: shipClass.id,
     name: shipName,
     color,
-    hullCost: shipClass.cost,
+    hullCost,
   });
+  // She is launched where she was commissioned, and sails her first route
+  // from there.
+  if (typeof options.homePort === "string" && options.homePort) {
+    ship.homePort = options.homePort;
+    ship.origin = options.homePort;
+  }
   // A vessel commissioned mid-game must not be back-charged wages for the weeks
   // before it was launched: align its first wage day to one week from today.
   const today = Math.max(0, Math.floor(Number(game.day) || 0));
@@ -404,38 +445,105 @@ export function assignRoute(game, shipId, routeSpec, ctx) {
 
   const resolved = resolveRoutePorts(routeSpec, state, ctx);
   if (!resolved.ok) return resolved;
+  const unknown = resolved.ports.find(
+    (port) => ctx?.isKnownPort && !ctx.isKnownPort(port),
+  );
+  if (unknown)
+    return { ok: false, reason: `${unknown} is not on your chart yet.` };
+  if (new Set(resolved.ports).size < 2)
+    return { ok: false, reason: "Choose two different ports." };
 
-  const built = buildRouteLegs(resolved.ports, ctx);
+  // A vessel in harbor starts her loop from the harbor she lies in, rather
+  // than appearing at the route's first port.
+  const berth =
+    ship.status === "laidUp" || ship.status === "awaitingStores" || !ship.route
+      ? ship.origin || ship.homePort
+      : null;
+  let ports = resolved.ports;
+  if (berth && ports.includes(berth)) {
+    const start = ports.indexOf(berth);
+    ports = [...ports.slice(start), ...ports.slice(0, start)];
+  }
+
+  const built = buildRouteLegs(ports, ctx);
   if (!built.ok) return built;
+  // Elsewhere, she first sails empty-handed from her berth to join it.
+  if (berth && !ports.includes(berth)) {
+    const approach = buildLeg(berth, ports[0], ctx);
+    if (!approach)
+      return {
+        ok: false,
+        reason: `No known sea lane from ${berth}, where ${ship.name} lies, to ${ports[0]}.`,
+      };
+    built.route.approach = approach;
+  }
 
   ship.route = built.route;
   ship.status = "sailing";
   ship.distance = 0;
   ship.legCount = 0;
-  ship.homePort = resolved.ports[0];
-  const firstLeg = built.route.legs[0];
+  ship.homePort = ports[0];
+  const firstLeg = currentFleetLeg(built.route);
   ship.origin = firstLeg.a;
   ship.destination = firstLeg.b;
+  const start = pointAlongPath(firstLeg.points, 0);
+  ship.x = start.x;
+  ship.y = start.y;
+  ship.angle = start.angle;
   return { ok: true, route: built.route };
 }
 
-export function clearFleetRoute(game, shipId) {
+// The leg a vessel is sailing: her approach to a new route, then its loop.
+export function currentFleetLeg(route) {
+  return route?.approach ?? route?.legs?.[route.legIndex] ?? null;
+}
+
+// What laying a vessel up now would return for the cargo aboard: it is sold
+// back into the market of the harbor she lies at (her leg's origin).
+export function fleetLayUpSale(ship, ctx) {
+  const units = Math.max(0, Math.floor(Number(ship?.cargoUnits) || 0));
+  const port = ship?.origin || ship?.homePort || null;
+  if (!units || !ship.cargoKey || !port || !ctx?.pricingOptions)
+    return { units: 0, proceeds: 0, port, key: ship?.cargoKey ?? null };
+  const pricing = ctx.pricingOptions(port, ship.cargoKey);
+  const proceeds = pricing
+    ? Math.max(0, Math.round(units * sellPrice(pricing)))
+    : 0;
+  return { units, proceeds, port, key: ship.cargoKey };
+}
+
+export function clearFleetRoute(game, shipId, ctx = null) {
   const state = ensureFleetState(game);
   const ship = state.ships.find((entry) => entry.id === shipId);
   if (!ship) return { ok: false, reason: "No such fleet vessel." };
+  // She puts back into the harbor of her current leg, and its market buys
+  // the cargo she carries instead of it vanishing from the books.
+  const sale = fleetLayUpSale(ship, ctx);
+  if (sale.units > 0) {
+    game.coins = (Number(game.coins) || 0) + sale.proceeds;
+    ship.totalRevenue += sale.proceeds;
+    const market = ctx.economyState?.(sale.port, sale.key);
+    if (market) market.stock = clamp(market.stock + sale.units, 0, 70);
+  }
+  const berth = ship.origin || ship.homePort;
   ship.route = null;
   ship.status = "laidUp";
   ship.distance = 0;
-  ship.origin = ship.homePort;
+  ship.origin = berth;
+  ship.homePort = berth;
   ship.destination = null;
   ship.cargoKey = null;
   ship.cargoUnits = 0;
   ship.cargoLots = [];
-  return { ok: true };
+  return { ok: true, sale };
 }
 
 export function suggestRouteTemplates(ctx) {
-  const routes = Array.isArray(ctx?.routes) ? ctx.routes : [];
+  // Only lanes between harbors the captain has charted are offered.
+  const known = (port) => !ctx?.isKnownPort || ctx.isKnownPort(port);
+  const routes = (Array.isArray(ctx?.routes) ? ctx.routes : []).filter(
+    (route) => known(route.a) && known(route.b),
+  );
   const triangles = findTriangles(routes)
     .slice(0, FLEET_TRIANGLE_SUGGEST_LIMIT)
     .map((ports, index) => ({
@@ -477,28 +585,51 @@ function buildRouteLegs(ports, ctx) {
   for (let index = 0; index < ports.length; index += 1) {
     const origin = ports[index];
     const destination = ports[(index + 1) % ports.length];
-    const lane = findRouteBetween(ctx?.routes, origin, destination);
-    if (!lane)
+    if (origin === destination)
+      return {
+        ok: false,
+        reason: "Consecutive stops must be different ports.",
+      };
+    const leg = buildLeg(origin, destination, ctx);
+    if (!leg)
       return {
         ok: false,
         reason: `No known sea lane between ${origin} and ${destination}.`,
       };
-    const points = orientRoute(
+    legs.push(leg);
+  }
+
+  return { ok: true, route: { ports: [...ports], legs, legIndex: 0 } };
+}
+
+// One leg along the known lane, sailed once (a lane that runs out and back
+// over the same waypoints is cut short), or along the charted passage when
+// the lane is a long detour from it.
+function buildLeg(origin, destination, ctx) {
+  const lane = findRouteBetween(ctx?.routes, origin, destination);
+  if (!lane) return null;
+  let points = removePathLoops(
+    orientRoute(
       lane,
       origin,
       destination,
       ctx?.portX ? ctx.portX(origin) : undefined,
       ctx?.worldWidth,
-    );
-    legs.push({
-      a: origin,
-      b: destination,
-      points,
-      routeLength: pathLength(points),
-    });
-  }
-
-  return { ok: true, route: { ports: [...ports], legs, legIndex: 0 } };
+    ),
+  );
+  const passage = ctx?.planPassage?.(origin, destination);
+  if (
+    Array.isArray(passage) &&
+    passage.length >= 2 &&
+    pathLength(points) > pathLength(passage) * FLEET_LANE_DETOUR_LIMIT
+  )
+    points = passage;
+  return {
+    a: origin,
+    b: destination,
+    points,
+    routeLength: pathLength(points),
+  };
 }
 
 function findRouteBetween(routes, a, b) {
@@ -561,8 +692,7 @@ export function fleetMovementSpeed(ship, ctx) {
 export function updateFleetShip(ship, dt, ctx) {
   if (!ship || ship.status !== "sailing" || !ship.route)
     return { arrived: false };
-  const route = ship.route;
-  const leg = route.legs[route.legIndex];
+  const leg = currentFleetLeg(ship.route);
   if (!leg) return { arrived: false };
 
   const speed = fleetMovementSpeed(ship, ctx);
@@ -590,7 +720,7 @@ export function loadDepartureCargo(game, ship, ctx) {
     Math.floor(originState.stock - FLEET_BUY_RESERVE),
   );
   const room = Math.max(0, ship.holdMax - ship.cargoLots.length);
-  const units = Math.min(available, room, FLEET_MAX_BUY);
+  let units = Math.min(available, room, FLEET_MAX_BUY);
 
   ship.cargoKey = cargoKey;
   if (units < FLEET_MIN_BUY) {
@@ -599,9 +729,25 @@ export function loadDepartureCargo(game, ship, ctx) {
   }
 
   const price = buyPrice(ctx.pricingOptions(ship.origin, cargoKey));
+  // Buy only what the purse can pay for, above the reserve kept for the
+  // captain's own trade.
+  const budget = Math.max(0, (Number(game.coins) || 0) - FLEET_PURSE_RESERVE);
+  const affordable = price > 0 ? Math.floor(budget / price) : units;
+  if (Math.min(units, affordable) < FLEET_MIN_BUY) {
+    ship.cargoUnits = 0;
+    ship.cargoLots = [];
+    return {
+      ok: true,
+      cargoKey,
+      units: 0,
+      cost: 0,
+      reason: units >= FLEET_MIN_BUY ? "purse" : "stock",
+    };
+  }
+  units = Math.min(units, affordable);
   const cost = units * price;
   const good = ctx.good(cargoKey);
-  game.coins = Math.max(0, (Number(game.coins) || 0) - cost);
+  game.coins = (Number(game.coins) || 0) - cost;
   originState.stock = clamp(originState.stock - units, 0, 70);
   ship.cargoLots = Array.from({ length: units }, (_value, index) =>
     createCargoLot({
@@ -615,7 +761,7 @@ export function loadDepartureCargo(game, ship, ctx) {
   );
   ship.cargoUnits = units;
   ship.totalCosts += cost;
-  return { ok: true, cargoKey, units, cost };
+  return { ok: true, cargoKey, units, cost, port: ship.origin };
 }
 
 export function resolveFleetArrival(game, ship, ctx) {
@@ -658,22 +804,61 @@ export function resolveFleetArrival(game, ship, ctx) {
     });
   }
 
-  // Provisions for the passage just completed (a light running cost). Floor
-  // (not round) so a purser captain's reduction is not eaten entirely by
-  // rounding at this small base cost.
-  const provisionCost = Math.floor(
+  advanceRouteLeg(ship);
+  departFleetShip(game, ship, ctx, events);
+  return events;
+}
+
+// Provisions for a vessel's next passage (a light running cost). Floor (not
+// round) so a purser captain's reduction is not eaten entirely by rounding at
+// this small base cost.
+export function fleetProvisionCost(game, ship) {
+  return Math.floor(
     FLEET_PROVISION_COST * captainProvisionMultiplier(game, ship),
   );
+}
+
+// Stores, cargo and the peril of the passage for a vessel leaving harbor. A
+// purse that cannot pay for her stores keeps her in harbor until it can.
+function departFleetShip(game, ship, ctx, events) {
+  const provisionCost = fleetProvisionCost(game, ship);
+  if (provisionCost > (Number(game.coins) || 0)) {
+    if (ship.status !== "awaitingStores")
+      events.push({
+        type: "stores",
+        ship,
+        port: ship.origin,
+        cost: provisionCost,
+        significant: true,
+      });
+    ship.status = "awaitingStores";
+    return;
+  }
   if (provisionCost > 0) {
-    game.coins = Math.max(0, (Number(game.coins) || 0) - provisionCost);
+    game.coins = (Number(game.coins) || 0) - provisionCost;
     ship.totalCosts += provisionCost;
   }
-
-  advanceRouteLeg(ship);
-  loadDepartureCargo(game, ship, ctx);
-
+  ship.status = "sailing";
+  const loaded = loadDepartureCargo(game, ship, ctx);
+  if (loaded.units > 0)
+    events.push({
+      type: "load",
+      ship,
+      port: ship.origin,
+      key: loaded.cargoKey,
+      units: loaded.units,
+      cost: loaded.cost,
+      significant: false,
+    });
   // The peril of the next passage: storm and pirate encounters.
   resolveFleetHazard(game, ship, ctx, events);
+}
+
+// A vessel waiting in harbor for her stores sails once the purse can pay.
+export function resumeFleetShip(game, ship, ctx) {
+  const events = [];
+  if (ship?.status !== "awaitingStores" || !ship.route) return events;
+  departFleetShip(game, ship, ctx, events);
   return events;
 }
 
@@ -750,11 +935,14 @@ export function resolveFleetHazard(game, ship, ctx, events = []) {
   }
 
   const defense = (Number(stats.defense) || 0) + modifiers.combatBonus;
+  // Pirates hunt the routes of a famously rich house, and send stronger ships.
+  const pirates = fleetPirateModifiers(ctx?.fortunePressure);
   const encounter = resolveHostileEncounter({
     distance: 600,
-    risk: FLEET_PIRATE_RISK,
+    risk: FLEET_PIRATE_RISK * pirates.riskMultiplier,
     defense,
     seed: seed + 2,
+    attackBonus: pirates.attackBonus,
   });
   if (!encounter.encountered) return events;
 
@@ -803,7 +991,10 @@ export function runFleetDay(game) {
       if (ship.repairDaysLeft === 0) {
         const damage = Math.max(0, 100 - ship.operations.condition);
         const cost = Math.round(damage * FLEET_REPAIR_COST_PER_POINT);
-        game.coins = Math.max(0, (Number(game.coins) || 0) - cost);
+        // The yard is paid before she leaves it; until the purse can, she
+        // waits in repair.
+        if (cost > (Number(game.coins) || 0)) continue;
+        game.coins = (Number(game.coins) || 0) - cost;
         const repaired = repairOperations(ship.operations, 10 ** 9);
         ship.operations = repaired.operations;
         // Fresh canvas over the mended planking; the crew nailed it on while
@@ -827,7 +1018,11 @@ export function runFleetDay(game) {
 
 function advanceRouteLeg(ship) {
   const route = ship.route;
-  route.legIndex = (route.legIndex + 1) % route.legs.length;
+  // The approach ends at the route's first port; the loop starts there.
+  if (route.approach) {
+    delete route.approach;
+    route.legIndex = 0;
+  } else route.legIndex = (route.legIndex + 1) % route.legs.length;
   const leg = route.legs[route.legIndex];
   ship.origin = leg.a;
   ship.destination = leg.b;

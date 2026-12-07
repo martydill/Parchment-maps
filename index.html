@@ -12,7 +12,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23e8d5a8' stroke='%23412b18' stroke-width='2'/%3E%3Cpath d='M16 4l3 12-3 12-3-12z' fill='%23412b18'/%3E%3Cpath d='M16 4l3 12h-6z' fill='%23a3412a'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="./styles.css?v=47" />
+    <link rel="stylesheet" href="./styles.css?v=48" />
   </head>
   <body class="map-opening">
     <svg class="resource-icon-sprite" aria-hidden="true">
@@ -332,7 +332,9 @@
           </button>
           <div id="plottedCourse" hidden>
             <span class="hud-paper-edge" aria-hidden="true"></span>
-            <span class="course-kicker">Plotted course</span>
+            <span class="course-kicker" id="plottedCourseKicker"
+              >Plotted course</span
+            >
             <b id="plottedCourseTitle"></b>
             <span id="plottedCourseDetail"></span>
             <span id="plottedCourseActions">
@@ -637,6 +639,13 @@
                     type="button"
                     class="activity-tab"
                     role="tab"
+                    data-activity="officers"
+                  >
+                    Officers</button
+                  ><button
+                    type="button"
+                    class="activity-tab"
+                    role="tab"
                     data-activity="warehouse"
                   >
                     Warehouse</button
@@ -669,6 +678,13 @@
               </div>
               <div class="port-activity" data-activity="crew" role="tabpanel">
                 <div id="crewWorkspace"></div>
+              </div>
+              <div
+                class="port-activity"
+                data-activity="officers"
+                role="tabpanel"
+              >
+                <div id="harborOfficers" class="specialist-grid"></div>
               </div>
               <div
                 class="port-activity"
@@ -1081,7 +1097,7 @@
             <button class="parchment" id="townDockButton">
               Dock and Trade
             </button>
-            <button class="parchment" id="closeTown">Close Ledger</button>
+            <button class="parchment" id="closeTown">Close Atlas</button>
           </div>
         </div>
       </div>
@@ -1179,6 +1195,14 @@
               </div>
             </section>
             <section class="port-panel" data-tab="voyages" role="tabpanel">
+              <div class="detail-card">
+                <h3>Fortune</h3>
+                <p class="small">
+                  Crowns in hand plus what your fleet would fetch. A larger
+                  fortune draws rival schemes, pirates, and war bands.
+                </p>
+                <div id="fortuneLedger"></div>
+              </div>
               <div class="detail-card">
                 <h3>Voyage receipts</h3>
                 <p class="small">
@@ -1438,10 +1462,32 @@
           <div class="ornament" aria-hidden="true"></div>
           <p id="shipwreckCause"></p>
           <p id="shipwreckSummary" class="small"></p>
+          <h3 class="leaderboard-heading">Hall of Fame</h3>
+          <p id="shipwreckRank" class="small"></p>
+          <div id="shipwreckLeaderboard" class="leaderboard"></div>
           <div class="menu-options">
             <button class="parchment" id="shipwreckNewGame">
               Begin a New Voyage
             </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="leaderboardPanel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="leaderboardTitle"
+    >
+      <div class="menu-paper">
+        <span class="hud-paper-edge" aria-hidden="true"></span>
+        <div class="scroll menu-scroll leaderboard-scroll">
+          <h2 id="leaderboardTitle">Hall of Fame</h2>
+          <div class="ornament" aria-hidden="true"></div>
+          <div id="leaderboardList" class="leaderboard"></div>
+          <div class="menu-options">
+            <button class="parchment" id="closeLeaderboard">Close</button>
           </div>
         </div>
       </div>
@@ -1457,6 +1503,9 @@
             <button class="parchment" id="newGameButton">New Game</button>
             <button class="parchment" id="saveGameButton">Save Game</button>
             <button class="parchment" id="loadGameButton">Load Game</button>
+            <button class="parchment" id="leaderboardButton">
+              Hall of Fame
+            </button>
           </div>
           <div
             class="menu-confirm"
@@ -1627,11 +1676,13 @@
       <div class="menu-paper">
         <span class="hud-paper-edge" aria-hidden="true"></span>
         <div class="scroll combat-report-scroll">
-          <div class="town-kicker">After the encounter</div>
+          <div class="town-kicker" id="combatReportKicker">
+            After the encounter
+          </div>
           <h2 id="combatReportTitle" tabindex="-1">Encounter resolved</h2>
           <p id="combatReportDescription"></p>
           <div class="detail-card">
-            <h3>What you lost</h3>
+            <h3 id="combatReportLinesTitle">What you lost</h3>
             <dl id="combatReportLosses" class="combat-report-lines"></dl>
           </div>
           <div class="report-actions">
@@ -1739,7 +1790,7 @@
         <div class="combat-dialog">
           <header class="combat-heading">
             <div class="combat-kicker">Hostile sail intercepted</div>
-            <h2 id="combatTitle">Prepare for contact</h2>
+            <h2 id="combatTitle" tabindex="-1">Prepare for contact</h2>
             <p id="combatDescription"></p>
           </header>
           <div class="combat-matchup">
@@ -1869,7 +1920,7 @@
                   </svg>
                   <span class="combat-action-label">Parley</span>
                   <span class="combat-action-hint" id="combatHint-parley"
-                    >Offer payment</span
+                    >Offer terms</span
                   >
                 </button>
                 <button
@@ -2021,7 +2072,7 @@
       </div>
     </div>
 
-    <script type="module" src="./src/app.js?v=80"></script>
+    <script type="module" src="./src/app.js?v=81"></script>
     <!-- Outside #hud (a fixed stacking context) so toasts stay above the
          harbor, town, report, and combat panels. -->
     <div id="message" role="status" aria-live="polite"></div>

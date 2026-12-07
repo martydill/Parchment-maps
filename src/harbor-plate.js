@@ -4,10 +4,12 @@ import { harborProfile } from "./core/harbors.js";
 import { getHarborLayout } from "./harbor-layouts.js";
 import { drawHarborSkyline } from "./harbor-skyline-rendering.js";
 import {
+  createPortMiniatureCache,
   drawHarborBoats,
   drawPortActivity,
   drawDocksideFishingBoats,
 } from "./port-miniatures.js";
+import { choosePlateHeading, opaqueBounds } from "./core/port-illustrations.js";
 
 const captions = {
   quays: "Merchant houses & the old exchange",
@@ -128,6 +130,99 @@ function compass(c, x, y, radius) {
   c.restore();
 }
 
+// The chart draws each town at one heading to follow its coast; on an atlas
+// plate a town strung along a coast can then stand on end. Each plate keeps
+// the chart's heading unless the town reads far wider turned a quarter, and
+// remembers the town's footprint so it can be set on a headland.
+const PLATE_DEFAULT_HEADING = -0.34;
+const PLATE_PROBE_SIZE = 224;
+const plateFrames = new Map();
+let plateProbe = null;
+function plateFrame(document, name, fishing) {
+  const cached = plateFrames.get(name);
+  if (cached) return cached;
+  const fallback = { heading: PLATE_DEFAULT_HEADING, bounds: null };
+  // The miniature cache bakes onto the page's own canvases; without a page
+  // (or pixel access) the plate keeps the chart's framing.
+  if (typeof globalThis.document === "undefined") return fallback;
+  plateProbe ??= createPortMiniatureCache(1);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = PLATE_PROBE_SIZE;
+  const c = canvas.getContext("2d", { willReadFrequently: true });
+  if (typeof c?.getImageData !== "function") return fallback;
+  const headings = fishing
+    ? [PLATE_DEFAULT_HEADING]
+    : [
+        PLATE_DEFAULT_HEADING,
+        PLATE_DEFAULT_HEADING - Math.PI / 2,
+        PLATE_DEFAULT_HEADING + Math.PI / 2,
+      ];
+  const candidates = [];
+  for (const heading of headings) {
+    c.clearRect(0, 0, PLATE_PROBE_SIZE, PLATE_PROBE_SIZE);
+    c.save();
+    c.translate(112, 136);
+    const drawn = plateProbe.draw(c, name, {}, heading);
+    c.restore();
+    if (!drawn) break;
+    const box = opaqueBounds(
+      c.getImageData(0, 0, PLATE_PROBE_SIZE, PLATE_PROBE_SIZE),
+    );
+    if (box)
+      candidates.push({
+        heading,
+        bounds: { ...box, x: box.x - 112, y: box.y - 136 },
+      });
+  }
+  const frame = choosePlateHeading(candidates) ?? fallback;
+  plateFrames.set(name, frame);
+  return frame;
+}
+
+// A broad headland under the town, sloping down into the sea, so the town
+// and its trees stand on ground instead of floating over the hills.
+function drawHeadland(c, bounds, cx, cy, scale, coastY, palette, seed) {
+  const left = cx + bounds.x * scale;
+  const right = cx + (bounds.x + bounds.width) * scale;
+  const span = right - left;
+  const top = cy + (bounds.y + bounds.height * 0.1) * scale;
+  const base = Math.max(coastY + 10, cy + (bounds.y + bounds.height) * scale);
+  const shoulder = (base - top) * 0.9;
+  c.save();
+  c.beginPath();
+  c.moveTo(left - span * 0.32, base + 4);
+  c.bezierCurveTo(
+    left - span * 0.14,
+    base - shoulder * 0.2,
+    left - span * 0.1,
+    top,
+    left + span * 0.05,
+    top,
+  );
+  const steps = 8;
+  for (let step = 1; step <= steps; step++) {
+    const x = left + span * 0.05 + ((span * 0.9) / steps) * step;
+    const y = top + Math.sin(step * 1.7 + seed) * (base - top) * 0.035;
+    c.lineTo(x, y);
+  }
+  c.bezierCurveTo(
+    right + span * 0.1,
+    top,
+    right + span * 0.14,
+    base - shoulder * 0.2,
+    right + span * 0.32,
+    base + 4,
+  );
+  c.closePath();
+  const fill = c.createLinearGradient(0, top, 0, base + 4);
+  fill.addColorStop(0, palette.land);
+  fill.addColorStop(0.75, palette.shore);
+  fill.addColorStop(1, "rgba(0,0,0,0)");
+  c.fillStyle = fill;
+  c.fill();
+  c.restore();
+}
+
 // City and atlas panels share the chart's cached architecture; the surrounding
 // ink contours and dry watercolor make it read as an illustrated atlas plate.
 export function drawHarborPlate(
@@ -229,18 +324,34 @@ export function drawHarborPlate(
     c.restore();
   });
   const scale = Math.min(width / 205, height / 175);
+  const frame = plateFrame(
+    surface.ownerDocument,
+    port.name,
+    composition?.focus === "fishing",
+  );
   layer(1, () => {
+    if (frame.bounds)
+      drawHeadland(
+        c,
+        frame.bounds,
+        width * 0.5,
+        height * 0.57,
+        scale,
+        height * 0.69,
+        palette,
+        seed,
+      );
     c.save();
     c.translate(width * 0.5, height * 0.57);
     c.scale(scale, scale);
-    art.draw(c, port.name, evolution, undefined, lighting, season, clock);
+    art.draw(c, port.name, evolution, frame.heading, lighting, season, clock);
     drawPortActivity(
       c,
       port.name,
       clock,
       2,
       windAngle,
-      undefined,
+      frame.heading,
       evolution,
       lighting,
       season,

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  goodPronoun,
   currentObjective,
   overdueDelivery,
   voyageWarnings,
@@ -61,6 +62,11 @@ test("currentObjective guides the first commission from docking through delivery
     "dock",
   );
   assert.equal(currentObjective({ game: contracted }).id, "sail-contract");
+  // At sea the plotted-course card gives the heading; the objective names
+  // the deadline for it to show instead of repeating "open the chart".
+  const atSea = currentObjective({ game: contracted });
+  assert.equal(atSea.deadline, contracted.activeContracts[0].deadline);
+  assert.doesNotMatch(atSea.detail, /chart/i);
 });
 
 test("currentObjective warns under-provisioned captains and advances milestones", () => {
@@ -332,6 +338,45 @@ test("voyageWarnings explains readiness failures and clears safe voyages", () =>
   );
 });
 
+test("voyageWarnings flags commissions the passage may reach too late", () => {
+  const ready = { provisions: 10, condition: 90, morale: 80, wagesDueDay: 20 };
+  const contracts = [
+    { title: "Cargo commission", destination: "Orvessa", deadline: 5 },
+    { title: "Other port", destination: "Elsewhere", deadline: 1 },
+    { title: "No deadline", destination: "Orvessa", deadline: null },
+    null,
+  ];
+  assert.deepEqual(
+    voyageWarnings(
+      ready,
+      {
+        destination: "Orvessa",
+        provisionsNeeded: 2,
+        arrivalDay: 6,
+        earliestArrivalDay: 5,
+      },
+      contracts,
+    ),
+    ["Cargo commission is due Day 5; only a brisk passage makes it."],
+  );
+  assert.deepEqual(
+    voyageWarnings(
+      ready,
+      { destination: "Orvessa", provisionsNeeded: 2, arrivalDay: 7 },
+      contracts,
+    ),
+    ["Cargo commission is due Day 5; this passage arrives after it."],
+  );
+  assert.deepEqual(
+    voyageWarnings(
+      ready,
+      { destination: "Orvessa", provisionsNeeded: 2, arrivalDay: 5 },
+      contracts,
+    ),
+    [],
+  );
+});
+
 test("currentObjective offers early commissions at whichever port the captain is in", () => {
   const docked = currentObjective({
     game: game({ completedContracts: 1 }),
@@ -410,4 +455,10 @@ test("an overdue delivery says so instead of naming a passed deadline", () => {
     nearPortName: PORT_NAMES.orvessaQuay,
   });
   assert.equal(offPort.action, "dock");
+});
+
+test("goods take the pronoun their names call for", () => {
+  assert.equal(goodPronoun("Nacre Pearls"), "them");
+  assert.equal(goodPronoun("Crown Grain"), "it");
+  assert.equal(goodPronoun(undefined), "it");
 });

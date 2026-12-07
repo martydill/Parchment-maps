@@ -6,8 +6,10 @@ import {
   LEGACY_SCENARIO,
   legacyScenarioInProgress,
   normalizeMerchantScenario,
+  replaceRestrictedScenario,
   SCENARIO_LAWS,
   scenarioCandidates,
+  scenarioLawAllows,
   scenarioDailyTransfer,
   scenarioLawPassed,
   scenarioLawPriceMultiplier,
@@ -18,6 +20,8 @@ import { goods, ports as worldPorts } from "../src/world-data.js";
 import { currentObjective } from "../src/core/guidance.js";
 import { harborSuggestion } from "../src/core/harbor-suggestion.js";
 import { createGameState } from "../src/core/state.js";
+import { jurisdictionLaw } from "../src/core/jurisdictions.js";
+import { PORT_NAMES } from "../src/names.js";
 
 const testGoods = {
   iron: { name: "Dwarf-forged Iron", base: 18 },
@@ -232,7 +236,124 @@ test("the real world map supports many different scenarios", () => {
     const port = ports.find((entry) => entry.name === scenario.port);
     assert.ok(port.factions.some((entry) => entry.name === scenario.faction));
     assert.ok(scenario.suppliers.includes(scenario.supplier));
+    const dominantFaction = port.factions
+      .slice()
+      .sort((a, b) => b.influence - a.influence)[0].name;
+    assert.ok(
+      ["legal", "taxed"].includes(
+        jurisdictionLaw(scenario.port, scenario.good, { dominantFaction }),
+      ),
+      `${scenario.port} restricts ${scenario.good}`,
+    );
   }
+});
+
+test("scenarios never send the trade through a port that restricts it", () => {
+  // Drazh Ovek rations grain and licenses iron; Velquorin bans coal.
+  const lawPorts = [
+    {
+      name: PORT_NAMES.drazhOvek,
+      factions: [faction("Guild", 40)],
+      routes: [],
+      demand: { grain: 1.3, iron: 1.3, salt: 1.3 },
+    },
+    {
+      name: "Farm",
+      factions: [faction("Grange", 40)],
+      routes: [],
+      demand: { grain: 0.7, iron: 0.7, salt: 0.7 },
+    },
+    {
+      name: "Coal Town",
+      factions: [faction("Miners", 40)],
+      routes: [],
+      demand: { coal: 1.3 },
+    },
+    {
+      name: PORT_NAMES.velquorin,
+      factions: [faction("Guild", 40)],
+      routes: [],
+      demand: { coal: 0.7 },
+    },
+  ];
+  const lawGoods = {
+    grain: { name: "Grain", base: 6 },
+    iron: { name: "Iron", base: 18 },
+    salt: { name: "Salt", base: 8 },
+    coal: { name: "Coal", base: 7 },
+  };
+  const candidates = scenarioCandidates({
+    ports: lawPorts,
+    goods: lawGoods,
+    links: [
+      { a: PORT_NAMES.drazhOvek, b: "Farm" },
+      { a: "Coal Town", b: PORT_NAMES.velquorin },
+    ],
+  });
+  // Only salt, which Drazh Ovek leaves untaxed, survives at Drazh Ovek; and
+  // Coal Town cannot be fed from a port that forbids coal.
+  assert.deepEqual(
+    candidates.map((entry) => `${entry.port}:${entry.good}`),
+    [`${PORT_NAMES.drazhOvek}:salt`],
+  );
+  assert.equal(
+    scenarioLawAllows(PORT_NAMES.drazhOvek, "spice", "", "port"),
+    true,
+  );
+  assert.equal(
+    scenarioLawAllows(PORT_NAMES.drazhOvek, "iron", "", "port"),
+    false,
+  );
+  assert.equal(
+    scenarioLawAllows(PORT_NAMES.drazhOvek, "iron", "", "supplier"),
+    true,
+  );
+  assert.equal(
+    scenarioLawAllows(PORT_NAMES.drazhOvek, "grain", "", "supplier"),
+    false,
+  );
+  // A Commons majority turns a licensed good into a taxed one.
+  assert.equal(
+    scenarioLawAllows(PORT_NAMES.drazhOvek, "iron", "Free Commons", "port"),
+    true,
+  );
+});
+
+test("a saved scenario that customs would confiscate is replaced before it begins", () => {
+  const restricted = {
+    ...createMerchantScenario("seed-a", options),
+    id: "drazh-grain",
+    port: PORT_NAMES.drazhOvek,
+    good: "grain",
+    faction: "Guild",
+  };
+  const fresh = createMerchantScenario("seed-b", options);
+  const replacement = () => fresh;
+  assert.equal(replaceRestrictedScenario(restricted, { replacement }), fresh);
+  // Once the shortage has begun the player keeps the scenario they started.
+  for (const progress of [
+    { savedGame: { milestone: { shortageProfit: 4 } } },
+    { savedGame: { milestone: { lawChanged: true } } },
+    { savedEvents: { shortage: { active: true } } },
+    { savedEvents: { ironShortage: { active: true } } },
+  ])
+    assert.equal(
+      replaceRestrictedScenario(restricted, { ...progress, replacement }),
+      restricted,
+    );
+  // A lawful scenario, the legacy campaign and missing inputs stay as they are.
+  const lawful = createMerchantScenario("seed-a", options);
+  assert.equal(replaceRestrictedScenario(lawful, { replacement }), lawful);
+  assert.equal(
+    replaceRestrictedScenario(LEGACY_SCENARIO, { replacement }),
+    LEGACY_SCENARIO,
+  );
+  assert.equal(replaceRestrictedScenario(restricted), restricted);
+  assert.equal(replaceRestrictedScenario(null, { replacement }), null);
+  assert.equal(
+    replaceRestrictedScenario(restricted, { replacement: () => null }),
+    restricted,
+  );
 });
 
 test("saved scenarios survive normalization and invalid ones fall back", () => {
@@ -383,4 +504,26 @@ test("guidance and harbor hints follow a seeded scenario", () => {
   );
   g.milestone.shortageProfit = 0;
   assert.doesNotMatch(currentObjective({ game: g }).detail, /Iron Ore/);
+});
+
+test("shortage guidance warns when customs restrict the scenario good", () => {
+  const g = createGameState();
+  g.completedContracts = 3;
+  g.scenario = {
+    ...createMerchantScenario("seed-a", options),
+    port: PORT_NAMES.drazhOvek,
+    good: "grain",
+    goodName: "Grain",
+  };
+  // The standing law applies by default: Drazh Ovek rations grain.
+  assert.match(
+    currentObjective({ game: g }).detail,
+    /Warning: .* rations grain; customs confiscate anything over 2 units/,
+  );
+  const detail = (status) =>
+    currentObjective({ game: g, legalStatusAt: () => status }).detail;
+  assert.match(detail("prohibited"), /prohibits grain; customs seize it/);
+  assert.match(detail("licensed"), /requires a commodity permit/);
+  assert.doesNotMatch(detail("legal"), /Warning|permit/);
+  assert.doesNotMatch(detail("taxed"), /Warning|permit/);
 });

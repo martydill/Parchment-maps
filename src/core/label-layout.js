@@ -7,48 +7,110 @@ function intersects(a, b) {
   );
 }
 
-// Sailing labels stay below their town. Clip at the viewport instead of moving
-// them around ships, other labels, or the HUD as the camera moves.
-export function anchorMapLabels(labels, width, height) {
+// Sailing labels stay below their town rather than shuffling around other
+// labels or the HUD as the camera moves. Two exceptions keep them legible: a
+// label that would cover one of the `avoid` boxes (the player's ship lying at
+// the quay) moves above its town, and a label whose town is on screen slides
+// inside the viewport's edge instead of being clipped.
+export function anchorMapLabels(labels, width, height, avoid = []) {
   const viewport = { x: 0, y: 0, width, height };
+  const margin = 8;
   return labels
-    .map((label) => ({
-      ...label,
-      x: label.x - label.width / 2,
-      y: label.y + 18,
-    }))
+    .map((label) => {
+      const below = {
+        ...label,
+        x: label.x - label.width / 2,
+        y: label.y + 18,
+      };
+      const above = { ...below, y: label.y - label.height - 20 };
+      const placed =
+        avoid.some((box) => intersects(below, box)) &&
+        !avoid.some((box) => intersects(above, box))
+          ? above
+          : below;
+      if (label.x >= 0 && label.x <= width && width > label.width + margin * 2)
+        placed.x = Math.min(
+          width - label.width - margin,
+          Math.max(margin, placed.x),
+        );
+      return placed;
+    })
     .filter((label) => intersects(label, viewport));
 }
 
+function overlapArea(a, b) {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+// Where a label may sit around its town, as offsets of the box's top-left
+// corner, in order of preference: beneath, above, beside, then the diagonals
+// and a step farther out.
+function labelPositions(label) {
+  const { x, y, width, height } = label;
+  return [
+    [x - width / 2, y + 18],
+    [x - width / 2, y - height - 20],
+    [x + 19, y - height / 2],
+    [x - width - 19, y - height / 2],
+    [x + 12, y + 14],
+    [x - width - 12, y + 14],
+    [x + 12, y - height - 14],
+    [x - width - 12, y - height - 14],
+    [x - width / 2, y + 54],
+    [x - width / 2, y - height - 54],
+  ];
+}
+
 // Labels are placed in screen pixels so their type remains crisp at every zoom.
+// A label takes the first position that is clear of the blockers and of the
+// labels placed before it. When every position is taken, it is not dropped:
+// it takes the position inside the view that overlaps the least.
 export function layoutMapLabels(labels, blockers, width, height) {
   const occupied = [...blockers];
   const placed = [];
   for (const label of [...labels].sort((a, b) => b.priority - a.priority)) {
-    const positions = [
-      [label.x - label.width / 2, label.y + 18],
-      [label.x - label.width / 2, label.y - label.height - 20],
-      [label.x + 19, label.y - label.height / 2],
-      [label.x - label.width - 19, label.y - label.height / 2],
-      [label.x - label.width / 2, label.y + 54],
-      [label.x - label.width / 2, label.y - label.height - 54],
-    ];
-    for (const [x, y] of positions) {
+    let best = null;
+    let bestOverlap = Infinity;
+    for (const [x, y] of labelPositions(label)) {
       const box = { x, y, width: label.width, height: label.height };
       if (
         x < 8 ||
         y < 8 ||
         x + label.width > width - 8 ||
-        y + label.height > height - 8 ||
-        occupied.some((other) => intersects(box, other))
+        y + label.height > height - 8
       )
         continue;
-      occupied.push(box);
-      placed.push({ ...label, ...box });
-      break;
+      const overlap = occupied.reduce(
+        (sum, other) => sum + overlapArea(box, other),
+        0,
+      );
+      if (overlap < bestOverlap) {
+        best = box;
+        bestOverlap = overlap;
+        if (overlap === 0) break;
+      }
     }
+    if (!best) continue;
+    occupied.push(best);
+    placed.push({ ...label, ...best });
   }
   return placed;
+}
+
+// Whether a box lies wholly within bounds `{ x, y, width, height }` (x and y
+// default to 0); without bounds every box fits.
+export function boxInside(box, bounds) {
+  if (!bounds) return true;
+  const left = bounds.x ?? 0;
+  const top = bounds.y ?? 0;
+  return (
+    box.x >= left &&
+    box.y >= top &&
+    box.x + box.width <= left + bounds.width &&
+    box.y + box.height <= top + bounds.height
+  );
 }
 
 // Place a small callout beside its anchor (a map pennant) at the first
@@ -78,13 +140,9 @@ export function placeCallout(
     width: size.width,
     height: size.height,
   }));
-  // With bounds, a callout that would run off the chart is tried last.
-  const inside = (box) =>
-    !bounds ||
-    (box.x >= 0 &&
-      box.y >= 0 &&
-      box.x + box.width <= bounds.width &&
-      box.y + box.height <= bounds.height);
+  // With bounds, a callout that would run off the chart is tried last. The
+  // bounds may start away from the origin (the visible part of a wide chart).
+  const inside = (box) => boxInside(box, bounds);
   const clear = (box) => !blockers.some((other) => intersects(box, other));
   return (
     boxes.find((box) => inside(box) && clear(box)) ||

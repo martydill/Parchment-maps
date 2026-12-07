@@ -693,9 +693,11 @@ body.encounter-active #hud {
 }
 .instrument-secondary {
   display: block;
+  overflow: hidden;
   color: #455b47;
   font: 600 11px/1.25 var(--font-ui);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #message {
   position: fixed;
@@ -705,6 +707,7 @@ body.encounter-active #hud {
   left: 50%;
   bottom: calc(132px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
+  width: max-content;
   max-width: min(86vw, 540px);
   text-align: center;
   opacity: 0;
@@ -773,6 +776,18 @@ body.encounter-active #hud {
 body:is(.port-open, .combat-active) #message {
   top: calc(12px + env(safe-area-inset-top));
   bottom: auto;
+}
+/* On a phone the harbor header spans the width. Beneath it are the tabs, so
+   a notice keeps to the top edge over the port's name, set small enough that
+   a two-line notice stays clear of the purse. */
+@media (max-width: 700px) {
+  body.port-open #message {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  body.port-open #message.event {
+    padding-left: 40px;
+  }
 }
 #seaWarning {
   position: absolute;
@@ -1104,6 +1119,12 @@ body:is(.port-open, .combat-active) #message {
   content: "✧";
   margin-right: 7px;
   color: #806036;
+}
+.expedition-odds {
+  display: block;
+  margin-top: 6px;
+  color: var(--hud-muted-ink);
+  font: 10px/1.4 var(--font-ui);
 }
 .expedition-shortage {
   min-height: 15px;
@@ -1855,6 +1876,11 @@ button.parchment {
   font-size: 11px;
   font-weight: 700;
 }
+.upgrade-option .upgrade-shortfall {
+  margin-top: 3px;
+  color: #8a2d1f;
+  font-style: italic;
+}
 /* Current vessel against a candidate: one stat per line, the new value
    green when it helps and red when it hurts. */
 .ship-comparison {
@@ -1962,6 +1988,26 @@ button.parchment {
   color: #7a3527;
   font-size: 12px;
   font-style: italic;
+}
+.port-project-upkeep {
+  color: #5b4630;
+}
+.port-project-war {
+  color: #7a3527;
+  font-weight: 700;
+}
+.port-fortune {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-left: 3px solid #a07a3c;
+  background: rgba(160, 122, 60, 0.1);
+}
+.port-fortune[data-tier="envied"],
+.port-fortune[data-tier="legendary"] {
+  border-left-color: #8a2f24;
 }
 .port-project button {
   align-self: flex-start;
@@ -2079,6 +2125,7 @@ button.parchment {
 #ledgerPanel,
 #menuPanel,
 #shipwreckPanel,
+#leaderboardPanel,
 #shipPanel {
   pointer-events: auto;
   position: fixed;
@@ -2927,7 +2974,8 @@ body.menu-open #message {
   overflow: auto;
   padding: 22px 26px;
 }
-#combatReport h2:focus {
+#combatReport h2:focus,
+#combatTitle:focus {
   outline: none;
 }
 #combatReport h2 {
@@ -3548,9 +3596,13 @@ body.menu-open #message {
 #hud #plottedCourse {
   --hud-accent: #446b5f;
 }
+#hud #plottedCourse.danger {
+  --hud-accent: #a33d2c;
+}
 #plottedCourse .course-kicker {
   color: var(--hud-accent);
 }
+#courseCard[hidden],
 #plottedCourse[hidden] {
   display: none;
 }
@@ -5103,6 +5155,13 @@ body.port-open {
   min-height: 0;
   min-width: 0;
 }
+/* Officer requests are kept and fulfilled in harbor, so their cards scroll
+   within the Dock workspace. */
+.port-activity > #harborOfficers {
+  overflow-y: auto;
+  align-content: start;
+  padding: 12px;
+}
 .collection-layout,
 .market-workspace,
 .inspection-workspace,
@@ -5218,6 +5277,9 @@ body.port-open {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.collection-pager > div[hidden] {
+  display: none;
 }
 .collection-pager button,
 .reading-pager button {
@@ -5790,7 +5852,9 @@ body.port-open {
   left: 26px;
   /* Override the full-height rule for .port-activity > div. */
   height: auto;
-  max-width: calc(100% - 52px);
+  /* Stay within the goods column so the order panel beside it (and its
+     "Inspect cargo lots" link) remains clickable. */
+  max-width: calc(100% - 52px - var(--market-order-column, 340px));
   padding: 8px 14px;
   margin: 0;
   border: 1px solid #839369;
@@ -5856,6 +5920,9 @@ body.port-open {
 }
 
 @media (max-width: 1100px) {
+  #portPanel {
+    --market-order-column: 320px;
+  }
   .collection-layout,
   .market-workspace,
   .inspection-workspace,
@@ -6406,6 +6473,12 @@ body.port-open {
 #portPanel .collection-row[aria-pressed="true"]::after {
   opacity: 1;
 }
+/* Crew and vessel rows are portrait cards; a mid-height chevron would sit
+   over the artwork, and the selected card is already outlined. */
+#portPanel .collection-row[data-art-kind="crew"]::after,
+#portPanel .collection-row[data-art-kind="vessel"]::after {
+  content: none;
+}
 .detail-illustration {
   position: absolute;
   right: 14px;
@@ -6427,11 +6500,16 @@ body.port-open {
   color: #9a7b50;
   opacity: 0.65;
 }
+/* The illustration sits absolutely in the top-right corner. A one-line
+   title must still be tall enough that the text after it starts below the
+   art instead of running underneath it. */
 #portPanel .collection-detail > h3 {
   padding-right: 54px;
+  min-height: 56px;
 }
 #portPanel .collection-detail[data-art-kind="vessel"] > h3 {
   padding-right: 0;
+  min-height: 0;
 }
 .collection-detail[data-art-kind="vessel"] .detail-illustration {
   position: static;
@@ -6664,6 +6742,8 @@ body.port-open {
 }
 #portPanel .selected-faction-heading {
   padding-right: 48px;
+  /* Clear the corner crest so the law text starts beneath it. */
+  min-height: 55px;
 }
 #portPanel .city-location {
   transition:
@@ -7588,4 +7668,56 @@ body.broadside-active #debugMenu {
 
 #shipwreckPanel {
   z-index: 95;
+}
+
+/* The hall of fame opens over the game menu. */
+#leaderboardPanel {
+  z-index: 96;
+}
+.leaderboard-scroll {
+  width: min(94vw, 860px);
+}
+#shipwreckPanel .menu-scroll {
+  max-height: 92vh;
+  overflow-y: auto;
+}
+.leaderboard-heading {
+  margin: 14px 0 4px;
+  text-align: center;
+}
+.leaderboard-wrap {
+  max-height: 48vh;
+  overflow: auto;
+  margin: 8px 0 12px;
+  border: 1px solid rgba(48, 37, 25, 0.35);
+  border-radius: 4px;
+}
+.leaderboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.leaderboard-table th,
+.leaderboard-table td {
+  padding: 5px 7px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(48, 37, 25, 0.16);
+}
+.leaderboard-table th:nth-child(2),
+.leaderboard-table td:nth-child(2),
+.leaderboard-table th:nth-child(3),
+.leaderboard-table td:nth-child(3) {
+  text-align: left;
+}
+.leaderboard-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+  font-weight: 700;
+}
+.leaderboard-table tr.current td {
+  background: rgba(150, 115, 68, 0.32);
+  font-weight: 700;
 }

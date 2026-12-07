@@ -711,3 +711,29 @@ test("competition and parleys now push the arc and return its events", () => {
     [],
   );
 });
+
+test("a rich captain's fortune makes rival houses scheme more and tolerate less", () => {
+  const countSchemes = (relationship, pressure) => {
+    let count = 0;
+    for (let day = 2; day < 400; day++) {
+      const result = advanceRivalDay(withHistory(hostileState(relationship)), {
+        day,
+        goodName,
+        pressure,
+      });
+      count += result.events.filter((entry) => entry.type === "scheme").length;
+    }
+    return count;
+  };
+  const neutralQuiet = countSchemes(0, 0);
+  const neutralRich = countSchemes(0, 1);
+  assert.ok(neutralRich > neutralQuiet, `${neutralRich} > ${neutralQuiet}`);
+  // A warm house leaves a modest captain alone but envies a legendary one.
+  assert.equal(countSchemes(20, 0), 0);
+  assert.ok(countSchemes(20, 1) > 0);
+  // Only a merger or a house well past the envious tolerance stays quiet.
+  assert.equal(countSchemes(45, 1), 0);
+  // Out-of-range pressure is clamped rather than amplified.
+  assert.equal(countSchemes(0, 5), neutralRich);
+  assert.equal(countSchemes(0, -3), neutralQuiet);
+});

@@ -380,9 +380,9 @@ export const SHIP_UPGRADES = Object.freeze({
   armament: [
     upgrade(
       "unarmed",
-      "Unarmed merchantman",
+      "Standard guns only",
       0,
-      "No guns: light, quick, and inexpensive.",
+      "No added armament beyond the ship's own battery: light, quick, and inexpensive.",
     ),
     upgrade(
       "swivel-guns",

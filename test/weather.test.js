@@ -6,6 +6,7 @@ import {
   localWeatherAtBearing,
   sampleWeatherFront,
   weatherAppearance,
+  weatherReading,
 } from "../src/core/weather.js";
 
 const baseWeather = { name: "Sea mist", visibilityKm: 6, roughness: 0.2 };
@@ -167,4 +168,19 @@ test("bearing-dependent weather retains the shared visual front", () => {
     angle: 0,
   });
   assert.equal(local.front, front);
+});
+
+test("the HUD names a fair sky for what the captain can see", () => {
+  assert.equal(weatherReading("Bright"), "Bright");
+  assert.equal(weatherReading("Bright", { night: 0.9 }), "Clear night");
+  assert.equal(
+    weatherReading("Clear", { night: 0.9, visibilityKm: 3 }),
+    "Clear night",
+  );
+  assert.equal(weatherReading("Clear", { visibilityKm: 3 }), "Murky");
+  assert.equal(
+    weatherReading("Sea mist", { night: 1, visibilityKm: 2 }),
+    "Sea mist",
+  );
+  assert.equal(weatherReading(""), "Clear");
 });

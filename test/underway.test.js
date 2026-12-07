@@ -1,0 +1,294 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  DOCK_RADIUS,
+  EDGE_RECOVERY_ZONE,
+  MAP_MARGIN,
+  steer,
+} from "../src/game/underway.js";
+import {
+  discoverySites,
+  explorationSites,
+  ports,
+  roughSeas,
+  worldShoals,
+} from "../src/world-data.js";
+import { createShip } from "./helpers/game-fixture.js";
+import { getTestWorld, openSea } from "./helpers/test-world.js";
+
+const calm = { strength: 0, x: 0, y: 0 };
+const helm = (desiredAngle, power = 1) => ({
+  active: true,
+  desiredAngle,
+  power,
+});
+const idleHelm = { active: false, desiredAngle: 0, power: 0 };
+const messages = (world) => world.effects.log.messages.map((m) => m.text);
+
+test("the helm turns the ship toward its heading and drives her forward", () => {
+  const ship = createShip({ angle: 0, speed: 0 });
+  steer(ship, helm(1), calm, 0.1);
+  assert.ok(ship.angle > 0 && ship.angle < 1, "turned part way");
+  assert.ok(ship.speed > 0);
+});
+
+test("a heading astern gives no thrust until she comes round", () => {
+  const ship = createShip({ angle: 0, speed: 0 });
+  steer(ship, helm(Math.PI), calm, 0.01);
+  assert.equal(ship.speed, 0);
+});
+
+test("near the chart's edge the crew turns harder, and brings her round unbidden", () => {
+  const plain = createShip({ angle: 0 });
+  const edged = createShip({ angle: 0 });
+  steer(plain, helm(1), calm, 0.05);
+  steer(edged, helm(1), { strength: 0.8, x: 0, y: 1 }, 0.05);
+  assert.ok(edged.angle > plain.angle);
+
+  const drifting = createShip({ angle: 0, anchored: false, speed: 50 });
+  steer(drifting, idleHelm, { strength: 0.9, x: 0, y: 1 }, 0.1);
+  assert.ok(drifting.angle > 0, "turned inward toward open water");
+  assert.ok(drifting.speed < 50, "she loses way without the helm");
+
+  const anchored = createShip({ angle: 0, anchored: true });
+  steer(anchored, idleHelm, { strength: 0.9, x: 0, y: 1 }, 0.1);
+  assert.equal(anchored.angle, 0);
+});
+
+function sailing(overrides = {}, { input = idleHelm } = {}) {
+  const world = getTestWorld({ readInput: () => input, ...overrides });
+  const { ship, session } = world;
+  Object.assign(ship, openSea(world), { anchored: false, angle: 0, speed: 60 });
+  world.camera.x = ship.x;
+  world.camera.y = ship.y;
+  session.gameStarted = true;
+  session.edgeMessageCooldown = 0;
+  world.visibility.revealCooldown = 0;
+  return world;
+}
+
+test("nothing sails before the voyage starts, in port, or with a panel open", () => {
+  const notStarted = getTestWorld();
+  assert.equal(notStarted.advance(0.1), "idle");
+  for (const hold of [
+    "currentPort",
+    "selectedTown",
+    "selectedMerchant",
+    "pendingCombat",
+  ]) {
+    const world = sailing();
+    world.session[hold] = {};
+    const { x } = world.ship;
+    assert.equal(world.advance(0.1), "idle", hold);
+    assert.equal(world.ship.x, x);
+  }
+  const reported = sailing({ combatReportOpen: () => true });
+  assert.equal(reported.advance(0.1), "idle");
+});
+
+test("a broadside duel runs instead of sailing", () => {
+  const world = sailing();
+  world.session.broadside = {};
+  assert.equal(world.advance(0.1), "duel");
+  assert.equal(world.effects.log.ui.at(-1).name, "updateBroadside");
+});
+
+test("under way the ship moves, the voyage lengthens and the camera follows", () => {
+  const world = sailing({
+    currentWeather: () => ({ name: "Fair", visibilityKm: 12, roughness: 0 }),
+  });
+  const { ship, game } = world;
+  const start = { x: ship.x, y: ship.y };
+  const windAngle = game.windAngle;
+  world.camera.x -= 100;
+  assert.equal(world.advance(0.1), "sailing");
+  assert.ok(ship.x > start.x);
+  assert.ok(game.voyageDistance > 0);
+  assert.ok(game.windAngle > windAngle);
+  assert.equal(game.weatherName, "Fair");
+  assert.ok(world.camera.x > start.x - 100, "camera eased toward the ship");
+  assert.ok(ship.trail.length >= 1);
+  assert.equal(world.effects.log.ui[0].name, "revealCurrentView");
+});
+
+test("taking the helm at anchor weighs anchor and starts the voyage clock", () => {
+  let reset = 0;
+  const world = getTestWorld({
+    readInput: () => helm(0),
+    resetVoyageTimeState: () => reset++,
+  });
+  world.session.gameStarted = true;
+  world.session.edgeMessageCooldown = 0;
+  world.visibility.revealCooldown = 1;
+  world.ship.anchored = true;
+  world.advance(0.1);
+  assert.equal(world.ship.anchored, false);
+  assert.equal(
+    world.game.departedFromPort,
+    world.departurePortAtAnchor()?.name ?? null,
+  );
+  assert.equal(reset, world.game.departedFromPort ? 1 : 0);
+});
+
+test("at anchor with the helm idle she holds still", () => {
+  const world = sailing();
+  world.ship.anchored = true;
+  const { x, y } = world.ship;
+  world.advance(0.1);
+  assert.equal(world.ship.speed, 0);
+  assert.ok(Math.hypot(world.ship.x - x, world.ship.y - y) < 1);
+});
+
+test("the chart's edge turns the ship back and warns once in a while", () => {
+  const world = sailing();
+  const { ship, WORLD } = world;
+  ship.y = WORLD.h - MAP_MARGIN - 1;
+  ship.angle = Math.PI / 2;
+  ship.speed = 150;
+  world.advance(0.1);
+  assert.ok(ship.y <= WORLD.h - MAP_MARGIN);
+  assert.ok(ship.speed <= 14);
+  assert.equal(world.session.edgeRecoveryActive, true);
+  assert.match(messages(world)[0], /^The chart ends here/);
+  world.advance(0.1);
+  assert.equal(messages(world).length, 1, "notice held back by its cooldown");
+  assert.ok(EDGE_RECOVERY_ZONE > MAP_MARGIN);
+});
+
+test("running onto land backs her off into open water", () => {
+  let coast = Infinity;
+  const world = sailing({ onLand: (x) => x > coast });
+  coast = world.ship.x + 5;
+  const { ship } = world;
+  ship.angle = 0;
+  ship.speed = 150;
+  const x = ship.x;
+  world.advance(0.1);
+  assert.ok(ship.x <= x + 5, "never onto land");
+  assert.ok(ship.speed <= 14);
+  assert.match(messages(world)[0], /^Shallows ahead/);
+});
+
+test("a title card on screen holds the edge and shallows notices back", () => {
+  const world = sailing({ encounterTitleShowing: () => true });
+  world.ship.y = world.WORLD.h - MAP_MARGIN - 1;
+  world.ship.angle = Math.PI / 2;
+  world.advance(0.1);
+  assert.deepEqual(messages(world), []);
+});
+
+test("crossing the first meridian is an honor, once", () => {
+  const world = sailing();
+  const { ship, WORLD, game, onLand } = world;
+  // Open water astride the chart's seam.
+  let y = 400;
+  while ([-40, -2, 20, 40].some((dx) => onLand(WORLD.w + dx, y))) y += 13;
+  Object.assign(ship, { x: WORLD.w - 2, y, angle: 0, speed: 100 });
+  world.advance(0.1);
+  assert.equal(game.firstMeridianCrossed, true);
+  assert.match(messages(world).join("\n"), /FIRST MERIDIAN CROSSED/);
+  Object.assign(ship, { x: WORLD.w * 2 - 2, y });
+  world.advance(0.1);
+  assert.equal(
+    messages(world).filter((text) => text.startsWith("FIRST MERIDIAN")).length,
+    1,
+  );
+});
+
+test("land rising after open water is announced", () => {
+  const world = sailing();
+  world.visibility.landInSight = false;
+  world.advance(0.1);
+  world.game.voyageDistance += 2000;
+  world.visibility.landInSight = true;
+  world.visibility.revealCooldown = 0;
+  world.advance(0.1);
+  assert.ok(world.effects.log.cues.some((cue) => cue.name === "land"));
+  assert.ok(messages(world).some((text) => text.startsWith("LAND HO")));
+});
+
+test("drifting slowly into a harbor's roads moors her there", () => {
+  const world = sailing();
+  const port = ports[0];
+  Object.assign(world.ship, {
+    x: port.x,
+    y: port.y + DOCK_RADIUS / 2,
+    speed: 0,
+  });
+  world.game.voyageDistance = 5000;
+  world.advance(0.016);
+  assert.equal(world.session.nearPort, port);
+  assert.equal(world.ship.anchored, true);
+});
+
+test("a slow ship by an expedition site or a find can act on it", () => {
+  const site = explorationSites[0];
+  const world = sailing({ onLand: () => false });
+  Object.assign(world.ship, { x: site.x, y: site.y, speed: 0 });
+  world.advance(0.016);
+  if (!world.session.nearPort)
+    assert.equal(world.session.nearExplorationSite, site);
+
+  const finder = sailing({ onLand: () => false });
+  const { wrappedDistance } = finder;
+  const find = discoverySites.find(
+    (entry) =>
+      !entry.requiresExpedition &&
+      ports.every(
+        (port) => wrappedDistance(entry.x, entry.y, port.x, port.y) > 200,
+      ) &&
+      explorationSites.every(
+        (other) =>
+          wrappedDistance(entry.x, entry.y, other.x, other.y) >
+          other.radius + 50,
+      ),
+  );
+  Object.assign(finder.ship, { x: find.x, y: find.y, speed: 0 });
+  finder.advance(0.016);
+  assert.equal(finder.session.nearDiscovery, find);
+  finder.game.discoveries.found[find.id] = {};
+  finder.advance(0.016);
+  assert.notEqual(finder.session.nearDiscovery, find);
+});
+
+test("a shoal taken at speed is a hazard, then not again for a while", () => {
+  const dangers = [];
+  const world = sailing({
+    onLand: () => false,
+    resolveUnderwayDanger: (type, exposure, speed, name) => {
+      dangers.push({ type, name });
+      return true;
+    },
+  });
+  const [x, y] = worldShoals[0];
+  Object.assign(world.ship, { x, y, speed: 120 });
+  world.game.voyageDistance = 1000;
+  world.advance(0.016);
+  assert.equal(dangers[0]?.type, "shoal");
+  assert.ok(world.effects.log.ui.some((call) => call.name === "saveGameState"));
+  world.advance(0.016);
+  assert.equal(dangers.length, 1);
+});
+
+test("squall waters may bring a storm on the passage", () => {
+  const dangers = [];
+  const world = sailing({
+    onLand: () => false,
+    resolveUnderwayDanger: (type) => (dangers.push(type), true),
+  });
+  const squall = roughSeas[0];
+  Object.assign(world.ship, { x: squall.x, y: squall.y, speed: 150 });
+  world.game.voyageDistance = 5000;
+  world.game.day = 20;
+  world.advance(0.016);
+  assert.deepEqual(dangers, ["storm"]);
+  assert.equal(world.game.maritimeHazards.lastStormDay, 20);
+});
+
+test("during an encounter the camera holds unless motion is reduced", () => {
+  const world = sailing({ reducedMotion: { matches: false } });
+  world.encounters.active = { kind: "monster" };
+  world.camera.x = 0;
+  world.advance(0.1);
+  assert.equal(world.camera.x, 0);
+});

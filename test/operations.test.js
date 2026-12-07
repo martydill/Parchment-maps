@@ -28,6 +28,7 @@ import {
   repairShipComponent,
   resolveCombatAction,
   routePlanEffects,
+  routePlanTotals,
   ROUTE_PLANS,
   resolveHostileEncounter,
   resolveVoyageOperations,
@@ -819,4 +820,78 @@ test("combat previews describe outcomes as possibilities", () => {
     attackStrength: 1,
   });
   assert.match(penniless.preview, /would take their payment/);
+});
+
+test("an attack bonus sends stronger raiders without changing who is met", () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const base = resolveHostileEncounter({ distance: 1600, risk: 1, seed });
+    const strong = resolveHostileEncounter({
+      distance: 1600,
+      risk: 1,
+      seed,
+      attackBonus: 1,
+    });
+    assert.equal(strong.encountered, base.encountered);
+    if (!base.encountered) continue;
+    assert.equal(strong.attackStrength, base.attackStrength + 1);
+    assert.ok(strong.coinsLost > base.coinsLost);
+  }
+  const ignored = resolveHostileEncounter({
+    distance: 1600,
+    risk: 1,
+    seed: 3,
+    attackBonus: "x",
+  });
+  assert.deepEqual(
+    ignored,
+    resolveHostileEncounter({ distance: 1600, risk: 1, seed: 3 }),
+  );
+});
+
+test("route plan totals weigh days at sea against stores per watch", () => {
+  const balanced = routePlanTotals("balanced");
+  assert.deepEqual(balanced, { days: 1, stores: 1, wear: 1 });
+  const fast = routePlanTotals("fast");
+  assert.ok(fast.days < 0.8 && fast.stores < 0.75);
+  const cautious = routePlanTotals("cautious");
+  assert.ok(cautious.stores > 1.5 && cautious.wear < 0.6);
+  // Hard rationing and a fast passage use similar stores overall.
+  assert.ok(Math.abs(routePlanTotals("rationing").stores - fast.stores) < 0.1);
+  assert.deepEqual(routePlanTotals("unknown"), balanced);
+});
+
+test("an empty purse is not plundered in the telling", () => {
+  const broke = resolveCombatAction({
+    action: "surrender",
+    attackStrength: 2,
+    coins: 0,
+  });
+  assert.equal(broke.coinsLost, 0);
+  assert.match(broke.description, /strongbox empty/);
+  assert.doesNotMatch(broke.description, /purse/);
+  assert.match(broke.preview, /empty hold and purse/);
+
+  const caughtBroke = resolveCombatAction({
+    action: "flee",
+    attackStrength: 3,
+    maxSpeed: 0,
+    morale: 0,
+    coins: 0,
+    seed: 1,
+  });
+  assert.equal(caughtBroke.outcome, "caught");
+  assert.equal(caughtBroke.coinsLost, 0);
+  assert.match(caughtBroke.description, /found the strongbox empty/);
+  assert.match(caughtBroke.preview, /holds nothing/);
+
+  const caughtRich = resolveCombatAction({
+    action: "flee",
+    attackStrength: 3,
+    maxSpeed: 0,
+    morale: 0,
+    coins: 200,
+    seed: 1,
+  });
+  assert.ok(caughtRich.coinsLost > 0);
+  assert.match(caughtRich.description, /plundered the strongbox/);
 });

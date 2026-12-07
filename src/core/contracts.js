@@ -109,6 +109,22 @@ export function lateDeliveryGraceDays(contract) {
     ? 0
     : LATE_DELIVERY_GRACE_DAYS;
 }
+// Ledger wording for how long a commission has left. Past the deadline it
+// says how late it is and whether a late delivery is still paid.
+export function contractTimeLeftLabel(contract, day) {
+  const left = Math.floor(Number(contract?.deadline) - Number(day));
+  if (!Number.isFinite(left)) return "";
+  if (left > 1) return `${left} days remain`;
+  if (left === 1) return "1 day remains";
+  if (left === 0) return "Due today";
+  const late = -left;
+  const lateText = `${late} ${late === 1 ? "day" : "days"} overdue`;
+  const lastDay = contract.deadline + lateDeliveryGraceDays(contract);
+  return day <= lastDay
+    ? `${lateText} · late pay through Day ${lastDay}`
+    : `${lateText} · lapsed`;
+}
+
 // Guild boards list urgent dispatches first; otherwise offers keep the order
 // the board posted them in. Returns a new array and leaves the board as is.
 export function contractsByUrgency(contracts = []) {
@@ -504,6 +520,24 @@ export function createSurveyContractOffer({ origin, index, day, serial }) {
   };
 }
 
+// The sites that would still count toward a survey commission, from the
+// discovery and exploration sites a world holds, for pointing the captain
+// toward them.
+export function surveyMatchingSites(
+  contract,
+  { discovery = [], exploration = [] } = {},
+) {
+  if (contract?.kind !== "survey" || !contract.survey) return [];
+  const theme = SURVEY_THEMES.find((item) => item.key === contract.survey.key);
+  if (!theme) return [];
+  const completed = contract.survey.completed || [];
+  const sites =
+    contract.survey.target === "exploration" ? exploration : discovery;
+  return sites.filter(
+    (site) => site && !completed.includes(site.id) && theme.match({ site }),
+  );
+}
+
 export function surveyContractProgress(contract, event) {
   if (contract?.kind !== "survey" || !contract.survey || !event?.site)
     return null;
@@ -542,4 +576,46 @@ export function nextContractDestination(
         a.destination.localeCompare(b.destination),
     );
   return pending[0]?.destination ?? null;
+}
+
+// Whether the active deliveries can all arrive by their deadlines in some
+// order. travelDays(from, to) gives the days a passage takes (0 for the same
+// port). Returns null when some order makes every deadline, otherwise the
+// order that misses the fewest and the commissions it would deliver late.
+export function deliveryScheduleConflict({
+  origin,
+  day,
+  contracts = [],
+  travelDays,
+}) {
+  const deliveries = contracts.filter(
+    (contract) => contract?.destination && Number.isFinite(contract.deadline),
+  );
+  if (deliveries.length < 2) return null;
+  let best = null;
+  const visit = (order, remaining) => {
+    if (remaining.length) {
+      remaining.forEach((contract, index) =>
+        visit(
+          [...order, contract],
+          remaining.filter((_, other) => other !== index),
+        ),
+      );
+      return;
+    }
+    let at = origin;
+    let clock = Number(day) || 0;
+    const late = [];
+    for (const contract of order) {
+      clock +=
+        at === contract.destination
+          ? 0
+          : Math.max(0, Number(travelDays(at, contract.destination)) || 0);
+      at = contract.destination;
+      if (Math.floor(clock) > Number(contract.deadline)) late.push(contract);
+    }
+    if (!best || late.length < best.late.length) best = { order, late };
+  };
+  visit([], deliveries);
+  return best.late.length ? best : null;
 }

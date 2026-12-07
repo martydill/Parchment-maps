@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   createMaritimeHazardState,
   currentAtPosition,
+  courseLegHazard,
   hazardAhead,
   markHazardEncounter,
   normalizeMaritimeHazardState,
@@ -229,5 +230,35 @@ test("hazard encounters update the matching persistent cooldown", () => {
       lastShoalDistance: 700,
       encounters: 2,
     },
+  );
+});
+
+test("course legs report the first charted shoal or squall along them", () => {
+  const shoals = [[500, 100, 40, 30, "Whispering Sand"]];
+  const roughSeas = [{ x: 300, y: 100, rx: 50, ry: 50 }];
+  const east = { position: { x: 0, y: 100 }, heading: 0, worldWidth: 2000 };
+  assert.deepEqual(
+    courseLegHazard({ ...east, distance: 1000, shoals }).name,
+    "Whispering Sand",
+  );
+  assert.equal(
+    courseLegHazard({ ...east, distance: 1000, shoals, roughSeas }).type,
+    "storm",
+  );
+  assert.equal(courseLegHazard({ ...east, distance: 300, shoals }), null);
+  assert.equal(
+    courseLegHazard({ ...east, heading: Math.PI / 2, distance: 1000, shoals }),
+    null,
+  );
+  // A zero-length leg samples only where the ship is.
+  assert.equal(
+    courseLegHazard({
+      position: { x: 500, y: 100 },
+      heading: 0,
+      distance: "bad",
+      shoals,
+      worldWidth: 2000,
+    }).distance,
+    0,
   );
 });

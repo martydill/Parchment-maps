@@ -3,7 +3,10 @@ import test from "node:test";
 import {
   planMarketOrder,
   purseReserveWarning,
+  marketOrderLimit,
+  MAX_ORDER_UNITS,
   PURSE_RESERVE,
+  sellQuoteLabel,
 } from "../src/core/market-order.js";
 import { buyPrice, sellPrice } from "../src/core/economy.js";
 import { createLegalState, tradeQuote } from "../src/core/jurisdictions.js";
@@ -192,7 +195,7 @@ test("invalid quantities name the largest order that can go through", () => {
   );
   assert.equal(
     planMarketOrder(order({ quantity: 71, holdUsed: 10 })).reason,
-    "Choose a quantity from 1 to 8.",
+    "Not enough room in the hold. Choose a quantity from 1 to 8.",
   );
   const lots = [0, 1].map((sequence) =>
     createCargoLot({ sequence, key: "silk", cost: 30, origin: "Elsewhere" }),
@@ -201,6 +204,61 @@ test("invalid quantities name the largest order that can go through", () => {
     planMarketOrder(order({ direction: "sell", quantity: 2.5, lots })).reason,
     "Choose a quantity from 1 to 2.",
   );
+  assert.equal(
+    planMarketOrder(order({ direction: "sell", quantity: 3, lots })).reason,
+    "Not enough of this good aboard. Choose a quantity from 1 to 2.",
+  );
+});
+
+test("invalid quantities name the largest order the purse can afford", () => {
+  const price = order().pricing;
+  const first = buyPrice(price);
+  const second = buyPrice({ ...price, state: { stock: 11, target: 26 } });
+  const third = buyPrice({ ...price, state: { stock: 10, target: 26 } });
+  // Enough for two units but not a third.
+  const coins = first + second + third - 1;
+  assert.equal(
+    planMarketOrder(order({ quantity: 999, coins })).reason,
+    "Need 1 more crowns. Choose a quantity from 1 to 2.",
+  );
+  assert.match(
+    planMarketOrder(order({ quantity: 999, coins: 1 })).reason,
+    /crowns|afford|purse/i,
+  );
+});
+
+test("too large an order reads alike whether in range or not", () => {
+  // 18 free hold with plenty of stock: 25 and 999 both name the hold.
+  const roomy = { ...order().pricing, state: { stock: 60, target: 26 } };
+  const expected =
+    "Not enough room in the hold. Choose a quantity from 1 to 18.";
+  for (const quantity of [25, 999])
+    assert.equal(
+      planMarketOrder(order({ quantity, pricing: roomy })).reason,
+      expected,
+    );
+  // The binding limit is named even when an earlier check also fails.
+  assert.equal(
+    planMarketOrder(order({ quantity: 25 })).reason,
+    "Not enough stock in this market. Choose a quantity from 1 to 12.",
+  );
+  // An unaffordable order keeps its total.
+  assert.ok(planMarketOrder(order({ quantity: 12, coins: 100 })).total > 100);
+});
+
+test("an order capped only by the per-order maximum says so", () => {
+  const plenty = {
+    ...order().pricing,
+    state: { stock: 500, target: 26 },
+  };
+  assert.equal(
+    planMarketOrder(
+      order({ quantity: 80, holdMax: 200, coins: 1e9, pricing: plenty }),
+    ).reason,
+    `One order moves at most ${MAX_ORDER_UNITS} units. Choose a quantity from 1 to ${MAX_ORDER_UNITS}.`,
+  );
+  assert.equal(marketOrderLimit(order({ direction: "transfer" })), 0);
+  assert.equal(marketOrderLimit(order()), 12);
 });
 
 test("invalid quantities explain why no order is possible", () => {
@@ -231,4 +289,98 @@ test("purchases that spend the operating reserve carry a caution", () => {
   assert.equal(purseReserveWarning("buy", 30, 30), null);
   assert.equal(purseReserveWarning("buy", 30, undefined), null);
   assert.match(purseReserveWarning("buy", 200, 90, 100), /90 crowns/);
+  assert.equal(
+    purseReserveWarning("buy", 97, 1, 40, { amount: 36, day: 8 }),
+    "Leaves only 1 crowns for stores, repairs and wages. Wages of 36 crowns fall due on Day 8 and it would not cover them.",
+  );
+  assert.match(
+    purseReserveWarning("buy", 97, 38, 40, { amount: 36, day: 8 }),
+    /fall due on Day 8\.$/,
+  );
+  assert.doesNotMatch(
+    purseReserveWarning("buy", 97, 38, 40, { amount: 0, day: 8 }),
+    /Wages of/,
+  );
+});
+
+test("the sell column names cargo aboard and explains a quote above buying", () => {
+  assert.deepEqual(sellQuoteLabel({ aboard: 0, sellPrice: 10, buyPrice: 12 }), {
+    label: "Sell",
+    title: "What a standard unit would fetch here.",
+  });
+  assert.equal(sellQuoteLabel({}).label, "Sell");
+  const below = sellQuoteLabel({ aboard: 3, sellPrice: 10, buyPrice: 12 });
+  assert.equal(below.label, "Sell yours");
+  assert.doesNotMatch(below.title, /above today's buying price|premium/);
+  const above = sellQuoteLabel({
+    aboard: 3,
+    sellPrice: 116,
+    buyPrice: 115,
+    premium: true,
+  });
+  assert.equal(above.label, "Sell yours");
+  assert.match(above.title, /above today's buying price/);
+  assert.match(above.title, /this port's premium/);
+  assert.match(above.title, /Stock bought here today sells for less/);
+  assert.doesNotMatch(
+    sellQuoteLabel({ aboard: 1, sellPrice: 20, buyPrice: 12 }).title,
+    /premium/,
+  );
+  // An unpriced quote is never described as beating the buying price.
+  assert.doesNotMatch(
+    sellQuoteLabel({ aboard: 1, sellPrice: null, buyPrice: 12 }).title,
+    /above/,
+  );
+});
+
+test("no lot sells back to the market it came from for more than it cost", () => {
+  for (const premiumPorts of [[], ["Test Port"]]) {
+    const pricing = { ...order().pricing, good: { ...order().pricing.good } };
+    pricing.good.premiumPorts = premiumPorts;
+    const bought = planMarketOrder(order({ quantity: 1, pricing }));
+    assert.equal(bought.ok, true);
+    for (const [quality, grade, legalStatus] of [
+      ["masterwork", "renowned", "legal"],
+      ["fine", "notable", "embargoed"],
+      ["common", "ordinary", "legal"],
+    ]) {
+      const lot = createCargoLot({
+        key: "silk",
+        cost: bought.total,
+        origin: "Test Port",
+        day: 1,
+        good: pricing.good,
+      });
+      Object.assign(lot, {
+        quality,
+        provenance: { ...lot.provenance, grade },
+        legalStatus,
+      });
+      const sold = planMarketOrder(
+        order({
+          direction: "sell",
+          quantity: 1,
+          holdUsed: 1,
+          lots: [lot],
+          pricing: { ...pricing, state: { ...pricing.state, stock: 11 } },
+        }),
+      );
+      assert.equal(sold.ok, true);
+      assert.ok(
+        sold.total < bought.total,
+        `${quality} lot sold for ${sold.total}, bought for ${bought.total}`,
+      );
+      // Carried to another market, the same lot earns its bonuses.
+      const elsewhere = planMarketOrder(
+        order({
+          direction: "sell",
+          quantity: 1,
+          holdUsed: 1,
+          lots: [{ ...lot, origin: "Elsewhere" }],
+          pricing: { ...pricing, state: { ...pricing.state, stock: 11 } },
+        }),
+      );
+      assert.ok(elsewhere.total >= sold.total);
+    }
+  }
 });

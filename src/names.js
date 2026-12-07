@@ -46,6 +46,49 @@ export const LAND_NAMES = Object.freeze({
   lumevarIsles: "The Lumevar Isles",
 });
 
+// Unnamed islets take a chart name from these: a sea word and a kind of
+// islet, so the generated names read as places rather than numbered entries.
+export const ISLET_WORDS = Object.freeze([
+  "Gannet",
+  "Kelp",
+  "Saltcomb",
+  "Driftwood",
+  "Cormorant",
+  "Sealback",
+  "Brine",
+  "Gull",
+  "Pumice",
+  "Shingle",
+  "Mussel",
+  "Heron",
+  "Tern",
+  "Fogbank",
+  "Whelk",
+  "Puffin",
+  "Ambergris",
+  "Spindrift",
+  "Limpet",
+  "Petrel",
+  "Wrack",
+  "Coral",
+  "Skua",
+  "Oyster",
+]);
+export const ISLET_KINDS = Object.freeze(["Islet", "Skerry", "Rock", "Key"]);
+const ISLET_ROUNDS = Object.freeze(["Outer", "Far", "Lesser", "Minor"]);
+
+export function isletName(index) {
+  const n = Math.max(0, Math.floor(Number(index) || 0));
+  const word = ISLET_WORDS[n % ISLET_WORDS.length];
+  const kind =
+    ISLET_KINDS[Math.floor(n / ISLET_WORDS.length) % ISLET_KINDS.length];
+  const round = Math.floor(n / (ISLET_WORDS.length * ISLET_KINDS.length));
+  const prefix = round
+    ? `${ISLET_ROUNDS[(round - 1) % ISLET_ROUNDS.length]} `
+    : "";
+  return `${prefix}${word} ${kind}`;
+}
+
 export const PORT_NAMES = Object.freeze({
   orvessaQuay: "Orvessa Quay",
   narthkel: "Narthkel",

@@ -8,6 +8,11 @@ import {
   normalizeExplorationState,
   resolveExpedition,
   resolveExpeditionAftermath,
+  expeditionConcluded,
+  expeditionOdds,
+  expeditionDeliveryWarning,
+  recommendExpeditionApproach,
+  EXPLORATION_APPROACHES,
 } from "../src/core/exploration.js";
 
 const site = {
@@ -120,7 +125,7 @@ test("successful expeditions consume resources and persist site progress", () =>
   assert.equal(state.expeditionSerial, 2);
 });
 
-test("difficult expeditions can fail, retain charted status, and cannot repeat", () => {
+test("difficult expeditions can fail, retain charted status, and be tried again", () => {
   const state = createExplorationState();
   const result = resolveExpedition({
     state,
@@ -146,8 +151,29 @@ test("difficult expeditions can fail, retain charted status, and cannot repeat",
     provisions: 30,
     morale: 100,
   });
-  assert.equal(repeated.ok, false);
-  assert.equal(state.sites.cliffs.visits, 1);
+  assert.equal(repeated.ok, true);
+  assert.equal(state.sites.cliffs.visits, 2);
+  assert.equal(
+    expeditionConcluded(state.sites.cliffs),
+    repeated.record.success,
+  );
+});
+
+test("expedition odds follow morale, difficulty and approach", () => {
+  const easy = expeditionOdds({ site, approach: "recon", morale: 100 });
+  const hard = expeditionOdds({
+    site: { ...site, difficulty: 100 },
+    approach: "deep",
+    morale: 0,
+  });
+  assert.equal(hard.success, 0);
+  assert.equal(hard.injury, 1);
+  assert.ok(easy.success > hard.success);
+  assert.ok(easy.success <= 1 && easy.injury >= 0);
+  assert.equal(expeditionOdds({ site, approach: "nope" }), null);
+  assert.equal(expeditionOdds({ approach: "recon" }), null);
+  assert.equal(expeditionConcluded(undefined), false);
+  assert.equal(expeditionConcluded({ status: "charted" }), false);
 });
 
 test("deterministic scoring covers ordinary, complicated, and exceptional results", () => {
@@ -389,7 +415,7 @@ test("hazard branches cover mitigated and quiet outcomes", () => {
   });
   assert.equal(general.ok, true);
   assert.equal(general.record.hazard.profile, "general");
-  assert.match(general.record.hazard.notes[0], /no lasting trouble/);
+  assert.match(general.record.hazard.notes[0], /no further trouble/);
 });
 
 test("ruin hazards can cause curses and collapses instead of relics", () => {
@@ -468,7 +494,7 @@ test("hazard defaults and no-incident cliffs remain stable", () => {
     morale: 100,
   });
   assert.equal(quietCliff.record.hazard.injuries, 0);
-  assert.match(quietCliff.record.hazard.notes[0], /no lasting trouble/);
+  assert.match(quietCliff.record.hazard.notes[0], /no further trouble/);
 
   const defaultReef = resolveExpedition({
     state: createExplorationState(),
@@ -637,4 +663,89 @@ test("aftermath resolver covers fallback text and alternate branch conditions", 
     },
   });
   assert.ok(anchorageEvents.some((event) => event.type === "named-anchorage"));
+});
+
+test("an expedition defaults to the full approach when stores and deliveries allow", () => {
+  assert.equal(
+    recommendExpeditionApproach(EXPLORATION_APPROACHES, 20, null),
+    "standard",
+  );
+  assert.equal(
+    recommendExpeditionApproach(EXPLORATION_APPROACHES, 20, {
+      destination: "Thrymmor",
+      provisions: 6,
+      days: 1,
+      deadline: 10,
+      day: 2,
+    }),
+    "standard",
+  );
+});
+
+test("an expedition default leaves an active delivery stocked and on time", () => {
+  // Five stores aboard and a delivery needing three: only Scout keeps them.
+  const reserve = {
+    destination: "Thrymmor",
+    provisions: 3,
+    days: 1,
+    deadline: 10,
+    day: 2,
+  };
+  assert.equal(
+    recommendExpeditionApproach(EXPLORATION_APPROACHES, 5, reserve),
+    "recon",
+  );
+  assert.match(
+    expeditionDeliveryWarning(EXPLORATION_APPROACHES.standard, 5, reserve),
+    /Leaves 0 of the 3 stores needed to reach Thrymmor/,
+  );
+  assert.equal(
+    expeditionDeliveryWarning(EXPLORATION_APPROACHES.recon, 5, reserve),
+    "",
+  );
+  // A tight deadline: only the one-day scout keeps Day 4.
+  const tight = { ...reserve, provisions: 1, deadline: 4 };
+  assert.equal(
+    recommendExpeditionApproach(EXPLORATION_APPROACHES, 30, tight),
+    "recon",
+  );
+  assert.match(
+    expeditionDeliveryWarning(EXPLORATION_APPROACHES.deep, 30, tight),
+    /Risks the Day 4 deadline at Thrymmor/,
+  );
+});
+
+test("with no safe approach the cheapest affordable one is chosen", () => {
+  const reserve = {
+    destination: "Thrymmor",
+    provisions: 9,
+    days: 4,
+    deadline: 3,
+    day: 2,
+  };
+  assert.equal(
+    recommendExpeditionApproach(EXPLORATION_APPROACHES, 6, reserve),
+    "recon",
+  );
+  assert.equal(
+    recommendExpeditionApproach(EXPLORATION_APPROACHES, 1, reserve),
+    null,
+  );
+  assert.equal(expeditionDeliveryWarning(null, 5, reserve), "");
+  assert.equal(
+    expeditionDeliveryWarning(EXPLORATION_APPROACHES.recon, 5, null),
+    "",
+  );
+  // Without a delivery, the richest affordable approach after the standard.
+  assert.equal(
+    recommendExpeditionApproach(
+      {
+        deep: EXPLORATION_APPROACHES.deep,
+        recon: EXPLORATION_APPROACHES.recon,
+      },
+      20,
+    ),
+    "deep",
+  );
+  assert.equal(recommendExpeditionApproach(EXPLORATION_APPROACHES, 3), "recon");
 });

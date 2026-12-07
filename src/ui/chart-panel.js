@@ -3,10 +3,12 @@ import {
   chartPointToWorld,
   chartScreenXs,
   chartViewport,
+  visibleSheetBounds,
   wrapPan,
 } from "../core/chart.js";
 import {
   CALLOUT_OFFSETS,
+  boxInside,
   layoutMapLabels,
   placeCallout,
 } from "../core/label-layout.js";
@@ -33,8 +35,39 @@ function boxesOverlap(a, b) {
 }
 
 // The "you are here" rings and their tag, as a box other labels keep clear of.
+// The locator's rings and compass ticks.
 function playerLocatorBox(x, y) {
-  return { x: x - 40, y: y - 60, width: 80, height: 100 };
+  return { x: x - 38, y: y - 38, width: 76, height: 76 };
+}
+
+// Port markers are 22px HTML buttons centred on the harbor (with their ring).
+const PORT_MARKER_HALF = 13;
+function portMarkerBox(port, sx, sy) {
+  return {
+    x: port.x * sx - PORT_MARKER_HALF,
+    y: port.y * sy - PORT_MARKER_HALF,
+    width: PORT_MARKER_HALF * 2,
+    height: PORT_MARKER_HALF * 2,
+  };
+}
+
+const PLAYER_TAG_HEIGHT = 18;
+// The "You" tag sits above the locator unless that covers a harbor marker,
+// then below, then to either side.
+export function placePlayerTag(x, y, width, blockers, bounds) {
+  const candidates = [
+    { side: "above", x: x - width / 2, y: y - 58 },
+    { side: "below", x: x - width / 2, y: y + 45 },
+    { side: "right", x: x + 44, y: y - PLAYER_TAG_HEIGHT / 2 },
+    { side: "left", x: x - 44 - width, y: y - PLAYER_TAG_HEIGHT / 2 },
+  ].map((box) => ({ ...box, width, height: PLAYER_TAG_HEIGHT }));
+  const inside = (box) => boxInside(box, bounds);
+  const clear = (box) => !blockers.some((other) => boxesOverlap(box, other));
+  return (
+    candidates.find((box) => inside(box) && clear(box)) ||
+    candidates.find(clear) ||
+    candidates[0]
+  );
 }
 import { drawShip } from "../rendering.js?v=5";
 import { drawExplorationSite } from "../exploration-rendering.js";
@@ -174,6 +207,7 @@ export function renderChartPanel({
     game,
     getPortByName,
     homePortName,
+    isWorldPointExplored,
     nearPort,
   });
   drawRumorLeads(c, sx, sy, activeRumorLeads(), world);
@@ -200,9 +234,31 @@ export function renderChartPanel({
     y: sighting.y * sy,
   }));
   drawRivalPennants(c, sightingAnchors);
-  // The player's locator is drawn last and on top, so port names and rival
-  // callouts are laid out around it instead of disappearing beneath it.
-  const playerBox = playerLocatorBox(wrapX(ship.x) * sx, ship.y * sy);
+  // Port markers are HTML buttons layered above this canvas, so labels are
+  // routed around them rather than drawn beneath them.
+  const portMarkerBoxes = ports
+    .filter((port) => isWorldPointExplored(port.x, port.y))
+    .map((port) => portMarkerBox(port, sx, sy));
+  // The player's locator is drawn last and on top, so its "You" tag is placed
+  // clear of the harbor markers first, and port names and rival callouts are
+  // then laid out around both instead of disappearing beneath them.
+  const playerX = wrapX(ship.x) * sx;
+  const playerY = ship.y * sy;
+  const playerBox = playerLocatorBox(playerX, playerY);
+  c.font = PLAYER_TAG_FONT;
+  // On a pannable chart (a phone) only part of the sheet is in view, so a
+  // callout keeps inside that part rather than being cut off at its edge.
+  const visibleBounds = (x) =>
+    layout.pannable
+      ? visibleSheetBounds(x, chartPan, viewWidth, w, h)
+      : { width: w, height: h };
+  const playerTag = placePlayerTag(
+    playerX,
+    playerY,
+    c.measureText(PLAYER_TAG).width + 12,
+    portMarkerBoxes,
+    visibleBounds(playerX),
+  );
   // Port names sit above passing merchant markers so they stay legible.
   const portLabelBoxes = drawChartPortLabels(
     c,
@@ -212,26 +268,16 @@ export function renderChartPanel({
     sy,
     w,
     h,
-    [playerBox],
+    [playerBox, playerTag, ...portMarkerBoxes],
   );
-  // Port markers are HTML buttons layered above this canvas, so rival labels
-  // are routed around them (and the port names) rather than drawn beneath.
-  const portMarkerBoxes = ports
-    .filter((port) => isWorldPointExplored(port.x, port.y))
-    .map((port) => ({
-      x: port.x * sx - 18,
-      y: port.y * sy - 18,
-      width: 36,
-      height: 36,
-    }));
   drawRivalCallouts(
     c,
     sightingAnchors,
-    [...portMarkerBoxes, ...portLabelBoxes, playerBox],
-    { width: w, height: h },
+    [...portMarkerBoxes, ...portLabelBoxes, playerBox, playerTag],
+    visibleBounds,
   );
   renderRivalSightingList(rivalSightingList, rivalSightings);
-  drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX });
+  drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }, playerTag);
   presentation = {
     chartedCities,
     isWorldPointExplored,
@@ -370,6 +416,7 @@ function drawObjective(
     game,
     getPortByName,
     homePortName,
+    isWorldPointExplored,
     nearPort,
   },
 ) {
@@ -382,11 +429,27 @@ function drawObjective(
   if (!objective.destination) return;
   const p = getPortByName(objective.destination);
   if (!p) return;
+  c.save();
   c.strokeStyle = "#75c978";
   c.lineWidth = 4;
   c.beginPath();
   c.arc(p.x * sx, p.y * sy, 19, 0, Math.PI * 2);
   c.stroke();
+  // Name the goal's port when it lies in uncharted water with no label of
+  // its own.
+  if (isWorldPointExplored?.(p.x, p.y)) {
+    c.restore();
+    return;
+  }
+  c.font = "700 12px Georgia";
+  c.textAlign = "center";
+  c.textBaseline = "top";
+  c.lineWidth = 3;
+  c.strokeStyle = "rgba(244,232,205,.92)";
+  c.strokeText(p.name, p.x * sx, p.y * sy + 23);
+  c.fillStyle = "#2f6a33";
+  c.fillText(p.name, p.x * sx, p.y * sy + 23);
+  c.restore();
 }
 
 function drawRumorLeads(c, sx, sy, leads, world) {
@@ -524,7 +587,7 @@ function drawRivalPennants(c, anchors) {
   c.restore();
 }
 
-function drawRivalCallouts(c, anchors, blockers, bounds) {
+function drawRivalCallouts(c, anchors, blockers, boundsFor) {
   c.save();
   c.font = "italic 700 11px Georgia";
   c.textBaseline = "middle";
@@ -532,9 +595,10 @@ function drawRivalCallouts(c, anchors, blockers, bounds) {
   // stack instead of overprinting.
   const occupied = [...blockers];
   for (const { sighting, x, y } of anchors) {
-    c.globalAlpha = Math.max(0.45, 1 - sighting.age * 0.06);
+    const age = Math.max(0.6, 1 - sighting.age * 0.06);
     const label = `${rivalSurname(sighting.rival.captain)} · ${sighting.age === 0 ? "today" : `${sighting.age}d`}`;
     const width = c.measureText(label).width + 8;
+    const bounds = boundsFor(x);
     const box = placeCallout(
       { x, y },
       { width, height: 15 },
@@ -542,12 +606,21 @@ function drawRivalCallouts(c, anchors, blockers, bounds) {
       CHART_CALLOUT_OFFSETS,
       bounds,
     );
-    // With every nearby spot taken, the pennant stands unlabelled rather than
-    // printing over a harbor name; the sighting list still names the captain.
-    if (occupied.some((other) => boxesOverlap(box, other))) continue;
+    // With every nearby spot taken, or only spots off the sheet's edge, the
+    // pennant stands unlabelled rather than printing over a harbor name or
+    // being clipped; the sighting list still names the captain.
+    if (
+      occupied.some((other) => boxesOverlap(box, other)) ||
+      !boxInside(box, bounds)
+    )
+      continue;
     occupied.push(box);
-    c.fillStyle = "rgba(250,236,201,.88)";
+    // Older sightings fade in their ink only: a translucent card would let
+    // the chart's lines show through and read as a ghost.
+    c.globalAlpha = 1;
+    c.fillStyle = "rgb(250,236,201)";
     c.fillRect(box.x, box.y, width, 15);
+    c.globalAlpha = age;
     c.fillStyle = "#5b1d14";
     c.fillText(label, box.x + 4, box.y + 7.5);
   }
@@ -608,28 +681,39 @@ function drawPlayerLocator(c, x, y) {
   c.restore();
 }
 
-function drawPlayerTag(c, x, y) {
+const PLAYER_TAG = "You";
+const PLAYER_TAG_FONT = "700 12px Georgia";
+
+// The tag, with a small pointer toward the ship on whichever side it sits.
+function drawPlayerTag(c, x, y, tag) {
   c.save();
-  c.font = "700 12px Georgia";
+  c.font = PLAYER_TAG_FONT;
   c.textAlign = "center";
   c.textBaseline = "middle";
-  const label = "You";
-  const width = c.measureText(label).width + 12;
-  const top = y - 58;
   c.fillStyle = "#1f1712";
-  c.fillRect(x - width / 2, top, width, 18);
+  c.fillRect(tag.x, tag.y, tag.width, tag.height);
   c.beginPath();
-  c.moveTo(x - 5, top + 18);
-  c.lineTo(x + 5, top + 18);
-  c.lineTo(x, top + 23);
+  if (tag.side === "above" || tag.side === "below") {
+    const edge = tag.side === "above" ? tag.y + tag.height : tag.y;
+    const tip = tag.side === "above" ? edge + 5 : edge - 5;
+    c.moveTo(x - 5, edge);
+    c.lineTo(x + 5, edge);
+    c.lineTo(x, tip);
+  } else {
+    const edge = tag.side === "right" ? tag.x : tag.x + tag.width;
+    const tip = tag.side === "right" ? edge - 5 : edge + 5;
+    c.moveTo(edge, y - 5);
+    c.lineTo(edge, y + 5);
+    c.lineTo(tip, y);
+  }
   c.closePath();
   c.fill();
   c.fillStyle = "#f6d98a";
-  c.fillText(label, x, top + 9.5);
+  c.fillText(PLAYER_TAG, tag.x + tag.width / 2, tag.y + tag.height / 2 + 0.5);
   c.restore();
 }
 
-function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }) {
+function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }, tag) {
   const x = wrapX(ship.x) * sx;
   const y = ship.y * sy;
   drawPlayerLocator(c, x, y);
@@ -646,11 +730,11 @@ function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }) {
     drawShipOptions.classId,
   );
   c.restore();
-  drawPlayerTag(c, x, y);
+  drawPlayerTag(c, x, y, tag);
 }
 
 function renderChartedCities(
-  { chartedCities, isWorldPointExplored, minimapWrap, onOpenTown, ports },
+  { chartedCities, isWorldPointExplored, onOpenTown, ports },
   view,
 ) {
   chartedCities.replaceChildren();
@@ -664,10 +748,8 @@ function renderChartedCities(
       marker.style.left = `${left}px`;
       marker.style.top = `${city.y * view.scale}px`;
       marker.setAttribute("aria-label", `Open ${city.name}`);
-      marker.addEventListener("click", () => {
-        minimapWrap.style.display = "none";
-        onOpenTown(city, true);
-      });
+      // The atlas hides the chart itself, and brings it back when closed.
+      marker.addEventListener("click", () => onOpenTown(city, true));
       chartedCities.append(marker);
     }
   }

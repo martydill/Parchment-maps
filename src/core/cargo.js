@@ -1,4 +1,5 @@
 import { clamp, hashString as hash } from "./math.js";
+import { WATCHES_PER_DAY } from "./voyage-time.js";
 
 export const QUALITY_GRADES = Object.freeze({
   poor: { label: "Poor", value: 0.72 },
@@ -321,10 +322,14 @@ export function cargoValueMultiplier(lot, destination, good = {}) {
     0.25,
     1 - lot.age * (lot.perishRate || good.perishRate || 0),
   );
-  if (lot.origin === destination) multiplier *= 0.94;
   if (lot.legalStatus === "embargoed") multiplier *= 1.38;
   if (lot.legalStatus === "counterfeit") multiplier *= 0.82;
   if (good.premiumPorts?.includes(destination)) multiplier *= 1.22;
+  // The market a lot was bought in knows it as its own stock: it pays no
+  // more than its standard rate, less a reseller's discount, so a fine lot
+  // can never be sold straight back for more than it cost. Faults still
+  // count against it there.
+  if (lot.origin === destination) return Math.min(1, multiplier) * 0.94;
   return multiplier;
 }
 
@@ -391,10 +396,14 @@ export function cargoLotDescription(lot) {
   const provenance = PROVENANCE_GRADES[lot.provenance?.grade];
   if (provenance && lot.provenance.grade !== "ordinary")
     details.push(provenance.label);
-  if (lot.age) details.push(`${lot.age}d old`);
+  // Lots age once per watch (spoilage is tuned to that pace), and the dry
+  // locker ages them at a fraction of it; report whole calendar days.
+  const days = Math.floor((Number(lot.age) || 0) / WATCHES_PER_DAY);
+  if (days >= 1) details.push(`${days}d old`);
   if (lot.fragility)
     details.push(lot.fragility >= 0.7 ? "very fragile" : "fragile");
-  if (lot.legalStatus !== "legal") details.push(LEGAL_LABELS[lot.legalStatus]);
+  if (lot.legalStatus !== "legal" && LEGAL_LABELS[lot.legalStatus])
+    details.push(LEGAL_LABELS[lot.legalStatus]);
   if (lot.factionOwner) details.push(`${lot.factionOwner} cargo`);
   if (CARGO_COMPARTMENTS[lot.compartment])
     details.push(CARGO_COMPARTMENTS[lot.compartment].label);

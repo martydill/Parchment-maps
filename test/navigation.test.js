@@ -103,7 +103,8 @@ test("cached course connectors are rechecked when moving behind a coastline", ()
     { width: 1000, height: 800 },
   );
   const plan = createCoursePlanner(field);
-  const destination = { x: 400, y: 205 };
+  // The first course clears the square's corner with a cell of sea room.
+  const destination = { x: 400, y: 160 };
   assert.equal(plan({ x: 190, y: 190 }, destination).length, 2);
   const points = plan({ x: 190, y: 225 }, destination);
   assert.ok(points.length > 2);

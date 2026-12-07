@@ -1,3 +1,4 @@
+import { rivalSchemeModifiers } from "./fortune.js";
 import { watchesToDays } from "./voyage-time.js";
 import {
   SHIP_NAMES,
@@ -712,7 +713,13 @@ function schemeEvent(rival, scheme, goodName) {
 
 // One day of rival ambition: expire old schemes, let simmering reckonings pick
 // a path, and give at most one hostile captain the chance to make trouble.
-export function advanceRivalDay(state, { day, goodName = (key) => key } = {}) {
+// A rich captain's fortune (`pressure`, 0 to 1) makes schemes likelier and
+// lets envy outlast a merely warm relationship.
+export function advanceRivalDay(
+  state,
+  { day, goodName = (key) => key, pressure = 0 } = {},
+) {
+  const { thresholdBonus, toleranceBonus } = rivalSchemeModifiers(pressure);
   const next = normalizeRivalState(state);
   const events = [];
   for (const rival of RIVAL_CAPTAINS) {
@@ -727,9 +734,14 @@ export function advanceRivalDay(state, { day, goodName = (key) => key } = {}) {
   for (const rival of RIVAL_CAPTAINS) {
     const captain = next.captains[rival.id];
     if (arcSettled(captain) || captain.scheme) continue;
-    if (captain.arc.path === "merger" || captain.relationship >= 15) continue;
+    if (
+      captain.arc.path === "merger" ||
+      captain.relationship >= 15 + toleranceBonus
+    )
+      continue;
     const roll = hash(`${day}:${rival.id}:scheme`) % 100;
-    const threshold = 18 + Math.max(0, -captain.relationship) / 2;
+    const threshold =
+      18 + thresholdBonus + Math.max(0, -captain.relationship) / 2;
     const margin = threshold - roll;
     if (margin <= 0 || (chosen && margin <= chosen.margin)) continue;
     const preferred = RIVAL_PERSONAS[rival.id].scheme;

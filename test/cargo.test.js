@@ -504,6 +504,23 @@ test("cargo valuation covers quality, provenance, legality, and spoilage", () =>
     1.24 * 1.18,
   );
   assert.equal(cargoValueMultiplier(base, PORT_NAMES.orvessaQuay), 0.94);
+  // The lot's own market pays no quality, provenance, embargo or premium
+  // bonus, but still marks down poor or spoiled cargo.
+  for (const lot of [
+    { ...base, quality: "masterwork", provenance: { grade: "renowned" } },
+    { ...base, legalStatus: "embargoed" },
+  ])
+    assert.equal(cargoValueMultiplier(lot, PORT_NAMES.orvessaQuay), 0.94);
+  assert.equal(
+    cargoValueMultiplier(base, PORT_NAMES.orvessaQuay, {
+      premiumPorts: [PORT_NAMES.orvessaQuay],
+    }),
+    0.94,
+  );
+  assert.equal(
+    cargoValueMultiplier({ ...base, quality: "poor" }, PORT_NAMES.orvessaQuay),
+    0.72 * 0.94,
+  );
   assert.equal(
     cargoValueMultiplier(
       { ...base, legalStatus: "embargoed" },
@@ -628,7 +645,7 @@ test("cargo descriptions include every optional detail and fallback label", () =
     cargoLotDescription({
       quality: "unknown",
       origin: LAND_NAMES.lunemire,
-      age: 4,
+      age: 8,
       fragility: 0.4,
       legalStatus: "embargoed",
       factionOwner: FACTION_NAMES.mirrorKnives,
@@ -673,6 +690,32 @@ test("cargo descriptions include every optional detail and fallback label", () =
     new RegExp(
       `Fresh · ${PORT_NAMES.orvessaQuay} Crown Exchange · Notable provenance`,
     ),
+  );
+});
+
+test("cargo age is reported in whole calendar days, not watches", () => {
+  const lot = {
+    quality: "common",
+    origin: PORT_NAMES.orvessaQuay,
+    legalStatus: "legal",
+    age: 0,
+    compartment: "dry",
+  };
+  // One watch of aging is under a day: no age shown.
+  ageCargo([lot], 1);
+  assert.doesNotMatch(cargoLotDescription(lot), /old/);
+  // Seven watches in the dry locker age it 3.15 watches: one whole day.
+  ageCargo([lot], 6);
+  assert.match(cargoLotDescription(lot), / · 1d old · /);
+  // Four days (eight watches) in the main hold read as four days.
+  assert.match(
+    cargoLotDescription({ ...lot, compartment: "main", age: 8 }),
+    / · 4d old · /,
+  );
+  // A lot missing its legal status adds no empty segment.
+  assert.doesNotMatch(
+    cargoLotDescription({ quality: "common", origin: "X" }),
+    / · {2}| · $/,
   );
 });
 

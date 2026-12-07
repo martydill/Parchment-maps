@@ -21,6 +21,7 @@ import { recordMilestone } from "../core/ship-identity.js";
 import {
   factionPrivilege,
   routePlanEffects,
+  routePlanTotals,
   ROUTE_PLANS,
   buyProvisions,
   repairOperations,
@@ -54,9 +55,10 @@ import {
 import {
   commissionFleetShip,
   FLEET_COMMISSION_FITTING_FEE,
+  fleetHullCost,
 } from "../core/fleet.js";
 import { shipSpeedKnots } from "../core/sailing.js";
-import { compareShipStats } from "../core/ship-comparison.js";
+import { compareShipStats, formatStatChange } from "../core/ship-comparison.js";
 import {
   portProjectOptions,
   portProjectsAt,
@@ -64,6 +66,15 @@ import {
   shipyardAt,
   undertakePortProject,
 } from "../core/port-projects.js";
+import {
+  GARRISON_DAILY_COST,
+  HARBOR_WORK_UPKEEP,
+  harborUpkeep,
+  portAtWar,
+  restoreTradingPost,
+  setTradingPostGarrison,
+  TRADING_POST_RESTORE_COST,
+} from "../core/fortune.js";
 import { shipClassBuildable } from "../core/upgrades.js";
 import { harborHasBeacon } from "../core/harbors.js";
 import {
@@ -74,20 +85,17 @@ import {
 } from "../core/crises.js";
 import { intelEffectText } from "../core/intelligence.js";
 import { voyageWarnings } from "../core/guidance.js";
+import { CONTRACT_ESTIMATE_SHARE } from "../core/contracts.js";
+import { WATCHES_PER_DAY } from "../core/voyage-time.js";
 import { previewShoreLeave } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { RUMOR_COST } from "../core/rumors.js";
 import { goods, productionChains } from "../world-data.js";
 import { activateSectionTabs } from "./tabs.js";
+import { eventTemplates } from "../data/world-events.js";
 
 let panelContext;
-let game,
-  currentPort,
-  eventTemplates,
-  worldEvents,
-  showMessage,
-  addNews,
-  saveGameState;
+let game, currentPort, worldEvents, showMessage, addNews, saveGameState;
 let resolveCrisisIntervention, describeCargoRequirements, activeEventsAt;
 let currentLawText, canPassConvoyLaw, passConvoyLaw;
 let ensureContractOffers, bestTradeOpportunity, buyRumorLead;
@@ -109,7 +117,6 @@ function syncPortPanelContext() {
   ({
     game,
     currentPort,
-    eventTemplates,
     worldEvents,
     showMessage,
     addNews,
@@ -139,27 +146,10 @@ function syncPortPanelContext() {
   } = panelContext);
 }
 
-function signed(value) {
-  return value > 0 ? "+" + value : String(value);
-}
 export function upgradeEffects(item) {
-  const labels = {
-    holdMax: "hold",
-    maxSpeed: "top speed",
-    accel: "acceleration",
-    turnRate: "turning",
-    visibilityHeightM: "lookout height",
-    windDrift: "wind drift",
-    inspectionRisk: "inspection risk",
-    stormResistance: "storm resistance",
-    crewComfort: "crew comfort",
-    defense: "defense",
-    waterlineLengthFt: "ft waterline",
-  };
-  const effects = Object.entries(item.modifiers).map(
-    ([key, value]) => signed(value) + " " + (labels[key] || key),
-  );
-  return effects.join(" · ");
+  return Object.entries(item.modifiers)
+    .map(([key, value]) => formatStatChange(key, value))
+    .join(" · ");
 }
 // A stat-by-stat table of the current vessel against a candidate, each new
 // value colored by whether the change helps or hurts.
@@ -474,11 +464,22 @@ export function renderPortOpportunities() {
       tab: "market",
       target: "market",
     },
-    {
-      title: "Buy a rumor lead",
-      detail: `${RUMOR_COST} crowns · marks a hidden site on your chart`,
-      action: buyRumorLead,
-    },
+    (() => {
+      // Confirm a lead bought here today in the row itself, and say where it
+      // is kept, rather than leaving the offer looking untouched.
+      const bought = (game.discoveries?.rumorLeads || []).find(
+        (lead) =>
+          lead.origin === currentPort.name && lead.boughtDay === game.day,
+      );
+      return {
+        title: "Buy a rumor lead",
+        detail: bought
+          ? `✓ Lead bought: ${bought.clue} Marked on your chart and logged in Ledger → Reports → Discoveries. Another costs ${RUMOR_COST} crowns.`
+          : `${RUMOR_COST} crowns · marks a hidden site on your chart`,
+        action: buyRumorLead,
+        actionLabel: bought ? "Buy another lead" : "Buy lead",
+      };
+    })(),
     {
       title: damaged
         ? "Your vessel needs attention"
@@ -500,7 +501,7 @@ export function renderPortOpportunities() {
     button.className = "parchment";
     button.type = "button";
     button.textContent = row.action
-      ? "Buy lead"
+      ? row.actionLabel
       : row.tab === "trade"
         ? "Review"
         : row.tab === "market"
@@ -569,6 +570,7 @@ export function renderCustomsOffice() {
       game.legal.forgedManifest = true;
       renderPortSystems();
       updateHud();
+      saveGameState();
     },
   });
   const remote = service({
@@ -582,6 +584,7 @@ export function renderCustomsOffice() {
       game.legal.remoteAnchorage = true;
       renderPortSystems();
       updateHud();
+      saveGameState();
     },
   });
   const cultivate = service({
@@ -600,6 +603,7 @@ export function renderCustomsOffice() {
       game.coins = result.coins;
       renderPortSystems();
       updateHud();
+      saveGameState();
     },
   });
   actions.append(forgery, remote, cultivate);
@@ -706,6 +710,7 @@ export function renderWarehouse() {
       );
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     root.append(note, lease);
     return;
@@ -753,6 +758,7 @@ export function renderWarehouse() {
       syncCargoCounts(game, goods);
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     row.append(details, button);
     aboard.append(row);
@@ -791,6 +797,7 @@ export function renderWarehouse() {
       syncCargoCounts(game, goods);
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     row.append(details, button);
     stored.append(row);
@@ -799,16 +806,15 @@ export function renderWarehouse() {
   root.append(grid);
 }
 
-export function renderReadiness() {
+// The ports the Passage panel lists from this harbor: the plotted passage and
+// every port an active commission is bound for, then nearby routes. The Next
+// passage selector offers each of them too.
+export function passageDestinations() {
   syncPortPanelContext();
-  const root = document.getElementById("voyageReadiness");
-  const ops = game.operations;
-  const routePlan = routePlanEffects(ops.routePlan);
+  if (!currentPort) return [];
   const nearbyDestinations = routesFrom(currentPort.name).map((route) =>
     route.a === currentPort.name ? route.b : route.a,
   );
-  // Lead with the passage the captain has plotted and every port an active
-  // commission is bound for, then fill with nearby routes.
   const plotted = getPortByName(game.navigation?.destination);
   const committed = [
     ...(plotted && plotted !== currentPort ? [plotted.name] : []),
@@ -818,18 +824,42 @@ export function renderReadiness() {
         (name) => name && name !== currentPort.name && getPortByName(name),
       ),
   ];
-  const destinations = [...committed, ...nearbyDestinations]
+  return [...committed, ...nearbyDestinations]
     .filter((name, index, names) => names.indexOf(name) === index)
     .slice(0, Math.max(3, new Set(committed).size));
+}
+
+// Days a passage takes at the brisker pace commission deadlines are set for,
+// rather than the cautious half-speed estimate.
+export function briskPassageDays(estimate) {
+  return (
+    (Math.max(1, Number(estimate?.watches) || 0) * CONTRACT_ESTIMATE_SHARE) /
+    WATCHES_PER_DAY
+  );
+}
+
+export function renderReadiness() {
+  syncPortPanelContext();
+  const root = document.getElementById("voyageReadiness");
+  const ops = game.operations;
+  const routePlan = routePlanEffects(ops.routePlan);
+  const destinations = passageDestinations();
   const estimates = destinations.map((destination) => {
     const estimate = portVoyageEstimate(
       currentPort,
       getPortByName(destination),
     );
+    const arrivalDay = game.day + estimate.days;
     return {
       destination,
       ...estimate,
-      arrivalDay: game.day + estimate.days,
+      arrivalDay,
+      // A brisk, direct passage often arrives sooner than the cautious
+      // estimate, so the panel gives the range.
+      earliestArrivalDay: Math.min(
+        arrivalDay,
+        game.day + Math.max(1, Math.round(briskPassageDays(estimate))),
+      ),
     };
   });
   root.innerHTML =
@@ -842,8 +872,12 @@ export function renderReadiness() {
       .join("")}</div>` +
     estimates
       .map((estimate) => {
-        const warnings = voyageWarnings(ops, estimate);
-        return `<div class="standing-row"><span><b>${estimate.destination}</b> <span class="small readiness-estimate">${estimate.days}d · sail now, arrive Day ${estimate.arrivalDay} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
+        const warnings = voyageWarnings(ops, estimate, game.activeContracts);
+        const arrival =
+          estimate.earliestArrivalDay < estimate.arrivalDay
+            ? `Day ${estimate.earliestArrivalDay}–${estimate.arrivalDay}`
+            : `Day ${estimate.arrivalDay}`;
+        return `<div class="standing-row"><span><b>${estimate.destination}</b> <span class="small readiness-estimate">${estimate.days}d · sail now, arrive ${arrival} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
       })
       .join("");
   renderVesselInspection(document.getElementById("vesselInspection"), {
@@ -871,17 +905,19 @@ export function renderReadiness() {
         .focus();
     },
     onRefit: () => panelContext.openHarborService("vessel", "shipyard"),
+    wages: { amount: crewWeeklyWage(ops.crew), day: ops.wagesDueDay },
   });
   const planner = document.createElement("div");
   planner.className = "route-plan-grid";
   for (const plan of Object.values(ROUTE_PLANS)) {
+    const totals = routePlanTotals(plan.id);
     const button = document.createElement("button");
     button.className =
       "route-plan" + (plan.id === routePlan.id ? " selected" : "");
     button.type = "button";
     button.innerHTML =
       `<b>${plan.label}</b><span>${plan.description}</span>` +
-      `<small>${Math.round(plan.daysMultiplier * 100)}% days · ${Math.round(plan.provisionMultiplier * 100)}% stores · ${Math.round(plan.damageMultiplier * plan.roughnessMultiplier * 100)}% wear · ${Math.round(plan.hostileRiskMultiplier * 100)}% raider risk</small>`;
+      `<small>Per passage: ${Math.round(totals.days * 100)}% days · ${Math.round(totals.stores * 100)}% stores · ${Math.round(totals.wear * 100)}% wear · ${Math.round(plan.hostileRiskMultiplier * 100)}% raider risk</small>`;
     button.onclick = () => {
       game.operations.routePlan = plan.id;
       showMessage(`${plan.label} set for the next passage.`);
@@ -911,6 +947,7 @@ export function renderReadiness() {
     showMessage(`Loaded ${result.purchased} provisions.`);
     renderPortSystems();
     updateHud();
+    saveGameState();
   };
   const repairAll = document.createElement("button");
   repairAll.className = "parchment";
@@ -929,6 +966,7 @@ export function renderReadiness() {
     );
     renderPortSystems();
     updateHud();
+    saveGameState();
   };
   actions.append(provision, repairAll);
   const leave = document.createElement("button");
@@ -940,7 +978,8 @@ export function renderReadiness() {
     game.day,
     game.activeContracts,
   );
-  leave.textContent = `Grant shore leave · ${preview.cost} crowns · 1 day`;
+  // Wages that fall due during the leave are part of what it costs today.
+  leave.textContent = `Grant shore leave · ${preview.cost} crowns${preview.wages ? ` + ${preview.wages} wages due` : ""} · 1 day`;
   leave.disabled = !preview.ok;
   leave.onclick = () => {
     const result = panelContext.grantShoreLeave();
@@ -975,6 +1014,7 @@ export function renderReadiness() {
       );
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     recruiting.append(button);
   }
@@ -1047,7 +1087,7 @@ export function renderProductionChains() {
       button.type = "button";
       button.className =
         "production-good" + (input.shortfall ? " input-limited" : "");
-      button.innerHTML = `<span class="resource-icon-frame"><svg class="resource-icon" aria-hidden="true"><use href="#resource-${input.key}"/></svg></span><span><b>${goods[input.key].name}</b><small>${formatUnits(input.required)} needed${input.fuel ? " · includes fuel" : ""}</small><small>${formatUnits(input.stock)} in market${input.shortfall ? ` · ${formatUnits(input.shortfall)} short` : " · supplied"}</small></span>`;
+      button.innerHTML = `<span class="resource-icon-frame"><svg class="resource-icon" aria-hidden="true"><use href="#resource-${input.key}"/></svg></span><span><b>${goods[input.key].name}</b><small>${formatUnits(input.required)} needed${input.fuel ? " · includes fuel" : ""}</small><small>${Math.floor(input.stock)} in market${input.shortfall ? ` · ${formatUnits(input.shortfall)} short` : " · supplied"}</small></span>`;
       button.setAttribute(
         "aria-label",
         `Inspect ${goods[input.key].name} in the market${input.shortfall ? "; stock below one batch" : ""}`,
@@ -1136,21 +1176,39 @@ export function renderPortProjects() {
   });
   const heading = document.createElement("div");
   heading.className = "port-projects-heading";
-  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4><p class="small">Capital works that change the chart or the harbor's trade for good.</p>`;
+  const totalUpkeep = harborUpkeep(game.portProjects, game.factionWars).total;
+  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4><p class="small">Upkeep for all your harbor works: ${totalUpkeep.toLocaleString()} crowns a day.</p>`;
   root.append(heading);
+  const arrears = game.fortune?.arrears || 0;
+  if (arrears) {
+    const warning = document.createElement("p");
+    warning.className = "port-project-blocked";
+    warning.textContent = `${arrears.toLocaleString()} crowns of upkeep in arrears. Funded lights and shipyards stand idle until they are paid.`;
+    root.append(warning);
+  }
   const grid = document.createElement("div");
   grid.className = "port-project-grid";
   for (const option of options) {
     const card = document.createElement("div");
     card.className = "port-project" + (option.done ? " complete" : "");
     card.dataset.project = option.id;
-    card.innerHTML = `<b>${option.title}</b><span class="small">${option.summary}</span>${option.status ? `<span class="port-project-status">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}`;
+    const upkeep = projectUpkeepNote(option);
+    const sacked =
+      option.id === "tradingPost" &&
+      portProjectsAt(game.portProjects, currentPort.name).tradingPost
+        ?.sackedDay > 0;
+    card.innerHTML = `<b>${option.title}</b><span class="port-project-effect small"><b>Effect:</b> ${option.effect}</span>${option.status ? `<span class="${sacked ? "port-project-blocked" : "port-project-status"}">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}${upkeep ? `<span class="port-project-upkeep small"><b>Upkeep:</b> ${upkeep}</span>` : ""}`;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "parchment";
     button.textContent = option.done
       ? "Complete"
-      : `Fund · ${option.cost.toLocaleString()} crowns`;
+      : `${option.cost.toLocaleString()} crowns`;
+    if (!option.done)
+      button.setAttribute(
+        "aria-label",
+        `${option.title} for ${option.cost.toLocaleString()} crowns`,
+      );
     button.disabled = !option.available;
     button.onclick = () => {
       const result = undertakePortProject({
@@ -1179,6 +1237,7 @@ export function renderPortProjects() {
       saveGameState();
     };
     card.append(button);
+    if (option.id === "tradingPost") appendTradingPostDefense(card);
     grid.append(card);
   }
   root.append(grid);
@@ -1186,6 +1245,97 @@ export function renderPortProjects() {
   if (works.dredged || works.shipyard || works.tradingPost || works.lighthouse)
     root.dataset.funded = "true";
   else delete root.dataset.funded;
+}
+
+// The daily upkeep a work costs here, once built or before funding.
+function projectUpkeepNote(option) {
+  const works = portProjectsAt(game.portProjects, currentPort.name);
+  const daily =
+    option.id === "lighthouse"
+      ? HARBOR_WORK_UPKEEP.lighthouse
+      : option.id === "dredge"
+        ? HARBOR_WORK_UPKEEP.dredged
+        : option.id === "infrastructure"
+          ? HARBOR_WORK_UPKEEP.raised
+          : option.id === "tradingPost"
+            ? HARBOR_WORK_UPKEEP.tradingPost
+            : HARBOR_WORK_UPKEEP.shipyard;
+  if (option.id === "infrastructure")
+    return works.raised
+      ? `${works.raised * daily} crowns a day · ${daily} more per level`
+      : option.done
+        ? ""
+        : `${daily} crowns a day per level`;
+  return `${daily} crowns a day`;
+}
+
+// A trading post in a harbor at war can be garrisoned, and a sacked one
+// rebuilt.
+function appendTradingPostDefense(card) {
+  const post = portProjectsAt(game.portProjects, currentPort.name).tradingPost;
+  if (!post) return;
+  const refresh = () => {
+    renderPortSystems();
+    updateHud();
+    saveGameState();
+  };
+  if (post.sackedDay) {
+    const rebuild = document.createElement("button");
+    rebuild.type = "button";
+    rebuild.className = "parchment";
+    rebuild.dataset.action = "restore-post";
+    rebuild.textContent = `${TRADING_POST_RESTORE_COST.toLocaleString()} crowns`;
+    rebuild.setAttribute(
+      "aria-label",
+      `Rebuild the trading post for ${TRADING_POST_RESTORE_COST.toLocaleString()} crowns`,
+    );
+    rebuild.disabled = game.coins < TRADING_POST_RESTORE_COST;
+    rebuild.onclick = () => {
+      const result = restoreTradingPost(
+        game.portProjects,
+        currentPort.name,
+        game.coins,
+      );
+      if (!result.ok) return showMessage(result.reason);
+      game.coins = result.coins;
+      addNews(
+        `Trading post rebuilt at ${currentPort.name}`,
+        `Your factor reopens the house at ${currentPort.name}. Its daily share resumes.`,
+      );
+      showMessage("Trading post rebuilt.", 4);
+      refresh();
+    };
+    card.append(rebuild);
+    return;
+  }
+  const atWar = portAtWar(game.factionWars, currentPort.name);
+  if (!atWar && !post.garrison) return;
+  const note = document.createElement("span");
+  note.className = "small port-project-war";
+  note.textContent = atWar
+    ? post.garrison
+      ? `War rages here. Your garrison holds the post for ${GARRISON_DAILY_COST} crowns a day.`
+      : "War rages here. Without a garrison, war bands may sack the post and plunder its warehouse."
+    : "Your garrison is idle while the harbor is at peace and costs nothing.";
+  card.append(note);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "parchment";
+  toggle.dataset.action = "garrison";
+  toggle.textContent = post.garrison
+    ? "Dismiss garrison"
+    : `Hire garrison · ${GARRISON_DAILY_COST} crowns a day`;
+  toggle.onclick = () => {
+    const result = setTradingPostGarrison(
+      game.portProjects,
+      currentPort.name,
+      !post.garrison,
+    );
+    if (!result.ok) return showMessage(result.reason);
+    showMessage(result.garrison ? "Garrison hired." : "Garrison dismissed.", 3);
+    refresh();
+  };
+  card.append(toggle);
 }
 
 export function renderShipyard() {
@@ -1290,6 +1440,7 @@ export function renderShipyard() {
       );
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     row.append(details, button);
     classGrid.append(row);
@@ -1303,7 +1454,7 @@ export function renderShipyard() {
   const fleetGrid = document.createElement("div");
   fleetGrid.className = "ship-class-grid";
   for (const item of Object.values(SHIP_CLASSES)) {
-    const cost = item.cost + FLEET_COMMISSION_FITTING_FEE;
+    const cost = fleetHullCost(item) + FLEET_COMMISSION_FITTING_FEE;
     const row = document.createElement("div");
     row.className = "ship-class-option";
     row.dataset.artKind = "vessel";
@@ -1326,15 +1477,21 @@ export function renderShipyard() {
       : "Needs your shipyard";
     button.disabled = !buildable || game.coins < cost;
     button.onclick = () => {
-      const result = commissionFleetShip(game, item.id, undefined, site);
+      const result = commissionFleetShip(game, item.id, undefined, {
+        ...site,
+        homePort: currentPort.name,
+      });
       if (!result.ok) return showMessage(result.reason);
       addNews(
         "Fleet vessel commissioned",
-        `${result.ship.name} joins your fleet and awaits a route.`,
+        `${result.ship.name} joins your fleet in ${currentPort.name} and awaits a route.`,
       );
-      showMessage(`${result.ship.name} commissioned.`);
+      showMessage(
+        `${result.ship.name} commissioned for ${result.cost} crowns. Assign her a route from the ledger.`,
+      );
       renderPortSystems();
       updateHud();
+      saveGameState();
     };
     row.append(details, button);
     fleetGrid.append(row);
@@ -1385,7 +1542,18 @@ export function renderShipyard() {
         : owned
           ? "Equip"
           : "Buy " + item.cost;
-      button.disabled = equipped || (!owned && game.coins < item.cost);
+      const shortfall = owned ? 0 : Math.max(0, item.cost - game.coins);
+      button.disabled = equipped || shortfall > 0;
+      // A fitting the purse cannot pay for says why its button is idle.
+      if (shortfall > 0) {
+        const reason = `Need ${shortfall} more crown${shortfall === 1 ? "" : "s"}.`;
+        button.title = reason;
+        button.setAttribute("aria-description", reason);
+        const note = document.createElement("span");
+        note.className = "upgrade-shortfall small";
+        note.textContent = reason;
+        details.append(note);
+      }
       button.onclick = () => {
         const result = buyOrEquipUpgrade(game, slot.id, item.id, cargoCount());
         if (!result.ok) return showMessage(result.reason);
@@ -1398,6 +1566,7 @@ export function renderShipyard() {
         );
         renderPortSystems();
         updateHud();
+        saveGameState();
       };
       row.append(details, button);
       section.append(row);

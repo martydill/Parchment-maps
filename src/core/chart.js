@@ -72,3 +72,13 @@ export function chartPointToWorld(screenX, screenY, view, world) {
   const x = (screenX - view.originX) / view.scale;
   return { x: ((x % world.w) + world.w) % world.w, y: screenY / view.scale };
 }
+
+// The stretch of sheet in view around sheet x, for a view `viewWidth` wide
+// panned `pan` pixels into a sheet `sheetWidth` wide that repeats at its seam.
+// A point outside the view gets the whole sheet.
+export function visibleSheetBounds(x, pan, viewWidth, sheetWidth, height) {
+  for (const start of [pan, pan - sheetWidth])
+    if (x >= start && x <= start + viewWidth)
+      return { x: start, width: viewWidth, height };
+  return { width: sheetWidth, height };
+}

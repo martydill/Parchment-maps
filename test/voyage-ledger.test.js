@@ -7,6 +7,7 @@ import {
   recordVoyageEntry,
   arriveVoyageReceipt,
   voyageProfit,
+  VOYAGE_ENTRIES,
 } from "../src/core/voyage-ledger.js";
 
 test("receipts include preparation, arrival sales, cost basis and operating costs once", () => {
@@ -71,4 +72,14 @@ test("receipt normalization handles old saves, malformed records and history lim
   assert.deepEqual(restored, ledger);
   recordVoyageEntry(restored, "sales", 10, "Other harbor");
   assert.equal(restored.pending.sales, 10);
+});
+
+test("harbor works upkeep is listed and counts against a receipt's profit", () => {
+  const ledger = createVoyageLedger();
+  recordVoyageEntry(ledger, "sales", 100);
+  recordVoyageEntry(ledger, "upkeep", 30);
+  const receipt = arriveVoyageReceipt(ledger, "A", "B", 3);
+  assert.equal(VOYAGE_ENTRIES.upkeep, "Harbor works upkeep");
+  assert.equal(receipt.entries.upkeep, 30);
+  assert.equal(voyageProfit(receipt), 70);
 });

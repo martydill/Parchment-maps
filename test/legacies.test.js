@@ -315,3 +315,12 @@ test("legacy metrics track the fleet and its trade routes", () => {
   assert.ok(stepIds.includes("routes"));
   assert.equal(legacyReadyForCapstone(admiral), false);
 });
+
+test("kingmaker law step names the law this world's scenario passes", () => {
+  const game = merchantPrince("factionKingmaker");
+  const law = () => legacyChecklist(game).find((s) => s.id === "law");
+  game.scenario = undefined;
+  assert.equal(law().title, "Pass the Royal Amber Convoy law");
+  game.scenario = { law: { title: "Tessmoor Free Import Act" } };
+  assert.equal(law().title, "Pass the Tessmoor Free Import Act law");
+});
