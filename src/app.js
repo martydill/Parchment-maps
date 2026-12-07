@@ -87,7 +87,10 @@ import {
   encounterCamera,
   encounterFrame,
 } from "./core/encounters.js";
-import { sampleCreatureAppearance } from "./core/seascape.js";
+import {
+  MAX_LIGHTHOUSE_REACH,
+  sampleCreatureAppearance,
+} from "./core/seascape.js";
 import { createAlphaPalette } from "./style-palette.js";
 import {
   createRenderCadence,
@@ -118,7 +121,6 @@ import {
   drawNightAtmosphere,
   drawShipLanterns,
 } from "./atmosphere-rendering.js?v=3";
-import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
 import { harborHasBeacon } from "./core/harbors.js";
 import {
   collectTradingPostIncome,
@@ -614,6 +616,29 @@ import {
   seasonalKey,
   stormWarningCue,
 } from "./core/soundscape.js";
+import { contractCargoNames, contractRoutes } from "./data/contract-routes.js";
+import { eventTemplates } from "./data/world-events.js";
+import {
+  createMerchantRoutePaths,
+  merchantColors,
+  merchantVesselClasses,
+} from "./data/merchant-lanes.js";
+import {
+  DEBUG_DAMAGE_PRESETS,
+  debugWeatherPatterns,
+} from "./data/debug-presets.js";
+import { ARC_STAGE_PHRASES, TIER_LABELS } from "./data/labels.js";
+import {
+  ADAPTIVE_RESOLUTION_KEY,
+  AUDIO_KEY,
+  DEBUG_SETTINGS_KEY,
+  GRAPHICS_KEY,
+  LEADERBOARD_KEY,
+  MAP_SEED_KEY,
+  SAVE_BACKUP_KEY,
+  SAVE_KEY,
+  WEBGL_EFFECTS_KEY,
+} from "./storage-keys.js";
 
 const automationConfig = automationOptions(window.location.search);
 let automation = null;
@@ -696,9 +721,6 @@ const playMapOpening = shouldPlayMapOpening(
   { automation: Boolean(automationConfig) },
 );
 if (!playMapOpening) mapOpeningSkip.hidden = true;
-const GRAPHICS_KEY = "parchment-maps-graphics";
-const ADAPTIVE_RESOLUTION_KEY = "parchment-maps-adaptive-resolution";
-const WEBGL_EFFECTS_KEY = "parchment-maps-webgl-effects";
 let graphicsSetting = normalizeGraphicsSetting(storage.getItem(GRAPHICS_KEY));
 let adaptiveResolution = normalizeAdaptiveResolution(
   storage.getItem(ADAPTIVE_RESOLUTION_KEY),
@@ -737,8 +759,6 @@ function setGraphicsSetting(next) {
   applyGraphicsProfile();
 }
 let mapOpening = null;
-const MAP_SEED_KEY = "parchment-maps-map-seed";
-const SAVE_KEY = "parchment-maps-save";
 const storedMapSeed = automationConfig ? null : storage.getItem(MAP_SEED_KEY);
 // A save carries the seed of the world it was made on. It wins over the
 // separately stored seed, which can be missing or newer (storage cleared on a
@@ -907,8 +927,6 @@ let encounterAudio = null;
 let encounterAudioGain = null;
 let encounterDrums = [];
 let encounterSoundEnabled = true;
-// Synthesized soundscape: ambience, seasonal score, and one-shot cues.
-const AUDIO_KEY = "parchment-maps-audio";
 let audioSettings = normalizeAudioSettings(
   automationConfig ? { enabled: false } : storage.getItem(AUDIO_KEY),
 );
@@ -942,71 +960,8 @@ let debugPreviewPanels = [];
 let suppressSaving = false;
 // The saved chart while it is still being decoded; null once it is painted.
 let pendingExploredMap = null;
-// A save this version cannot read (damaged, or written by a newer version)
-// is copied here before the new game's autosave replaces it.
-const SAVE_BACKUP_KEY = "parchment-maps-save-unreadable";
 let unreadableSaveKept = false;
 
-// Visual-only ship damage presets for the debug menu. They never touch the
-// persisted operations state. Debug preferences are stored separately from
-// the game save.
-const DEBUG_DAMAGE_PRESETS = {
-  sound: {
-    label: "Sound · 100%",
-    components: {
-      hull: 100,
-      rigging: 100,
-      rudder: 100,
-      fittings: 100,
-      weapons: 100,
-    },
-  },
-  frayed: {
-    label: "Fraying sails · rigging 45%",
-    components: {
-      hull: 100,
-      rigging: 45,
-      rudder: 95,
-      fittings: 100,
-      weapons: 95,
-    },
-  },
-  worn: {
-    label: "Worn hull · 55%",
-    components: {
-      hull: 55,
-      rigging: 70,
-      rudder: 80,
-      fittings: 85,
-      weapons: 80,
-    },
-  },
-  holed: {
-    label: "Holed & listing · hull 25%",
-    components: {
-      hull: 25,
-      rigging: 40,
-      rudder: 60,
-      fittings: 70,
-      weapons: 55,
-    },
-  },
-  critical: {
-    label: "Critical · holed & smoking · 6%",
-    components: { hull: 6, rigging: 14, rudder: 45, fittings: 60, weapons: 40 },
-  },
-  patched: {
-    label: "Freshly patched · new canvas on sound planking",
-    components: {
-      hull: 100,
-      rigging: 100,
-      rudder: 100,
-      fittings: 100,
-      weapons: 100,
-    },
-    patchedToday: true,
-  },
-};
 let debugDamagePreset = null;
 
 const game = createGameState();
@@ -1126,13 +1081,6 @@ function currentStormArc() {
   return stormArc({ front: weather.front, roughness: weather.roughness });
 }
 
-const ARC_STAGE_PHRASES = {
-  gathering: " · sky darkening",
-  brewing: " · swell building · gulls gone quiet",
-  tempest: " · all hands scrambling",
-  breaking: " · breaking gold",
-  afterglow: " · rainbow over the wake",
-};
 function stormArcPhrase() {
   return ARC_STAGE_PHRASES[currentStormArc().stage] || "";
 }
@@ -1205,8 +1153,6 @@ function checkFlagshipFoundering(cause) {
   return true;
 }
 
-// The hall of fame outlives every voyage, so it keeps its own storage key.
-const LEADERBOARD_KEY = "parchment-maps-leaderboard";
 function readLeaderboard() {
   return parseLeaderboard(storage.getItem(LEADERBOARD_KEY));
 }
@@ -1411,49 +1357,6 @@ function cargoCapacities() {
   });
 }
 
-const contractRoutes = {
-  [PORT_NAMES.orvessaQuay]: [
-    PORT_NAMES.narthkel,
-    PORT_NAMES.mirelune,
-    PORT_NAMES.drazhOvek,
-  ],
-  [PORT_NAMES.narthkel]: [
-    PORT_NAMES.orvessaQuay,
-    PORT_NAMES.velquorin,
-    PORT_NAMES.mirelune,
-  ],
-  [PORT_NAMES.velquorin]: [
-    PORT_NAMES.narthkel,
-    PORT_NAMES.mirravel,
-    PORT_NAMES.orvessaQuay,
-  ],
-  [PORT_NAMES.mirravel]: [
-    PORT_NAMES.velquorin,
-    PORT_NAMES.kavrenQuay,
-    PORT_NAMES.drazhOvek,
-  ],
-  [PORT_NAMES.drazhOvek]: [
-    PORT_NAMES.orvessaQuay,
-    PORT_NAMES.kavrenQuay,
-    PORT_NAMES.thrymmor,
-  ],
-  [PORT_NAMES.thrymmor]: [
-    PORT_NAMES.orvessaQuay,
-    PORT_NAMES.mirelune,
-    PORT_NAMES.drazhOvek,
-  ],
-  [PORT_NAMES.mirelune]: [
-    PORT_NAMES.orvessaQuay,
-    PORT_NAMES.thrymmor,
-    PORT_NAMES.narthkel,
-  ],
-  [PORT_NAMES.kavrenQuay]: [
-    PORT_NAMES.mirravel,
-    PORT_NAMES.drazhOvek,
-    PORT_NAMES.orvessaQuay,
-  ],
-};
-
 Object.assign(contractRoutes, {
   [PORT_NAMES.veyrgloam]: [
     PORT_NAMES.orvessaQuay,
@@ -1541,16 +1444,6 @@ Object.assign(contractRoutes, {
     PORT_NAMES.verdigate,
   ],
 });
-const contractCargoNames = [
-  "sealed guild ledgers",
-  "naval fittings",
-  "healing tinctures",
-  "court dispatches",
-  "survey instruments",
-  "temple reliquaries",
-  "minted trade bars",
-  "weatherproof sailcloth",
-];
 // The Merchant Prince shortage. Its port, good and text come from the
 // seeded scenario (game.scenario); only its progress is saved here.
 const worldEvents = {
@@ -1586,460 +1479,7 @@ function generateScenario(seed) {
   });
 }
 
-const eventTemplates = {
-  loomStrike: {
-    title: "Silver Loom Strike",
-    port: PORT_NAMES.velquorin,
-    good: "silk",
-    duration: 5,
-    priceMultiplier: 1.48,
-    productionDelta: -1.7,
-    consumptionDelta: 0,
-    stockDelta: -7,
-    faction: FACTION_NAMES.silverLoomConsortium,
-    factionShift: 6,
-    routeName: "The Moonroad",
-    routeRisk: "Severe delays",
-    forecast:
-      "Loom masters are quietly stockpiling silver thread. A coordinated stoppage is likely.",
-    description:
-      "The Silver Loom Consortium has halted the starweave houses. Silk production has collapsed and Moonroad cargo is delayed.",
-  },
-  spiceAuction: {
-    title: "Great Pearl Senate Spice Auction",
-    port: PORT_NAMES.mirravel,
-    good: "spice",
-    duration: 4,
-    priceMultiplier: 0.72,
-    productionDelta: 1.4,
-    consumptionDelta: 0,
-    stockDelta: 15,
-    faction: FACTION_NAMES.pearlSenate,
-    factionShift: 5,
-    routeName: "The Whispering Cut",
-    routeRisk: "Crowded but safe",
-    forecast:
-      "Warehouse clerks report that three spice fleets will arrive together under Senate protection.",
-    description: `Three moonspice fleets have reached ${PORT_NAMES.mirravel} at once. Warehouses are overflowing and export prices have fallen.`,
-  },
-  marchMobilization: {
-    title: `${PORT_NAMES.narthkel} Mobilization`,
-    port: PORT_NAMES.narthkel,
-    good: "iron",
-    duration: 6,
-    priceMultiplier: 1.36,
-    productionDelta: 0,
-    consumptionDelta: 1.5,
-    stockDelta: -8,
-    faction: FACTION_NAMES.blackHammerCompact,
-    factionShift: 7,
-    routeName: "The Northern Packet",
-    routeRisk: "Naval inspections",
-    forecast:
-      "The Seven Captains are buying weapons through intermediaries and calling veteran crews back to service.",
-    description: `${PORT_NAMES.narthkel} has begun a naval mobilization. Armorers consume iron rapidly and every Northern Packet faces inspection.`,
-  },
-  tunnelCollapse: {
-    title: `${PORT_NAMES.drazhOvek} Deep-Tunnel Collapse`,
-    port: PORT_NAMES.drazhOvek,
-    good: "iron",
-    duration: 6,
-    priceMultiplier: 1.55,
-    productionDelta: -1.9,
-    consumptionDelta: 0,
-    stockDelta: -11,
-    faction: FACTION_NAMES.deepDelversUnion,
-    factionShift: 8,
-    routeName: "The Amber Run",
-    routeRisk: "Unreliable supply",
-    forecast:
-      "Delvers whisper of groaning supports beneath the western galleries. Mine output may soon be interrupted.",
-    description: `A deep gallery has collapsed beneath ${PORT_NAMES.drazhOvek}. Iron output is sharply reduced while the Delvers demand safety concessions.`,
-  },
-  courtSeason: {
-    title: "Kingfisher Court Season",
-    port: PORT_NAMES.kavrenQuay,
-    good: "silk",
-    duration: 5,
-    priceMultiplier: 1.38,
-    productionDelta: 0,
-    consumptionDelta: 1.35,
-    stockDelta: -6,
-    faction: "Velvet Circle",
-    factionShift: 6,
-    routeName: "Court Packet",
-    routeRisk: "Low · Heavy traffic",
-    forecast:
-      "Court tailors are reserving berths and extending unusual amounts of credit for starweave silk.",
-    description:
-      "The ducal court season has opened. Fashion houses are consuming silk at extravagant rates and luxury berths are crowded.",
-  },
-  fenEmbargo: {
-    title: `${PORT_NAMES.mirelune} Customs Embargo`,
-    port: PORT_NAMES.mirelune,
-    good: "spice",
-    duration: 5,
-    priceMultiplier: 1.42,
-    productionDelta: 0,
-    consumptionDelta: 1.1,
-    stockDelta: -5,
-    faction: "Reedboat Families",
-    factionShift: 6,
-    routeName: "Fenwater Run",
-    routeRisk: "Customs seizures",
-    forecast:
-      "Reedboat elders are meeting behind closed doors over foreign warehouse leases and untaxed spice cargo.",
-    description: `${PORT_NAMES.mirelune} has imposed emergency customs restrictions. Moonspice is scarce and captains risk cargo seizures.`,
-  },
-};
-
-const merchantRoutePaths = [
-  {
-    a: PORT_NAMES.orvessaQuay,
-    b: PORT_NAMES.narthkel,
-    points: [
-      [650, 485],
-      [760, 430],
-      [880, 385],
-      [1000, 360],
-    ],
-  },
-  {
-    a: PORT_NAMES.narthkel,
-    b: PORT_NAMES.velquorin,
-    points: [
-      [1000, 360],
-      [1180, 405],
-      [1360, 455],
-      [1545, 470],
-    ],
-  },
-  {
-    a: PORT_NAMES.velquorin,
-    b: PORT_NAMES.mirravel,
-    points: [
-      [1545, 470],
-      [1710, 535],
-      [1870, 650],
-      [2000, 765],
-    ],
-  },
-  {
-    a: PORT_NAMES.mirravel,
-    b: PORT_NAMES.kavrenQuay,
-    points: [
-      [2000, 765],
-      [2070, 875],
-      [2035, 1000],
-      [1950, 1105],
-    ],
-  },
-  {
-    a: PORT_NAMES.kavrenQuay,
-    b: PORT_NAMES.drazhOvek,
-    points: [
-      [1950, 1105],
-      [1800, 1175],
-      [1615, 1225],
-      [1450, 1185],
-    ],
-  },
-  {
-    a: PORT_NAMES.drazhOvek,
-    b: PORT_NAMES.orvessaQuay,
-    points: [
-      [1450, 1185],
-      [1230, 1060],
-      [1060, 825],
-      [835, 620],
-      [650, 485],
-    ],
-  },
-  {
-    a: PORT_NAMES.orvessaQuay,
-    b: PORT_NAMES.mirelune,
-    points: [
-      [650, 485],
-      [545, 650],
-      [430, 865],
-      [360, 1140],
-    ],
-  },
-  {
-    a: PORT_NAMES.mirelune,
-    b: PORT_NAMES.thrymmor,
-    points: [
-      [360, 1140],
-      [505, 1220],
-      [685, 1210],
-      [830, 1135],
-    ],
-  },
-  {
-    a: PORT_NAMES.thrymmor,
-    b: PORT_NAMES.drazhOvek,
-    points: [
-      [830, 1135],
-      [1015, 1225],
-      [1240, 1245],
-      [1450, 1185],
-    ],
-  },
-];
-
-merchantRoutePaths.push(
-  {
-    a: PORT_NAMES.orvessaQuay,
-    b: PORT_NAMES.veyrgloam,
-    points: [
-      [650, 485],
-      [1200, 530],
-      [1800, 600],
-      [2380, 650],
-    ],
-  },
-  {
-    a: PORT_NAMES.veyrgloam,
-    b: PORT_NAMES.cindervaleStrand,
-    points: [
-      [2380, 650],
-      [2620, 720],
-      [2900, 750],
-      [3130, 700],
-    ],
-  },
-  {
-    a: PORT_NAMES.cindervaleStrand,
-    b: PORT_NAMES.orrasanctAnchorage,
-    points: [
-      [3130, 700],
-      [3220, 900],
-      [3180, 1080],
-      [3050, 1210],
-    ],
-  },
-  {
-    a: PORT_NAMES.orrasanctAnchorage,
-    b: PORT_NAMES.crimsonharrow,
-    points: [
-      [3050, 1210],
-      [2840, 1380],
-      [2630, 1560],
-      [2470, 1760],
-    ],
-  },
-  {
-    a: PORT_NAMES.orrasanctAnchorage,
-    b: PORT_NAMES.heliovar,
-    points: [
-      [3050, 1210],
-      [3260, 1120],
-      [3470, 1010],
-      [3660, 930],
-    ],
-  },
-  {
-    a: PORT_NAMES.heliovar,
-    b: PORT_NAMES.pearlveinBay,
-    points: [
-      [3660, 930],
-      [3890, 850],
-      [4160, 760],
-      [4380, 720],
-    ],
-  },
-  {
-    a: PORT_NAMES.pearlveinBay,
-    b: PORT_NAMES.starrynFall,
-    points: [
-      [4380, 720],
-      [4500, 690],
-      [4660, 690],
-      [4800, 700],
-    ],
-  },
-  {
-    a: PORT_NAMES.pearlveinBay,
-    b: PORT_NAMES.kavrelHaven,
-    points: [
-      [4380, 720],
-      [4480, 900],
-      [4590, 1080],
-      [4700, 1220],
-    ],
-  },
-  {
-    a: PORT_NAMES.kavrelHaven,
-    b: PORT_NAMES.starrynFall,
-    points: [
-      [4700, 1220],
-      [4800, 1040],
-      [4850, 850],
-      [4800, 700],
-    ],
-  },
-  {
-    a: PORT_NAMES.kavrelHaven,
-    b: PORT_NAMES.verdigate,
-    points: [
-      [4700, 1220],
-      [4470, 1390],
-      [4100, 1580],
-      [3760, 1780],
-    ],
-  },
-  {
-    a: PORT_NAMES.starrynFall,
-    b: PORT_NAMES.meridQasryn,
-    points: [
-      [4800, 700],
-      [5050, 650],
-      [5300, 650],
-      [5530, 700],
-    ],
-  },
-  {
-    a: PORT_NAMES.meridQasryn,
-    b: PORT_NAMES.aetherreach,
-    points: [
-      [5530, 700],
-      [5790, 650],
-      [6040, 680],
-      [6240, 760],
-    ],
-  },
-  {
-    a: PORT_NAMES.aetherreach,
-    b: PORT_NAMES.vesperport,
-    points: [
-      [6240, 760],
-      [6320, 1000],
-      [6310, 1320],
-      [6280, 1600],
-    ],
-  },
-  {
-    a: PORT_NAMES.vesperport,
-    b: PORT_NAMES.eoswatch,
-    points: [
-      [6280, 1600],
-      [6360, 1650],
-      [40, 1690],
-      [80, 1730],
-    ],
-  },
-  {
-    a: PORT_NAMES.eoswatch,
-    b: PORT_NAMES.mirelune,
-    points: [
-      [80, 1730],
-      [150, 1510],
-      [250, 1300],
-      [360, 1140],
-    ],
-  },
-  {
-    a: PORT_NAMES.crimsonharrow,
-    b: PORT_NAMES.pearlspirel,
-    points: [
-      [2470, 1760],
-      [2750, 1680],
-      [3090, 1630],
-      [3410, 1660],
-    ],
-  },
-  {
-    a: PORT_NAMES.pearlspirel,
-    b: PORT_NAMES.verdigate,
-    points: [
-      [3410, 1660],
-      [3520, 1700],
-      [3650, 1750],
-      [3760, 1780],
-    ],
-  },
-  {
-    a: PORT_NAMES.verdigate,
-    b: PORT_NAMES.cloudhollow,
-    points: [
-      [3760, 1780],
-      [4020, 1680],
-      [4360, 1560],
-      [4640, 1510],
-    ],
-  },
-  {
-    a: PORT_NAMES.cloudhollow,
-    b: PORT_NAMES.stormholden,
-    points: [
-      [4640, 1510],
-      [4780, 1530],
-      [4910, 1590],
-      [5020, 1640],
-    ],
-  },
-  {
-    a: PORT_NAMES.stormholden,
-    b: PORT_NAMES.ossuwhale,
-    points: [
-      [5020, 1640],
-      [5300, 1740],
-      [5610, 1870],
-      [5920, 1940],
-    ],
-  },
-  {
-    a: PORT_NAMES.ossuwhale,
-    b: PORT_NAMES.vesperport,
-    points: [
-      [5920, 1940],
-      [6060, 1850],
-      [6180, 1710],
-      [6280, 1600],
-    ],
-  },
-  {
-    a: PORT_NAMES.meridQasryn,
-    b: PORT_NAMES.stormholden,
-    points: [
-      [5530, 700],
-      [5460, 980],
-      [5300, 1300],
-      [5020, 1640],
-    ],
-  },
-  {
-    a: PORT_NAMES.mirravel,
-    b: PORT_NAMES.orrasanctAnchorage,
-    points: [
-      [2000, 765],
-      [2350, 900],
-      [2720, 1080],
-      [3050, 1210],
-    ],
-  },
-  {
-    a: PORT_NAMES.kavrenQuay,
-    b: PORT_NAMES.pearlspirel,
-    points: [
-      [1950, 1105],
-      [2300, 1300],
-      [2850, 1510],
-      [3410, 1660],
-    ],
-  },
-  {
-    a: PORT_NAMES.kavrelHaven,
-    b: PORT_NAMES.cloudhollow,
-    points: [
-      [4700, 1220],
-      [4680, 1330],
-      [4660, 1430],
-      [4640, 1510],
-    ],
-  },
-);
-
+const merchantRoutePaths = createMerchantRoutePaths();
 for (const route of merchantRoutePaths) {
   for (const point of route.points) {
     const mapped = mapWorldPoint(point[0], point[1]);
@@ -2213,25 +1653,6 @@ let renderTick = 0;
 seaRendering.setRivers(riverPaths, riverBridges);
 const explorationSampler = createExplorationSampler(exploredMask, exploredCtx);
 
-const merchantColors = [
-  "#b24d34",
-  "#496a72",
-  "#7f5a8d",
-  "#49714f",
-  "#8b6a32",
-  "#9b4e69",
-  "#4f7894",
-  "#6a5d52",
-  "#8b8542",
-];
-const merchantVesselClasses = [
-  "cutter",
-  "sloop",
-  "carrack",
-  "barque",
-  "brig",
-  "dhow",
-];
 const merchantShips = [];
 let selectedMerchant = null;
 
@@ -11417,7 +10838,6 @@ document.getElementById("loadGameButton").addEventListener("click", () => {
   } else showMessage("No saved voyage to load.");
 });
 
-const TIER_LABELS = { low: "Low", medium: "Medium", high: "High" };
 const graphicsQualitySelect = document.getElementById("graphicsQuality");
 const adaptiveResolutionToggle = document.getElementById("adaptiveResolution");
 const webglEffectsToggle = document.getElementById("webglEffects");
@@ -11525,12 +10945,6 @@ const debugTimeSelect = document.getElementById("debugTime");
 const debugSeasonSelect = document.getElementById("debugSeason");
 const debugDamageSelect = document.getElementById("debugDamage");
 const debugPauseToggle = document.getElementById("debugPause");
-const debugWeatherPatterns = [
-  ...new Map(
-    weatherPatterns.map((weather) => [weather.name, weather]),
-  ).values(),
-  { name: "Heavy storm", visibilityKm: 3, roughness: 0.9 },
-];
 for (const weather of debugWeatherPatterns) {
   const option = document.createElement("option");
   option.value = weather.name;
@@ -11544,7 +10958,6 @@ for (const [id, preset] of Object.entries(DEBUG_DAMAGE_PRESETS)) {
   debugDamageSelect.append(option);
 }
 
-const DEBUG_SETTINGS_KEY = "parchment-maps-debug-settings";
 const debugSelects = {
   raiderStrength: debugRaiderStrengthSelect,
   weather: debugWeatherSelect,
