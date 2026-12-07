@@ -175,13 +175,7 @@ import {
   leaguesText,
 } from "./core/sailing.js";
 import { advanceEconomyState, formatCrowns } from "./core/economy.js";
-import {
-  orientRoute as buildOrientedRoute,
-  pathLength,
-  pointAlongPath,
-  routesFrom as findRoutesFrom,
-  unwrapPath,
-} from "./core/routes.js";
+import { pathLength, pointAlongPath, unwrapPath } from "./core/routes.js";
 import {
   addNews as recordNews,
   changeStanding as adjustStanding,
@@ -269,7 +263,6 @@ import {
 import {
   applyComponentDamage,
   adjustedIntelCost,
-  estimateVoyageReadiness,
   combatActionOdds,
   combatEnemyProfile,
   promisedContractReward,
@@ -563,6 +556,7 @@ import { createConditions } from "./game/conditions.js";
 import { createShipCondition } from "./game/ship-condition.js";
 import { createMarket } from "./game/market.js";
 import { createEconomySetup } from "./game/economy-setup.js";
+import { createRoutePlanning } from "./game/route-planning.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -730,19 +724,19 @@ let viewportZoom = 1;
 let userZoom = 1;
 const keys = new Set();
 let last = performance.now();
-let gameStarted = false;
-let nearPort = null;
+session.gameStarted = false;
+session.nearPort = null;
 // How far ahead of the hull's centre (in world units) the bow is checked for
 // land; about half of the drawn bow, so narrow channels stay navigable.
 const SHIP_BOW_CLEARANCE = 14;
-let nearExplorationSite = null;
-let nearDiscovery = null;
+session.nearExplorationSite = null;
+session.nearDiscovery = null;
 session.currentPort = null;
 // A ship within this many world units of a harbor can dock; once in range it
 // stays in range until it passes the wider release radius.
 const DOCK_RADIUS = 78;
 const DOCK_RELEASE_RADIUS = 104;
-let selectedTown = null;
+session.selectedTown = null;
 let messageTimer = 0;
 // A notice that must not be lost under the message raised by the same action
 // (shore leave, docking, a dawn at sea). It shows once the current one ends.
@@ -751,14 +745,14 @@ const queuedNotices = [];
 const MAX_QUEUED_NOTICES = 3;
 const NOTICE_HOLD_MS = 1500;
 let messageShownAt = -Infinity;
-let edgeRecoveryActive = false;
-let edgeMessageCooldown = 0;
-let pendingCombat = null;
+session.edgeRecoveryActive = false;
+session.edgeMessageCooldown = 0;
+session.pendingCombat = null;
 let combatFocus = null;
 let combatInertElements = [];
 let combatTooltipOption = null;
 let combatTooltipPinned = false;
-let pendingEncounterCombat = null;
+session.pendingEncounterCombat = null;
 // The live broadside duel is transient presentation and simulation state; a
 // save taken mid-fight keeps the pursuing raider, so a reload resumes the chase.
 session.broadside = null;
@@ -803,7 +797,7 @@ function portSeason(port) {
 }
 session.debugPaused = false;
 let debugPreviewPanels = [];
-let suppressSaving = false;
+session.suppressSaving = false;
 // The saved chart while it is still being decoded; null once it is painted.
 let pendingExploredMap = null;
 let unreadableSaveKept = false;
@@ -1183,7 +1177,7 @@ seaRendering.setRivers(riverPaths, riverBridges);
 const explorationSampler = createExplorationSampler(exploredMask, exploredCtx);
 
 const merchantShips = [];
-let selectedMerchant = null;
+session.selectedMerchant = null;
 
 function getPortByName(name) {
   return ports.find((p) => p.name === name);
@@ -2313,71 +2307,35 @@ function resolveContractsAtPort(port, arrivalDay = game.day) {
   maybeStartShortage();
   updateMilestoneCompletion();
 }
-function routeRisk(route) {
-  const event = eventForRoute(route.name);
-  if (event) {
-    const t = eventTemplates[event.templateId];
-    return t.routeRisk + " · " + t.title;
-  }
-  const plan = scenario();
-  return game.laws.charter &&
-    plan.law.protectsRoute &&
-    plan.routeName &&
-    route.name.replace(/^the\s+/i, "") ===
-      plan.routeName.replace(/^the\s+/i, "")
-    ? "Low · Charter convoy"
-    : route.risk;
-}
-function hostileRiskBetween(originName, destinationName) {
-  const route = merchantRoutePaths.find(
-    (candidate) =>
-      (candidate.a === originName && candidate.b === destinationName) ||
-      (candidate.a === destinationName && candidate.b === originName),
-  );
-  const description = route
-    ? routeRisk(
-        getPortByName(originName).routes.find(
-          (candidate) =>
-            candidate.to.includes(destinationName) ||
-            destinationName.includes(candidate.to),
-        ) || { name: "", risk: "Moderate" },
-      )
-    : "Moderate";
-  const normalized = description.toLowerCase();
-  if (normalized.includes("low") || normalized.includes("safe")) return 0.1;
-  if (
-    normalized.includes("high") ||
-    normalized.includes("severe") ||
-    normalized.includes("pirate") ||
-    normalized.includes("beast")
-  )
-    return 0.34;
-  return 0.2;
-}
-function currentLawText(port) {
-  const plan = scenario();
-  if (port.name === plan.port)
-    return game.laws.charter
-      ? `${plan.law.title} — ${plan.law.effect}`
-      : `${plan.law.previousTitle} — ${plan.law.previousText}`;
-  const ruler = dominantFaction(port);
-  return (
-    ruler.name +
-    " currently holds the strongest bloc at " +
-    ruler.influence +
-    "% influence. Active crises can permanently shift this balance."
-  );
-}
-function canPassConvoyLaw() {
-  return (
-    session.currentPort &&
-    session.currentPort.name === scenario().port &&
-    game.completedContracts >= 3 &&
-    game.milestone.shortageExploited &&
-    guildStanding() >= SCENARIO_LAW_COST &&
-    !game.laws.charter
-  );
-}
+const {
+  canPassConvoyLaw,
+  currentLawText,
+  deliveryReserve,
+  departurePortAtAnchor,
+  hostileRiskBetween,
+  orientRoute,
+  portVoyageEstimate,
+  routeDistanceBetween,
+  routeRisk,
+  routesFrom,
+  scenarioCharterPath,
+} = createRoutePlanning({
+  WORLD,
+  dominantFaction,
+  eventForRoute,
+  game,
+  getPortByName,
+  guildStanding,
+  merchantRoutePaths,
+  operationalShipStats,
+  passageDistances,
+  passagePlanner,
+  planEstimateCourse,
+  scenario,
+  session,
+  ship,
+  wrappedDistance,
+});
 function passConvoyLaw() {
   if (!canPassConvoyLaw())
     return showMessage(
@@ -2403,44 +2361,6 @@ function passConvoyLaw() {
   updateHud();
 }
 
-function orientRoute(route, origin, destination) {
-  const originPort = getPortByName(origin);
-  return buildOrientedRoute(route, origin, destination, originPort?.x, WORLD.w);
-}
-function routesFrom(portName) {
-  return findRoutesFrom(merchantRoutePaths, portName);
-}
-function routeBetween(origin, destination) {
-  return merchantRoutePaths.find(
-    (route) =>
-      (route.a === origin && route.b === destination) ||
-      (route.a === destination && route.b === origin),
-  );
-}
-// The lane the passed Merchant Prince law protects, from supplier to port.
-function scenarioCharterPath() {
-  const plan = scenario();
-  const route = routeBetween(plan.supplier, plan.port);
-  return route ? orientRoute(route, plan.supplier, plan.port) : null;
-}
-function routeDistanceBetween(origin, destination) {
-  const route = routeBetween(origin, destination);
-  if (!route) return null;
-  return pathLength(orientRoute(route, origin, destination));
-}
-function departurePortAtAnchor() {
-  if (nearPort) return nearPort;
-  let bestPort = null;
-  let bestDistance = 180;
-  for (const port of ports) {
-    const distance = wrappedDistance(ship.x, ship.y, port.x, port.y);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      bestPort = port;
-    }
-  }
-  return bestPort;
-}
 function chooseMerchantCargo(origin, destination) {
   let best = "spice",
     score = -Infinity;
@@ -2959,7 +2879,7 @@ function merchantEta(merchant) {
 
 function openVesselDetails(merchant) {
   if (!merchant) return;
-  selectedMerchant = merchant;
+  session.selectedMerchant = merchant;
   recordMerchantSighting(merchant);
   noteRivalSighting(merchant);
   const rival = rivalForMerchant(merchant);
@@ -3094,7 +3014,7 @@ function openVesselDetails(merchant) {
 }
 function closeVesselDetails() {
   document.getElementById("vesselPanel").style.display = "none";
-  selectedMerchant = null;
+  session.selectedMerchant = null;
 }
 function makeIntelOffers(port) {
   const event =
@@ -3496,7 +3416,7 @@ function revealExplorationSurvey(site, surveyed) {
 }
 
 function saveGameState() {
-  if (!gameStarted || suppressSaving) return;
+  if (!session.gameStarted || session.suppressSaving) return;
   updateQuestProgress(game);
   rememberBroadside();
   if (automationConfig) return;
@@ -3509,7 +3429,7 @@ function saveGameState() {
       // Until the saved chart has been decoded and painted back, the mask
       // holds only what is in view; keep saving the chart as it was loaded.
       exploredMap: pendingExploredMap ?? explorationSampler.snapshot(),
-      gameStarted,
+      gameStarted: session.gameStarted,
       mapSeed,
     });
     if (!storage.setItem(SAVE_KEY, serializeSave(data)))
@@ -3566,7 +3486,7 @@ function loadGameState() {
   merchantShips.length = 0;
   merchantShips.push(...restored.merchants);
   worldEvents.shortage = restored.shortage;
-  gameStarted = restored.gameStarted;
+  session.gameStarted = restored.gameStarted;
   if (restored.savedMapSeed) restoreExploredMap(saved.exploredMap);
   visibility.lastRadius = -1;
   camera.x = ship.x;
@@ -3972,10 +3892,10 @@ const panelContext = {
     return session.currentPort;
   },
   get nearExplorationSite() {
-    return nearExplorationSite;
+    return session.nearExplorationSite;
   },
   get nearPort() {
-    return nearPort;
+    return session.nearPort;
   },
   getPortByName,
   goods,
@@ -4048,20 +3968,20 @@ applyNarrativeNames();
 
 function revealStartedGame({ message = null, save = false } = {}) {
   processOfficerAmbitions();
-  ui.dock.style.display = nearPort ? "block" : "none";
+  ui.dock.style.display = session.nearPort ? "block" : "none";
   revealCurrentView(true);
   if (message) showMessage(message, 4.5);
   if (save) saveGameState();
 }
 
 function beginGame() {
-  nearPort = beginAtHomePort({
+  session.nearPort = beginAtHomePort({
     camera,
     homePort: HOME_PORT,
     ports,
     ship,
   });
-  gameStarted = true;
+  session.gameStarted = true;
   addNews(
     "The first commission",
     `The ${FACTION_NAMES.syrrelwakeOarwrightPact} has posted three introductory commissions at ${PORT_NAMES.orvessaQuay}. Fulfill them to build influence.`,
@@ -4085,7 +4005,7 @@ function beginGame() {
 }
 
 function resumeSavedVoyage() {
-  nearPort =
+  session.nearPort =
     ports.find(
       (port) => wrappedDistance(ship.x, ship.y, port.x, port.y) < 95,
     ) || null;
@@ -4098,7 +4018,7 @@ function resumeSavedVoyage() {
   }
   if (game.seaRaid.duel && resumeSavedBroadside()) return;
   // A voyage saved while tied up resumes in that harbor rather than at sea.
-  if (game.dockedPortName && nearPort?.name === game.dockedPortName) {
+  if (game.dockedPortName && session.nearPort?.name === game.dockedPortName) {
     ship.anchored = true;
     openPort();
   }
@@ -4120,7 +4040,7 @@ function objectivePort() {
   const objective = objectiveFor({
     game,
     currentPortName: session.currentPort?.name || null,
-    nearPortName: nearPort?.name || null,
+    nearPortName: session.nearPort?.name || null,
     homePortName: HOME_PORT.name,
   });
   return getPortByName(objective?.destination) ?? null;
@@ -4130,7 +4050,7 @@ function followCurrentObjective() {
   const objective = objectiveFor({
     game,
     currentPortName: session.currentPort?.name || null,
-    nearPortName: nearPort?.name || null,
+    nearPortName: session.nearPort?.name || null,
     homePortName: HOME_PORT.name,
   });
   if (objective.action === "dock") {
@@ -4349,74 +4269,6 @@ function fillChips(elementId, items) {
   });
 }
 
-// Stores and days for a passage of `distance` with this ship and crew.
-function voyageEstimateFor(distance) {
-  const stats = operationalShipStats();
-  const crew = crewVoyageModifiers(game.operations.crew);
-  return estimateVoyageReadiness(
-    distance,
-    {
-      ...stats,
-      stormResistance: stats.stormResistance * crew.stormResistance,
-      crewProvisionMultiplier: crew.provisionMultiplier,
-    },
-    game.operations.routePlan,
-  );
-}
-
-// The passage from the ship's position to the next delivery due, so a shore
-// party can be sized to leave it stocked and on time.
-function deliveryReserve() {
-  const name = nextContractDestination(game.activeContracts, null);
-  const destination = name ? getPortByName(name) : null;
-  if (!destination) return null;
-  const contract = game.activeContracts
-    .filter((entry) => entry.destination === name)
-    .sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))[0];
-  const distance =
-    routeGuidance(
-      planEstimateCourse({ x: ship.x, y: ship.y }, destination),
-      WORLD.w,
-    )?.distance ??
-    wrappedDistance(ship.x, ship.y, destination.x, destination.y);
-  const estimate = voyageEstimateFor(distance);
-  return {
-    destination: name,
-    provisions: estimate.provisionsNeeded,
-    days: estimate.days,
-    deadline: Number.isFinite(contract?.deadline) ? contract.deadline : null,
-    day: game.day,
-  };
-}
-
-function portVoyageEstimate(origin, destination) {
-  const key = `${origin.x},${origin.y}:${destination.x},${destination.y}`;
-  // Measured along the course the chart would plot, so the atlas, the
-  // commission board and the plotted-course card agree on a passage.
-  let courseDistance = passageDistances.get(key);
-  if (courseDistance === undefined) {
-    courseDistance =
-      routeGuidance(planEstimateCourse(origin, destination), WORLD.w)
-        ?.distance ??
-      passagePlanner.plan(origin, destination)?.distance ??
-      null;
-    passageDistances.set(key, courseDistance);
-  }
-  const laneDistance =
-    courseDistance === null
-      ? routeDistanceBetween(origin.name, destination.name)
-      : null;
-  const direct = courseDistance === null && laneDistance === null;
-  const distance = direct
-    ? wrappedDistance(origin.x, origin.y, destination.x, destination.y)
-    : (courseDistance ?? laneDistance);
-  return {
-    ...voyageEstimateFor(distance),
-    distance: Math.round(distance),
-    direct,
-  };
-}
-
 function openHarborService(tab, target) {
   const panel = document.getElementById("portPanel");
   activateSectionTabs(panel, tab);
@@ -4540,7 +4392,7 @@ function grantShoreLeave() {
 }
 
 document.getElementById("crewReadiness").onclick = () => {
-  if (!session.currentPort && nearPort) openPort();
+  if (!session.currentPort && session.nearPort) openPort();
   if (session.currentPort) openHarborService("harbor", "voyageReadiness");
   else {
     renderShipPanel();
@@ -4764,7 +4616,7 @@ function renderTownOverview(port) {
       : opportunity?.sell === port.name
         ? `Compare this market with ${opportunity.buy} before loading your hold.`
         : `Known exports: ${port.exports.slice(0, 3).join(", ")}.`;
-  const origin = session.currentPort || nearPort;
+  const origin = session.currentPort || session.nearPort;
   const atPort = origin === port;
   const estimate = origin && !atPort ? portVoyageEstimate(origin, port) : null;
   const standing = Math.max(
@@ -5091,7 +4943,7 @@ function animatePortPanels(now) {
   lastPortPanelFrame = now;
   for (const [id, port] of [
     ["portCityIllustration", session.currentPort],
-    ["townIllustration", selectedTown],
+    ["townIllustration", session.selectedTown],
   ]) {
     const surface = document.getElementById(id);
     if (
@@ -5134,7 +4986,7 @@ function openTownDetails(port) {
   }
   townReturnsToChart = fromChart;
   if (fromChart) minimapWrap.style.display = "none";
-  selectedTown = port;
+  session.selectedTown = port;
   document.getElementById("townRealm").textContent =
     port.realm + " · " + port.land;
   document.getElementById("townName").textContent =
@@ -5322,7 +5174,7 @@ function openTownDetails(port) {
     activeRoot.innerHTML =
       '<p class="empty-note">No active crisis or verified forecast is recorded here.</p>';
   const dockButton = document.getElementById("townDockButton");
-  dockButton.style.display = nearPort === port ? "block" : "none";
+  dockButton.style.display = session.nearPort === port ? "block" : "none";
   const courseButton = document.getElementById("townCourseButton");
   const isCurrentCourse = game.navigation.destination === port.name;
   courseButton.textContent = isCurrentCourse
@@ -5330,7 +5182,7 @@ function openTownDetails(port) {
     : `Set Course for ${port.name}`;
   courseButton.dataset.action = isCurrentCourse ? "clear" : "plot";
   // No point plotting a course to the port you're already docked at.
-  courseButton.style.display = nearPort === port ? "none" : "block";
+  courseButton.style.display = session.nearPort === port ? "none" : "block";
   renderTownOverview(port);
   activateSectionTabs(document.getElementById("townPanel"), "overview");
   document.getElementById("townPanel").style.display = "grid";
@@ -5338,7 +5190,7 @@ function openTownDetails(port) {
 }
 function closeTownDetails() {
   document.getElementById("townPanel").style.display = "none";
-  selectedTown = null;
+  session.selectedTown = null;
   if (townReturnsToChart) {
     townReturnsToChart = false;
     minimapWrap.style.display = "grid";
@@ -5351,7 +5203,7 @@ function closeTownDetails() {
     document.getElementById("portPanel").style.display === "grid"
   )
     document.querySelector("#portPanel .port-tab.active").focus();
-  else (nearPort ? ui.dock : mapButton).focus();
+  else (session.nearPort ? ui.dock : mapButton).focus();
 }
 function screenToWorld(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
@@ -5398,7 +5250,7 @@ const fogGrain = fogCtx.createPattern(fogGrainTile, "repeat");
 const mistRendering = createMistRendering(WORLD.w, mistStamp);
 
 function renderFog(time, lighting) {
-  if (!gameStarted) return;
+  if (!session.gameStarted) return;
   const season = seasonalAppearance(
     session.debugSeasonDay ?? game.day,
     seasonalWorldRendering.biomeAt(camera.x, camera.y),
@@ -5645,7 +5497,7 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
     if (!progress && !visible && !isWorldPointExplored(site.x, site.y))
       continue;
     const x = nearestWrappedX(site.x, camera.x);
-    const active = visible && site === nearExplorationSite;
+    const active = visible && site === session.nearExplorationSite;
     c.save();
     c.translate(x, site.y);
     c.scale(1 / z, 1 / z);
@@ -5662,12 +5514,12 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
     }
     c.restore();
   }
-  if (nearDiscovery) {
-    const x = nearestWrappedX(nearDiscovery.x, camera.x);
+  if (session.nearDiscovery) {
+    const x = nearestWrappedX(session.nearDiscovery.x, camera.x);
     c.save();
-    c.translate(x, nearDiscovery.y);
+    c.translate(x, session.nearDiscovery.y);
     c.scale(1 / z, 1 / z);
-    siteMarkerRendering.draw(c, nearDiscovery, {
+    siteMarkerRendering.draw(c, session.nearDiscovery, {
       kind: "discovery",
       size: 54,
       active: true,
@@ -5771,7 +5623,10 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
       ),
     });
     if (pointCurrentlyVisible(merchant.x, merchant.y)) {
-      if (merchant === labeledMerchant || selectedMerchant === merchant) {
+      if (
+        merchant === labeledMerchant ||
+        session.selectedMerchant === merchant
+      ) {
         c.fillStyle = "rgba(47,29,15,.9)";
         c.font = `700 ${11 / z}px Georgia`;
         c.strokeStyle = "rgba(241,225,185,.94)";
@@ -6006,7 +5861,7 @@ function drawPortLabels(c, z, labelZoom) {
       height: 26,
       priority:
         (port.name === game.navigation.destination ? 100 : 0) +
-        (port === nearPort ? 30 : 0) +
+        (port === session.nearPort ? 30 : 0) +
         (port.home ? 20 : 0) +
         (pointCurrentlyVisible(port.x, port.y) ? 10 : 0),
       port,
@@ -6090,8 +5945,8 @@ function render() {
   const moving =
     !ship.anchored &&
     !session.currentPort &&
-    !selectedTown &&
-    (!pendingCombat || Boolean(session.broadside));
+    !session.selectedTown &&
+    (!session.pendingCombat || Boolean(session.broadside));
   const shake = broadsideShakeOffset(time);
   const worldTransform = () => {
     ctx.save();
@@ -6519,19 +6374,19 @@ function render() {
     },
   );
   drawBroadsideLayer(ctx, z);
-  if (nearPort) {
-    const px = nearestWrappedX(nearPort.x, ship.x);
+  if (session.nearPort) {
+    const px = nearestWrappedX(session.nearPort.x, ship.x);
     ctx.strokeStyle = "rgba(182,115,61,.75)";
     ctx.lineWidth = 1.7 / z;
     ctx.setLineDash([5 / z, 6 / z]);
     ctx.beginPath();
-    ctx.arc(px, nearPort.y, 28, 0, Math.PI * 2);
+    ctx.arc(px, session.nearPort.y, 28, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }
   ctx.restore();
 
-  if (edgeRecoveryActive) {
+  if (session.edgeRecoveryActive) {
     ctx.save();
     ctx.strokeStyle = "rgba(225,176,86,.55)";
     ctx.lineWidth = 7;
@@ -6571,12 +6426,12 @@ function render() {
   // immediate approach remain discoverable as the scene darkens.
   worldTransform();
   drawHarborLights(ctx, lighting, z, visualTime, weather.roughness);
-  if (nearPort) {
-    const px = nearestWrappedX(nearPort.x, ship.x);
+  if (session.nearPort) {
+    const px = nearestWrappedX(session.nearPort.x, ship.x);
     ctx.strokeStyle = "rgba(255,231,172,.82)";
     ctx.lineWidth = 0.9 / z;
     ctx.beginPath();
-    ctx.arc(px, nearPort.y, 29, 0, Math.PI * 2);
+    ctx.arc(px, session.nearPort.y, 29, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
@@ -6716,15 +6571,15 @@ function finishEncounterIntro(active = encounters.active) {
   for (const { panel, display } of debugPreviewPanels)
     panel.style.display = display;
   debugPreviewPanels = [];
-  if (active?.kind !== "raider" || !pendingEncounterCombat) {
+  if (active?.kind !== "raider" || !session.pendingEncounterCombat) {
     camera.x = ship.x;
     camera.y = ship.y;
     camera.zoom = clamp(viewportZoom * userZoom, MIN_ZOOM, MAX_ZOOM);
   }
   keys.clear();
-  if (pendingEncounterCombat) {
-    const { encounter, stats } = pendingEncounterCombat;
-    pendingEncounterCombat = null;
+  if (session.pendingEncounterCombat) {
+    const { encounter, stats } = session.pendingEncounterCombat;
+    session.pendingEncounterCombat = null;
     // Opening the encounter focuses its heading, not a choice.
     openCombatEncounter(encounter, stats);
   } else if (encounterFocus?.isConnected)
@@ -6771,7 +6626,7 @@ function checkCreatureEncounters(now) {
     encounters.active ||
     encounters.cooldown > 0 ||
     ship.anchored ||
-    pendingCombat
+    session.pendingCombat
   )
     return;
   const time = reducedMotion.matches ? 0 : now;
@@ -6831,7 +6686,7 @@ function raiderSpawnWater(x, y) {
   return true;
 }
 function updateSeaRaid(dt) {
-  if (pendingEncounterCombat) return;
+  if (session.pendingEncounterCombat) return;
   if (
     !game.seaRaid.checkedThisVoyage &&
     game.departedFromPort &&
@@ -6908,7 +6763,7 @@ function updateSeaRaid(dt) {
       startEncounterIntro(raiderEncounter(raider));
     if (encounters.active) {
       game.seaRaid.raider = raider;
-      pendingEncounterCombat = { encounter, stats };
+      session.pendingEncounterCombat = { encounter, stats };
     } else openCombatEncounter(encounter, stats);
   } else if (result.event === "escaped") {
     showMessage("RAIDER EVADED · The hostile ship falls behind.", 4);
@@ -7083,12 +6938,12 @@ function update(dt) {
   // ship, assigning a route, and checking the Fleet tab from port would appear
   // to do nothing. Rivals (updateMerchantShips) stay paused at port as ambient
   // traffic, unchanged.
-  if (gameStarted) {
+  if (session.gameStarted) {
     // The sun is read from the calendar clock, which only runs underway.
     game.timeOfDay = clockTimeOfDay(game.clock.watch, game.clock.progress);
     updateFleetShips(dt);
   }
-  if (session.broadside && gameStarted) {
+  if (session.broadside && session.gameStarted) {
     updateMerchantShips(dt);
     updateBroadside(dt);
     // Keep the speed, wind and hull readouts live through the duel.
@@ -7096,19 +6951,19 @@ function update(dt) {
     return;
   }
   if (
-    !gameStarted ||
+    !session.gameStarted ||
     session.currentPort ||
-    selectedTown ||
-    selectedMerchant ||
-    pendingCombat ||
+    session.selectedTown ||
+    session.selectedMerchant ||
+    session.pendingCombat ||
     combatReportOpen()
   )
     return;
   updateMerchantShips(dt);
-  edgeMessageCooldown = Math.max(0, edgeMessageCooldown - dt);
+  session.edgeMessageCooldown = Math.max(0, session.edgeMessageCooldown - dt);
   const inp = readInput();
   const edge = edgeInwardVector(ship.y, WORLD.h, EDGE_RECOVERY_ZONE);
-  edgeRecoveryActive = edge.strength > 0.56;
+  session.edgeRecoveryActive = edge.strength > 0.56;
   if (ship.anchored) {
     ship.speed = 0;
     if (inp.active) {
@@ -7205,13 +7060,13 @@ function update(dt) {
       MAP_MARGIN,
       WORLD.h - MAP_MARGIN,
     );
-    edgeRecoveryActive = true;
-    if (edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
+    session.edgeRecoveryActive = true;
+    if (session.edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
       showMessage(
         "The chart ends here. Point the wheel back toward open water — the crew is pushing the bow inward.",
         2.5,
       );
-      edgeMessageCooldown = 2.8;
+      session.edgeMessageCooldown = 2.8;
     }
   } else if (hitLand) {
     // Back the bow off the shallows. A hard stop here pins the ship against
@@ -7233,12 +7088,12 @@ function update(dt) {
     ship.x = recovered.x;
     ship.y = clamp(recovered.y, MAP_MARGIN, WORLD.h - MAP_MARGIN);
     // Hold the notice back while a cinematic title is on screen.
-    if (edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
+    if (session.edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
       showMessage(
         "Shallows ahead — the crew is dragging the bow toward open water.",
         1.8,
       );
-      edgeMessageCooldown = 2;
+      session.edgeMessageCooldown = 2;
     }
   } else {
     const oldCycle = Math.floor(ship.x / WORLD.w),
@@ -7334,7 +7189,7 @@ function update(dt) {
       voyageDistance: game.voyageDistance,
     });
     landSightingState = sighting.state;
-    if (sighting.sighted && !nearPort) {
+    if (sighting.sighted && !session.nearPort) {
       playCue("land");
       showMessage("LAND HO · a coast rises over the horizon.", 2.8);
     }
@@ -7346,8 +7201,8 @@ function update(dt) {
   if (ship.trail.length > 28) ship.trail.pop();
   if (!ship.anchored) updateSeaRaid(dt);
   checkRumorLeads();
-  const previousNearPort = nearPort;
-  nearPort = selectNearPort(ports, ship, {
+  const previousNearPort = session.nearPort;
+  session.nearPort = selectNearPort(ports, ship, {
     radius: DOCK_RADIUS,
     releaseRadius: DOCK_RELEASE_RADIUS,
     previous: previousNearPort,
@@ -7355,7 +7210,7 @@ function update(dt) {
   });
   if (
     shouldMoorOffPort({
-      nearPort,
+      nearPort: session.nearPort,
       anchored: ship.anchored,
       steering: inp.active,
       speed: ship.speed,
@@ -7365,22 +7220,22 @@ function update(dt) {
     ship.anchored = true;
     ship.speed = 0;
   }
-  ui.dock.style.display = nearPort ? "block" : "none";
-  nearExplorationSite = null;
-  if (!nearPort && ship.speed < 8) {
+  ui.dock.style.display = session.nearPort ? "block" : "none";
+  session.nearExplorationSite = null;
+  if (!session.nearPort && ship.speed < 8) {
     let nearestSiteDistance = Infinity;
     for (const site of explorationSites) {
       if (expeditionConcluded(game.exploration.sites[site.id])) continue;
       const distance = wrappedDistance(ship.x, ship.y, site.x, site.y);
       if (distance <= site.radius && distance < nearestSiteDistance) {
         nearestSiteDistance = distance;
-        nearExplorationSite = site;
+        session.nearExplorationSite = site;
       }
     }
   }
-  ui.explore.style.display = nearExplorationSite ? "block" : "none";
-  nearDiscovery = null;
-  if (!nearPort && !nearExplorationSite) {
+  ui.explore.style.display = session.nearExplorationSite ? "block" : "none";
+  session.nearDiscovery = null;
+  if (!session.nearPort && !session.nearExplorationSite) {
     let nearestDiscoveryDistance = Infinity;
     // A clear day (or a taller mast) lets you spot a find from farther off,
     // while fog forces you close. Current sight range sets the detection
@@ -7396,7 +7251,7 @@ function update(dt) {
         distance < nearestDiscoveryDistance
       ) {
         nearestDiscoveryDistance = distance;
-        nearDiscovery = site;
+        session.nearDiscovery = site;
       }
     }
   }
@@ -7450,10 +7305,10 @@ function advanceGameFrame(dt, encounterDt, now) {
       presentation.banner,
     );
   } else if (
-    gameStarted &&
+    session.gameStarted &&
     !session.currentPort &&
-    !selectedTown &&
-    !selectedMerchant
+    !session.selectedTown &&
+    !session.selectedMerchant
   )
     checkCreatureEncounters(now);
   // Observations belong to simulation time, independent of rendering cadence.
@@ -7661,11 +7516,17 @@ joy.addEventListener("pointercancel", endJoy);
 
 let canvasTapStart = null;
 canvas.addEventListener("pointerdown", (e) => {
-  if (!gameStarted || selectedTown || session.currentPort) return;
+  if (!session.gameStarted || session.selectedTown || session.currentPort)
+    return;
   canvasTapStart = { x: e.clientX, y: e.clientY };
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (!canvasTapStart || !gameStarted || selectedTown || session.currentPort) {
+  if (
+    !canvasTapStart ||
+    !session.gameStarted ||
+    session.selectedTown ||
+    session.currentPort
+  ) {
     canvasTapStart = null;
     return;
   }
@@ -7694,12 +7555,13 @@ canvas.addEventListener("pointerup", (e) => {
     openVesselDetails(merchant);
     return;
   }
-  if (nearDiscovery) {
-    const dx = nearestWrappedX(nearDiscovery.x, world.x) - world.x;
+  if (session.nearDiscovery) {
+    const dx = nearestWrappedX(session.nearDiscovery.x, world.x) - world.x;
     if (
-      Math.hypot(dx, nearDiscovery.y - world.y) < Math.max(30, 18 / camera.zoom)
+      Math.hypot(dx, session.nearDiscovery.y - world.y) <
+      Math.max(30, 18 / camera.zoom)
     ) {
-      claimDiscovery(nearDiscovery);
+      claimDiscovery(session.nearDiscovery);
       return;
     }
   }
@@ -7722,8 +7584,8 @@ canvas.addEventListener("pointerup", (e) => {
 canvas.addEventListener("pointermove", (e) => {
   if (
     matchMedia("(pointer:fine)").matches &&
-    gameStarted &&
-    !selectedTown &&
+    session.gameStarted &&
+    !session.selectedTown &&
     !session.currentPort
   ) {
     const world = screenToWorld(e.clientX, e.clientY);
@@ -7814,11 +7676,11 @@ function applyCrewVoyageEvent(event) {
 }
 
 function openPort() {
-  if (!nearPort || session.currentPort) return;
+  if (!session.nearPort || session.currentPort) return;
   document.getElementById("townPanel").style.display = "none";
-  selectedTown = null;
+  session.selectedTown = null;
   minimapWrap.style.display = "none";
-  session.currentPort = nearPort;
+  session.currentPort = session.nearPort;
   game.dockedPortName = session.currentPort.name;
   // Each visit opens the exchange on all goods, not a filter left from an
   // earlier call at this harbor.
@@ -8085,7 +7947,8 @@ function combatLocationAdvantage() {
   let advantage = 0;
   if (weather.visibilityKm < 8) advantage += 0.04;
   if ((weather.roughness || 0) > 0.35) advantage += 0.03;
-  if (nearPort && nearPort === session.currentPort) advantage += 0.03;
+  if (session.nearPort && session.nearPort === session.currentPort)
+    advantage += 0.03;
   return advantage;
 }
 
@@ -8145,7 +8008,7 @@ function openCombatEncounter(encounter, shipStats) {
   const seed =
     encounter.seed ?? game.day + (game.departedFromPort?.length || 0) + 31;
   const profile = combatEnemyProfile(seed, encounter.attackStrength);
-  pendingCombat = {
+  session.pendingCombat = {
     encounter,
     stats,
     profile,
@@ -8221,7 +8084,7 @@ function renderCombatStats(id, stats) {
 }
 
 function renderCombatShips() {
-  if (!pendingCombat) return;
+  if (!session.pendingCombat) return;
   // Reuse the map's vessel renderers, including the player's current damage.
   // Stable, daylight portraits keep both silhouettes readable at any sea time.
   for (const side of ["Player", "Enemy"]) {
@@ -8272,7 +8135,9 @@ function renderCombatShips() {
           angle: 2.1,
           speed: 0,
           vesselClass:
-            pendingCombat.encounter.attackStrength > 1 ? "brig" : "cutter",
+            session.pendingCombat.encounter.attackStrength > 1
+              ? "brig"
+              : "cutter",
         },
         scale * 1.82,
         0,
@@ -8289,14 +8154,15 @@ new ResizeObserver(renderCombatShips).observe(
 function combatActionOptions(action) {
   return {
     action,
-    attackStrength: pendingCombat.encounter.attackStrength,
+    attackStrength: session.pendingCombat.encounter.attackStrength,
     defense:
-      pendingCombat.stats.defense + specialistCombatBonus(game.specialists),
-    maxSpeed: pendingCombat.stats.maxSpeed,
+      session.pendingCombat.stats.defense +
+      specialistCombatBonus(game.specialists),
+    maxSpeed: session.pendingCombat.stats.maxSpeed,
     morale: game.operations.morale,
     coins: game.coins,
-    seed: pendingCombat.seed,
-    profile: pendingCombat.profile,
+    seed: session.pendingCombat.seed,
+    profile: session.pendingCombat.profile,
     cargoValue: combatCargoValue(),
     officerBonus: combatOfficerBonus(action),
     locationAdvantage: combatLocationAdvantage(),
@@ -8329,7 +8195,8 @@ function describeCombatPreview(action) {
 
 function broadsidePreviewGuns() {
   return broadsideGunCount(
-    pendingCombat.stats.defense + specialistCombatBonus(game.specialists),
+    session.pendingCombat.stats.defense +
+      specialistCombatBonus(game.specialists),
     game.operations.components?.weapons,
   );
 }
@@ -8378,7 +8245,9 @@ function renderCombatActions() {
   // Engaging is a choice like any other, not the default. Say plainly when
   // the raider carries more guns than the ship can answer with.
   const guns = broadsidePreviewGuns();
-  const enemyGuns = enemyBroadsideGuns(pendingCombat.encounter.attackStrength);
+  const enemyGuns = enemyBroadsideGuns(
+    session.pendingCombat.encounter.attackStrength,
+  );
   const outgunned = guns < enemyGuns;
   document.getElementById("combatHint-fight").textContent = outgunned
     ? `Outgunned · ${guns} guns to their ${enemyGuns}`
@@ -8396,7 +8265,7 @@ function renderCombatActions() {
     const duel = action === "fight" && !automation;
     const preview = duel ? null : describeCombatPreview(action);
     tooltip.querySelector(".combat-tooltip-description").textContent = duel
-      ? `Take the helm against ${pendingCombat.encounter.attackStrength > 2 ? "a heavy boarding ship" : "the raider"}. Steer to bring a battery to bear, fire on the roll, and choose round, chain, or grape shot.`
+      ? `Take the helm against ${session.pendingCombat.encounter.attackStrength > 2 ? "a heavy boarding ship" : "the raider"}. Steer to bring a battery to bear, fire on the roll, and choose round, chain, or grape shot.`
       : preview.description;
     tooltip.querySelector(".combat-tooltip-consequence").textContent = duel
       ? `${broadsidePreviewGuns()} guns a side  ·  Q / E fire  ·  1–3 shot  ·  Win to take prize salvage; lose and be boarded`
@@ -8416,7 +8285,7 @@ function hideCombatTooltip() {
 }
 
 function showCombatTooltip(option, pinned = false) {
-  if (!pendingCombat) return;
+  if (!session.pendingCombat) return;
   if (combatTooltipOption !== option) hideCombatTooltip();
   combatTooltipOption = option;
   combatTooltipPinned = pinned || combatTooltipPinned;
@@ -8432,7 +8301,7 @@ function showCombatTooltip(option, pinned = false) {
 }
 
 function chooseCombatAction(action) {
-  if (!pendingCombat || session.broadside) return;
+  if (!session.pendingCombat || session.broadside) return;
   if (action === "fight" && !automation) {
     startBroadside();
     return;
@@ -8440,14 +8309,15 @@ function chooseCombatAction(action) {
   if (action === "fight") playCue("cannon");
   const result = resolveCombatAction({
     action,
-    attackStrength: pendingCombat.encounter.attackStrength,
+    attackStrength: session.pendingCombat.encounter.attackStrength,
     defense:
-      pendingCombat.stats.defense + specialistCombatBonus(game.specialists),
-    maxSpeed: pendingCombat.stats.maxSpeed,
+      session.pendingCombat.stats.defense +
+      specialistCombatBonus(game.specialists),
+    maxSpeed: session.pendingCombat.stats.maxSpeed,
     morale: game.operations.morale,
     coins: game.coins,
-    seed: pendingCombat.seed,
-    profile: pendingCombat.profile,
+    seed: session.pendingCombat.seed,
+    profile: session.pendingCombat.profile,
     cargoValue: combatCargoValue(),
     officerBonus: combatOfficerBonus(action),
     locationAdvantage: combatLocationAdvantage(),
@@ -8482,9 +8352,9 @@ function applyCombatResult(action, result) {
   let cargoText = "";
   if (
     result.cargoLossRisk &&
-    encounterRollLike(pendingCombat.seed + 23) < result.cargoLossRisk
+    encounterRollLike(session.pendingCombat.seed + 23) < result.cargoLossRisk
   ) {
-    const lost = removeCombatCargo(pendingCombat.profile);
+    const lost = removeCombatCargo(session.pendingCombat.profile);
     if (lost) recordVoyageEntry(game.voyageLedger, "cargoLost", lost.cost);
     if (lost) cargoText = ` Raiders seized ${goods[lost.key].name}.`;
     if (lost) cargoSeized = { name: goods[lost.key].name, cost: lost.cost };
@@ -8630,7 +8500,7 @@ document.getElementById("combatReportLedger").addEventListener("click", () => {
 
 function closeCombatEncounter() {
   hideCombatTooltip();
-  pendingCombat = null;
+  session.pendingCombat = null;
   game.seaRaid.raider = null;
   document.getElementById("combatPanel").style.display = "none";
   document.body.classList.remove("combat-active");
@@ -8658,7 +8528,7 @@ const BROADSIDE_STARBOARD_COLOR = "rgba(54, 128, 74, 0.6)";
 
 function startBroadside() {
   const raider = game.seaRaid.raider;
-  const { profile, stats, encounter, seed } = pendingCombat;
+  const { profile, stats, encounter, seed } = session.pendingCombat;
   hideCombatTooltip();
   // Just after casting off the hull can overlap the coast. Float her onto the
   // nearest open water first, so the duel never opens with the ship ashore.
@@ -8703,11 +8573,11 @@ function startBroadside() {
 // The duel's own state is the save's record of the fight, so a reload
 // resumes it rather than reopening the flee and parley choices.
 function rememberBroadside() {
-  if (!session.broadside || !pendingCombat) {
+  if (!session.broadside || !session.pendingCombat) {
     game.seaRaid.duel = null;
     return;
   }
-  const { encounter, stats, seed } = pendingCombat;
+  const { encounter, stats, seed } = session.pendingCombat;
   game.seaRaid.duel = {
     state: session.broadside,
     attackStrength: encounter.attackStrength,
@@ -8726,7 +8596,7 @@ function resumeSavedBroadside() {
     attackStrength: state.strength,
     seed: saved.seed,
   };
-  pendingCombat = {
+  session.pendingCombat = {
     encounter,
     stats: saved.stats,
     profile: combatEnemyProfile(saved.seed, state.strength),
@@ -8742,7 +8612,7 @@ function resumeSavedBroadside() {
     mode: "chase",
   };
   ship.anchored = false;
-  enterBroadside(pendingCombat.profile);
+  enterBroadside(session.pendingCombat.profile);
   camera.x = ship.x;
   camera.y = ship.y;
   return true;
@@ -8863,9 +8733,9 @@ function handleBroadsideEvents(events) {
       showMessage("Grapnels cut · the ships drift apart.", 2);
       announceBroadside("Cut free. The ships are no longer grappled.");
     } else if (event.type === "aground") {
-      if (edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
+      if (session.edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
         showMessage("Shoal water — bear away from the coast.", 1.8);
-        edgeMessageCooldown = 2;
+        session.edgeMessageCooldown = 2;
       }
     }
   }
@@ -8881,7 +8751,7 @@ function broadsidePausedByPanel() {
 
 function updateBroadside(dt) {
   if (broadsidePausedByPanel()) return;
-  edgeMessageCooldown = Math.max(0, edgeMessageCooldown - dt);
+  session.edgeMessageCooldown = Math.max(0, session.edgeMessageCooldown - dt);
   const helm = readInput();
   const command = {
     active: helm.active,
@@ -9206,7 +9076,11 @@ function drawBroadsideLayer(c, z) {
   c.fillStyle = "#8c261b";
   c.font = `bold ${11 / z}px Georgia`;
   c.textAlign = "center";
-  c.fillText(pendingCombat?.profile.label || "Raider", ex, enemy.y - 38 / z);
+  c.fillText(
+    session.pendingCombat?.profile.label || "Raider",
+    ex,
+    enemy.y - 38 / z,
+  );
 }
 
 function activeRumorLeads() {
@@ -9739,19 +9613,19 @@ document.getElementById("reportLedger").addEventListener("click", () => {
   openLedger("reports", "intel");
 });
 document.getElementById("townDockButton").addEventListener("click", () => {
-  const port = selectedTown;
+  const port = session.selectedTown;
   document.getElementById("townPanel").style.display = "none";
-  selectedTown = null;
+  session.selectedTown = null;
   minimapWrap.style.display = "none";
-  if (port && nearPort === port) {
+  if (port && session.nearPort === port) {
     openPort();
     activateSectionTabs(document.getElementById("portPanel"), "city");
     document.querySelector("#portPanel .port-tab.active").focus();
   }
 });
 document.getElementById("townCourseButton").addEventListener("click", () => {
-  if (!selectedTown) return;
-  const destination = selectedTown.name;
+  if (!session.selectedTown) return;
+  const destination = session.selectedTown.name;
   if (game.navigation.destination === destination) {
     clearCourse(game.navigation);
     showMessage(`Course for ${destination} cleared.`);
@@ -9950,12 +9824,12 @@ menuPanel.addEventListener("click", (e) => {
 });
 function beginNewVoyage() {
   // Abandoning a voyage still enters it; a wreck was entered when she sank.
-  if (gameStarted && !game.shipwreck)
+  if (session.gameStarted && !game.shipwreck)
     recordVoyageOnLeaderboard(
       game.legacy?.capstoneComplete ? "legacy" : "retired",
     );
-  suppressSaving = true;
-  gameStarted = false;
+  session.suppressSaving = true;
+  session.gameStarted = false;
   storage.removeItem(SAVE_KEY);
   storage.setItem(MAP_SEED_KEY, createDistinctMapSeed(mapSeed));
   location.reload();
@@ -9989,7 +9863,7 @@ document.getElementById("saveGameButton").addEventListener("click", () => {
 document.getElementById("loadGameButton").addEventListener("click", () => {
   if (loadGameState()) {
     updateHud();
-    if (gameStarted) resumeSavedVoyage();
+    if (session.gameStarted) resumeSavedVoyage();
     setMenuOpen(false);
     showMessage(`Voyage restored · Day ${game.day}.`);
   } else showMessage("No saved voyage to load.");
@@ -10244,8 +10118,12 @@ function refreshDebugScene() {
   fogCadence.reset();
   updateHud();
   if (session.currentPort) renderHarborPresentation();
-  if (selectedTown)
-    drawMenuPort(document.getElementById("townIllustration"), selectedTown, 0);
+  if (session.selectedTown)
+    drawMenuPort(
+      document.getElementById("townIllustration"),
+      session.selectedTown,
+      0,
+    );
   render();
 }
 debugShipTypeSelect.addEventListener("change", () => {
@@ -10300,7 +10178,12 @@ document.getElementById("resetDebug").addEventListener("click", () => {
 });
 
 function runDebugEncounter(kind, startCombat = false) {
-  if (encounters.active || pendingEncounterCombat || pendingCombat) return;
+  if (
+    encounters.active ||
+    session.pendingEncounterCombat ||
+    session.pendingCombat
+  )
+    return;
   // Search from the ship's unwrapped longitude and keep the subject on open
   // water with a clear line of sight, including beside a harbor or map seam.
   let target = { x: ship.x, y: ship.y };
@@ -10353,7 +10236,7 @@ function runDebugEncounter(kind, startCombat = false) {
     const stats = operationalShipStats();
     stats.defense += routePlanEffects(game.operations.routePlan).defenseBonus;
     game.seaRaid.raider = { ...subject, ...target, mode: "chase" };
-    pendingEncounterCombat = {
+    session.pendingEncounterCombat = {
       encounter: {
         encountered: true,
         attackStrength: strength,
@@ -10425,7 +10308,7 @@ function renderChart() {
     minimapFog,
     minimapFogCtx,
     minimapWrap,
-    nearPort,
+    nearPort: session.nearPort,
     onOpenTown: openTownDetails,
     ports,
     punchCurrentVisibility,
@@ -10569,7 +10452,7 @@ buildVisibilityPolygon(true);
 camera.x = ship.x;
 camera.y = ship.y;
 updateHud();
-if (restoredSavedGame && gameStarted) {
+if (restoredSavedGame && session.gameStarted) {
   resumeSavedVoyage();
 } else {
   beginGame();
@@ -10622,8 +10505,8 @@ if (automationConfig) {
     world: WORLD,
     seaField,
     currentPort: () => session.currentPort,
-    nearPort: () => nearPort,
-    inCombat: () => Boolean(pendingCombat),
+    nearPort: () => session.nearPort,
+    inCombat: () => Boolean(session.pendingCombat),
     inEncounter: () => Boolean(encounters.active),
     dock: openPort,
     depart: departPort,
