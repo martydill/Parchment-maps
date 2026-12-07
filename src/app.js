@@ -3,6 +3,7 @@ import { liveryColors, shipHonorVisuals } from "./core/ship-identity.js";
 import { AMMUNITION } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
 import { createNotices } from "./ui/notices.js";
+import { wirePanels } from "./ui/panel-wiring.js";
 import { steppedZoom } from "./core/gestures.js";
 import { wireHelmInput } from "./input/helm-input.js";
 import { wireMapPointer } from "./input/map-pointer.js";
@@ -159,7 +160,7 @@ import {
   updateHud,
 } from "./ui/panels.js?v=30";
 import { closeExpeditionPanel } from "./ui/expedition-panel.js?v=2";
-import { activateLedgerReport, activateSectionTabs } from "./ui/tabs.js?v=2";
+import { activateSectionTabs } from "./ui/tabs.js?v=2";
 import {
   briskPassageDays,
   configurePortPanels,
@@ -2883,105 +2884,7 @@ function departPort() {
 }
 document.getElementById("closePort").addEventListener("click", departPort);
 
-for (const panelId of [
-  "portPanel",
-  "townPanel",
-  "reportPanel",
-  "combatReport",
-]) {
-  const panel = document.getElementById(panelId);
-  panel.addEventListener("keydown", (event) => {
-    if (event.key !== "Tab") return;
-    const controls = [
-      ...panel.querySelectorAll(
-        "button:not(:disabled), input, select, summary, a[href]",
-      ),
-    ].filter(
-      (control) => control.tabIndex >= 0 && control.getClientRects().length,
-    );
-    const first = controls[0],
-      last = controls[controls.length - 1];
-    if (
-      (event.shiftKey && document.activeElement === first) ||
-      (!event.shiftKey && document.activeElement === last)
-    ) {
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus();
-    }
-  });
-}
-
-document.querySelectorAll(".port-tabs").forEach((bar) => {
-  const root = bar.closest("#portPanel, #townPanel, #shipPanel, #ledgerPanel");
-  bar.addEventListener("click", (event) => {
-    const btn = event.target.closest(".port-tab");
-    if (btn) activateSectionTabs(root, btn.dataset.tab);
-  });
-  bar.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    const tabs = [...bar.querySelectorAll(".port-tab")];
-    const index = tabs.indexOf(document.activeElement);
-    if (index < 0) return;
-    event.preventDefault();
-    const next =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? tabs.length - 1
-          : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) %
-            tabs.length;
-    activateSectionTabs(root, tabs[next].dataset.tab);
-    tabs[next].focus();
-  });
-});
-const ledgerButton = document.getElementById("ledgerButton"),
-  ledgerPanel = document.getElementById("ledgerPanel");
-ledgerButton.addEventListener("click", () => openLedger());
-ledgerPanel.querySelectorAll(".activity-tab[data-report]").forEach((tab) => {
-  tab.addEventListener("click", () =>
-    activateLedgerReport(ledgerPanel, tab.dataset.report),
-  );
-  tab.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    const tabs = [
-      ...ledgerPanel.querySelectorAll(".activity-tab[data-report]"),
-    ];
-    const index = tabs.indexOf(tab);
-    const next =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? tabs.length - 1
-          : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) %
-            tabs.length;
-    event.preventDefault();
-    activateLedgerReport(ledgerPanel, tabs[next].dataset.report);
-    tabs[next].focus();
-  });
-});
-document
-  .getElementById("closeLedger")
-  .addEventListener("click", () => (ledgerPanel.style.display = "none"));
-ledgerPanel.addEventListener("click", (e) => {
-  if (e.target === ledgerPanel) ledgerPanel.style.display = "none";
-});
-
-const shipButton = document.getElementById("shipButton"),
-  shipPanel = document.getElementById("shipPanel");
-shipButton.addEventListener("click", () => openShipRegister());
-document.getElementById("closeShip").addEventListener("click", () => {
-  shipPanel.style.display = "none";
-  (
-    (session.currentPort &&
-      document.querySelector("#portPanel .port-tab.active")) ||
-    canvas
-  ).focus({
-    preventScroll: true,
-  });
-});
-shipPanel.addEventListener("click", (e) => {
-  if (e.target === shipPanel) shipPanel.style.display = "none";
-});
+wirePanels({ canvas, openLedger, openShipRegister, session });
 
 wireSettingsMenu();
 function beginNewVoyage() {

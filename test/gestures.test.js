@@ -9,6 +9,7 @@ import {
   joystickVector,
   keyBelongsToFocus,
   steppedZoom,
+  tabKeyIndex,
   tapReach,
   zoomKeyDirection,
 } from "../src/core/gestures.js";
@@ -96,4 +97,15 @@ test("taps reach further across the sea when zoomed out", () => {
   assert.deepEqual(tapReach(1), { ship: 34, discovery: 30, port: 45 });
   assert.deepEqual(tapReach(0.5), { ship: 52, discovery: 36, port: 68 });
   assert.deepEqual(tapReach(3), { ship: 34, discovery: 30, port: 45 });
+});
+
+test("arrow, Home and End keys move along a tab list, wrapping", () => {
+  assert.equal(tabKeyIndex("ArrowRight", 0, 3), 1);
+  assert.equal(tabKeyIndex("ArrowRight", 2, 3), 0);
+  assert.equal(tabKeyIndex("ArrowLeft", 0, 3), 2);
+  assert.equal(tabKeyIndex("Home", 2, 3), 0);
+  assert.equal(tabKeyIndex("End", 0, 3), 2);
+  assert.equal(tabKeyIndex("ArrowDown", 1, 3), -1);
+  assert.equal(tabKeyIndex("ArrowRight", -1, 3), -1, "no tab focused");
+  assert.equal(tabKeyIndex("Home", 0, 0), -1);
 });

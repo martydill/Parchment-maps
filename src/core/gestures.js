@@ -78,3 +78,16 @@ export function tapReach(zoom) {
     port: Math.max(45, 34 / zoom),
   };
 }
+
+/**
+ * The tab a tab list's arrow, Home and End keys move to, wrapping at either
+ * end; -1 for any other key or when no tab has focus.
+ */
+export function tabKeyIndex(key, index, count) {
+  if (index < 0 || count <= 0) return -1;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowRight") return (index + 1) % count;
+  if (key === "ArrowLeft") return (index - 1 + count) % count;
+  return -1;
+}
