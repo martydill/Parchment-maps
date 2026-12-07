@@ -5,12 +5,15 @@ import {
   activeRivalRumors,
   answerRivalRumor,
   collectRivalDividends,
+  recordPlayerCompetition,
+  recordPlayerTrade,
   recordPlayerVoyage,
   resolveRivalDuel,
 } from "../core/rivals.js";
 import { crewVoyageModifiers } from "../core/crew.js";
 import { formatCrowns } from "../core/economy.js";
 import { specialistCombatBonus } from "../core/specialists.js";
+import { goods } from "../world-data.js";
 
 export function createRivalActions(ctx) {
   const {
@@ -142,8 +145,36 @@ export function createRivalActions(ctx) {
     saveGameState();
   }
 
+  // A sale counts toward the rival houses' view of the market; one that
+  // undercuts a rival's recent delivery is news.
+  function recordRivalSale(port, key, units) {
+    game.rivals = recordPlayerTrade(game.rivals, {
+      port: port.name,
+      goodKey: key,
+      units,
+      day: game.day,
+    });
+    const competition = recordPlayerCompetition(game.rivals, {
+      port: port.name,
+      goodKey: key,
+      day: game.day,
+    });
+    game.rivals = competition.state;
+    if (competition.rivalId) {
+      const rival = RIVAL_CAPTAINS.find(
+        (entry) => entry.id === competition.rivalId,
+      );
+      addNews(
+        `Market contested with ${rival.house}`,
+        `Your ${goods[key].name} sale in ${port.name} undercut a recent delivery by ${rival.captain}.`,
+      );
+    }
+    applyRivalEvents(competition.events);
+  }
+
   return {
     answerRumor,
+    recordRivalSale,
     challengeRival,
     mergeWithRival,
     rivalDuelStrength,

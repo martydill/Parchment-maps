@@ -130,17 +130,16 @@ import { currentObjective } from "./core/guidance.js";
 import { recordQuestPort, updateQuestProgress } from "./core/quests.js";
 import { createVoyageId, findLeaderboardRank } from "./core/leaderboard.js";
 import { renderLeaderboard } from "./ui/leaderboard-panel.js";
-import { clearCourse, plotCourse, routeGuidance } from "./core/navigation.js";
+import { clearCourse, plotCourse } from "./core/navigation.js";
 import {
   OFFICER_AMBITIONS,
   resolveOfficerAmbition,
   specialistCustomsRelief,
 } from "./core/specialists.js";
-import { crewWeeklyWage, resolveCrewVoyageEvent } from "./core/crew.js";
+import { resolveCrewVoyageEvent } from "./core/crew.js";
 import {
   activeRivalRumors,
   recordPlayerCompetition,
-  recordPlayerTrade,
   RIVAL_CAPTAINS,
   RUMOR_ANSWER_COST,
   rivalArcSummary,
@@ -148,7 +147,7 @@ import {
   rivalRelationshipLabel,
 } from "./core/rivals.js";
 import { fleetRenderObject } from "./core/fleet.js";
-import { hazardAhead, courseLegHazard } from "./core/maritime-hazards.js?v=2";
+import { hazardAhead } from "./core/maritime-hazards.js?v=2";
 import { createSeaRaidState } from "./core/sea-raiders.js";
 import { directionalVisibilityRadius } from "./core/weather.js";
 import {
@@ -935,6 +934,9 @@ function revealContractDestination(port) {
 
 const {
   canPassConvoyLaw,
+  courseLegHazardOn,
+  nextWages,
+  routeGuidanceTo,
   currentLawText,
   deliveryReserve,
   departurePortAtAnchor,
@@ -956,6 +958,7 @@ const {
   operationalShipStats,
   passageDistances,
   passagePlanner,
+  planCourse,
   planEstimateCourse,
   scenario,
   session,
@@ -1112,6 +1115,7 @@ const {
 
 const {
   answerRumor,
+  recordRivalSale,
   challengeRival,
   mergeWithRival,
   rivalDuelStrength,
@@ -1623,30 +1627,7 @@ const panelContext = {
   playerShipLook,
   renameFlagship,
   refitFlagship,
-  recordRivalSale(port, key, units) {
-    game.rivals = recordPlayerTrade(game.rivals, {
-      port: port.name,
-      goodKey: key,
-      units,
-      day: game.day,
-    });
-    const competition = recordPlayerCompetition(game.rivals, {
-      port: port.name,
-      goodKey: key,
-      day: game.day,
-    });
-    game.rivals = competition.state;
-    if (competition.rivalId) {
-      const rival = RIVAL_CAPTAINS.find(
-        (entry) => entry.id === competition.rivalId,
-      );
-      addNews(
-        `Market contested with ${rival.house}`,
-        `Your ${goods[key].name} sale in ${port.name} undercut a recent delivery by ${rival.captain}.`,
-      );
-    }
-    applyRivalEvents(competition.events);
-  },
+  recordRivalSale,
   renderRivalDossier() {
     renderRivalDossier(document.getElementById("rivalLedger"), {
       captains: RIVAL_CAPTAINS,
@@ -1681,25 +1662,11 @@ const panelContext = {
     });
   },
   surveyLeadFor,
-  // The crew's next pay: what it costs and the day it falls due.
-  nextWages: () => ({
-    amount: crewWeeklyWage(game.operations.crew),
-    day: game.operations.wagesDueDay,
-  }),
+  nextWages,
   deliveryReserve,
   sceneTimeOfDay,
-  routeGuidanceTo: (destination) =>
-    routeGuidance(planCourse(ship, destination), WORLD.w),
-  // The first charted shoal or squall on the leg the course card steers.
-  courseLegHazardOn: (bearing) =>
-    courseLegHazard({
-      position: ship,
-      heading: bearing.angle,
-      distance: bearing.distance,
-      shoals: worldShoals,
-      roughSeas,
-      worldWidth: WORLD.w,
-    }),
+  routeGuidanceTo,
+  courseLegHazardOn,
   worldDistanceToLeagues,
   updateMilestoneCompletion,
   contractCargoCount,

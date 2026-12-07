@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RIVAL_CAPTAINS } from "../src/core/rivals.js";
-import { ports } from "../src/world-data.js";
+import { goods, ports } from "../src/world-data.js";
 import { getTestWorld } from "./helpers/test-world.js";
 
 const [rival] = RIVAL_CAPTAINS;
@@ -113,4 +113,31 @@ test("a proposed merger can be accepted for its price", () => {
   assert.ok(world.game.coins < 5000);
   world.mergeWithRival("nobody");
   assert.match(messages(world)[2], /Unknown rival/);
+});
+
+test("a sale is recorded, and one undercutting a rival is news", () => {
+  const world = getTestWorld();
+  const { game } = world;
+  const [key] = Object.keys(goods);
+  const port = { name: ports[0].name };
+  world.recordRivalSale(port, key, 3);
+  assert.deepEqual(game.rivals.playerTrades.at(-1), {
+    port: port.name,
+    goodKey: key,
+    units: 3,
+    day: game.day,
+  });
+  assert.equal(game.news.length, 0, "an open market is no news");
+
+  game.rivals.claims.push({
+    rivalId: rival.id,
+    port: port.name,
+    goodKey: key,
+    day: game.day,
+  });
+  const relationship = captain(world).relationship;
+  world.recordRivalSale(port, key, 1);
+  assert.equal(captain(world).relationship, relationship - 3);
+  assert.equal(game.news[0].title, `Market contested with ${rival.house}`);
+  assert.match(game.news[0].body, new RegExp(goods[key].name));
 });

@@ -5,7 +5,7 @@ import {
   SCENARIO_LAW_COST,
 } from "../src/core/merchant-scenario.js";
 import { eventTemplates } from "../src/data/world-events.js";
-import { HOME_PORT, ports } from "../src/world-data.js";
+import { HOME_PORT, ports, worldShoals } from "../src/world-data.js";
 import { getTestWorld } from "./helpers/test-world.js";
 
 const portNamed = (name) => ports.find((port) => port.name === name);
@@ -185,4 +185,24 @@ test("the delivery reserve sizes stores for the next commission due", () => {
   assert.equal(world.deliveryReserve().deadline, null);
   world.game.activeContracts = [{ destination: "Nowhere" }];
   assert.equal(world.deliveryReserve(), null);
+});
+
+test("the course card's helpers: wages due, guidance and leg hazards", () => {
+  const world = getTestWorld();
+  const { game, ship } = world;
+  game.operations.wagesDueDay = 9;
+  const wages = world.nextWages();
+  assert.equal(wages.day, 9);
+  assert.ok(wages.amount > 0);
+  const destination = ports.find(
+    (port) => port.name !== world.session.currentPort?.name,
+  );
+  const guidance = world.routeGuidanceTo(destination);
+  assert.ok(guidance === null || typeof guidance === "object");
+  const clear = world.courseLegHazardOn({ angle: 0, distance: 0 });
+  assert.equal(clear, null);
+  // A shoal dead ahead is reported.
+  const [sx, sy] = worldShoals[0];
+  Object.assign(ship, { x: sx - 200, y: sy });
+  assert.ok(world.courseLegHazardOn({ angle: 0, distance: 400 }));
 });

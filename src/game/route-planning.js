@@ -10,6 +10,9 @@ import {
 } from "../core/routes.js";
 import { ports } from "../world-data.js";
 import { routeGuidance } from "../core/navigation.js";
+import { crewWeeklyWage } from "../core/crew.js";
+import { courseLegHazard } from "../core/maritime-hazards.js?v=2";
+import { roughSeas, worldShoals } from "../world-data.js";
 
 export function createRoutePlanning(ctx) {
   const {
@@ -23,6 +26,7 @@ export function createRoutePlanning(ctx) {
     operationalShipStats,
     passageDistances,
     passagePlanner,
+    planCourse,
     planEstimateCourse,
     scenario,
     session,
@@ -216,8 +220,35 @@ export function createRoutePlanning(ctx) {
     };
   }
 
+  // The crew's next pay: what it costs and the day it falls due.
+  function nextWages() {
+    return {
+      amount: crewWeeklyWage(game.operations.crew),
+      day: game.operations.wagesDueDay,
+    };
+  }
+
+  function routeGuidanceTo(destination) {
+    return routeGuidance(planCourse(ship, destination), WORLD.w);
+  }
+
+  // The first charted shoal or squall on the leg the course card steers.
+  function courseLegHazardOn(bearing) {
+    return courseLegHazard({
+      position: ship,
+      heading: bearing.angle,
+      distance: bearing.distance,
+      shoals: worldShoals,
+      roughSeas,
+      worldWidth: WORLD.w,
+    });
+  }
+
   return {
     canPassConvoyLaw,
+    courseLegHazardOn,
+    nextWages,
+    routeGuidanceTo,
     currentLawText,
     deliveryReserve,
     departurePortAtAnchor,
