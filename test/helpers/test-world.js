@@ -24,6 +24,7 @@ import { createSeaThreats } from "../../src/game/sea-threats.js";
 import { createShipCondition } from "../../src/game/ship-condition.js";
 import { createShipwreckFlow } from "../../src/game/shipwreck-flow.js";
 import { createTraffic } from "../../src/game/traffic.js";
+import { createDebugScenarios } from "../../src/game/debug-scenarios.js";
 import { createUnderway, MAP_MARGIN } from "../../src/game/underway.js";
 import {
   bakeMerchantLanes,
@@ -148,6 +149,7 @@ export function getTestWorld(overrides = {}) {
   install(createSeaThreats);
   install(createBroadsideSession);
   install(createUnderway);
+  install(createDebugScenarios);
   return { ...deps, effects, game, ship, session, visibility };
 }
 

@@ -9,6 +9,8 @@ import { createGameAutomation } from "./automation.js";
 import { createNotices } from "./ui/notices.js";
 import { createPreferences } from "./game/preferences.js";
 import { createSettingsMenu } from "./ui/settings-menu.js";
+import { createDebugMenu } from "./ui/debug-menu.js";
+import { createDebugScenarios } from "./game/debug-scenarios.js";
 import { readStoredSave, restoreGame } from "./game/save-game.js";
 import { createUnderway, MAP_MARGIN } from "./game/underway.js";
 import {
@@ -39,7 +41,6 @@ import {
   advanceEncounter,
   beginEncounter,
   createEncounterState,
-  creatureEncounter,
   encounterCamera,
   encounterFrame,
 } from "./core/encounters.js";
@@ -56,12 +57,6 @@ import {
   deviceStartupProfile,
   graphicsQualityProfile,
 } from "./core/graphics-quality.js";
-import {
-  DEBUG_TOOLS_KEY,
-  parseDebugSettings,
-  resolveDebugToolsAccess,
-  setDebugShipClass,
-} from "./core/debug-settings.js";
 import { createMistRendering } from "./mist-rendering.js";
 import { createDepthRendering } from "./depth-rendering.js";
 import { createSiteMarkerRendering } from "./site-marker-rendering.js";
@@ -144,7 +139,6 @@ import {
   factionPrivilege,
   fulfillObligationsAtPort,
   intelligenceFreshness,
-  routePlanEffects,
   SHIP_COMPONENTS,
 } from "./core/operations.js";
 import {
@@ -210,11 +204,7 @@ import {
 import { fleetRenderObject } from "./core/fleet.js";
 import { hazardAhead, courseLegHazard } from "./core/maritime-hazards.js?v=2";
 import { createSeaRaidState } from "./core/sea-raiders.js";
-import {
-  directionalVisibilityRadius,
-  sampleWeatherFront,
-} from "./core/weather.js";
-import { stormArcForStage } from "./core/storm-arc.js";
+import { directionalVisibilityRadius } from "./core/weather.js";
 import {
   bioluminescentSeas,
   discoverySites,
@@ -241,7 +231,6 @@ import {
   inEarlyVoyageGrace,
 } from "./core/early-voyage.js";
 import { createWakeSystem } from "./core/wake-crossings.js";
-import { segmentClear } from "./core/navfield.js";
 import {
   createMapRendering,
   createRoughSeaParticles,
@@ -305,16 +294,7 @@ import {
 } from "./core/soundscape.js";
 import { eventTemplates } from "./data/world-events.js";
 import { createMerchantRoutePaths } from "./data/merchant-lanes.js";
-import {
-  DEBUG_DAMAGE_PRESETS,
-  debugWeatherPatterns,
-} from "./data/debug-presets.js";
-import {
-  DEBUG_SETTINGS_KEY,
-  MAP_SEED_KEY,
-  SAVE_BACKUP_KEY,
-  SAVE_KEY,
-} from "./storage-keys.js";
+import { MAP_SEED_KEY, SAVE_BACKUP_KEY, SAVE_KEY } from "./storage-keys.js";
 import { createConditions } from "./game/conditions.js";
 import { createShipCondition } from "./game/ship-condition.js";
 import { createMarket } from "./game/market.js";
@@ -4248,160 +4228,6 @@ document.getElementById("loadGameButton").addEventListener("click", () => {
     showMessage(`Voyage restored · Day ${game.day}.`);
   } else showMessage("No saved voyage to load.");
 });
-const debugButton = document.getElementById("debugButton");
-const debugMenu = document.getElementById("debugMenu");
-const debugShipTypeSelect = document.getElementById("debugShipType");
-for (const shipClass of Object.values(SHIP_CLASSES)) {
-  const option = document.createElement("option");
-  option.value = shipClass.id;
-  option.textContent = shipClass.name;
-  debugShipTypeSelect.append(option);
-}
-const debugRaiderStrengthSelect = document.getElementById(
-  "debugRaiderStrength",
-);
-const debugWeatherSelect = document.getElementById("debugWeather");
-const debugArcSelect = document.getElementById("debugArc");
-const debugTimeSelect = document.getElementById("debugTime");
-const debugSeasonSelect = document.getElementById("debugSeason");
-const debugDamageSelect = document.getElementById("debugDamage");
-const debugPauseToggle = document.getElementById("debugPause");
-for (const weather of debugWeatherPatterns) {
-  const option = document.createElement("option");
-  option.value = weather.name;
-  option.textContent = weather.name;
-  debugWeatherSelect.append(option);
-}
-for (const [id, preset] of Object.entries(DEBUG_DAMAGE_PRESETS)) {
-  const option = document.createElement("option");
-  option.value = id;
-  option.textContent = preset.label;
-  debugDamageSelect.append(option);
-}
-
-const debugSelects = {
-  raiderStrength: debugRaiderStrengthSelect,
-  weather: debugWeatherSelect,
-  arc: debugArcSelect,
-  time: debugTimeSelect,
-  season: debugSeasonSelect,
-  damage: debugDamageSelect,
-};
-function readDebugSettings() {
-  return {
-    ...Object.fromEntries(
-      Object.entries(debugSelects).map(([field, select]) => [
-        field,
-        select.value,
-      ]),
-    ),
-    paused: debugPauseToggle.checked,
-  };
-}
-function saveDebugSettings() {
-  if (automationConfig) return;
-  try {
-    storage.setItem(DEBUG_SETTINGS_KEY, JSON.stringify(readDebugSettings()));
-  } catch {
-    // Keep the controls usable if preference storage is unavailable or full.
-  }
-}
-function applyDebugSettings() {
-  const settings = readDebugSettings();
-  const pattern = debugWeatherPatterns.find(
-    (weather) => weather.name === settings.weather,
-  );
-  session.debugWeather = pattern
-    ? { ...pattern, front: sampleWeatherFront([pattern], 0) }
-    : null;
-  session.debugStormArc =
-    settings.arc === "auto" ? null : stormArcForStage(settings.arc);
-  session.debugTimeOfDay =
-    settings.time === "auto" ? null : Number(settings.time);
-  session.debugSeasonDay =
-    settings.season === "auto" ? null : Number(settings.season);
-  session.debugDamagePreset = DEBUG_DAMAGE_PRESETS[settings.damage] ?? null;
-  session.debugPaused = settings.paused;
-}
-let debugToolsEnabled = false;
-try {
-  const access = resolveDebugToolsAccess(
-    location.search,
-    storage.getItem(DEBUG_TOOLS_KEY),
-  );
-  debugToolsEnabled = access.enabled;
-  if (access.store) storage.setItem(DEBUG_TOOLS_KEY, access.store);
-} catch {
-  debugToolsEnabled = new URLSearchParams(location.search).has("debug");
-}
-// Players never see the developer menu, and its scene overrides (weather,
-// time, pause, damage) only apply while the tools are switched on.
-debugButton.hidden = !debugToolsEnabled;
-let storedDebugSettings = null;
-try {
-  storedDebugSettings =
-    automationConfig || !debugToolsEnabled
-      ? null
-      : storage.getItem(DEBUG_SETTINGS_KEY);
-} catch {
-  // Fall back to defaults when preference storage cannot be read.
-}
-const restoredDebugSettings = parseDebugSettings(
-  storedDebugSettings,
-  Object.fromEntries(
-    Object.entries(debugSelects).map(([field, select]) => [
-      field,
-      [...select.options].map((option) => option.value),
-    ]),
-  ),
-);
-for (const [field, select] of Object.entries(debugSelects)) {
-  select.value = restoredDebugSettings[field];
-}
-debugPauseToggle.checked = restoredDebugSettings.paused;
-applyDebugSettings();
-
-function closeDebugMenu(restoreFocus = true) {
-  debugMenu.hidden = true;
-  debugButton.setAttribute("aria-expanded", "false");
-  if (restoreFocus) debugButton.focus({ preventScroll: true });
-}
-debugButton.addEventListener("click", () => {
-  if (!debugMenu.hidden) {
-    closeDebugMenu();
-    return;
-  }
-  debugShipTypeSelect.value = game.shipUpgrades.activeClass;
-  debugMenu.hidden = false;
-  debugButton.setAttribute("aria-expanded", "true");
-  document.getElementById("closeDebug").focus({ preventScroll: true });
-});
-document
-  .getElementById("closeDebug")
-  .addEventListener("click", () => closeDebugMenu());
-document.addEventListener("pointerdown", (event) => {
-  if (
-    !debugMenu.hidden &&
-    !debugMenu.contains(event.target) &&
-    !debugButton.contains(event.target)
-  )
-    closeDebugMenu(false);
-});
-debugMenu.addEventListener("keydown", (event) => {
-  if (event.key === "Tab") {
-    const controls = [...debugMenu.querySelectorAll("button, select, input")];
-    const first = controls[0];
-    const last = controls.at(-1);
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-});
-
 function refreshDebugScene() {
   visibility.lastRadius = -1;
   revealCurrentView(true);
@@ -4416,134 +4242,44 @@ function refreshDebugScene() {
     );
   render();
 }
-debugShipTypeSelect.addEventListener("change", () => {
-  const result = setDebugShipClass(
+const { applyDebugSettings, resetDebugScene, runDebugEncounter } =
+  createDebugScenarios({
+    encounters,
     game,
-    debugShipTypeSelect.value,
-    cargoCount(),
-  );
-  if (!result.ok) {
-    debugShipTypeSelect.value = game.shipUpgrades.activeClass;
-    showMessage(result.reason);
-    return;
-  }
-  applyShipUpgrades();
-  ship.speed = Math.min(ship.speed, ship.maxSpeed);
-  if (session.currentPort) renderShipyard();
-  if (document.getElementById("shipPanel").style.display === "grid")
-    renderShipPanel();
-  refreshDebugScene();
-  saveGameState();
-  showMessage(`Now sailing ${result.shipClass.name}.`);
-});
-for (const select of Object.values(debugSelects)) {
-  select.addEventListener("change", () => {
-    applyDebugSettings();
-    saveDebugSettings();
-    refreshDebugScene();
+    operationalShipStats,
+    raiderEncounter,
+    raiderOpenWater,
+    raiderSpawnWater,
+    seaField,
+    session,
+    ship,
+    startEncounterIntro,
   });
-}
-debugPauseToggle.addEventListener("change", () => {
-  session.debugPaused = debugPauseToggle.checked;
-  saveDebugSettings();
-  keys.clear();
-  input.x = input.y = input.power = 0;
+const { closeDebugMenu, wireDebugMenu } = createDebugMenu({
+  afterShipClassChange: () => {
+    applyShipUpgrades();
+    ship.speed = Math.min(ship.speed, ship.maxSpeed);
+    if (session.currentPort) renderShipyard();
+    if (document.getElementById("shipPanel").style.display === "grid")
+      renderShipPanel();
+  },
+  applyDebugSettings,
+  automationConfig,
+  cargoCount,
+  game,
+  refreshDebugScene,
+  releaseHelm: () => {
+    keys.clear();
+    input.x = input.y = input.power = 0;
+  },
+  resetDebugScene,
+  runDebugEncounter,
+  saveGameState,
+  session,
+  showMessage,
+  storage,
 });
-document.getElementById("resetDebug").addEventListener("click", () => {
-  session.debugWeather = null;
-  session.debugTimeOfDay = null;
-  session.debugStormArc = null;
-  session.debugSeasonDay = null;
-  debugSeasonSelect.value = "auto";
-  session.debugDamagePreset = null;
-  session.debugPaused = false;
-  debugWeatherSelect.value =
-    debugArcSelect.value =
-    debugTimeSelect.value =
-    debugDamageSelect.value =
-      "auto";
-  debugPauseToggle.checked = false;
-  saveDebugSettings();
-  refreshDebugScene();
-});
-
-function runDebugEncounter(kind, startCombat = false) {
-  if (
-    encounters.active ||
-    session.pendingEncounterCombat ||
-    session.pendingCombat
-  )
-    return;
-  // Search from the ship's unwrapped longitude and keep the subject on open
-  // water with a clear line of sight, including beside a harbor or map seam.
-  let target = { x: ship.x, y: ship.y };
-  // Prefer water with room for the whole hull before settling for any
-  // open point.
-  search: for (const [distance, open] of [
-    [85, raiderSpawnWater],
-    [120, raiderSpawnWater],
-    [55, raiderSpawnWater],
-    [85, raiderOpenWater],
-    [55, raiderOpenWater],
-    [25, raiderOpenWater],
-  ]) {
-    for (let step = 0; step < 16; step++) {
-      const angle = ship.angle + (step * Math.PI) / 8;
-      const x = ship.x + Math.cos(angle) * distance;
-      const y = ship.y + Math.sin(angle) * distance;
-      if (open(x, y) && segmentClear(seaField, ship.x, ship.y, x, y)) {
-        target = { x, y };
-        break search;
-      }
-    }
-  }
-  const strength = Number(debugRaiderStrengthSelect.value);
-  const subject =
-    kind === "raider"
-      ? {
-          ...raiderEncounter({
-            ...target,
-            seed: 333,
-            attackStrength: strength,
-          }),
-          attackStrength: strength,
-          angle: Math.atan2(ship.y - target.y, ship.x - target.x),
-          seed: 333,
-          vesselClass: strength > 1 ? "brig" : "cutter",
-        }
-      : {
-          ...creatureEncounter(2, [target.x, target.y], {
-            rise: 1,
-          }),
-          scale: 1.4,
-        };
-  closeDebugMenu();
-  // Stage the camera safely even while paused or docked; combat still uses
-  // the normal resolution and save flow after the cinematic finishes.
-  if (!startEncounterIntro({ ...subject, id: `debug:${kind}`, preview: true }))
-    return;
-  if (startCombat && kind === "raider") {
-    const stats = operationalShipStats();
-    stats.defense += routePlanEffects(game.operations.routePlan).defenseBonus;
-    game.seaRaid.raider = { ...subject, ...target, mode: "chase" };
-    session.pendingEncounterCombat = {
-      encounter: {
-        encountered: true,
-        attackStrength: strength,
-        seed: subject.seed,
-      },
-      stats,
-    };
-  }
-}
-debugMenu.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-debug-encounter]");
-  if (button)
-    runDebugEncounter(
-      button.dataset.debugEncounter,
-      button.dataset.debugCombat === "true",
-    );
-});
+wireDebugMenu();
 
 let territoryCache = null;
 function chartTerritories() {
