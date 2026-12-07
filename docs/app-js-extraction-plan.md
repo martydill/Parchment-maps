@@ -341,3 +341,73 @@ fixed-seed headless voyage must match the baseline.
   green.
 - **Wrapping world.** Every extracted spatial function takes the world width
   explicitly and has a seam test.
+
+## Results
+
+The plan has been carried out. `src/app.js` went from 12,123 lines to 3,183.
+The 1,500-line target was not reached; see "What remains" below.
+
+- **New modules:** 54 under `src/`, in `src/data/`, `src/game/`, `src/ui/`,
+  `src/input/` and the rendering files.
+- **New test files:** 35.
+- **Tests:** the suite grew from 1,373 to 1,660 tests.
+- **Coverage gate:** extended from `src/core` to `src/core`, `src/game` and
+  `src/data`. Coverage is 98.6% of lines, 97.9% of branches and 98.3% of
+  functions.
+
+### How each step was checked
+
+- The fixed-seed headless voyage (`--seed baseline --seconds 600`) produced
+  sample-for-sample identical telemetry to the baseline.
+- Format, lint, `npm test`, `test:coverage` and the three browser checks
+  passed.
+- Scripted Chromium checks compared the branch against the original checkout:
+  - harbor screens
+  - chart, tap and drag
+  - helm joystick and keys
+  - sea warnings
+  - settings and debug persistence
+  - tab keyboard navigation
+  - combat choices and their tooltips
+  - broadside duel save, resume and strike
+
+### Deviations from the plan
+
+- **Rendering files:** the new rendering modules (`world-rendering.js` and
+  others) sit in `src/` next to the existing `*-rendering.js` files, not in a
+  `src/render/` folder.
+- **Vessel details:** this went to a new `src/ui/vessel-details.js` rather than
+  extending `vessel-inspection.js`.
+- **`panelContext`:** it was slimmed rather than removed. `panels.js` and
+  `port-panels.js` now import 43 core and data names directly. The context
+  still carries live state and app callbacks.
+- **Modules the plan did not list:**
+  - `game/arrival.js` (harbor dues, customs, passage wear and contracts on
+    docking)
+  - `game/sight.js` (lookout sight lines)
+  - `ui/panel-wiring.js`
+  - `ui/notices.js` with `core/notices.js`
+  - `core/gestures.js`
+- **Ordering:** phases were done roughly in the order in the table, as commits
+  on one branch rather than one pull request per phase.
+
+### What remains in `app.js`
+
+The remaining code is mostly wiring:
+
+- factory instantiation and the lazy arrows between modules;
+- DOM event listeners that hand off to extracted modules;
+- the frame loop.
+
+It also still holds some larger blocks that could move in a later pass:
+
+| Block                                                                          | Lines |
+| ------------------------------------------------------------------------------ | ----: |
+| `resize` and render-quality management                                         |  ~190 |
+| broadside and combat DOM glue (`chooseCombatAction` through `finishBroadside`) |  ~150 |
+| `generateScenario`                                                             |   ~80 |
+| `loadParchmentTexture`                                                         |   ~80 |
+| `portSeason`, `applyGraphicsProfile`, `departPort`                             |       |
+
+Each of these mainly touches the DOM or Canvas, so moving it adds little that
+unit tests can check.
