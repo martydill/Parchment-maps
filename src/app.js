@@ -41,7 +41,6 @@ import { refreshPortWorkspaces } from "./ui/port-workspace.js?v=8";
 import { createSeaRendering } from "./sea-rendering.js?v=11";
 import {
   advanceEncounter,
-  beginEncounter,
   createEncounterState,
   encounterCamera,
   encounterFrame,
@@ -139,7 +138,6 @@ import {
   rivalMergerCost,
   rivalRelationshipLabel,
 } from "./core/rivals.js";
-import { hazardAhead } from "./core/maritime-hazards.js?v=2";
 import { createSeaRaidState } from "./core/sea-raiders.js";
 import { directionalVisibilityRadius } from "./core/weather.js";
 import {
@@ -216,7 +214,6 @@ import {
   musicIntensity,
   portProximity,
   seasonalKey,
-  stormWarningCue,
 } from "./core/soundscape.js";
 import { createMerchantRoutePaths } from "./data/merchant-lanes.js";
 import { MAP_SEED_KEY, SAVE_BACKUP_KEY, SAVE_KEY } from "./storage-keys.js";
@@ -252,6 +249,8 @@ import { createReportPanels } from "./ui/report-panels.js";
 import { createLedgerScreens } from "./ui/ledger-screens.js";
 import { createChartScreen } from "./ui/chart-screen.js";
 import { createWorldRendering } from "./world-rendering.js";
+import { createSeaWarning } from "./ui/sea-warning.js";
+import { createEncounterIntro } from "./ui/encounter-intro.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -433,8 +432,6 @@ session.pendingEncounterCombat = null;
 session.broadside = null;
 const encounters = createEncounterState();
 const encounterOverlay = document.getElementById("encounterIntro");
-let encounterFocus = null;
-let encounterInertElements = [];
 const soundscape = createAudioEngine({ settings: preferences.audio });
 const {
   setMenuOpen,
@@ -454,8 +451,6 @@ const {
   view,
 });
 let soundscapeRefresh = 0;
-let lastStormStage = null;
-let lastSquallAhead = false;
 function playCue(name, options) {
   return soundscape.play(name, options);
 }
@@ -477,7 +472,6 @@ function portSeason(port) {
   return seasonalPortStyles.get(biome);
 }
 session.debugPaused = false;
-let debugPreviewPanels = [];
 session.suppressSaving = false;
 // The saved chart while it is still being decoded; null once it is painted.
 let pendingExploredMap = null;
@@ -2181,77 +2175,21 @@ function readInput() {
 const encounterAudio = createEncounterAudio({ soundscape, automationConfig });
 addEventListener("pointerdown", encounterAudio.unlock, { capture: true });
 addEventListener("keydown", encounterAudio.unlock, { capture: true });
-
-function startEncounterIntro(encounter) {
-  if (!beginEncounter(encounters, encounter, camera)) return false;
-  if (encounter.preview) {
-    debugPreviewPanels = [
-      ...document.querySelectorAll(
-        "body > div:not(#hud):not(#mapOpening):not(#encounterIntro):not(#debugMenu):not(#message)",
-      ),
-    ]
-      .filter((panel) => panel.getClientRects().length > 0)
-      .map((panel) => ({
-        panel,
-        display: panel.style.display,
-      }));
-    for (const { panel } of debugPreviewPanels) panel.style.display = "none";
-  }
-  if (encounterOverlay.hidden) {
-    encounterFocus = document.activeElement;
-    encounterInertElements = [...document.body.children].filter(
-      (element) => element !== encounterOverlay && !element.inert,
-    );
-    for (const element of encounterInertElements) element.inert = true;
-  }
-  releaseHelm();
-  cancelTap();
-  encounterOverlay.dataset.kind = encounter.kind;
-  document.getElementById("encounterEyebrow").textContent = {
-    raider: "Hostile sails · encounter",
-    monster: "From the depths · sea monster",
-  }[encounter.kind];
-  document.getElementById("encounterName").textContent = encounter.name;
-  encounterOverlay.style.setProperty(
-    "--encounter-bars",
-    reducedMotion.matches ? 1 : 0,
-  );
-  encounterOverlay.style.setProperty(
-    "--encounter-banner",
-    reducedMotion.matches ? 1 : 0,
-  );
-  encounterOverlay.hidden = false;
-  document.body.classList.add("encounter-active");
-  document.getElementById("skipEncounter").focus({ preventScroll: true });
-  encounterAudio.play();
-  return true;
-}
-
-function finishEncounterIntro(active = encounters.active) {
-  encounters.active = null;
-  encounterAudio.stop();
-  encounterOverlay.hidden = true;
-  document.body.classList.remove("encounter-active");
-  for (const element of encounterInertElements) element.inert = false;
-  encounterInertElements = [];
-  for (const { panel, display } of debugPreviewPanels)
-    panel.style.display = display;
-  debugPreviewPanels = [];
-  if (active?.kind !== "raider" || !session.pendingEncounterCombat) {
-    camera.x = ship.x;
-    camera.y = ship.y;
-    camera.zoom = restingZoom();
-  }
-  keys.clear();
-  if (session.pendingEncounterCombat) {
-    const { encounter, stats } = session.pendingEncounterCombat;
-    session.pendingEncounterCombat = null;
-    // Opening the encounter focuses its heading, not a choice.
-    openCombatEncounter(encounter, stats);
-  } else if (encounterFocus?.isConnected)
-    encounterFocus.focus({ preventScroll: true });
-  encounterFocus = null;
-}
+const { encounterReturnFocus, finishEncounterIntro, startEncounterIntro } =
+  createEncounterIntro({
+    camera,
+    cancelTap: () => cancelTap(),
+    encounterAudio,
+    encounterOverlay,
+    encounters,
+    keys,
+    openCombatEncounter: (...args) => openCombatEncounter(...args),
+    reducedMotion,
+    releaseHelm: () => releaseHelm(),
+    restingZoom,
+    session,
+    ship,
+  });
 
 document
   .getElementById("skipEncounter")
@@ -2303,8 +2241,23 @@ const {
   session,
   ship,
   showMessage,
-  startEncounterIntro,
+  startEncounterIntro: (...args) => startEncounterIntro(...args),
   updateHud,
+});
+const { updateSeaWarning } = createSeaWarning({
+  HULL_CRITICAL,
+  WORLD,
+  currentStormArc,
+  encounterOverlay,
+  game,
+  hazardSpeedAdvice,
+  hullConditionReadout,
+  localSeaIce,
+  playCue,
+  seaProvisionStatus,
+  session,
+  ship,
+  wrappedDistance,
 });
 
 // Whether an open dialog, menu or chart covers the sea. Measuring the panels
@@ -2317,84 +2270,6 @@ function modalPanelOpen() {
   ].some((panel) => panel.getClientRects().length > 0);
 }
 
-function updateSeaWarning() {
-  const warning = document.getElementById("seaWarning");
-  // Sea notices wait until a cinematic has finished.
-  if (!encounterOverlay.hidden) {
-    warning.hidden = true;
-    return;
-  }
-  const lines = [];
-  // The storm arc keeps its own line in the warning rail so the build-up is
-  // readable even before any squall zone is actually ahead of the bow. Only
-  // the stages that call for seamanship get a line; the break and afterglow
-  // are scenery, not warnings.
-  const arc = currentStormArc();
-  const arcWarnings = {
-    gathering: "WEATHER BUILDING · sky darkening to the windward",
-    brewing: "STORM TELEGRAPH · swell rising, seabirds gone silent",
-    tempest: "SQUALL OVERHEAD · all hands, shorten sail",
-  };
-  const arcWarning = arcWarnings[arc.stage];
-  if (arcWarning && arc.grade >= 1) lines.push(arcWarning);
-  const stormCue = stormWarningCue(lastStormStage, arc.stage);
-  lastStormStage = arc.stage;
-  const ahead = hazardAhead({
-    position: ship,
-    heading: ship.angle,
-    distance: Math.max(230, ship.speed * 2),
-    shoals: worldShoals,
-    roughSeas,
-    worldWidth: WORLD.w,
-    iceAt: localSeaIce,
-  });
-  if (ahead?.type === "ice")
-    lines.push(
-      `SEA ICE ${ahead.distance < 60 ? "UNDER KEEL" : "AHEAD"} · floes slow the ship; steer for open water`,
-    );
-  else if (ahead?.type === "shoal")
-    lines.push(
-      `${ahead.name.toUpperCase()} ${ahead.distance < 60 ? "UNDER KEEL" : "AHEAD"} · ${hazardSpeedAdvice(45)}`,
-    );
-  const squallAhead = ahead?.type === "storm";
-  if (stormCue) playCue(stormCue.cue, { severity: stormCue.severity });
-  else if (squallAhead && !lastSquallAhead && !ship.anchored)
-    playCue("storm", { severity: 1 });
-  lastSquallAhead = squallAhead;
-  if (ahead?.type === "storm")
-    lines.push(
-      `SQUALL ${ahead.distance < 60 ? "AROUND YOU" : "AHEAD"} · ${hazardSpeedAdvice(95)}`,
-    );
-  const stores = seaProvisionStatus();
-  if (stores?.shortage)
-    lines.push(
-      `STORES EXHAUSTED · short rations cost about ${stores.moralePenalty} morale at landfall; make port`,
-    );
-  else if (stores && stores.watchesLeft <= 1)
-    lines.push(
-      `STORES RUNNING LOW · rations for about ${stores.watchesLeft} more watch${stores.watchesLeft === 1 ? "" : "es"}`,
-    );
-  const hullReading = hullConditionReadout();
-  if (!session.currentPort && hullReading <= HULL_CRITICAL)
-    lines.push(
-      `HULL CRITICAL · ${hullReading}% · she will founder if the hull gives out; make port for repairs`,
-    );
-  const raider = game.seaRaid.raider;
-  if (raider) {
-    const distance = Math.round(
-      wrappedDistance(ship.x, ship.y, raider.x, raider.y),
-    );
-    if (distance < 850)
-      lines.push(
-        raider.mode === "chase"
-          ? "RAIDER PURSUING · turn or outrun them"
-          : "UNKNOWN SAIL AHEAD · alter course to avoid",
-      );
-  }
-  warning.hidden = lines.length === 0 || ship.anchored;
-  const text = lines.join("  ·  ");
-  if (warning.textContent !== text) warning.textContent = text;
-}
 const underway = createUnderway({
   WORLD,
   advanceUnderwayTime,
@@ -2914,7 +2789,7 @@ const {
   describeCombatPreview,
   drawMerchantShip,
   drawShip,
-  encounterReturnFocus,
+  encounterReturnFocus: (...args) => encounterReturnFocus(...args),
   endCombat,
   game,
   hideMessage,
@@ -2937,11 +2812,6 @@ wireCombatPanel();
 // The zoom the captain has chosen, as the camera rests at it.
 function restingZoom() {
   return clamp(viewportZoom * userZoom, MIN_ZOOM, MAX_ZOOM);
-}
-
-// Where focus returns after an encounter's title card.
-function encounterReturnFocus() {
-  return encounterFocus;
 }
 
 function chooseCombatAction(action) {
@@ -3391,7 +3261,7 @@ const { applyDebugSettings, resetDebugScene, runDebugEncounter } =
     seaField,
     session,
     ship,
-    startEncounterIntro,
+    startEncounterIntro: (...args) => startEncounterIntro(...args),
   });
 const { closeDebugMenu, wireDebugMenu } = createDebugMenu({
   afterShipClassChange: () => {
