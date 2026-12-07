@@ -42,11 +42,7 @@ import {
   renderWarehouse,
   upgradeEffects,
 } from "./port-panels.js?v=15";
-import {
-  assignCaptain,
-  clearFleetRoute,
-  decommissionFleetShip,
-} from "../core/fleet.js";
+import { assignCaptain, decommissionFleetShip } from "../core/fleet.js";
 import { drawShip } from "../rendering.js?v=5";
 import { renderOfficerCards } from "./officer-ambitions.js";
 import { officerRequestNeedingAction } from "../core/specialists.js";
@@ -142,7 +138,9 @@ let acceptContract,
   nearPort,
   startFleetRoute,
   fleetRouteSuggestions,
-  ports,
+  fleetLayUpPreview,
+  layUpFleetShip,
+  knownFleetPorts,
   routeGuidanceTo;
 
 export function configureUiPanels(context) {
@@ -231,7 +229,9 @@ function syncPanelContext() {
     wrapX,
     startFleetRoute,
     fleetRouteSuggestions,
-    ports,
+    fleetLayUpPreview,
+    layUpFleetShip,
+    knownFleetPorts,
   } = panelContext);
   ship = panelContext.inventory.ship;
   currentPort = panelContext.currentPort;
@@ -328,6 +328,11 @@ export function updateHud() {
     hullCondition < 25 ? "critical" : hullCondition < 60 ? "worn" : "",
   );
   updateElementProperty(ui.coins, "textContent", formatCrowns(game.coins));
+  // The port header shows the purse too: keep it in step with actions taken
+  // from the ledger or the HUD while docked.
+  const portCoins = document.getElementById("portCoins");
+  if (portCoins)
+    updateElementProperty(portCoins, "textContent", formatCrowns(game.coins));
   const calendar = seasonAtDay(game.day);
   updateElementProperty(
     ui.day,
@@ -1490,8 +1495,10 @@ function renderFleet() {
 function fleetStatusLabel(ship) {
   if (ship.status === "repairing")
     return `In repair · ${ship.repairDaysLeft} day${ship.repairDaysLeft === 1 ? "" : "s"}`;
+  if (ship.status === "awaitingStores")
+    return `Waiting in ${ship.origin} for stores`;
   if (ship.status === "sailing" && ship.route) return "Under way";
-  return "Laid up";
+  return ship.origin ? `Laid up in ${ship.origin}` : "Laid up";
 }
 
 function renderFleetShipCard(ship, suggestions, assignments) {
@@ -1597,8 +1604,24 @@ function renderFleetRouteSection(ship, suggestions) {
     const layUp = document.createElement("button");
     layUp.className = "parchment";
     layUp.textContent = "Lay up";
+    // Cargo aboard is sold where she lies: say so, and ask once more,
+    // before she is laid up.
+    let confirming = false;
     layUp.onclick = () => {
-      clearFleetRoute(game, ship.id);
+      const sale = fleetLayUpPreview(ship.id);
+      if (sale?.units > 0 && !confirming) {
+        confirming = true;
+        const goodName = goods[sale.key]?.name || sale.key;
+        layUp.textContent = `Sell ${sale.units} ${goodName} for ${sale.proceeds} crowns and lay up`;
+        layUp.title = `Her cargo is sold in ${sale.port}.`;
+        return;
+      }
+      const result = layUpFleetShip(ship.id);
+      if (!result.ok) return showMessage(result.reason);
+      const sold = result.sale?.units
+        ? ` Her ${result.sale.units} ${goods[result.sale.key]?.name || result.sale.key} sold for ${result.sale.proceeds} crowns.`
+        : "";
+      showMessage(`${ship.name} laid up in ${ship.origin}.${sold}`);
       saveGameState();
       renderFleet();
       updateHud();
@@ -1612,7 +1635,9 @@ function renderFleetRouteSection(ship, suggestions) {
   note.textContent =
     ship.status === "repairing"
       ? "Awaiting repair before she can sail again."
-      : "No route assigned. Choose a template below.";
+      : suggestions.length
+        ? "No route assigned. Choose a template below."
+        : "No route assigned. Chart at least two harbors joined by a sea lane to plan one.";
   section.append(note);
 
   const select = document.createElement("select");
@@ -1636,6 +1661,7 @@ function renderFleetRouteSection(ship, suggestions) {
     if (!select.value) return showMessage("Pick a route to assign.");
     const result = startFleetRoute(ship.id, select.value);
     if (!result.ok) return showMessage(result.reason);
+    showMessage(fleetRouteNotice(ship, result));
     saveGameState();
     renderFleet();
     updateHud();
@@ -1646,6 +1672,21 @@ function renderFleetRouteSection(ship, suggestions) {
   return section;
 }
 
+// What assigning a route set in motion, including any crowns it spent.
+function fleetRouteNotice(ship, result) {
+  const joining = result.route?.approach
+    ? ` She sails from ${result.route.approach.a} to join it.`
+    : "";
+  const loaded = result.loaded;
+  const cargo =
+    loaded?.units > 0
+      ? ` Loaded ${loaded.units} ${goods[loaded.cargoKey]?.name || loaded.cargoKey} at ${loaded.port} for ${loaded.cost} crowns.`
+      : loaded?.reason === "purse"
+        ? " She sails empty: the purse cannot spare crowns for cargo."
+        : "";
+  return `${ship.name} assigned to ${result.route.ports.join(" → ")}.${joining}${cargo}`;
+}
+
 function renderFleetCustomBuilder(ship) {
   const builder = document.createElement("div");
   builder.className = "fleet-custom-route";
@@ -1654,8 +1695,10 @@ function renderFleetCustomBuilder(ship) {
   heading.textContent = "Or plot a custom route:";
   builder.append(heading);
 
-  const portNames = ports.map((port) => port.name);
-  const stops = [ship.homePort || portNames[0] || "", ""];
+  // Only harbors on the captain's chart can be stops.
+  const portNames = knownFleetPorts();
+  const berth = ship.origin || ship.homePort;
+  const stops = [portNames.includes(berth) ? berth : portNames[0] || "", ""];
 
   const stopWrap = document.createElement("div");
   stopWrap.className = "fleet-stops";
@@ -1715,8 +1758,11 @@ function renderFleetCustomBuilder(ship) {
     const chosen = stops.filter(Boolean);
     if (chosen.length < 2)
       return showMessage("A route needs at least two ports.");
+    if (new Set(chosen).size < 2)
+      return showMessage("Choose two different ports.");
     const result = startFleetRoute(ship.id, chosen);
     if (!result.ok) return showMessage(result.reason);
+    showMessage(fleetRouteNotice(ship, result));
     saveGameState();
     renderFleet();
     updateHud();

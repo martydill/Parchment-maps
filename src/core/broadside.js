@@ -1,5 +1,6 @@
 import { clamp, normalizeAngle, wrappedDelta } from "./math.js";
 import { nearestOpenHeading } from "./sailing.js";
+import { surrenderedEmptyHold } from "./operations.js";
 
 // A real-time broadside duel. Everything here is deterministic: the same
 // seed, inputs, and frame times always produce the same shots and outcome,
@@ -885,9 +886,7 @@ export function broadsideResult(
     base.moraleChange = -4 - casualtyMorale;
     base.coinsLost = value ? 0 : Math.min(availableCoins, 7 + strength * 6);
     base.cargoLossRisk = value ? 0.35 + strength * 0.08 : 0;
-    if (!value)
-      base.description =
-        "You struck your colors. Finding the hold empty, the raiders took a small purse and spared the crew.";
+    if (!value) base.description = surrenderedEmptyHold(base.coinsLost);
   }
   return base;
 }

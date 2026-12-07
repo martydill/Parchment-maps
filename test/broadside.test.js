@@ -982,6 +982,9 @@ test("striking colors with an empty hold costs a small purse instead", () => {
   assert.ok(empty.coinsLost > 0);
   assert.equal(empty.cargoLossRisk, 0);
   assert.match(empty.description, /hold empty/);
+  const broke = broadsideResult(state, { coins: 0, cargoValue: 0 });
+  assert.equal(broke.coinsLost, 0);
+  assert.match(broke.description, /strongbox empty/);
   const laden = broadsideResult(state, { coins: 200, cargoValue: 80 });
   assert.equal(laden.coinsLost, 0);
   assert.ok(laden.cargoLossRisk > 0);

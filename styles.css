@@ -1863,6 +1863,11 @@ button.parchment {
   font-size: 11px;
   font-weight: 700;
 }
+.upgrade-option .upgrade-shortfall {
+  margin-top: 3px;
+  color: #8a2d1f;
+  font-style: italic;
+}
 /* Current vessel against a candidate: one stat per line, the new value
    green when it helps and red when it hurts. */
 .ship-comparison {

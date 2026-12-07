@@ -192,6 +192,7 @@ import {
   pathLength,
   pointAlongPath,
   routesFrom as findRoutesFrom,
+  unwrapPath,
 } from "./core/routes.js";
 import {
   addNews as recordNews,
@@ -214,6 +215,7 @@ import {
 import {
   createSaveData,
   parseSave,
+  savedMapSeed as readSavedMapSeed,
   serializeSave,
 } from "./core/persistence.js";
 import {
@@ -458,10 +460,13 @@ import {
 } from "./core/rivals.js";
 import {
   assignRoute,
+  clearFleetRoute,
+  fleetLayUpSale,
   fleetRenderObject,
   loadDepartureCargo,
   normalizeFleetState,
   resolveFleetArrival,
+  resumeFleetShip,
   runFleetDay,
   suggestRouteTemplates,
   updateFleetShip,
@@ -733,9 +738,20 @@ function setGraphicsSetting(next) {
 }
 let mapOpening = null;
 const MAP_SEED_KEY = "parchment-maps-map-seed";
+const SAVE_KEY = "parchment-maps-save";
 const storedMapSeed = automationConfig ? null : storage.getItem(MAP_SEED_KEY);
+// A save carries the seed of the world it was made on. It wins over the
+// separately stored seed, which can be missing or newer (storage cleared on a
+// running page that then saved again as it closed), so a saved ship never
+// wakes on a different map from the one it sailed.
+const saveMapSeed = automationConfig
+  ? null
+  : readSavedMapSeed(storage.getItem(SAVE_KEY));
 const mapSeed =
-  automationConfig?.seed || storedMapSeed || createDistinctMapSeed("");
+  automationConfig?.seed ||
+  saveMapSeed ||
+  storedMapSeed ||
+  createDistinctMapSeed("");
 if (!automationConfig) storage.setItem(MAP_SEED_KEY, mapSeed);
 const mapTransform = createMapTransform(mapSeed);
 const WORLD = { w: mapTransform.width, h: mapTransform.height };
@@ -926,7 +942,6 @@ let debugPreviewPanels = [];
 let suppressSaving = false;
 // The saved chart while it is still being decoded; null once it is painted.
 let pendingExploredMap = null;
-const SAVE_KEY = "parchment-maps-save";
 // A save this version cannot read (damaged, or written by a newer version)
 // is copied here before the new game's autosave replaces it.
 const SAVE_BACKUP_KEY = "parchment-maps-save-unreadable";
@@ -3895,6 +3910,26 @@ function fleetContext() {
     hazardsEnabled: true,
     fortunePressure: fortuneStanding(game).pressure,
     portX: (name) => getPortByName(name)?.x ?? 0,
+    isKnownPort: (name) => {
+      const port = getPortByName(name);
+      return Boolean(port && isWorldPointExplored(port.x, port.y));
+    },
+    planPassage: (originName, destinationName) => {
+      const origin = getPortByName(originName);
+      const destination = getPortByName(destinationName);
+      if (!origin || !destination) return null;
+      const passage = passagePlanner.plan(origin, destination);
+      if (!passage) return null;
+      return unwrapPath(
+        [
+          [origin.x, origin.y],
+          ...passage.points,
+          [destination.x, destination.y],
+        ],
+        origin.x,
+        WORLD.w,
+      );
+    },
     economyState: (name, key) => {
       const port = getPortByName(name);
       return port ? economyState(port, key) : null;
@@ -3926,30 +3961,48 @@ function updateFleetShips(dt) {
   if (!fleet || !Array.isArray(fleet.ships) || fleet.ships.length === 0) return;
   const ctx = fleetContext();
   for (const ship of fleet.ships) {
+    if (ship.status === "awaitingStores") {
+      reportFleetEvents(ship, resumeFleetShip(game, ship, ctx));
+      continue;
+    }
     const ice = localSeaIce(ship);
     const { arrived } = updateFleetShip(ship, dt * ice.speedMultiplier, ctx);
     ship.speed *= ice.speedMultiplier;
     if (!arrived) continue;
-    const events = resolveFleetArrival(game, ship, ctx);
-    for (const event of events) {
-      if (event.type === "delivery") {
-        const goodName = goods[event.key]?.name || event.key;
-        const line = `${ship.name} delivered ${event.units} ${goodName} to ${event.port}.`;
-        if (event.significant) addNews("Fleet delivery", line);
-        else showMessage(line, 2.4);
-      } else if (event.type === "storm") {
-        const line = `${ship.name} rode out a storm${event.damage ? ` · ${event.damage} damage` : ""}.`;
-        if (event.significant) addNews("Fleet vessel storms", line);
-        else showMessage(line, 2.4);
-      } else if (event.type === "pirate") {
-        const line = event.repelled
-          ? `${ship.name} repelled a pirate attack.`
-          : `${ship.name} was raided · ${event.coinsLost} crowns and ${event.cargoLost} cargo lost.`;
-        addNews(
-          event.repelled ? "Pirates repelled" : "Fleet vessel raided",
-          line,
-        );
-      }
+    reportFleetEvents(ship, resolveFleetArrival(game, ship, ctx));
+  }
+}
+
+function reportFleetEvents(ship, events) {
+  for (const event of events) {
+    if (event.type === "delivery") {
+      const goodName = goods[event.key]?.name || event.key;
+      const line = `${ship.name} delivered ${event.units} ${goodName} to ${event.port}.`;
+      if (event.significant) addNews("Fleet delivery", line);
+      else showMessage(line, 2.4);
+    } else if (event.type === "load") {
+      const goodName = goods[event.key]?.name || event.key;
+      showMessage(
+        `${ship.name} loaded ${event.units} ${goodName} at ${event.port} for ${event.cost} crowns.`,
+        2.4,
+      );
+    } else if (event.type === "stores") {
+      addNews(
+        "Fleet vessel waiting",
+        `${ship.name} waits in ${event.port}: her stores cost ${event.cost} crowns and the purse cannot pay.`,
+      );
+    } else if (event.type === "storm") {
+      const line = `${ship.name} rode out a storm${event.damage ? ` · ${event.damage} damage` : ""}.`;
+      if (event.significant) addNews("Fleet vessel storms", line);
+      else showMessage(line, 2.4);
+    } else if (event.type === "pirate") {
+      const line = event.repelled
+        ? `${ship.name} repelled a pirate attack.`
+        : `${ship.name} was raided · ${event.coinsLost} crowns and ${event.cargoLost} cargo lost.`;
+      addNews(
+        event.repelled ? "Pirates repelled" : "Fleet vessel raided",
+        line,
+      );
     }
   }
 }
@@ -3959,12 +4012,33 @@ function startFleetRoute(shipId, ports) {
   const result = assignRoute(game, shipId, ports, ctx);
   if (!result.ok) return result;
   const ship = game.fleet?.ships?.find((entry) => entry.id === shipId);
-  if (ship) loadDepartureCargo(game, ship, ctx);
-  return result;
+  const loaded = ship ? loadDepartureCargo(game, ship, ctx) : null;
+  // Say what the first cargo cost, so the purse never shrinks unexplained.
+  return { ...result, loaded: loaded?.ok ? loaded : null };
 }
 
 function fleetRouteSuggestions() {
   return suggestRouteTemplates(fleetContext());
+}
+
+function fleetShipById(shipId) {
+  return game.fleet?.ships?.find((entry) => entry.id === shipId) ?? null;
+}
+
+function fleetLayUpPreview(shipId) {
+  const vessel = fleetShipById(shipId);
+  return vessel ? fleetLayUpSale(vessel, fleetContext()) : null;
+}
+
+function layUpFleetShip(shipId) {
+  return clearFleetRoute(game, shipId, fleetContext());
+}
+
+// Harbors the captain has charted, which alone can be fleet stops.
+function knownFleetPorts() {
+  return ports
+    .filter((port) => isWorldPointExplored(port.x, port.y))
+    .map((port) => port.name);
 }
 
 function pointCurrentlyVisible(x, y) {
@@ -5325,6 +5399,9 @@ const panelContext = {
   ports,
   startFleetRoute,
   fleetRouteSuggestions,
+  fleetLayUpPreview,
+  layUpFleetShip,
+  knownFleetPorts,
   harborBeacon,
 };
 configureUiPanels(panelContext);
@@ -9738,7 +9815,7 @@ function renderCombatActions() {
   const parley = previewCombatAction("parley");
   document.getElementById("combatHint-parley").textContent = parley.coinsLost
     ? `Pay ${formatCrowns(parley.coinsLost)}`
-    : "Risk ship damage";
+    : "No coin · they take it from the ship";
   document.querySelectorAll("[data-combat-action]").forEach((button) => {
     const action = button.dataset.combatAction;
     const tooltip = document.getElementById(`combatTooltip-${action}`);
@@ -10408,9 +10485,11 @@ function finishBroadside() {
   document.body.classList.remove("broadside-active");
   const aftermath = applyCombatResult(action, result);
   const accuracy = Math.round(result.accuracy * 100);
-  const tally = state.tally.playerShotsFired
-    ? ` ${accuracy}% of your shot struck home.`
-    : "";
+  const tally = !state.tally.playerShotsFired
+    ? " Your guns never fired."
+    : state.tally.playerHits
+      ? ` ${accuracy}% of your shot struck home.`
+      : " None of your shot struck home.";
   closeCombatEncounter();
   announceCombatAftermath("BROADSIDE", aftermath, tally);
   settlePendingShipwreck();
