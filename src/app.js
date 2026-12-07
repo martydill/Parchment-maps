@@ -6,7 +6,7 @@ import {
 } from "./core/ship-identity.js";
 import { AMMUNITION } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
-import { NOTICE_PRIORITY, noticeKind } from "./core/notices.js";
+import { createNotices } from "./ui/notices.js";
 import { readStoredSave, restoreGame } from "./game/save-game.js";
 import { createUnderway, MAP_MARGIN } from "./game/underway.js";
 import {
@@ -551,18 +551,9 @@ session.nearExplorationSite = null;
 session.nearDiscovery = null;
 session.currentPort = null;
 session.selectedTown = null;
-let messageTimer = 0;
-// A notice that must not be lost under the message raised by the same action
-// (shore leave, docking, a dawn at sea). It shows once the current one ends.
-// Notices waiting for the one on screen to finish (see showMessage).
-const queuedNotices = [];
-// Queues a notice to show after the one on screen, unconditionally.
-function queueNotice(text, seconds) {
-  queuedNotices.push({ text, seconds });
-}
-const MAX_QUEUED_NOTICES = 3;
-const NOTICE_HOLD_MS = 1500;
-let messageShownAt = -Infinity;
+const { hideMessage, queueNotice, showMessage, tickNotices } = createNotices({
+  element: document.getElementById("message"),
+});
 session.edgeRecoveryActive = false;
 session.edgeMessageCooldown = 0;
 session.pendingCombat = null;
@@ -2243,123 +2234,6 @@ ui.plottedCourseClear.addEventListener("click", () => {
   saveGameState();
   showMessage(`Course for ${destination} cleared.`);
 });
-
-function showMessage(text, seconds = 2.2) {
-  const kind = noticeKind(text);
-  // A confirmation the captain needs (a delivery paid, a danger) is not cut
-  // short by a lesser notice raised in the same moment (the port news that
-  // arrival triggers): that one waits its turn. Later feedback, such as the
-  // result of a button the captain presses, still shows at once.
-  if (
-    messageTimer > 0.4 &&
-    performance.now() - messageShownAt < NOTICE_HOLD_MS &&
-    ui.message.classList.contains("show") &&
-    NOTICE_PRIORITY[kind] < NOTICE_PRIORITY[ui.message.dataset.kind || "normal"]
-  ) {
-    if (
-      queuedNotices.length < MAX_QUEUED_NOTICES &&
-      !queuedNotices.some((notice) => notice.text === text)
-    )
-      queuedNotices.push({ text, seconds });
-    return;
-  }
-  ui.message.classList.remove("show");
-  ui.message.classList.toggle("event", kind !== "normal");
-  ui.message.dataset.kind = kind;
-  ui.message.textContent = text;
-  if (kind !== "normal") void ui.message.offsetWidth;
-  ui.message.classList.add("show");
-  messageTimer = seconds;
-  messageShownAt = performance.now();
-  messagePlacementTimer = 0;
-  placeMessage();
-}
-
-// Panels a notice must never cover. The notice is fixed above them all, so
-// while one is open it is moved into space the panel leaves free.
-const MESSAGE_CLEAR_PANELS = [
-  "portPanel",
-  "townPanel",
-  "explorationPanel",
-  "ledgerPanel",
-  "shipPanel",
-  "menuPanel",
-  "leaderboardPanel",
-  "shipwreckPanel",
-  "reportPanel",
-  "combatReport",
-];
-const MESSAGE_MARGIN = 6;
-const MESSAGE_MIN_WIDTH = 220;
-let messagePlacementTimer = 0;
-
-function openNoticePanel() {
-  for (const id of MESSAGE_CLEAR_PANELS) {
-    const panel = document.getElementById(id);
-    if (
-      panel &&
-      !panel.hidden &&
-      getComputedStyle(panel).display !== "none" &&
-      panel.getClientRects().length
-    )
-      return panel;
-  }
-  return null;
-}
-
-// Width of a block's text, not of the box it stretches to fill.
-function textRight(element) {
-  const range = document.createRange();
-  range.selectNodeContents(element);
-  return range.getBoundingClientRect().right;
-}
-
-function placeMessage() {
-  const style = ui.message.style;
-  style.left = style.top = style.bottom = style.maxWidth = "";
-  if (!ui.message.classList.contains("show")) return;
-  const panel = openNoticePanel();
-  if (!panel) return;
-  const height = ui.message.offsetHeight;
-  // In harbor the header has a gap between the port's name and the purse
-  // readouts: the notice sits there, clear of the tabs and the purse.
-  const header = panel.querySelector(".port-header");
-  const identity = header?.querySelector(".port-identity");
-  const stats = header?.querySelector(".port-grid");
-  if (identity && stats) {
-    const statsBox = stats.getBoundingClientRect();
-    const headerBox = header.getBoundingClientRect();
-    const start = textRight(identity) + MESSAGE_MARGIN * 2;
-    const end = statsBox.left - MESSAGE_MARGIN * 2;
-    const sameRow = statsBox.top < identity.getBoundingClientRect().bottom;
-    if (sameRow && end - start >= MESSAGE_MIN_WIDTH) {
-      style.left = `${(start + end) / 2}px`;
-      style.maxWidth = `${Math.min(540, end - start)}px`;
-      style.top = `${Math.max(
-        MESSAGE_MARGIN,
-        headerBox.top + (headerBox.height - ui.message.offsetHeight) / 2,
-      )}px`;
-      style.bottom = "auto";
-      return;
-    }
-  }
-  // A centred dialog usually leaves a band above or below its paper.
-  const paper = panel.firstElementChild?.getBoundingClientRect();
-  if (!paper) return;
-  style.bottom = "auto";
-  if (paper.top >= height + MESSAGE_MARGIN * 2)
-    style.top = `${Math.max(MESSAGE_MARGIN, (paper.top - height) / 2)}px`;
-  else if (innerHeight - paper.bottom >= height + MESSAGE_MARGIN * 2)
-    style.top = `${paper.bottom + (innerHeight - paper.bottom - height) / 2}px`;
-  // A dialog that fills the screen (a harbor on a phone): the top edge holds
-  // its title, never its controls.
-  else style.top = `${MESSAGE_MARGIN}px`;
-}
-
-function hideMessage() {
-  ui.message.classList.remove("show");
-  messageTimer = 0;
-}
 
 function formatPopulation(value) {
   return new Intl.NumberFormat("en").format(value);
@@ -4063,22 +3937,6 @@ function update(dt) {
   updateHud();
 }
 // Notices expire on every screen, including while docked or in a duel.
-function tickNotices(dt) {
-  if (messageTimer > 0) {
-    messageTimer -= dt;
-    if (messageTimer <= 0) ui.message.classList.remove("show");
-    // A panel opened or resized under a showing notice moves it again.
-    messagePlacementTimer -= dt;
-    if (messagePlacementTimer <= 0) {
-      messagePlacementTimer = 0.2;
-      placeMessage();
-    }
-  }
-  if (queuedNotices.length && messageTimer <= 0) {
-    const next = queuedNotices.shift();
-    showMessage(next.text, next.seconds);
-  }
-}
 const fpsCounter = document.getElementById("fpsCounter");
 let fpsSampleStart = 0;
 let fpsFrameCount = 0;
@@ -4450,8 +4308,7 @@ function openPort() {
   // Sea notices ("Welcome home", "At anchor…") belong to the chart; clear
   // them so they do not sit over the harbor. Arrival notices raised below
   // still show.
-  ui.message.classList.remove("show");
-  messageTimer = 0;
+  hideMessage();
   ship.speed = 0;
   ship.anchored = true;
   const arrivedFrom = game.departedFromPort;
