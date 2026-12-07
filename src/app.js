@@ -31,10 +31,7 @@ import { createSeaIceRendering } from "./sea-ice-rendering.js";
 import { seasonalAppearance } from "./core/seasons.js";
 import { terrainBiome } from "./core/terrain.js";
 import { getHarborLayout } from "./harbor-layouts.js";
-import {
-  refreshPortWorkspaces,
-  readingPages,
-} from "./ui/port-workspace.js?v=8";
+import { refreshPortWorkspaces } from "./ui/port-workspace.js?v=8";
 import { createSeaRendering } from "./sea-rendering.js?v=11";
 import {
   advanceEncounter,
@@ -103,7 +100,6 @@ import {
   shipSpeedKnots,
   worldDistanceToLeagues,
 } from "./core/sailing.js";
-import { formatCrowns } from "./core/economy.js";
 import { createGameState } from "./core/state.js?v=3";
 import { createMerchantScenario } from "./core/merchant-scenario.js";
 import {
@@ -114,7 +110,6 @@ import {
 import {
   frameSubsteps,
   MAX_FRAME_SECONDS,
-  watchesToDays,
   WATCHES_PER_DAY,
 } from "./core/voyage-time.js";
 import { beginAtHomePort } from "./core/startup.js";
@@ -173,7 +168,6 @@ import {
   tradeQuote,
 } from "./core/jurisdictions.js";
 import { nextContractDestination } from "./core/contracts.js";
-import { intelActionLabel, intelEffectText } from "./core/intelligence.js";
 import { currentObjective } from "./core/guidance.js";
 import { recordQuestPort, updateQuestProgress } from "./core/quests.js";
 import { createVoyageId, findLeaderboardRank } from "./core/leaderboard.js";
@@ -206,18 +200,14 @@ import {
 } from "./core/crew.js";
 import {
   activeRivalRumors,
-  aidRival,
   recordPlayerCompetition,
   recordPlayerTrade,
   RIVAL_CAPTAINS,
   RUMOR_ANSWER_COST,
   rivalArcSummary,
-  rivalDuelOdds,
-  rivalForMerchant,
   rivalMergerCost,
   rivalRelationshipLabel,
   rivalSightings,
-  tradeRivalIntelligence,
 } from "./core/rivals.js";
 import { fleetRenderObject } from "./core/fleet.js";
 import { hazardAhead, courseLegHazard } from "./core/maritime-hazards.js?v=2";
@@ -284,7 +274,6 @@ import {
   openMarketGood,
   resetMarketSelection,
   openExploration,
-  renderDiscoveryPanel,
   renderLedger,
   renderPortSystems,
   renderShipPanel,
@@ -361,6 +350,8 @@ import { createHarborLightRendering } from "./harbor-light-rendering.js";
 import { createChartMarkingsRendering } from "./chart-markings-rendering.js";
 import { createPortArtSurfaces } from "./ui/port-art-surfaces.js";
 import { createHarborScreens } from "./ui/harbor-screens.js";
+import { createVesselDetails } from "./ui/vessel-details.js";
+import { createReportPanels } from "./ui/report-panels.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -1237,145 +1228,24 @@ const {
   wrappedDistance,
 });
 
-function openVesselDetails(merchant) {
-  if (!merchant) return;
-  session.selectedMerchant = merchant;
-  recordMerchantSighting(merchant);
-  noteRivalSighting(merchant);
-  const rival = rivalForMerchant(merchant);
-  const rivalState = rival ? game.rivals.captains[rival.id] : null;
-  document.getElementById("vesselFlag").textContent = rival
-    ? `${rival.house} · ${rival.faction}`
-    : "Registered merchant · " +
-      dominantFaction(getPortByName(merchant.origin)).name;
-  document.getElementById("vesselName").textContent = merchant.name;
-  document.getElementById("vesselDescription").textContent = rival
-    ? `${rival.captain} commands this vessel for ${rival.house}. ${rival.description}`
-    : "A working trader sailing the regional economy in real time. Its arrival will alter market stock at " +
-      merchant.destination +
-      ".";
-  document.getElementById("vesselRoute").textContent =
-    merchant.origin + " → " + merchant.destination;
-  document.getElementById("vesselEta").textContent =
-    "About " +
-    merchantEta(merchant) +
-    " watch" +
-    (merchantEta(merchant) === 1 ? "" : "es");
-  document.getElementById("vesselCargo").textContent =
-    merchant.cargoUnits + " units of " + goods[merchant.cargoKey].name;
-  document.getElementById("vesselEffect").textContent =
-    "Adds stock in " + merchant.destination + ", usually easing prices there.";
-  document.getElementById("vesselRival").textContent = rivalState
-    ? `${rivalRelationshipLabel(rivalState.relationship)} · ${rivalState.relationship >= 0 ? "+" : ""}${rivalState.relationship}`
-    : "Independent trader";
-  document.getElementById("vesselHouse").textContent = rivalState
-    ? `${rival.style} · reputation ${rivalState.reputation} · ${rivalState.deliveries} deliveries`
-    : "No major house affiliation";
-  const arcSummary = rival ? rivalArcSummary(game.rivals, rival.id) : null;
-  document.getElementById("vesselArc").textContent = arcSummary
-    ? `${arcSummary.stageLabel} · ${merchantActivityLine(merchant)} ${arcSummary.line}`
-    : "No personal stake in your affairs.";
-  const src = buyPriceFor(getPortByName(merchant.origin), merchant.cargoKey),
-    dst = sellPriceFor(getPortByName(merchant.destination), merchant.cargoKey),
-    margin = dst - src;
-  document.getElementById("vesselAssessment").innerHTML =
-    "<p><b>Observed executable spread:</b> buy for " +
-    src +
-    " crowns in " +
-    merchant.origin +
-    " and sell for " +
-    dst +
-    " in " +
-    merchant.destination +
-    " (" +
-    (margin >= 0 ? "+" : "") +
-    margin +
-    ' per unit).</p><p class="small">Quotes include broker spreads and port duties. Merchant traffic is not decorative: cargo is removed when a vessel departs and added when it arrives.</p>';
-  const actions = document.getElementById("vesselRivalActions");
-  actions.innerHTML = "";
-  if (rival) {
-    const intelligence = document.createElement("button");
-    intelligence.className = "parchment";
-    intelligence.textContent = "Exchange sailing intelligence · 8 crowns";
-    intelligence.disabled = game.coins < 8;
-    intelligence.onclick = () => {
-      const result = tradeRivalIntelligence(
-        game.rivals,
-        rival.id,
-        game.day,
-        game.coins,
-      );
-      if (!result.ok) return showMessage(result.reason);
-      game.rivals = result.state;
-      game.coins = result.coins;
-      merchant.trackedUntil = Math.max(
-        merchant.trackedUntil,
-        game.day + watchesToDays(5),
-      );
-      applyRivalEvents(result.events);
-      addNews(
-        `Terms exchanged with ${rival.captain}`,
-        `${rival.house} shared its current route and will remain marked on your chart through Day ${game.day + watchesToDays(5)}.`,
-      );
-      showMessage("RIVAL INTELLIGENCE · Route tracking extended.", 4);
-      openVesselDetails(merchant);
-      updateHud();
-    };
-    const aid = document.createElement("button");
-    aid.className = "parchment";
-    aid.textContent = "Send spare provisions · 9 crowns";
-    aid.disabled =
-      game.coins < 9 ||
-      (rivalState.lastAidDay > 0 &&
-        game.day - rivalState.lastAidDay < watchesToDays(7));
-    aid.onclick = () => {
-      const result = aidRival(game.rivals, rival.id, game.day, game.coins);
-      if (!result.ok) return showMessage(result.reason);
-      game.rivals = result.state;
-      game.coins = result.coins;
-      addNews(
-        `${rival.house} accepts your aid`,
-        `${rival.captain} received provisions at sea and now regards you more warmly.`,
-      );
-      applyRivalEvents(result.events);
-      showMessage("RIVAL AID · Relationship improved.", 4);
-      openVesselDetails(merchant);
-      updateHud();
-    };
-    actions.append(intelligence, aid);
-    const arc = rivalArcSummary(game.rivals, rival.id);
-    if (arc.path === "duel" && !arc.outcome) {
-      const odds = Math.round(
-        rivalDuelOdds(game.rivals, rival.id, rivalDuelStrength()) * 100,
-      );
-      const duel = document.createElement("button");
-      duel.className = "parchment";
-      duel.textContent = `Answer the challenge · ~${odds}% odds`;
-      duel.onclick = () => {
-        challengeRival(rival.id);
-        openVesselDetails(merchant);
-      };
-      actions.append(duel);
-    }
-    if (arc.path === "merger" && !arc.outcome) {
-      const cost = rivalMergerCost(game.rivals, rival.id);
-      const merge = document.createElement("button");
-      merge.className = "parchment";
-      merge.textContent = `Accept the merger · ${formatCrowns(cost)}`;
-      merge.disabled = game.coins < cost;
-      merge.onclick = () => {
-        mergeWithRival(rival.id);
-        openVesselDetails(merchant);
-      };
-      actions.append(merge);
-    }
-  }
-  document.getElementById("vesselPanel").style.display = "grid";
-}
-function closeVesselDetails() {
-  document.getElementById("vesselPanel").style.display = "none";
-  session.selectedMerchant = null;
-}
+const { closeVesselDetails, openVesselDetails } = createVesselDetails({
+  addNews,
+  applyRivalEvents,
+  buyPriceFor,
+  challengeRival,
+  dominantFaction,
+  game,
+  getPortByName,
+  merchantActivityLine,
+  merchantEta,
+  mergeWithRival,
+  noteRivalSighting,
+  recordMerchantSighting,
+  rivalDuelStrength,
+  sellPriceFor,
+  session,
+  showMessage,
+});
 const {
   activeRumorLeads,
   buyIntel,
@@ -1399,52 +1269,12 @@ const {
   sellPriceFor,
   session,
   ship,
-  showIntelReport,
+  showIntelReport: (...args) => showIntelReport(...args),
   showMessage,
   upcomingEvents,
   updateHud,
   wrappedDistance,
 });
-function performIntelAction(report) {
-  document.getElementById("reportPanel").style.display = "none";
-  if (report.type === "forecast") {
-    openTownDetails(getPortByName(report.affectedPort));
-    return;
-  }
-  if (report.type === "market") {
-    openTownDetails(getPortByName(report.sellPort));
-    return;
-  }
-  if (report.type === "shipping") {
-    const merchant = merchantShips.find((m) => m.id === report.merchantId);
-    if (merchant) {
-      openVesselDetails(merchant);
-      return;
-    }
-  }
-  openLedger("reports", "intel");
-}
-function showIntelReport(report) {
-  document.getElementById("reportTitle").textContent = report.title;
-  document.getElementById("reportValidity").textContent =
-    "Purchased Day " +
-    report.boughtDay +
-    " in " +
-    report.origin +
-    " · " +
-    report.confidence +
-    "% confidence · valid through Day " +
-    report.expiresDay;
-  readingPages(document.getElementById("reportBody"), [
-    report.body,
-    `Immediate effect: ${intelEffectText(report)}`,
-  ]);
-  const action = document.getElementById("reportAction");
-  action.textContent = intelActionLabel(report);
-  action.onclick = () => performIntelAction(report);
-  document.getElementById("reportPanel").style.display = "grid";
-  document.getElementById("closeReport").focus();
-}
 
 initializeMerchantShips();
 
@@ -1996,7 +1826,7 @@ const panelContext = {
   cargoCount,
   cargoLotDescription,
   cargoValueMultiplier,
-  closeDiscoveryDetails,
+  closeDiscoveryDetails: (...args) => closeDiscoveryDetails(...args),
   compassDirection,
   completeLegacyCapstone: completeLegacyCapstoneAndRecord,
   contractConflict,
@@ -2072,7 +1902,7 @@ const panelContext = {
   renderPortSystems,
   resolveCrisisIntervention,
   routesFrom,
-  showIntelReport,
+  showIntelReport: (...args) => showIntelReport(...args),
   updateHud,
   ports,
   startFleetRoute,
@@ -2370,6 +2200,21 @@ const {
   worldEvents,
   wrappedDistance,
 });
+const {
+  closeDiscoveryDetails,
+  closeIntelReport,
+  openDiscoveryDetails,
+  showIntelReport,
+  wireReportPanel,
+} = createReportPanels({
+  getPortByName,
+  merchantShips,
+  openLedger,
+  openTownDetails: (...args) => openTownDetails(...args),
+  openVesselDetails,
+  session,
+});
+wireReportPanel();
 wireCityPlanHighlights();
 
 // A port atlas opened from the chart returns to the chart when it closes, so
@@ -4177,14 +4022,6 @@ const { claimDiscovery, handleDiscoveryDisposition, undertakeExpedition } =
     showMessage,
     updateHud,
   });
-function openDiscoveryDetails(site) {
-  if (!site) return;
-  renderDiscoveryPanel(site.id);
-  document.getElementById("discoveryPanel").style.display = "grid";
-}
-function closeDiscoveryDetails() {
-  document.getElementById("discoveryPanel").style.display = "none";
-}
 
 ui.dock.addEventListener("click", openPort);
 ui.explore.addEventListener("click", openExploration);
@@ -4204,21 +4041,6 @@ document.getElementById("discoveryPanel").addEventListener("click", (e) => {
   if (e.target === document.getElementById("discoveryPanel"))
     closeDiscoveryDetails();
 });
-function closeIntelReport() {
-  document.getElementById("reportPanel").style.display = "none";
-  const tab = document.querySelector(
-    '#portPanel .port-panel.active .activity-tab[aria-selected="true"]',
-  );
-  if (session.currentPort && tab) tab.focus({ preventScroll: true });
-  else document.getElementById("ledgerButton").focus();
-}
-document
-  .getElementById("closeReport")
-  .addEventListener("click", closeIntelReport);
-document.getElementById("reportPanel").addEventListener("click", (event) => {
-  if (event.target === document.getElementById("reportPanel"))
-    closeIntelReport();
-});
 addEventListener("resize", hideCombatTooltip);
 document.getElementById("combatPanel").addEventListener("keydown", (event) => {
   if (event.key !== "Tab") return;
@@ -4236,10 +4058,6 @@ document.getElementById("combatPanel").addEventListener("keydown", (event) => {
     event.preventDefault();
     first.focus();
   }
-});
-document.getElementById("reportLedger").addEventListener("click", () => {
-  document.getElementById("reportPanel").style.display = "none";
-  openLedger("reports", "intel");
 });
 document.getElementById("townDockButton").addEventListener("click", () => {
   const port = session.selectedTown;
