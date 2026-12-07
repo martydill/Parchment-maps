@@ -92,15 +92,10 @@ import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { RUMOR_COST } from "../core/rumors.js";
 import { goods, productionChains } from "../world-data.js";
 import { activateSectionTabs } from "./tabs.js";
+import { eventTemplates } from "../data/world-events.js";
 
 let panelContext;
-let game,
-  currentPort,
-  eventTemplates,
-  worldEvents,
-  showMessage,
-  addNews,
-  saveGameState;
+let game, currentPort, worldEvents, showMessage, addNews, saveGameState;
 let resolveCrisisIntervention, describeCargoRequirements, activeEventsAt;
 let currentLawText, canPassConvoyLaw, passConvoyLaw;
 let ensureContractOffers, bestTradeOpportunity, buyRumorLead;
@@ -122,7 +117,6 @@ function syncPortPanelContext() {
   ({
     game,
     currentPort,
-    eventTemplates,
     worldEvents,
     showMessage,
     addNews,
