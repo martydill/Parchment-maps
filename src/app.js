@@ -32,7 +32,12 @@ import {
 } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
 import { NOTICE_PRIORITY, noticeKind } from "./core/notices.js";
-import { createPassagePlanner } from "./core/passages.js";
+import {
+  bakeMerchantLanes,
+  buildNavigation,
+  landSightGeometry,
+  transformWorldData,
+} from "./game/world-setup.js";
 import { crewReadiness, previewShoreLeave } from "./core/crew-readiness.js";
 import { normalizeMarketNotes } from "./core/market-memory.js";
 import {
@@ -143,7 +148,6 @@ import {
 import {
   GAME_NAME,
   PORT_NAMES,
-  LAND_NAMES,
   FACTION_NAMES,
   merchantShipName,
   restoredMerchantShipName,
@@ -400,7 +404,6 @@ import {
   clearCourse,
   compassDirection,
   courseBearing,
-  createCoursePlanner,
   normalizeNavigationState,
   plotCourse,
   routeGuidance,
@@ -504,11 +507,9 @@ import {
   bioluminescentSeas,
   discoverySites,
   explorationSites,
-  forests,
   goods,
   HOME_PORT,
   lands,
-  mountains,
   ports,
   productionChains,
   roughSeas,
@@ -522,10 +523,7 @@ import { vesselBioluminescence } from "./core/bioluminescence.js";
 import {
   createDistinctMapSeed,
   createMapTransform,
-  moveUnreachablePointsToOpenWater,
-  separateWrappedPoints,
 } from "./core/map-generation.js";
-import { generateWorldMap } from "./core/world-generation.js";
 import { placeTitleCartouche } from "./core/chart-decor.js";
 import {
   deferPastEarlyGrace,
@@ -535,14 +533,7 @@ import {
   storylineOpen,
 } from "./core/early-voyage.js";
 import { createWakeSystem } from "./core/wake-crossings.js";
-import {
-  blockSeaEllipses,
-  buildSeaField,
-  findSeaPath,
-  routeLaneAroundLand,
-  segmentClear,
-  smoothSeaPath,
-} from "./core/navfield.js";
+import { findSeaPath, segmentClear, smoothSeaPath } from "./core/navfield.js";
 import {
   createMapRendering,
   createRoughSeaParticles,
@@ -776,90 +767,7 @@ if (!automationConfig) storage.setItem(MAP_SEED_KEY, mapSeed);
 const mapTransform = createMapTransform(mapSeed);
 const WORLD = { w: mapTransform.width, h: mapTransform.height };
 
-function transformWorldData() {
-  const generated = generateWorldMap(lands, mapTransform, {
-    anchorages: [
-      {
-        land: LAND_NAMES.orravelle,
-        x: HOME_PORT.spawnX,
-        y: HOME_PORT.spawnY,
-        radius: 45,
-      },
-    ],
-  });
-  const mapPoint = generated.point;
-  const mapRecord = (record, regionName) => {
-    const mapped = mapPoint(record.x, record.y, regionName);
-    record.x = mapped.x;
-    record.y = mapped.y;
-  };
-  const mapTuple = (tuple, scaleSize = true) => {
-    const mapped = mapPoint(tuple[0], tuple[1]);
-    tuple[0] = mapped.x;
-    tuple[1] = mapped.y;
-    if (scaleSize && typeof tuple[2] === "number")
-      tuple[2] = mapTransform.averageLength(tuple[2]);
-  };
-
-  lands.forEach((land, index) => {
-    land.poly = generated.lands[index].poly;
-  });
-  const openWaterAt = (x, y) =>
-    !lands.some((land) => pointInWrappedPolygon(x, y, land.poly, WORLD.w));
-  for (const port of ports) mapRecord(port, port.land);
-  separateWrappedPoints(ports, {
-    width: WORLD.w,
-    height: WORLD.h,
-    minDistance: 150,
-    margin: 90,
-    locked: (port) => port.home,
-  });
-  moveUnreachablePointsToOpenWater(ports, {
-    isOpen: openWaterAt,
-    width: WORLD.w,
-    maxReach: 70,
-    searchRadius: 460,
-    locked: (port) => port.home,
-  });
-  for (const site of discoverySites) mapRecord(site);
-  for (const site of explorationSites) mapRecord(site, site.land);
-  for (const tuple of forests) mapTuple(tuple);
-  for (const tuple of mountains) mapTuple(tuple);
-  for (const tuple of worldShoals) {
-    mapTuple(tuple, false);
-    tuple[2] = mapTransform.horizontalLength(tuple[2]);
-    tuple[3] = mapTransform.verticalLength(tuple[3]);
-  }
-  for (const tuple of worldCurrents) mapTuple(tuple, false);
-  for (const tuple of worldMonsters) mapTuple(tuple, false);
-  for (const tuple of seaRegionLabels) {
-    const mapped = mapPoint(tuple[1], tuple[2]);
-    tuple[1] = mapped.x;
-    tuple[2] = mapped.y;
-  }
-  for (const sea of roughSeas) {
-    mapRecord(sea);
-    sea.rx = mapTransform.horizontalLength(sea.rx);
-    sea.ry = mapTransform.verticalLength(sea.ry);
-  }
-  for (const sea of bioluminescentSeas) {
-    mapRecord(sea);
-    sea.rx = mapTransform.horizontalLength(sea.rx);
-    sea.ry = mapTransform.verticalLength(sea.ry);
-  }
-  const spawn = mapPoint(
-    HOME_PORT.spawnX,
-    HOME_PORT.spawnY,
-    LAND_NAMES.orravelle,
-  );
-  mapRecord(HOME_PORT, LAND_NAMES.orravelle);
-  HOME_PORT.spawnX = spawn.x;
-  HOME_PORT.spawnY = spawn.y;
-
-  return mapPoint;
-}
-
-const mapWorldPoint = transformWorldData();
+const mapWorldPoint = transformWorldData(mapTransform);
 // Each startup phase below costs up to a second on a phone; pausing between
 // them keeps the opening screen painting and "Skip intro" responsive.
 await yieldToBrowser();
@@ -1479,58 +1387,18 @@ function generateScenario(seed) {
   });
 }
 
-const merchantRoutePaths = createMerchantRoutePaths();
-for (const route of merchantRoutePaths) {
-  for (const point of route.points) {
-    const mapped = mapWorldPoint(point[0], point[1]);
-    point[0] = mapped.x;
-    point[1] = mapped.y;
-  }
-}
-
-// Bake land-avoidance into every lane now that its waypoints are in world
-// coordinates: rasterize the (already transformed) coastlines once, then re-route
-// any lane segment that crosses land around it. Rivals, the player's fleet (which
-// reuses these same lanes), and the minimap overlay all consume the result.
-const seaField = buildSeaField(lands, { width: WORLD.w, height: WORLD.h });
-const passagePlanner = createPassagePlanner(seaField);
+// Bake land-avoidance into every lane now that the coastlines are in world
+// coordinates. Rivals, the player's fleet (which reuses these same lanes), and
+// the minimap overlay all consume the result.
+const { seaField, passagePlanner, planCourse, planEstimateCourse } =
+  buildNavigation({ lands, shoals: worldShoals, ...WORLD });
 const passageDistances = new Map();
-// Player courses steer around charted shoals as well as land; where shallows
-// close the only passage, the land-only field still yields a course.
-const courseField = () =>
-  buildSeaField(lands, {
-    width: WORLD.w,
-    height: WORLD.h,
-    conservative: true,
-  });
-const courseSeaField = blockSeaEllipses(courseField(), worldShoals);
-const courseLandField = courseField();
-const planCourse = createCoursePlanner(courseSeaField, courseLandField);
-// Port-to-port estimates (the atlas, commissions, departure readiness) plot
-// the same course the chart steers, with a planner of their own so they never
-// evict the course the ship is following from its cache.
-const planEstimateCourse = createCoursePlanner(courseSeaField, courseLandField);
-for (const route of merchantRoutePaths) {
-  route.points = routeLaneAroundLand(seaField, route.points);
-}
-
-// Invariant check: every baked lane should now stay off land. A count here
-// means a detour fell back to its authored (crossing) segment — worth knowing.
-let landCrossings = 0;
-for (const route of merchantRoutePaths) {
-  for (let i = 0; i + 1 < route.points.length; i += 1) {
-    if (
-      !segmentClear(
-        seaField,
-        route.points[i][0],
-        route.points[i][1],
-        route.points[i + 1][0],
-        route.points[i + 1][1],
-      )
-    )
-      landCrossings += 1;
-  }
-}
+const { lanes: merchantRoutePaths, landCrossings } = bakeMerchantLanes(
+  createMerchantRoutePaths(),
+  mapWorldPoint,
+  seaField,
+);
+// A count here means a detour fell back to its authored (crossing) segment.
 if (landCrossings > 0 && typeof console !== "undefined") {
   console.warn(`${landCrossings} sea-lane segments still cross land`);
 }
@@ -3895,22 +3763,7 @@ for (const particles of roughSeaParticles) {
 }
 // Coastlines do not change after map generation. Cache their geometry once
 // rather than recomputing centroids for every one of the 192 sight rays.
-const visibilityLandGeometry = lands.map(({ poly }) => {
-  const xs = poly.map(([x]) => x);
-  const ys = poly.map(([, y]) => y);
-  return {
-    poly,
-    center: polygonCentroid(poly),
-    // A small conservative margin keeps floating-point boundary hits in the
-    // exact edge tests; these bounds only reject impossible intersections.
-    bounds: {
-      left: Math.min(...xs) - 1,
-      right: Math.max(...xs) + 1,
-      top: Math.min(...ys) - 1,
-      bottom: Math.max(...ys) + 1,
-    },
-  };
-});
+const visibilityLandGeometry = landSightGeometry(lands);
 function buildVisibilityPolygon(force = false) {
   const baseWeather = weatherInSeaZone(getInterpolatedWeather());
   const lighting = sceneLighting(
