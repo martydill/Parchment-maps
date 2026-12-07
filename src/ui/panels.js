@@ -10,6 +10,10 @@ import {
   sellQuoteLabel,
 } from "../core/market-order.js?v=1";
 import { marketOrderLimit } from "../core/market-order.js?v=1";
+import { leaguesText } from "../core/sailing.js";
+import { goodPronoun } from "../core/guidance.js";
+import { weatherReading } from "../core/weather.js";
+import { sceneLighting } from "../core/lighting.js";
 import {
   contractDeadline,
   contractsByUrgency,
@@ -139,8 +143,7 @@ let acceptContract,
   startFleetRoute,
   fleetRouteSuggestions,
   ports,
-  routeGuidanceTo,
-  worldDistanceToLeagues;
+  routeGuidanceTo;
 
 export function configureUiPanels(context) {
   panelContext = context;
@@ -153,7 +156,6 @@ function syncPanelContext() {
     clearCourse,
     courseBearing,
     routeGuidanceTo,
-    worldDistanceToLeagues,
     bestCargoCompartment,
     syncCargoCounts,
     RIVAL_CAPTAINS,
@@ -296,7 +298,11 @@ export function updateHud() {
   // One line: in heavy weather the storm phrase comes last and is clipped
   // first, with the whole reading kept in the tooltip.
   const visibilityReading =
-    game.weatherName +
+    weatherReading(game.weatherName, {
+      night: sceneLighting(panelContext.sceneTimeOfDay?.() ?? game.timeOfDay)
+        .night,
+      visibilityKm: km,
+    }) +
     " · " +
     (km < 10 ? km.toFixed(1) : Math.round(km)) +
     " km sight · " +
@@ -425,7 +431,7 @@ export function updateHud() {
       "textContent",
       nearPort?.name === destination.name
         ? "In docking range · drop sail and dock"
-        : `${worldDistanceToLeagues(bearing.distance)} leagues by route · ` +
+        : `${leaguesText(bearing.distance)} by route · ` +
             `steer ${compassBearingDegrees(bearing.angle)}°` +
             (hazard
               ? ` · ⚠ ${hazard.type === "shoal" ? `${hazard.name} on this leg, slow down or bear away` : "squall water on this leg"}`
@@ -455,7 +461,7 @@ export function renderMilestone(root) {
         ? Math.round(game.milestone.shortageProfit) +
           " crowns of shortage profit"
         : worldEvents.shortage.active
-          ? `Buy cheap ${plan.goodName} in ${plan.suppliers.join(" or ")}, then sell it in ${plan.port} · ` +
+          ? `Buy cheap ${plan.goodName} in ${plan.suppliers.join(" or ")}, then sell ${goodPronoun(plan.goodName)} in ${plan.port} · ` +
             Math.round(game.milestone.shortageProfit) +
             `/${plan.profitTarget} profit`
           : "Complete two contracts to trigger a regional market event",
@@ -1108,7 +1114,8 @@ function updateOrderPreview() {
   confirm.disabled = !plan.ok || settling > 0;
   if (settling > 0)
     setTimeout(() => {
-      if (confirm.isConnected) updateOrderPreview();
+      syncPanelContext();
+      if (confirm.isConnected && currentPort) updateOrderPreview();
     }, settling + 10);
   const verb = direction === "buy" ? "Buy" : "Sell";
   confirm.textContent =
@@ -2070,7 +2077,7 @@ export function renderDiscoveries() {
     card.innerHTML =
       `<div class="intel-head"><h4>🗺 ${lead.title || "Rumor lead"}</h4><span class="contract-tag">${status}</span></div>` +
       `<div class="town-kicker">${lead.source} · ${lead.origin}${lead.interpreted ? " · interpreted" : ""}</div>` +
-      `<p class="small">“${lead.clue}”</p><p><b>Search zone:</b> broad circle on the chart, radius ${worldDistanceToLeagues(lead.radius)} leagues.</p>`;
+      `<p class="small">“${lead.clue}”</p><p><b>Search zone:</b> broad circle on the chart, radius ${leaguesText(lead.radius)}.</p>`;
     root.append(card);
   }
   for (const record of records) {

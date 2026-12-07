@@ -734,7 +734,7 @@ function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }, tag) {
 }
 
 function renderChartedCities(
-  { chartedCities, isWorldPointExplored, minimapWrap, onOpenTown, ports },
+  { chartedCities, isWorldPointExplored, onOpenTown, ports },
   view,
 ) {
   chartedCities.replaceChildren();
@@ -748,10 +748,8 @@ function renderChartedCities(
       marker.style.left = `${left}px`;
       marker.style.top = `${city.y * view.scale}px`;
       marker.setAttribute("aria-label", `Open ${city.name}`);
-      marker.addEventListener("click", () => {
-        minimapWrap.style.display = "none";
-        onOpenTown(city, true);
-      });
+      // The atlas hides the chart itself, and brings it back when closed.
+      marker.addEventListener("click", () => onOpenTown(city, true));
       chartedCities.append(marker);
     }
   }

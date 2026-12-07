@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  goodPronoun,
   currentObjective,
   overdueDelivery,
   voyageWarnings,
@@ -454,4 +455,10 @@ test("an overdue delivery says so instead of naming a passed deadline", () => {
     nearPortName: PORT_NAMES.orvessaQuay,
   });
   assert.equal(offPort.action, "dock");
+});
+
+test("goods take the pronoun their names call for", () => {
+  assert.equal(goodPronoun("Nacre Pearls"), "them");
+  assert.equal(goodPronoun("Crown Grain"), "it");
+  assert.equal(goodPronoun(undefined), "it");
 });

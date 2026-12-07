@@ -31,6 +31,7 @@ import {
   stepBroadside,
 } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
+import { NOTICE_PRIORITY, noticeKind } from "./core/notices.js";
 import { createPassagePlanner } from "./core/passages.js";
 import { crewReadiness, previewShoreLeave } from "./core/crew-readiness.js";
 import { normalizeMarketNotes } from "./core/market-memory.js";
@@ -176,6 +177,7 @@ import {
   recoverFromShallows,
   shipSpeedKnots,
   worldDistanceToLeagues,
+  leaguesText,
 } from "./core/sailing.js";
 import {
   advanceEconomyState,
@@ -862,7 +864,11 @@ let selectedTown = null;
 let messageTimer = 0;
 // A notice that must not be lost under the message raised by the same action
 // (shore leave, docking, a dawn at sea). It shows once the current one ends.
-let queuedNotice = null;
+// Notices waiting for the one on screen to finish (see showMessage).
+const queuedNotices = [];
+const MAX_QUEUED_NOTICES = 3;
+const NOTICE_HOLD_MS = 1500;
+let messageShownAt = -Infinity;
 let edgeRecoveryActive = false;
 let edgeMessageCooldown = 0;
 let pendingCombat = null;
@@ -3069,13 +3075,13 @@ function settleElapsedTime(days, watches) {
   // A lapse otherwise only reaches the ledger's news, so the cargo simply
   // vanishes from the hold; say so where the captain is looking.
   if (lapsed.length)
-    queuedNotice = {
+    queuedNotices.push({
       text:
         lapsed.length === 1
           ? `COMMISSION LAPSED · ${lapsed[0].title} was cancelled · −3 standing with ${lapsed[0].faction}.`
           : `COMMISSIONS LAPSED · ${lapsed.length} commissions were cancelled. See Ledger → Reports → News.`,
       seconds: 6,
-    };
+    });
   maybeStartShortage();
   updateMilestoneCompletion();
   if (days && document.getElementById("shipPanel").style.display === "grid") {
@@ -3327,7 +3333,7 @@ function surveyLeadFor(contract) {
     }
   }
   const bearing = courseBearing(ship, nearest, WORLD.w);
-  return `Nearest matching site: ~${worldDistanceToLeagues(bearing.distance)} leagues ${compassDirection(bearing.angle)} of your ship${harbor ? `, nearest ${harbor.name}` : ""}.`;
+  return `Nearest matching site: ~${leaguesText(bearing.distance)} ${compassDirection(bearing.angle)} of your ship${harbor ? `, nearest ${harbor.name}` : ""}.`;
 }
 function contractRewardFor(contract) {
   return promisedContractReward(
@@ -5188,6 +5194,7 @@ const panelContext = {
     day: game.operations.wagesDueDay,
   }),
   deliveryReserve,
+  sceneTimeOfDay,
   routeGuidanceTo: (destination) =>
     routeGuidance(planCourse(ship, destination), WORLD.w),
   // The first charted shoal or squall on the leg the course card steers.
@@ -5465,13 +5472,24 @@ ui.plottedCourseClear.addEventListener("click", () => {
 });
 
 function showMessage(text, seconds = 2.2) {
-  const kind = /\b(storm|squall)\b|^COMMISSIONS? LAPSED/i.test(text)
-    ? "danger"
-    : /\bcontracts? delivered\b/i.test(text)
-      ? "delivery"
-      : /^(DISCOVERY|EXPEDITION|STORY ARC RESOLVED|Course complete)/i.test(text)
-        ? "discovery"
-        : "normal";
+  const kind = noticeKind(text);
+  // A confirmation the captain needs (a delivery paid, a danger) is not cut
+  // short by a lesser notice raised in the same moment (the port news that
+  // arrival triggers): that one waits its turn. Later feedback, such as the
+  // result of a button the captain presses, still shows at once.
+  if (
+    messageTimer > 0.4 &&
+    performance.now() - messageShownAt < NOTICE_HOLD_MS &&
+    ui.message.classList.contains("show") &&
+    NOTICE_PRIORITY[kind] < NOTICE_PRIORITY[ui.message.dataset.kind || "normal"]
+  ) {
+    if (
+      queuedNotices.length < MAX_QUEUED_NOTICES &&
+      !queuedNotices.some((notice) => notice.text === text)
+    )
+      queuedNotices.push({ text, seconds });
+    return;
+  }
   ui.message.classList.remove("show");
   ui.message.classList.toggle("event", kind !== "normal");
   ui.message.dataset.kind = kind;
@@ -5479,6 +5497,7 @@ function showMessage(text, seconds = 2.2) {
   if (kind !== "normal") void ui.message.offsetWidth;
   ui.message.classList.add("show");
   messageTimer = seconds;
+  messageShownAt = performance.now();
   messagePlacementTimer = 0;
   placeMessage();
 }
@@ -6049,7 +6068,7 @@ function renderTownOverview(port) {
     ...port.factions.map((f) => game.factionStanding[f.name] || 0),
   );
   const privilege = factionPrivilege(standing);
-  root.innerHTML = `<div class="atlas-overview-grid"><article class="atlas-opportunity"><div class="town-kicker">A reason to call here</div><h3>${reason}</h3><p>${detail}</p><button class="parchment" type="button" data-town-section="market">Inspect prices →</button></article><article class="atlas-passage"><div class="town-kicker">Captain’s passage</div><h3>${atPort ? "You are in this harbor" : estimate ? `~${dayCount(estimate.days)} at sea` : "Chart your approach"}</h3><p>${estimate ? `From ${origin.name} · ${worldDistanceToLeagues(estimate.distance)} leagues · ${estimate.provisionsNeeded} provisions${estimate.direct ? ". Direct estimate; actual sailing may take longer." : ". Estimated along a navigable sea route; weather and steering may change arrival."}` : atPort ? "Dock to trade, commission a vessel, or prepare the next voyage." : `${worldDistanceToLeagues(wrappedDistance(ship.x, ship.y, port.x, port.y))} leagues from your ship. Inspect the chart before departing.`}</p><span class="atlas-note">${estimate ? `${game.operations.provisions >= estimate.provisionsNeeded ? "Stores cover this passage" : `Load ${estimate.provisionsNeeded - game.operations.provisions} more provisions`}` : "Your course is shown on the world chart"}</span></article></div><div class="atlas-section-heading"><div><div class="town-kicker">Local exchange</div><h3>Demand & supply</h3></div><span class="small">Live estimates · Day ${game.day}</span></div><div id="townDemand" class="town-demand"></div><div class="atlas-overview-grid"><article class="atlas-conditions"><div class="town-kicker">Before you arrive</div><h3>Law & local standing</h3><p>${currentLawText(port)}</p><span class="atlas-note">${privilege.label} · ${standing} standing · ${privilege.privilege}</span><button class="parchment" type="button" data-town-section="politics">Inspect factions →</button></article><article class="atlas-connections"><div class="town-kicker">Charted connections</div><h3>Where next?</h3><div id="townConnections"></div></article></div>`;
+  root.innerHTML = `<div class="atlas-overview-grid"><article class="atlas-opportunity"><div class="town-kicker">A reason to call here</div><h3>${reason}</h3><p>${detail}</p><button class="parchment" type="button" data-town-section="market">Inspect prices →</button></article><article class="atlas-passage"><div class="town-kicker">Captain’s passage</div><h3>${atPort ? "You are in this harbor" : estimate ? `~${dayCount(estimate.days)} at sea` : "Chart your approach"}</h3><p>${estimate ? `From ${origin.name} · ${leaguesText(estimate.distance)} · ${estimate.provisionsNeeded} provisions${estimate.direct ? ". Direct estimate; actual sailing may take longer." : ". Estimated along a navigable sea route; weather and steering may change arrival."}` : atPort ? "Dock to trade, commission a vessel, or prepare the next voyage." : `${leaguesText(wrappedDistance(ship.x, ship.y, port.x, port.y))} from your ship. Inspect the chart before departing.`}</p><span class="atlas-note">${estimate ? `${game.operations.provisions >= estimate.provisionsNeeded ? "Stores cover this passage" : `Load ${estimate.provisionsNeeded - game.operations.provisions} more provisions`}` : "Your course is shown on the world chart"}</span></article></div><div class="atlas-section-heading"><div><div class="town-kicker">Local exchange</div><h3>Demand & supply</h3></div><span class="small">Live estimates · Day ${game.day}</span></div><div id="townDemand" class="town-demand"></div><div class="atlas-overview-grid"><article class="atlas-conditions"><div class="town-kicker">Before you arrive</div><h3>Law & local standing</h3><p>${currentLawText(port)}</p><span class="atlas-note">${privilege.label} · ${standing} standing · ${privilege.privilege}</span><button class="parchment" type="button" data-town-section="politics">Inspect factions →</button></article><article class="atlas-connections"><div class="town-kicker">Charted connections</div><h3>Where next?</h3><div id="townConnections"></div></article></div>`;
   const available = availableMarketGoods(
     game.regionalEconomy[port.name],
     productionChains,
@@ -8369,9 +8388,9 @@ function update(dt) {
       placeMessage();
     }
   }
-  if (queuedNotice && messageTimer <= 0) {
-    showMessage(queuedNotice.text, queuedNotice.seconds);
-    queuedNotice = null;
+  if (queuedNotices.length && messageTimer <= 0) {
+    const next = queuedNotices.shift();
+    showMessage(next.text, next.seconds);
   }
   chartSpray.update(dt, currentStormArc());
   if (!reducedMotion.matches) seaIceTime += dt * 1000;
@@ -9888,7 +9907,12 @@ function openCombatReport(aftermath, accuracyNote = "") {
   document.getElementById("combatReportKicker").textContent =
     aftermath.kicker ?? "After the encounter";
   document.getElementById("combatReportLinesTitle").textContent =
-    aftermath.linesTitle ?? "What you lost";
+    aftermath.linesTitle ??
+    (aftermath.gains?.length
+      ? aftermath.losses?.length
+        ? "What it cost and earned"
+        : "What you gained"
+      : "What you lost");
   document.getElementById("combatReportTitle").textContent = aftermath.title;
   document.getElementById("combatReportDescription").textContent =
     `${aftermath.description}${accuracyNote}`;
@@ -10873,8 +10897,10 @@ function undertakeExpedition(site, approach) {
     )
     .join(", ");
   const damageText = damageSummary ? ` Ship damage: ${damageSummary}.` : "";
+  // Each note already reads "Who: what happened", so it follows the report
+  // as its own sentence rather than after a second label and colon.
   const aftermathText = aftermathNotes.length
-    ? ` Aftermath: ${aftermathNotes.join(" ")}`
+    ? ` In the aftermath — ${aftermathNotes.join(" ")}`
     : "";
   const outcome = result.record.success
     ? `${site.name} was surveyed${result.record.exceptional ? " with exceptional results" : ""}. The landmass is now inked on your chart, and ${result.record.reward} crowns of specimens and salvage were recovered${recovery}.${hazardSummary}${damageText}${aftermathText}`
