@@ -91,7 +91,6 @@ import {
 import {
   isHelmKey,
   readSailingInput,
-  shipSpeedKnots,
   worldDistanceToLeagues,
 } from "./core/sailing.js";
 import { createGameState } from "./core/state.js?v=3";
@@ -108,83 +107,36 @@ import {
 } from "./core/voyage-time.js";
 import { beginAtHomePort } from "./core/startup.js";
 import {
-  bestCargoCompartment,
-  CARGO_COMPARTMENTS,
   cargoCondition,
-  cargoLotDescription,
   cargoValueMultiplier,
-  createCargoLot,
   resolveVoyageCargo,
   syncCargoCounts,
 } from "./core/cargo.js";
-import {
-  calculateShipIdentity,
-  SHIP_CLASSES,
-  SHIP_UPGRADES,
-  UPGRADE_SLOTS,
-} from "./core/upgrades.js";
-import {
-  DISCOVERY_DISPOSITIONS,
-  seasonalSiteActive,
-} from "./core/discoveries.js";
-import { EXPLORATION_APPROACHES } from "./core/exploration.js";
+import { SHIP_CLASSES } from "./core/upgrades.js";
 import { LIGHTHOUSE_CONDITIONS, portAftermath } from "./core/crises.js";
 import {
   componentEfficiency,
-  factionPrivilege,
   fulfillObligationsAtPort,
-  intelligenceFreshness,
-  SHIP_COMPONENTS,
 } from "./core/operations.js";
 import {
   availableMarketGoods,
   dockingFee,
   portEvolution,
-  regionalSummary,
 } from "./core/regional.js";
-import {
-  chooseFactionCharter,
-  factionLore,
-  contractConflict,
-  factionRivals,
-} from "./core/factions.js";
-import {
-  buyPermit,
-  canTrade,
-  lawDetails,
-  resolveCustoms,
-  tradeQuote,
-} from "./core/jurisdictions.js";
+import { factionLore, contractConflict } from "./core/factions.js";
+import { resolveCustoms } from "./core/jurisdictions.js";
 import { nextContractDestination } from "./core/contracts.js";
 import { currentObjective } from "./core/guidance.js";
 import { recordQuestPort, updateQuestProgress } from "./core/quests.js";
 import { createVoyageId, findLeaderboardRank } from "./core/leaderboard.js";
 import { renderLeaderboard } from "./ui/leaderboard-panel.js";
-import {
-  continueLegacySandbox,
-  legacyChecklist,
-  legacyReadyForCapstone,
-  LEGACY_PATHS,
-} from "./core/legacies.js";
-import {
-  clearCourse,
-  compassDirection,
-  courseBearing,
-  plotCourse,
-  routeGuidance,
-} from "./core/navigation.js";
+import { clearCourse, plotCourse, routeGuidance } from "./core/navigation.js";
 import {
   OFFICER_AMBITIONS,
   resolveOfficerAmbition,
-  SPECIALIST_ROSTER,
   specialistCustomsRelief,
 } from "./core/specialists.js";
-import {
-  CREW_ROLES,
-  crewVoyageModifiers,
-  crewWeeklyWage,
-  resolveCrewVoyageEvent,
-} from "./core/crew.js";
+import { crewWeeklyWage, resolveCrewVoyageEvent } from "./core/crew.js";
 import {
   activeRivalRumors,
   recordPlayerCompetition,
@@ -283,7 +235,6 @@ import {
   seasonalKey,
   stormWarningCue,
 } from "./core/soundscape.js";
-import { eventTemplates } from "./data/world-events.js";
 import { createMerchantRoutePaths } from "./data/merchant-lanes.js";
 import { MAP_SEED_KEY, SAVE_BACKUP_KEY, SAVE_KEY } from "./storage-keys.js";
 import { createConditions } from "./game/conditions.js";
@@ -1729,8 +1680,6 @@ const panelContext = {
       openFleetLedger,
     });
   },
-  clearCourse,
-  courseBearing,
   surveyLeadFor,
   // The crew's next pay: what it costs and the day it falls due.
   nextWages: () => ({
@@ -1752,28 +1701,13 @@ const panelContext = {
       worldWidth: WORLD.w,
     }),
   worldDistanceToLeagues,
-  bestCargoCompartment,
-  syncCargoCounts,
-  RIVAL_CAPTAINS,
   updateMilestoneCompletion,
-  rivalRelationshipLabel,
-  crewVoyageModifiers,
-  UPGRADE_SLOTS,
-  CREW_ROLES,
   contractCargoCount,
-  CARGO_COMPARTMENTS,
-  createCargoLot,
-  EXPLORATION_APPROACHES,
-  chooseFactionCharter,
-  factionRivals,
-  SPECIALIST_ROSTER,
   recordPlayerCompetition,
   undertakeExpedition: (...args) => undertakeExpedition(...args),
   handleDiscoveryDisposition: (...args) => handleDiscoveryDisposition(...args),
   acceptContract,
   addNews,
-  availableMarketGoods,
-  buyPermit,
   buyPriceFor,
   pricingOptions,
   renderHarborPresentation: (...args) => renderHarborPresentation(...args),
@@ -1781,29 +1715,20 @@ const panelContext = {
   openMarketGood,
   grantShoreLeave,
   rememberLocalMarket,
-  calculateShipIdentity,
-  canTrade,
   cargoCapacities,
   cargoCondition,
   cargoCount,
-  cargoLotDescription,
   cargoValueMultiplier,
   closeDiscoveryDetails: (...args) => closeDiscoveryDetails(...args),
-  compassDirection,
   completeLegacyCapstone: completeLegacyCapstoneAndRecord,
-  contractConflict,
-  continueLegacySandbox,
   currentObjective: objectiveFor,
   currentVisibilityKm,
   stormArcPhrase,
-  DISCOVERY_DISPOSITIONS,
-  discoverySites,
   document,
   economyCondition,
   economyState,
   ensureContractOffers,
   FACTION_NAMES,
-  factionPrivilege,
   game,
   get currentPort() {
     return session.currentPort;
@@ -1815,34 +1740,18 @@ const panelContext = {
     return session.nearPort;
   },
   getPortByName,
-  goods,
   guildStanding,
-  HOME_PORT,
-  intelligenceFreshness,
   inventory: { ship },
-  lawDetails,
-  LEGACY_PATHS,
-  legacyChecklist,
-  legacyReadyForCapstone,
   legalStatusAt,
   localCurrent,
   hullConditionReadout,
   operationalShipStats,
   portVoyageEstimate,
   PORT_NAMES,
-  portEvolution,
-  productionChains,
-  regionalSummary,
   saveGameState,
   sellPriceFor,
-  seasonalSiteActive,
-  SHIP_CLASSES,
-  SHIP_COMPONENTS,
-  SHIP_UPGRADES,
-  shipSpeedKnots,
   showMessage,
   contractRewardFor,
-  tradeQuote,
   ui,
   worldEvents,
   WORLD,
@@ -1858,7 +1767,6 @@ const panelContext = {
   currentLawText,
   describeCargoRequirements,
   ensureIntelOffers,
-  eventTemplates,
   orientRoute,
   passConvoyLaw,
   renderPortSystems,
