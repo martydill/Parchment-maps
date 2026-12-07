@@ -1,23 +1,14 @@
 import { automationOptions } from "./core/automation.js";
 import {
   liveryColors,
-  recordBattle,
   recordPortCall,
   shipHonorVisuals,
 } from "./core/ship-identity.js";
-import { isFoundering } from "./core/shipwreck.js";
 import {
   AMMUNITION,
-  broadsideGunCount,
   broadsideReadout,
-  broadsideResult,
-  createBroadsideState,
-  nearestOpenWater,
   enemyBroadsideGuns,
-  restoreBroadsideState,
-  openingEnemyStation,
   sideAngle,
-  stepBroadside,
 } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
 import { NOTICE_PRIORITY, noticeKind } from "./core/notices.js";
@@ -114,7 +105,7 @@ import {
   projectBeacon,
 } from "./core/port-projects.js";
 import { GAME_NAME, PORT_NAMES, FACTION_NAMES } from "./names.js";
-import { clamp, wrappedDelta } from "./core/math.js";
+import { clamp } from "./core/math.js";
 import {
   createWrappedPolygonLookup,
   expandPolygon,
@@ -182,18 +173,13 @@ import {
   warsAtPort,
 } from "./core/faction-wars.js";
 import {
-  applyComponentDamage,
-  combatActionOdds,
-  combatEnemyProfile,
   componentEfficiency,
   factionPrivilege,
   fulfillObligationsAtPort,
   intelligenceFreshness,
-  resolveCombatAction,
   routePlanEffects,
   SHIP_COMPONENTS,
 } from "./core/operations.js";
-import { combatAftermath } from "./core/combat-aftermath.js";
 import {
   availableMarketGoods,
   dockingFee,
@@ -238,13 +224,10 @@ import {
 } from "./core/navigation.js";
 import { drawCourseLine } from "./course-rendering.js";
 import {
-  adjustSpecialistLoyalty,
   OFFICER_AMBITIONS,
   resolveOfficerAmbition,
   SPECIALIST_ROSTER,
-  specialistCombatBonus,
   specialistCustomsRelief,
-  specialistPower,
   officerRequestNeedingAction,
 } from "./core/specialists.js";
 import {
@@ -252,7 +235,6 @@ import {
   crewVoyageModifiers,
   crewWeeklyWage,
   resolveCrewVoyageEvent,
-  woundCrewInBattle,
 } from "./core/crew.js";
 import {
   activeRivalRumors,
@@ -404,6 +386,8 @@ import { createRivalActions } from "./game/rival-actions.js";
 import { createShipwreckFlow } from "./game/shipwreck-flow.js";
 import { createPortActions } from "./game/port-actions.js";
 import { createSeaThreats } from "./game/sea-threats.js";
+import { createCombatSession } from "./game/combat-session.js";
+import { createBroadsideSession } from "./game/broadside-session.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -600,9 +584,6 @@ session.pendingEncounterCombat = null;
 // The live broadside duel is transient presentation and simulation state; a
 // save taken mid-fight keeps the pursuing raider, so a reload resumes the chase.
 session.broadside = null;
-let broadsideFx = [];
-let broadsideShake = 0;
-const broadsideQueue = { fire: null, ammo: null, strike: false };
 const encounters = createEncounterState();
 const encounterOverlay = document.getElementById("encounterIntro");
 let encounterFocus = null;
@@ -4932,9 +4913,9 @@ const {
   addNews,
   announceHonors,
   checkFlagshipFoundering,
-  combatCargoValue,
+  combatCargoValue: (...args) => combatCargoValue(...args),
   currentVisibilityKm,
-  encounterRollLike,
+  encounterRollLike: (...args) => encounterRollLike(...args),
   encounters,
   game,
   hostileRiskBetween,
@@ -5708,90 +5689,27 @@ function openPort() {
   saveGameState();
 }
 
-function encounterRollLike(seed) {
-  const value = Math.sin(Number(seed || 0) * 12.9898) * 43758.5453;
-  return value - Math.floor(value);
-}
-
-function combatCargoValue() {
-  return game.cargoLots.reduce(
-    (sum, lot) => sum + (goods[lot.key]?.base || 0),
-    0,
-  );
-}
-
-function combatLocationAdvantage() {
-  const weather = currentWeather(ship.angle);
-  let advantage = 0;
-  if (weather.visibilityKm < 8) advantage += 0.04;
-  if ((weather.roughness || 0) > 0.35) advantage += 0.03;
-  if (session.nearPort && session.nearPort === session.currentPort)
-    advantage += 0.03;
-  return advantage;
-}
-
-function combatOfficerBonus(action) {
-  if (action === "fight")
-    return specialistPower(game.specialists, "gunner") * 0.42;
-  if (action === "flee")
-    return specialistPower(game.specialists, "navigator") * 0.28;
-  if (action === "parley")
-    return specialistPower(game.specialists, "factor") * 0.32;
-  if (action === "surrender")
-    return specialistPower(game.specialists, "purser") * 0.18;
-  return 0;
-}
-
-function combatOfficerNote(action) {
-  if (action === "fight" && specialistPower(game.specialists, "gunner") > 0)
-    return "Gunner steadies the batteries";
-  if (action === "flee" && specialistPower(game.specialists, "navigator") > 0)
-    return "Navigator finds broken water";
-  if (action === "parley" && specialistPower(game.specialists, "factor") > 0)
-    return "Factor bargains down the ransom";
-  if (action === "surrender" && specialistPower(game.specialists, "purser") > 0)
-    return "Purser hides the strongbox";
-  return "";
-}
-
-function prizedCargoLot(profile) {
-  if (!game.cargoLots.length) return null;
-  const preferred = profile.cargoPreference || [];
-  return (
-    preferred
-      .map((key) => game.cargoLots.find((lot) => lot.key === key))
-      .find(Boolean) ||
-    [...game.cargoLots].sort(
-      (a, b) => (goods[b.key]?.base || 0) - (goods[a.key]?.base || 0),
-    )[0]
-  );
-}
-
-function removeCombatCargo(profile) {
-  const lot = prizedCargoLot(profile);
-  if (!lot) return null;
-  game.cargoLots = game.cargoLots.filter((item) => item.id !== lot.id);
-  syncCargoCounts(game, goods);
-  return lot;
-}
+const {
+  applyCombatResult,
+  beginCombat,
+  broadsidePreviewGuns,
+  combatCargoValue,
+  describeCombatPreview,
+  encounterRollLike,
+  endCombat,
+  previewCombatAction,
+  resolveChosenAction,
+} = createCombatSession({
+  addNews,
+  announceHonors,
+  currentWeather,
+  game,
+  session,
+  ship,
+});
 
 function openCombatEncounter(encounter, shipStats) {
-  // The crew's fighting quality counts here as it does in the register and
-  // in duels with rivals.
-  const stats = {
-    ...shipStats,
-    defense:
-      shipStats.defense + crewVoyageModifiers(game.operations.crew).defense,
-  };
-  const seed =
-    encounter.seed ?? game.day + (game.departedFromPort?.length || 0) + 31;
-  const profile = combatEnemyProfile(seed, encounter.attackStrength);
-  session.pendingCombat = {
-    encounter,
-    stats,
-    profile,
-    seed,
-  };
+  const { stats, profile } = beginCombat(encounter, shipStats);
   // Advice to steer clear no longer applies once the raider has closed.
   hideMessage();
   const strengthLabels = [
@@ -5929,96 +5847,6 @@ new ResizeObserver(renderCombatShips).observe(
   document.getElementById("combatPlayerShip"),
 );
 
-function combatActionOptions(action) {
-  return {
-    action,
-    attackStrength: session.pendingCombat.encounter.attackStrength,
-    defense:
-      session.pendingCombat.stats.defense +
-      specialistCombatBonus(game.specialists),
-    maxSpeed: session.pendingCombat.stats.maxSpeed,
-    morale: game.operations.morale,
-    coins: game.coins,
-    seed: session.pendingCombat.seed,
-    profile: session.pendingCombat.profile,
-    cargoValue: combatCargoValue(),
-    officerBonus: combatOfficerBonus(action),
-    locationAdvantage: combatLocationAdvantage(),
-  };
-}
-
-function previewCombatAction(action) {
-  return resolveCombatAction(combatActionOptions(action));
-}
-
-// Gambles show their odds and both branches; only certain outcomes are
-// described as settled, so the tooltip never reveals this encounter's roll.
-function describeCombatPreview(action) {
-  const { chance, success, failure } = combatActionOdds(
-    combatActionOptions(action),
-  );
-  const settled = failure ? (success ? null : failure) : success;
-  if (settled)
-    return {
-      description: settled.preview,
-      consequence: describeCombatConsequence(action, settled),
-    };
-  const percent = Math.round(chance * 100);
-  const goal = action === "flee" ? "break pursuit" : "repel the raiders";
-  return {
-    description: `About a ${percent}% chance to ${goal}. If it fails: ${failure.preview}`,
-    consequence: `${percent}%: ${describeCombatConsequence(action, success, false)}  ·  ${100 - percent}%: ${describeCombatConsequence(action, failure)}`,
-  };
-}
-
-function broadsidePreviewGuns() {
-  return broadsideGunCount(
-    session.pendingCombat.stats.defense +
-      specialistCombatBonus(game.specialists),
-    game.operations.components?.weapons,
-  );
-}
-
-function describeCombatConsequence(action, result, withNotes = true) {
-  const outcomeLabels = {
-    escaped: "Escapes",
-    caught: "Caught",
-    parleyed: "Pays them off",
-    repelled: "Repels boarders",
-    boarded: "Boarded",
-    surrendered: "Surrenders",
-  };
-  const parts = [outcomeLabels[result.outcome] ?? result.outcome];
-  const damage = Object.entries(result.componentDamage || {})
-    .filter(([, amount]) => amount > 0)
-    .map(([key, amount]) => `${SHIP_COMPONENTS[key]?.label ?? key} -${amount}`);
-  if (damage.length) parts.push(damage.join(", "));
-  if (
-    (result.componentDamage?.hull ?? 0) > 0 &&
-    result.componentDamage.hull >= game.operations.components.hull
-  )
-    parts.push(
-      game.fleet.ships.length
-        ? "SHIP FOUNDERS · cargo lost"
-        : "SHIP FOUNDERS · voyage ends",
-    );
-  if (result.moraleChange)
-    parts.push(
-      `${result.moraleChange > 0 ? "+" : ""}${result.moraleChange} morale`,
-    );
-  if (result.coinsLost) parts.push(`−${formatCrowns(result.coinsLost)}`);
-  if (result.prizeValue) parts.push(`+${result.prizeValue} salvage`);
-  if (result.cargoLossRisk > 0) {
-    const risk = Math.round(result.cargoLossRisk * 100);
-    parts.push(`${risk}% cargo risk`);
-  }
-  if (!withNotes) return parts.join(", ");
-  const note = combatOfficerNote(action);
-  if (note) parts.push(note);
-  if (action === "surrender") parts.push("Gunner loyalty -8");
-  return parts.join("  ·  ");
-}
-
 function renderCombatActions() {
   // Engaging is a choice like any other, not the default. Say plainly when
   // the raider carries more guns than the ship can answer with.
@@ -6085,103 +5913,11 @@ function chooseCombatAction(action) {
     return;
   }
   if (action === "fight") playCue("cannon");
-  const result = resolveCombatAction({
-    action,
-    attackStrength: session.pendingCombat.encounter.attackStrength,
-    defense:
-      session.pendingCombat.stats.defense +
-      specialistCombatBonus(game.specialists),
-    maxSpeed: session.pendingCombat.stats.maxSpeed,
-    morale: game.operations.morale,
-    coins: game.coins,
-    seed: session.pendingCombat.seed,
-    profile: session.pendingCombat.profile,
-    cargoValue: combatCargoValue(),
-    officerBonus: combatOfficerBonus(action),
-    locationAdvantage: combatLocationAdvantage(),
-  });
+  const result = resolveChosenAction(action);
   const aftermath = applyCombatResult(action, result);
   closeCombatEncounter();
   announceCombatAftermath("HOSTILE ENCOUNTER", aftermath);
   settlePendingShipwreck();
-}
-
-function applyCombatResult(action, result) {
-  const hullBefore = game.operations.components.hull;
-  const coinsBefore = game.coins;
-  const componentsBefore = { ...game.operations.components };
-  const moraleBefore = game.operations.morale;
-  let cargoSeized = null;
-  game.operations = applyComponentDamage(
-    game.operations,
-    result.componentDamage,
-  ).operations;
-  game.operations.morale = clampNumber(
-    game.operations.morale + result.moraleChange,
-    0,
-    100,
-  );
-  if (action === "surrender")
-    game.specialists = adjustSpecialistLoyalty(game.specialists, "gunner", -8);
-  if (result.outcome === "repelled" || result.victory) {
-    game.legacyProgress ||= { piratesRepelled: 0 };
-    game.legacyProgress.piratesRepelled += 1;
-  }
-  let cargoText = "";
-  if (
-    result.cargoLossRisk &&
-    encounterRollLike(session.pendingCombat.seed + 23) < result.cargoLossRisk
-  ) {
-    const lost = removeCombatCargo(session.pendingCombat.profile);
-    if (lost) recordVoyageEntry(game.voyageLedger, "cargoLost", lost.cost);
-    if (lost) cargoText = ` Raiders seized ${goods[lost.key].name}.`;
-    if (lost) cargoSeized = { name: goods[lost.key].name, cost: lost.cost };
-  }
-  // Striking the colors with cargo aboard risks a share of it; say which.
-  if (action === "surrender" && result.cargoLossRisk && !cargoSeized)
-    cargoText = " They found nothing in the hold worth taking.";
-  // Hands lost in a duel's fighting are wounded, not just disheartened.
-  const wounds = woundCrewInBattle(
-    game.operations.crew,
-    result.crewCasualtyShare,
-  );
-  if (wounds.injured) game.operations.crew = wounds.crew;
-  if (result.prizeValue) game.coins += result.prizeValue;
-  game.coins -= result.coinsLost;
-  recordVoyageEntry(game.voyageLedger, "salvage", result.prizeValue);
-  recordVoyageEntry(game.voyageLedger, "encounters", result.coinsLost);
-  announceHonors(
-    recordBattle(game.flagship, {
-      day: game.day,
-      outcome: result.outcome,
-      victory: Boolean(result.victory),
-      description: `${result.description}${cargoText}`,
-      hullBefore,
-      hullAfter: game.operations.components.hull,
-    }),
-  );
-  addNews(
-    `Sea encounter: ${result.outcome}`,
-    `${result.description}${cargoText}${result.prizeValue ? ` Prize salvage yielded ${result.prizeValue} crowns.` : ""}`,
-  );
-  session.pendingShipwreckCause = isFoundering(game.operations)
-    ? "Raiders holed her below the waterline."
-    : null;
-  return combatAftermath({
-    outcome: result.outcome,
-    description: `${result.description}${cargoText}`,
-    victory: Boolean(result.victory),
-    coinsBefore,
-    coinsAfter: game.coins,
-    componentsBefore,
-    componentsAfter: game.operations.components,
-    moraleBefore,
-    moraleAfter: game.operations.morale,
-    cargoSeized,
-    prizeValue: result.prizeValue,
-    founders: Boolean(session.pendingShipwreckCause),
-    crewInjured: wounds.injured,
-  });
 }
 
 // A defeat stops the voyage on a report of exactly what was lost; anything
@@ -6278,8 +6014,7 @@ document.getElementById("combatReportLedger").addEventListener("click", () => {
 
 function closeCombatEncounter() {
   hideCombatTooltip();
-  session.pendingCombat = null;
-  game.seaRaid.raider = null;
+  endCombat();
   document.getElementById("combatPanel").style.display = "none";
   document.body.classList.remove("combat-active");
   camera.x = ship.x;
@@ -6303,104 +6038,61 @@ function closeCombatEncounter() {
 const broadsideHud = document.getElementById("broadsideHud");
 const BROADSIDE_PORT_COLOR = "rgba(176, 52, 38, 0.6)";
 const BROADSIDE_STARBOARD_COLOR = "rgba(54, 128, 74, 0.6)";
+const duel = createBroadsideSession({
+  WORLD,
+  announceBroadside: (text) => announceBroadside(text),
+  applyCombatResult,
+  camera,
+  combatCargoValue,
+  currentWeather,
+  duelView: () => ({
+    zoom: clamp(viewportZoom * userZoom, MIN_ZOOM, MAX_ZOOM),
+    minZoom: MIN_ZOOM,
+    maxZoom: MAX_ZOOM,
+    width: vw,
+    height: vh,
+  }),
+  encounterTitleShowing: () => !encounterOverlay.hidden,
+  game,
+  playCue,
+  raiderOpenWater,
+  raiderRouteToward,
+  reducedMotion,
+  revealCurrentView,
+  seaField,
+  session,
+  ship,
+  showMessage,
+  visibility,
+});
+const {
+  beginBroadside,
+  broadsideEffects,
+  broadsideShakeOffset,
+  queueBroadsideFire,
+  rememberBroadside,
+  restoreSavedBroadside,
+  settleBroadside,
+  stepDuel,
+  strikeColors,
+} = duel;
 
 function startBroadside() {
-  const raider = game.seaRaid.raider;
-  const { profile, stats, encounter, seed } = session.pendingCombat;
   hideCombatTooltip();
-  // Just after casting off the hull can overlap the coast. Float her onto the
-  // nearest open water first, so the duel never opens with the ship ashore.
-  const afloat = nearestOpenWater(ship.x, ship.y, raiderOpenWater);
-  if (afloat && afloat.distance > 0) {
-    ship.x = afloat.x;
-    ship.y = afloat.y;
-  }
-  const enemy = openingEnemyStation({
-    player: ship,
-    enemy: raider
-      ? { x: raider.x, y: raider.y, angle: raider.angle }
-      : { x: ship.x + 220, y: ship.y, angle: Math.PI },
-    worldWidth: WORLD.w,
-    isOpen: raiderOpenWater,
-  });
-  const weather = currentWeather();
-  session.broadside = createBroadsideState({
-    seed,
-    windAngle: game.windAngle,
-    roughness: weather.roughness,
-    worldWidth: WORLD.w,
-    strength: encounter.attackStrength,
-    profile,
-    playerStats: {
-      ...stats,
-      defense: stats.defense + specialistCombatBonus(game.specialists),
-    },
-    morale: game.operations.morale,
-    components: game.operations.components,
-    gunnery: specialistPower(game.specialists, "gunner"),
-    player: { x: ship.x, y: ship.y, angle: ship.angle },
-    enemy,
-  });
-  session.broadside.player.speed = Math.min(
-    ship.speed * 0.6,
-    session.broadside.player.maxSpeed,
-  );
-  enterBroadside(profile);
-}
-
-// The duel's own state is the save's record of the fight, so a reload
-// resumes it rather than reopening the flee and parley choices.
-function rememberBroadside() {
-  if (!session.broadside || !session.pendingCombat) {
-    game.seaRaid.duel = null;
-    return;
-  }
-  const { encounter, stats, seed } = session.pendingCombat;
-  game.seaRaid.duel = {
-    state: session.broadside,
-    attackStrength: encounter.attackStrength,
-    seed,
-    stats,
-  };
+  enterBroadside(beginBroadside());
 }
 
 function resumeSavedBroadside() {
-  const saved = game.seaRaid.duel;
-  game.seaRaid.duel = null;
-  const state = saved && restoreBroadsideState(saved.state, WORLD.w);
-  if (!state) return false;
-  const encounter = {
-    encountered: true,
-    attackStrength: state.strength,
-    seed: saved.seed,
-  };
-  session.pendingCombat = {
-    encounter,
-    stats: saved.stats,
-    profile: combatEnemyProfile(saved.seed, state.strength),
-    seed: saved.seed,
-  };
-  session.broadside = state;
-  game.seaRaid.raider ||= {
-    x: state.enemy.x,
-    y: state.enemy.y,
-    angle: state.enemy.angle,
-    seed: saved.seed,
-    attackStrength: state.strength,
-    mode: "chase",
-  };
-  ship.anchored = false;
-  enterBroadside(session.pendingCombat.profile);
+  const profile = restoreSavedBroadside();
+  if (!profile) return false;
+  enterBroadside(profile);
   camera.x = ship.x;
   camera.y = ship.y;
   return true;
 }
 
 function enterBroadside(profile) {
-  broadsideFx = [];
-  broadsideShake = 0;
-  Object.assign(broadsideQueue, { fire: null, ammo: null, strike: false });
-  syncBroadsideWorld();
+  duel.enterBroadside();
   document.getElementById("combatPanel").style.display = "none";
   document.body.classList.remove("combat-active");
   document.body.classList.add("broadside-active");
@@ -6428,95 +6120,12 @@ function announceBroadside(text) {
   if (live.textContent !== text) live.textContent = text;
 }
 
-function syncBroadsideWorld() {
-  const { player, enemy } = session.broadside;
-  ship.x = player.x;
-  ship.y = player.y;
-  ship.angle = player.angle;
-  ship.speed = player.speed;
-  if (game.seaRaid.raider)
-    Object.assign(game.seaRaid.raider, {
-      x: enemy.x,
-      y: enemy.y,
-      angle: enemy.angle,
-      speed: enemy.speed,
-      mode: "chase",
-    });
-}
-
-function queueBroadsideFire(side) {
-  if (session.broadside) broadsideQueue.fire = side;
-}
-
 function selectBroadsideAmmo(ammo) {
-  if (!session.broadside || !AMMUNITION[ammo]) return;
-  broadsideQueue.ammo = ammo;
-  session.broadside.player.ammo = ammo;
+  if (!duel.selectBroadsideAmmo(ammo)) return;
   announceBroadside(
     `${AMMUNITION[ammo].label} loaded. ${AMMUNITION[ammo].description}`,
   );
   updateBroadsideHud();
-}
-
-function addBroadsideFx(effect) {
-  broadsideFx.push({ age: 0, ...effect });
-  if (broadsideFx.length > 160) broadsideFx.splice(0, broadsideFx.length - 160);
-}
-
-function handleBroadsideEvents(events) {
-  for (const event of events) {
-    if (event.type === "broadside") {
-      const vessel = session.broadside[event.owner];
-      const forward = { x: Math.cos(vessel.angle), y: Math.sin(vessel.angle) };
-      for (let gun = 0; gun < event.guns; gun++) {
-        const along =
-          event.guns === 1 ? 0 : (gun / (event.guns - 1) - 0.5) * 26;
-        const x = event.x + forward.x * along + Math.cos(event.angle) * 12;
-        const y = event.y + forward.y * along + Math.sin(event.angle) * 12;
-        addBroadsideFx({ type: "flash", x, y, angle: event.angle, life: 0.18 });
-        addBroadsideFx({
-          type: "smoke",
-          x,
-          y,
-          vx: Math.cos(event.angle) * 22 + Math.cos(game.windAngle) * 16,
-          vy: Math.sin(event.angle) * 22 + Math.sin(game.windAngle) * 16,
-          size: 7 + (gun % 3) * 2,
-          life: 2.6 + (gun % 2) * 0.6,
-        });
-      }
-      broadsideShake = Math.max(
-        broadsideShake,
-        event.owner === "player" ? 0.55 : 0.3,
-      );
-      playCue("cannon");
-    } else if (event.type === "hit") {
-      addBroadsideFx({
-        type: "hit",
-        x: event.x,
-        y: event.y,
-        life: 0.7,
-        ammo: event.ammo,
-      });
-      if (event.owner === "enemy")
-        broadsideShake = Math.max(broadsideShake, 0.8);
-    } else if (event.type === "splash") {
-      addBroadsideFx({ type: "splash", x: event.x, y: event.y, life: 0.9 });
-    } else if (event.type === "grapple") {
-      showMessage(
-        "GRAPNELS · the ships are locked together. Repel boarders!",
-        3,
-      );
-      announceBroadside("Grappled. Boarding fight under way.");
-    } else if (event.type === "cutFree") {
-      showMessage("Grapnels cut · the ships drift apart.", 2);
-      announceBroadside("Cut free. The ships are no longer grappled.");
-    } else if (event.type === "aground") {
-      if (session.edgeMessageCooldown <= 0 && encounterOverlay.hidden) {
-        showMessage("Shoal water — bear away from the coast.", 1.8);
-        session.edgeMessageCooldown = 2;
-      }
-    }
-  }
 }
 
 function broadsidePausedByPanel() {
@@ -6529,61 +6138,7 @@ function broadsidePausedByPanel() {
 
 function updateBroadside(dt) {
   if (broadsidePausedByPanel()) return;
-  session.edgeMessageCooldown = Math.max(0, session.edgeMessageCooldown - dt);
-  const helm = readInput();
-  const command = {
-    active: helm.active,
-    desiredAngle: helm.active
-      ? helm.desiredAngle
-      : session.broadside.player.angle,
-    power: helm.active ? helm.power : 0.85,
-    fire: broadsideQueue.fire,
-    ammo: broadsideQueue.ammo,
-    strike: broadsideQueue.strike,
-  };
-  Object.assign(broadsideQueue, { fire: null, ammo: null, strike: false });
-  const { events } = stepBroadside(session.broadside, command, dt, {
-    worldWidth: WORLD.w,
-    isOpen: raiderOpenWater,
-    // A raider pinned in a bay is routed round the land toward the player.
-    routeToward: raiderRouteToward,
-    clearPath: (from, to) => segmentClear(seaField, from.x, from.y, to.x, to.y),
-  });
-  syncBroadsideWorld();
-  handleBroadsideEvents(events);
-  for (const effect of broadsideFx) {
-    effect.age += dt;
-    if (effect.vx) {
-      effect.x += effect.vx * dt;
-      effect.y += effect.vy * dt;
-      effect.vx *= Math.pow(0.4, dt);
-      effect.vy *= Math.pow(0.4, dt);
-    }
-  }
-  broadsideFx = broadsideFx.filter((effect) => effect.age < effect.life);
-  broadsideShake = Math.max(0, broadsideShake - dt * 2.4);
-  const readout = broadsideReadout(session.broadside);
-  const midX =
-    ship.x + wrappedDelta(session.broadside.enemy.x, ship.x, WORLD.w) / 2;
-  const midY = (ship.y + session.broadside.enemy.y) / 2;
-  const baseZoom = clamp(viewportZoom * userZoom, MIN_ZOOM, MAX_ZOOM);
-  const fitZoom =
-    (Math.min(vw, vh) * 0.36) / Math.max(120, readout.distance / 2 + 70);
-  const targetZoom = clamp(Math.min(baseZoom, fitZoom), MIN_ZOOM, MAX_ZOOM);
-  const follow = Math.min(1, dt * 3.5);
-  camera.x += (midX - camera.x) * follow;
-  camera.y += (midY - camera.y) * follow;
-  camera.zoom += (targetZoom - camera.zoom) * follow;
-  visibility.revealCooldown -= dt;
-  if (visibility.revealCooldown <= 0) {
-    revealCurrentView();
-    visibility.revealCooldown = 0.12;
-  }
-  ship.trail.unshift({
-    x: ship.x - Math.cos(ship.angle) * 20,
-    y: ship.y - Math.sin(ship.angle) * 20,
-  });
-  if (ship.trail.length > 28) ship.trail.pop();
+  const readout = stepDuel(dt, readInput());
   updateBroadsideHud(readout);
   if (session.broadside.outcome) finishBroadside();
 }
@@ -6695,26 +6250,9 @@ function updateBroadsideHud(
 }
 
 function finishBroadside() {
-  const state = session.broadside;
-  const result = broadsideResult(state, {
-    coins: game.coins,
-    cargoValue: combatCargoValue(),
-    components: game.operations.components,
-  });
-  const action = state.outcome === "surrendered" ? "surrender" : "fight";
-  session.broadside = null;
-  game.seaRaid.duel = null;
-  broadsideFx = [];
-  broadsideShake = 0;
+  const { aftermath, tally } = settleBroadside();
   broadsideHud.hidden = true;
   document.body.classList.remove("broadside-active");
-  const aftermath = applyCombatResult(action, result);
-  const accuracy = Math.round(result.accuracy * 100);
-  const tally = !state.tally.playerShotsFired
-    ? " Your guns never fired."
-    : state.tally.playerHits
-      ? ` ${accuracy}% of your shot struck home.`
-      : " None of your shot struck home.";
   closeCombatEncounter();
   announceCombatAftermath("BROADSIDE", aftermath, tally);
   settlePendingShipwreck();
@@ -6725,9 +6263,7 @@ broadsideHud.addEventListener("click", (event) => {
   if (fire) queueBroadsideFire(fire.dataset.broadsideFire);
   const ammo = event.target.closest("[data-broadside-ammo]");
   if (ammo) selectBroadsideAmmo(ammo.dataset.broadsideAmmo);
-  if (event.target.closest("#broadsideStrike")) {
-    if (session.broadside) broadsideQueue.strike = true;
-  }
+  if (event.target.closest("#broadsideStrike")) strikeColors();
   // Return focus to the region so helm keys keep steering after a tap.
   if (fire || ammo) broadsideHud.focus({ preventScroll: true });
 });
@@ -6746,16 +6282,6 @@ addEventListener("keydown", (event) => {
   else return;
   event.preventDefault();
 });
-
-function broadsideShakeOffset(time) {
-  if (!session.broadside || reducedMotion.matches || broadsideShake <= 0)
-    return { x: 0, y: 0 };
-  const strength = broadsideShake * broadsideShake * 7;
-  return {
-    x: Math.sin(time * 0.071) * strength,
-    y: Math.cos(time * 0.093) * strength,
-  };
-}
 
 function drawBroadsideArcs(c, z) {
   const player = session.broadside.player;
@@ -6786,7 +6312,7 @@ function drawBroadsideArcs(c, z) {
 function drawBroadsideLayer(c, z) {
   if (!session.broadside) return;
   drawBroadsideArcs(c, z);
-  for (const effect of broadsideFx) {
+  for (const effect of broadsideEffects()) {
     const t = effect.age / effect.life;
     const x = nearestWrappedX(effect.x, camera.x);
     if (effect.type === "smoke") {
