@@ -152,8 +152,9 @@ export function createRoutePlanning(ctx) {
     return bestPort;
   }
 
-  // Stores and days for a passage of `distance` with this ship and crew.
-  function voyageEstimateFor(distance) {
+  // Stores and days for a passage of `distance` with this ship and crew,
+  // under the chosen sailing plan unless another is named.
+  function voyageEstimateFor(distance, routePlan = game.operations.routePlan) {
     const stats = operationalShipStats();
     const crew = crewVoyageModifiers(game.operations.crew);
     return estimateVoyageReadiness(
@@ -163,7 +164,7 @@ export function createRoutePlanning(ctx) {
         stormResistance: stats.stormResistance * crew.stormResistance,
         crewProvisionMultiplier: crew.provisionMultiplier,
       },
-      game.operations.routePlan,
+      routePlan,
     );
   }
 
@@ -192,7 +193,7 @@ export function createRoutePlanning(ctx) {
     };
   }
 
-  function portVoyageEstimate(origin, destination) {
+  function portVoyageEstimate(origin, destination, routePlan) {
     const key = `${origin.x},${origin.y}:${destination.x},${destination.y}`;
     // Measured along the course the chart would plot, so the atlas, the
     // commission board and the plotted-course card agree on a passage.
@@ -214,7 +215,7 @@ export function createRoutePlanning(ctx) {
       ? wrappedDistance(origin.x, origin.y, destination.x, destination.y)
       : (courseDistance ?? laneDistance);
     return {
-      ...voyageEstimateFor(distance),
+      ...voyageEstimateFor(distance, routePlan),
       distance: Math.round(distance),
       direct,
     };

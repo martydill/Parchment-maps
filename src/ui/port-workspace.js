@@ -692,18 +692,13 @@ export function refreshPortWorkspaces({
   const readiness = byId("voyageReadiness");
   const crew = [...readiness.querySelectorAll(".crew-card")];
   const recruits = [...readiness.querySelectorAll(".crew-recruiting button")];
-  const passageActions = [
-    ...readiness.querySelectorAll(".town-actions button"),
-  ];
+  const shoreLeave = readiness.querySelector(".shore-leave-action");
   const status = readiness.querySelector(".ship-stats")?.textContent;
   crew.forEach((card, i) => {
     card.append(element("p", "small", status), recruits[i]);
-    const leave = button(
-      passageActions[2].textContent,
-      passageActions[2].onclick,
-    );
+    const leave = button(shoreLeave.textContent, shoreLeave.onclick);
     leave.className = "parchment";
-    leave.disabled = passageActions[2].disabled;
+    leave.disabled = shoreLeave.disabled;
     card.append(
       element(
         "p",
@@ -716,33 +711,7 @@ export function refreshPortWorkspaces({
   pagedCollection(byId("crewWorkspace"), crew, {
     metadata: crew.map((card) => card.querySelector("span")?.textContent),
   });
-  const passage = byId("passageWorkspace");
-  passage.className = "passage-layout";
-  const plans = readiness.querySelector(".route-plan-grid");
-  const detail = element("section", "collection-detail");
-  detail.append(element("h3", "", "Stores & passage"));
-  const reading = element("div", "workspace-reading");
-  readingPages(reading, [
-    readiness.querySelector("#shoreLeavePreview").textContent,
-    status,
-    // Join each part of a route estimate explicitly; the parts are laid out
-    // as blocks in the source row, so plain textContent runs them together.
-    ...[...readiness.querySelectorAll(".standing-row")].map((node) =>
-      [
-        ...node.querySelectorAll(
-          "b, .small, .readiness-warning, .readiness-ready",
-        ),
-      ]
-        .map((part) => part.textContent.trim())
-        .filter(Boolean)
-        .join(" · "),
-    ),
-  ]);
-  const actions = element("div", "workspace-actions");
-  actions.append(...passageActions);
-  detail.append(reading, actions);
-  passage.replaceChildren(plans, detail);
-
+  // The Passage workspace is drawn in place by renderReadiness.
   const customs = byId("customsOffice");
   const customsWorkspace = byId("customsWorkspace");
   customsWorkspace.className = "customs-layout";
