@@ -24,12 +24,14 @@ import { createSeaThreats } from "../../src/game/sea-threats.js";
 import { createShipCondition } from "../../src/game/ship-condition.js";
 import { createShipwreckFlow } from "../../src/game/shipwreck-flow.js";
 import { createTraffic } from "../../src/game/traffic.js";
+import { createSight } from "../../src/game/sight.js";
 import { createArrival } from "../../src/game/arrival.js";
 import { createDebugScenarios } from "../../src/game/debug-scenarios.js";
 import { createUnderway, MAP_MARGIN } from "../../src/game/underway.js";
 import {
   bakeMerchantLanes,
   buildNavigation,
+  landSightGeometry,
   transformWorldData,
 } from "../../src/game/world-setup.js";
 import {
@@ -96,6 +98,7 @@ export function getTestWorld(overrides = {}) {
     // Browser-side state and drawing app.js would provide.
     MAP_MARGIN,
     onLand,
+    visibilityLandGeometry: landSightGeometry(lands),
     camera: { x: 0, y: 0, zoom: 1 },
     encounters: createEncounterState(),
     merchantShips: [],
@@ -152,6 +155,7 @@ export function getTestWorld(overrides = {}) {
   install(createUnderway);
   install(createDebugScenarios);
   install(createArrival);
+  install(createSight);
   return { ...deps, effects, game, ship, session, visibility };
 }
 

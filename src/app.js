@@ -68,8 +68,6 @@ import {
   expandPolygon,
   pointInWrappedPolygon,
   polygonCentroid,
-  rayIntersectsBounds,
-  raySegmentDistance,
 } from "./core/geometry.js?v=3";
 import {
   MAP_TILT_COS,
@@ -110,7 +108,6 @@ import {
   rivalRelationshipLabel,
 } from "./core/rivals.js";
 import { createSeaRaidState } from "./core/sea-raiders.js";
-import { directionalVisibilityRadius } from "./core/weather.js";
 import {
   discoverySites,
   goods,
@@ -141,7 +138,6 @@ import {
   portAccentColor,
   wrappedCircleIntersectsViewport,
 } from "./rendering.js?v=11";
-import { nightSightLimit, sceneLighting } from "./core/lighting.js";
 import {
   createPortMiniatureCache,
   hasPortMiniature,
@@ -219,6 +215,7 @@ import { createWorldRendering } from "./world-rendering.js";
 import { createSeaWarning } from "./ui/sea-warning.js";
 import { createEncounterIntro } from "./ui/encounter-intro.js";
 import { createArrival } from "./game/arrival.js";
+import { createSight, createVisibilityState } from "./game/sight.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -466,22 +463,7 @@ const ship = {
 
 // Visibility uses the real-world geometric horizon from an observer near the
 // top of the mast, then applies a lower weather limit when haze or fog closes in.
-const visibility = {
-  eyeHeightM: 12,
-  worldUnitsPerKm: 20,
-  horizonKm: 3.57 * Math.sqrt(12),
-  radius: 0,
-  polygon: [],
-  visualPolygon: [],
-  visualTime: 0,
-  terrainPolygon: [],
-  nearShoreLandIndices: [],
-  rays: 192,
-  lastX: Infinity,
-  lastY: Infinity,
-  lastRadius: -1,
-  revealCooldown: 0,
-};
+const visibility = createVisibilityState();
 const {
   currentStormArc,
   currentVisibilityKm,
@@ -1181,110 +1163,17 @@ for (const particles of roughSeaParticles) {
 // Coastlines do not change after map generation. Cache their geometry once
 // rather than recomputing centroids for every one of the 192 sight rays.
 const visibilityLandGeometry = landSightGeometry(lands);
-function buildVisibilityPolygon(force = false) {
-  const baseWeather = weatherInSeaZone(getInterpolatedWeather());
-  const lighting = sceneLighting(
-    sceneTimeOfDay(),
-    baseWeather.roughness,
-    game.day,
-  );
-  const radius = currentVisibilityKm() * visibility.worldUnitsPerKm;
-  const moved = Math.hypot(
-    ship.x - visibility.lastX,
-    ship.y - visibility.lastY,
-  );
-  if (
-    !force &&
-    moved < 5 &&
-    Math.abs(radius - visibility.lastRadius) < 0.5 &&
-    visibility.polygon.length
-  )
-    return;
-  visibility.radius = radius;
-  visibility.polygon.length = 0;
-  visibility.terrainPolygon.length = 0;
-  const nearShoreLandIndices = new Set();
-  let landInSight = false;
-  for (let i = 0; i < visibility.rays; i++) {
-    const a = (i / visibility.rays) * Math.PI * 2;
-    const dx = Math.cos(a),
-      dy = Math.sin(a);
-    const weatherRadius = directionalVisibilityRadius({
-      baseWeather,
-      position: ship,
-      angle: a,
-      day: game.day,
-      voyageDistance: game.voyageDistance,
-      horizonKm: visibility.horizonKm,
-      worldUnitsPerKm: visibility.worldUnitsPerKm,
-    });
-    const localRadius =
-      nightSightLimit(lighting, weatherRadius / visibility.worldUnitsPerKm) *
-      visibility.worldUnitsPerKm;
-    let hit = localRadius;
-    let hitLandIndex = -1;
-    for (const [landIndex, land] of visibilityLandGeometry.entries()) {
-      const nearestOffset =
-        Math.round((ship.x - land.center.x) / WORLD.w) * WORLD.w;
-      for (const offset of [
-        nearestOffset - WORLD.w,
-        nearestOffset,
-        nearestOffset + WORLD.w,
-      ]) {
-        if (
-          !rayIntersectsBounds(
-            ship.x - offset,
-            ship.y,
-            dx,
-            dy,
-            land.bounds,
-            hit,
-          )
-        )
-          continue;
-        const poly = land.poly;
-        for (let j = 0; j < poly.length; j++) {
-          const a0 = poly[j],
-            b0 = poly[(j + 1) % poly.length];
-          const d = raySegmentDistance(
-            ship.x,
-            ship.y,
-            dx,
-            dy,
-            a0[0] + offset,
-            a0[1],
-            b0[0] + offset,
-            b0[1],
-            hit,
-          );
-          if (d !== null && d < hit) {
-            hit = d;
-            hitLandIndex = landIndex;
-          }
-        }
-      }
-    }
-    if (hitLandIndex >= 0) landInSight = true;
-    const nearShore = hitLandIndex >= 0 && hit < 200;
-    if (nearShore) nearShoreLandIndices.add(hitLandIndex);
-    const visibleHit = Math.min(localRadius, hit + 5);
-    const terrainHit = Math.min(localRadius, hit + (nearShore ? 170 : 5));
-    visibility.polygon.push({
-      x: ship.x + dx * visibleHit,
-      y: ship.y + dy * visibleHit,
-    });
-    visibility.terrainPolygon.push({
-      x: ship.x + dx * terrainHit,
-      y: ship.y + dy * terrainHit,
-    });
-  }
-  visibility.nearShoreLandIndices = [...nearShoreLandIndices];
-  visibility.landInSight = landInSight;
-  visibility.lastX = ship.x;
-  visibility.lastY = ship.y;
-  visibility.lastRadius = radius;
-  visibility.revision = (visibility.revision || 0) + 1;
-}
+const { buildVisibilityPolygon } = createSight({
+  WORLD,
+  currentVisibilityKm,
+  game,
+  getInterpolatedWeather,
+  sceneTimeOfDay,
+  ship,
+  visibility,
+  visibilityLandGeometry,
+  weatherInSeaZone,
+});
 function polygonPath(c, points, scaleX = 1, scaleY = scaleX, offsetX = 0) {
   c.beginPath();
   points.forEach((p, i) =>

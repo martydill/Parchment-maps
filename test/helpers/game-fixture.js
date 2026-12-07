@@ -1,3 +1,4 @@
+import { createVisibilityState } from "../../src/game/sight.js";
 // Shared fixtures for tests of the src/game modules: a fresh campaign state
 // plus the ship, sight and session objects app.js passes to every module.
 import { createGameState } from "../../src/core/state.js";
@@ -22,14 +23,7 @@ export function createShip(overrides = {}) {
 }
 
 export function createVisibility(overrides = {}) {
-  return {
-    eyeHeightM: 12,
-    worldUnitsPerKm: 20,
-    horizonKm: 3.57 * Math.sqrt(12),
-    radius: 0,
-    lastRadius: -1,
-    ...overrides,
-  };
+  return createVisibilityState(overrides);
 }
 
 /** Records every call made through the effects a module reports with. */
