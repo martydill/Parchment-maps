@@ -2,7 +2,6 @@ import { automationOptions } from "./core/automation.js";
 import {
   applyLivery,
   liveryColors,
-  normalizeShipIdentity,
   recordBattle,
   recordDiscoveryLog,
   recordMilestone,
@@ -12,11 +11,7 @@ import {
   renameShip,
   shipHonorVisuals,
 } from "./core/ship-identity.js";
-import {
-  isFoundering,
-  normalizeShipwreckState,
-  resolveShipwreck,
-} from "./core/shipwreck.js";
+import { isFoundering, resolveShipwreck } from "./core/shipwreck.js";
 import {
   AMMUNITION,
   broadsideGunCount,
@@ -32,6 +27,7 @@ import {
 } from "./core/broadside.js";
 import { createGameAutomation } from "./automation.js";
 import { NOTICE_PRIORITY, noticeKind } from "./core/notices.js";
+import { readStoredSave, restoreGame } from "./game/save-game.js";
 import {
   bakeMerchantLanes,
   buildNavigation,
@@ -39,18 +35,15 @@ import {
   transformWorldData,
 } from "./game/world-setup.js";
 import { crewReadiness, previewShoreLeave } from "./core/crew-readiness.js";
-import { normalizeMarketNotes } from "./core/market-memory.js";
 import {
   arriveVoyageReceipt,
   beginVoyageReceipt,
-  normalizeVoyageLedger,
   recordVoyageEntry,
   voyageProfit,
 } from "./core/voyage-ledger.js";
 import {
   averageVoyageRoughness,
   createVoyageWeather,
-  normalizeVoyageWeather,
   recordVoyageWeather,
 } from "./core/voyage-weather.js";
 import { harborSuggestion } from "./core/harbor-suggestion.js";
@@ -132,7 +125,6 @@ import {
   guardedShoalExposure,
   harborWorks,
   lighterageFee,
-  normalizePortProjectState,
   portProjectsAt,
   projectBeacon,
   shipyardDemand,
@@ -140,7 +132,6 @@ import {
 } from "./core/port-projects.js";
 import {
   fortuneStanding,
-  normalizeFortuneState,
   recordFortuneTier,
   resolveWarRaids,
   settleHarborUpkeep,
@@ -150,7 +141,6 @@ import {
   PORT_NAMES,
   FACTION_NAMES,
   merchantShipName,
-  restoredMerchantShipName,
 } from "./names.js";
 import {
   clamp,
@@ -205,14 +195,10 @@ import {
   cargoCount as countCargo,
   changeStanding as adjustStanding,
   createGameState,
-  normalizeCampaignCounters,
 } from "./core/state.js?v=3";
 import {
   createMerchantScenario,
-  legacyScenarioInProgress,
   LEGACY_SCENARIO,
-  normalizeMerchantScenario,
-  replaceRestrictedScenario,
   SCENARIO_LAW_COST,
   scenarioDailyTransfer,
   scenarioLawPriceMultiplier,
@@ -220,7 +206,6 @@ import {
 } from "./core/merchant-scenario.js";
 import {
   createSaveData,
-  parseSave,
   savedMapSeed as readSavedMapSeed,
   serializeSave,
 } from "./core/persistence.js";
@@ -231,7 +216,6 @@ import {
   frameSubsteps,
   MAX_FRAME_SECONDS,
   dayCount,
-  normalizeClock,
   watchesToDays,
   WATCH_SECONDS,
   WATCHES_PER_DAY,
@@ -247,15 +231,10 @@ import {
   cargoValueMultiplier,
   createCargoLot,
   grantCargo,
-  normalizeCargoLot,
-  normalizeCargoLots,
   resolveVoyageCargo,
   syncCargoCounts,
 } from "./core/cargo.js";
-import {
-  ageWarehouseCargo,
-  normalizeWarehouseState,
-} from "./core/warehouses.js";
+import { ageWarehouseCargo } from "./core/warehouses.js";
 import {
   calculateShipIdentity,
   calculateShipStats,
@@ -269,7 +248,6 @@ import {
   advanceDiscoveryConsequences,
   DISCOVERY_DISPOSITIONS,
   discoverySample,
-  normalizeDiscoveryState,
   recordDiscovery,
   resolveDiscovery,
   seasonalSiteActive,
@@ -278,13 +256,11 @@ import {
   RUMOR_COST,
   createRumorLead,
   expireRumorLeads,
-  normalizeRumorLeads,
   targetMatchesFaction,
 } from "./core/rumors.js";
 import {
   EXPLORATION_APPROACHES,
   expeditionConcluded,
-  normalizeExplorationState,
   resolveExpedition,
 } from "./core/exploration.js";
 import {
@@ -293,7 +269,6 @@ import {
   CRISIS_TEMPLATES,
   crisisAtPort,
   crisisEconomyModifiers,
-  normalizeCrisisState,
   LIGHTHOUSE_CONDITIONS,
   portAftermath,
 } from "./core/crises.js";
@@ -301,7 +276,6 @@ import {
   advanceFactionWars,
   buildTerritoryGrid,
   FACTION_WARS,
-  normalizeFactionWarState,
   warClaims,
   warEconomyModifiers,
   warFronts,
@@ -321,7 +295,6 @@ import {
   fulfillObligationsAtPort,
   intelligenceFreshness,
   maybeCreateObligation,
-  normalizeOperationsState,
   processObligations,
   processWages,
   resolveCombatAction,
@@ -338,7 +311,6 @@ import {
   availableMarketGoods,
   createRegionalState,
   dockingFee,
-  normalizeRegionalState,
   portEvolution,
   regionalSummary,
   runRegionalIndustries,
@@ -354,7 +326,6 @@ import {
   canTrade,
   jurisdictionLaw,
   lawDetails,
-  normalizeLegalState,
   resolveCustoms,
   tradeQuote,
 } from "./core/jurisdictions.js";
@@ -377,11 +348,7 @@ import {
   upcomingEvents as findUpcomingEvents,
 } from "./core/intelligence.js";
 import { currentObjective } from "./core/guidance.js";
-import {
-  normalizeQuestState,
-  recordQuestPort,
-  updateQuestProgress,
-} from "./core/quests.js";
+import { recordQuestPort, updateQuestProgress } from "./core/quests.js";
 import {
   addLeaderboardEntry,
   createLeaderboardEntry,
@@ -398,13 +365,11 @@ import {
   legacyChecklist,
   legacyReadyForCapstone,
   LEGACY_PATHS,
-  normalizeLegacyState,
 } from "./core/legacies.js";
 import {
   clearCourse,
   compassDirection,
   courseBearing,
-  normalizeNavigationState,
   plotCourse,
   routeGuidance,
   selectNearPort,
@@ -432,7 +397,6 @@ import {
   crewVoyageModifiers,
   crewWeeklyWage,
   resolveCrewVoyageEvent,
-  normalizeCrewState,
   resolveCrewIncident,
   woundCrewInBattle,
 } from "./core/crew.js";
@@ -444,7 +408,6 @@ import {
   answerRivalRumor,
   collectRivalDividends,
   describeRivalActivity,
-  normalizeRivalState,
   recordPlayerCompetition,
   recordPlayerTrade,
   recordPlayerVoyage,
@@ -469,7 +432,6 @@ import {
   fleetLayUpSale,
   fleetRenderObject,
   loadDepartureCargo,
-  normalizeFleetState,
   resolveFleetArrival,
   resumeFleetShip,
   runFleetDay,
@@ -481,7 +443,6 @@ import {
   hazardAhead,
   courseLegHazard,
   markHazardEncounter,
-  normalizeMaritimeHazardState,
   resolveUnderwayHazard,
   roughSeaAtPosition,
   shoalAtPosition,
@@ -492,7 +453,6 @@ import {
   advanceRaider,
   createSeaRaidState,
   earlyRaidShelter,
-  normalizeSeaRaidState,
   raidChance,
   rollRaiderStrength,
   spawnRaider,
@@ -545,11 +505,7 @@ import {
   portAccentColor,
   wrappedCircleIntersectsViewport,
 } from "./rendering.js?v=11";
-import {
-  nightSightLimit,
-  normalizeTimeOfDay,
-  sceneLighting,
-} from "./core/lighting.js";
+import { nightSightLimit, sceneLighting } from "./core/lighting.js";
 import {
   drawHarborBoats,
   drawSeasonalFishingBoat,
@@ -3999,216 +3955,32 @@ function restoreExploredMap(dataUrl) {
 
 function loadGameState() {
   if (automationConfig) return false;
-  let saved;
-  try {
-    const serialized = storage.getItem(SAVE_KEY);
-    saved = parseSave(serialized);
-    if (!saved && serialized) {
-      storage.setItem(SAVE_BACKUP_KEY, serialized);
-      unreadableSaveKept = true;
-    }
-  } catch (error) {
-    console.warn("Unable to load game state.", error);
-    return false;
-  }
+  const { saved, keptUnreadable } = readStoredSave(storage, {
+    saveKey: SAVE_KEY,
+    backupKey: SAVE_BACKUP_KEY,
+  });
+  if (keptUnreadable) unreadableSaveKept = true;
   if (!saved) return false;
 
   wakeSystem.clear();
-  Object.assign(game, saved.game);
-  normalizeCampaignCounters(game);
-  game.voyageLedger = normalizeVoyageLedger(saved.game.voyageLedger);
-  game.marketNotes = normalizeMarketNotes(
-    saved.game.marketNotes,
-    ports.map((port) => port.name),
-    Object.keys(goods),
-  );
-  game.mapSeed = mapSeed;
-  // Saves from before seeded scenarios keep the iron emergency they began.
-  game.scenario = replaceRestrictedScenario(
-    normalizeMerchantScenario(saved.game.scenario, {
-      portNames: ports.map((port) => port.name),
-      goodKeys: Object.keys(goods),
-      fallback: legacyScenarioInProgress(saved.game, saved.worldEvents)
-        ? LEGACY_SCENARIO
-        : generateScenario(mapSeed),
-    }),
-    {
-      savedGame: saved.game,
-      savedEvents: saved.worldEvents,
-      replacement: () => generateScenario(mapSeed),
-    },
-  );
-  game.laws = {
-    charter: Boolean(saved.game.laws?.charter ?? saved.game.laws?.amberConvoy),
-  };
-  game.clock = normalizeClock({
-    ...game.clock,
-    timeOfDay: normalizeTimeOfDay(game.timeOfDay),
-  });
-  game.timeOfDay = clockTimeOfDay(game.clock.watch, game.clock.progress);
-  game.firstMeridianCrossed = Boolean(game.firstMeridianCrossed);
-  normalizeVoyageTimeState();
-  game.windStrength = clamp(
-    Number.isFinite(game.windStrength) ? game.windStrength : 0.14,
-    0.08,
-    0.22,
-  );
-  game.discoveries = normalizeDiscoveryState(game.discoveries);
-  game.discoveries.rumorLeads = normalizeRumorLeads(
-    game.discoveries.rumorLeads,
-  );
-  game.exploration = normalizeExplorationState(game.exploration);
-  game.regionalCrises = normalizeCrisisState(game.regionalCrises);
-  game.factionWars = normalizeFactionWarState(game.factionWars);
-  // Saves from before border wars catch up silently to the campaign day.
-  if (!saved.game.factionWars)
-    game.factionWars = advanceFactionWars(game.factionWars, game.day, {
-      standings: game.factionStanding,
-      seed: game.mapSeed ?? "",
-    }).state;
-  for (const arc of Object.values(game.factionWars.wars))
-    if (arc.phase === "settled" && arc.victor)
-      applyWarOccupation(FACTION_WARS[arc.id], arc.victor);
-  game.operations = normalizeOperationsState(game.operations);
-  game.operations.crew = normalizeCrewState(game.operations.crew);
-  game.specialists = normalizeSpecialistState(game.specialists);
-  game.rivals = normalizeRivalState(game.rivals);
-  game.maritimeHazards = normalizeMaritimeHazardState(game.maritimeHazards);
-  game.seaRaid = normalizeSeaRaidState(game.seaRaid);
-  game.voyageWeather = normalizeVoyageWeather(game.voyageWeather);
-  game.legacy = normalizeLegacyState(game.legacy);
-  game.quests = normalizeQuestState(saved.game.quests);
-  game.legacyProgress ||= { piratesRepelled: 0 };
-  game.legacyProgress.piratesRepelled = Math.max(
-    0,
-    Math.floor(Number(game.legacyProgress.piratesRepelled) || 0),
-  );
-  game.legacyProgress.fleetRevenue = Math.max(
-    0,
-    Math.floor(Number(game.legacyProgress.fleetRevenue) || 0),
-  );
-  game.legacyProgress.fleetDeliveries = Math.max(
-    0,
-    Math.floor(Number(game.legacyProgress.fleetDeliveries) || 0),
-  );
-  game.fleet = normalizeFleetState(game.fleet);
-  game.shipwreck = normalizeShipwreckState(game.shipwreck);
-  // Saves from before the hall of fame receive their voyage's identity now.
-  if (typeof game.voyageId !== "string" || !game.voyageId)
-    game.voyageId = createVoyageId();
-  game.flagship = normalizeShipIdentity(saved.game.flagship, {
-    day: game.day,
-    piratesRepelled: game.legacyProgress.piratesRepelled,
-    name: SHIP_CLASSES[game.shipUpgrades?.activeClass]?.vesselName,
-  });
-  game.navigation = normalizeNavigationState(
-    game.navigation,
-    ports.map((port) => port.name),
-  );
-  game.legal = normalizeLegalState(game.legal);
-  game.warehouses = normalizeWarehouseState(game.warehouses);
-  game.portProjects = normalizePortProjectState(game.portProjects);
-  game.fortune = normalizeFortuneState(game.fortune);
-  game.regionalEconomy = normalizeRegionalState(
-    game.regionalEconomy,
-    regionalPortSpecifications(),
-    productionChains,
-  );
-  for (const key of Object.keys(goods)) {
-    game.cargo[key] ??= 0;
-    game.cargoCost[key] = Array.isArray(game.cargoCost[key])
-      ? game.cargoCost[key]
-      : [];
-  }
-  normalizeCargoLots(game, goods, "Legacy manifest", cargoCapacities());
-  for (const [portName, warehouse] of Object.entries(game.warehouses))
-    warehouse.lots = warehouse.lots
-      .filter((lot) => goods[lot?.key])
-      .map((lot, index) =>
-        normalizeCargoLot(
-          lot,
-          lot.key,
-          goods[lot.key],
-          portName,
-          game.day,
-          index,
-        ),
-      );
-  game.productionReports ||= {};
-  const freshEconomy = createEconomyState(ports, goods);
-  for (const port of ports) {
-    game.economy[port.name] ||= {};
-    for (const key of Object.keys(goods))
-      game.economy[port.name][key] ||= freshEconomy[port.name][key];
-  }
-  const savedMapSeed = saved.mapSeed ?? saved.game.mapSeed;
-  const savedShip = { ...saved.ship };
-  if (!savedMapSeed) {
-    const mapped = mapTransform.point(savedShip.x, savedShip.y);
-    savedShip.x = mapped.x;
-    savedShip.y = mapped.y;
-    savedShip.trail = [];
-  }
-  Object.assign(ship, savedShip);
-  ship.trail = Array.isArray(savedShip.trail) ? savedShip.trail : [];
-  const restoredPosition = recoverNavigablePosition({
-    position: ship,
-    fallback: { x: HOME_PORT.spawnX, y: HOME_PORT.spawnY },
-    isBlocked: onLand,
+  const restored = restoreGame(game, saved, {
+    mapSeed,
+    mapTransform,
+    generateScenario,
+    applyWarOccupation,
+    regionalPortSpecifications,
+    cargoCapacities,
+    normalizeVoyageTimeState,
+    onLand,
     wrapX,
   });
-  const recoveredFromLand =
-    restoredPosition.x !== ship.x || restoredPosition.y !== ship.y;
-  ship.x = restoredPosition.x;
-  ship.y = restoredPosition.y;
-  if (!Number.isFinite(ship.angle)) ship.angle = 0;
-  if (!Number.isFinite(ship.speed)) ship.speed = 0;
-  if (recoveredFromLand) {
-    ship.speed = 0;
-    ship.anchored = true;
-    ship.trail.length = 0;
-  }
+  Object.assign(ship, restored.ship);
   applyShipUpgrades();
   merchantShips.length = 0;
-  merchantShips.push(
-    ...saved.merchants.map((merchant) => {
-      const merchantIndex = Math.max(
-        0,
-        (Number(merchant.id?.slice(1)) || 1) - 1,
-      );
-      const rival =
-        rivalForMerchant(merchant) ||
-        RIVAL_CAPTAINS[merchantIndex % RIVAL_CAPTAINS.length];
-      const restored = {
-        ...merchant,
-        name: restoredMerchantShipName(merchant.name, merchantIndex),
-        rivalId: rival?.id,
-        vesselClass:
-          merchant.vesselClass ||
-          merchantVesselClasses[merchantIndex % merchantVesselClasses.length],
-      };
-      if (savedMapSeed) return restored;
-      const mapped = mapTransform.point(merchant.x, merchant.y);
-      return { ...restored, x: mapped.x, y: mapped.y };
-    }),
-  );
-  // Sightings remember the name a vessel sailed under; carry renamed hulls over.
-  for (const merchant of merchantShips) {
-    const sighting = game.merchantSightings?.[merchant.id];
-    if (sighting && sighting.name !== merchant.name)
-      sighting.name = restoredMerchantShipName(
-        sighting.name,
-        Math.max(0, (Number(merchant.id?.slice(1)) || 1) - 1),
-      );
-  }
-  const savedShortage =
-    saved.worldEvents?.shortage ?? saved.worldEvents?.ironShortage ?? {};
-  worldEvents.shortage = {
-    active: Boolean(savedShortage.active),
-    startDay: Number(savedShortage.startDay) || 0,
-  };
-  gameStarted = saved.gameStarted;
-  if (savedMapSeed) restoreExploredMap(saved.exploredMap);
+  merchantShips.push(...restored.merchants);
+  worldEvents.shortage = restored.shortage;
+  gameStarted = restored.gameStarted;
+  if (restored.savedMapSeed) restoreExploredMap(saved.exploredMap);
   visibility.lastRadius = -1;
   camera.x = ship.x;
   camera.y = ship.y;
