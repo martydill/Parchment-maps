@@ -31,7 +31,6 @@ import { createVoyageWeather } from "./core/voyage-weather.js";
 import { harborFoamObstacles } from "./core/obstacle-foam.js";
 import { createCartographicRendering } from "./cartographic-rendering.js";
 import { createPaperReliefRendering } from "./paper-relief-rendering.js";
-import { inkRelief, paperLight } from "./core/paper-relief.js";
 import { createSeasonalWorldRendering } from "./seasonal-world-rendering.js";
 import { createChartSprayRendering } from "./chart-spray-rendering.js";
 import { createSeaIceRendering } from "./sea-ice-rendering.js";
@@ -47,7 +46,6 @@ import {
   encounterCamera,
   encounterFrame,
 } from "./core/encounters.js";
-import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
 import { createAlphaPalette } from "./style-palette.js";
 import {
   createRenderCadence,
@@ -65,10 +63,6 @@ import { createDepthRendering } from "./depth-rendering.js";
 import { createSiteMarkerRendering } from "./site-marker-rendering.js";
 import { createExplorationSampler } from "./exploration-mask.js";
 import { updateElementProperty } from "./ui/dom.js";
-import {
-  drawNightAtmosphere,
-  drawShipLanterns,
-} from "./atmosphere-rendering.js?v=3";
 import { harborHasBeacon } from "./core/harbors.js";
 import {
   harborWorks,
@@ -145,12 +139,10 @@ import {
   rivalMergerCost,
   rivalRelationshipLabel,
 } from "./core/rivals.js";
-import { fleetRenderObject } from "./core/fleet.js";
 import { hazardAhead } from "./core/maritime-hazards.js?v=2";
 import { createSeaRaidState } from "./core/sea-raiders.js";
 import { directionalVisibilityRadius } from "./core/weather.js";
 import {
-  bioluminescentSeas,
   discoverySites,
   goods,
   HOME_PORT,
@@ -163,7 +155,6 @@ import {
   worldMonsters,
   worldShoals,
 } from "./world-data.js";
-import { vesselBioluminescence } from "./core/bioluminescence.js";
 import {
   createDistinctMapSeed,
   createMapTransform,
@@ -219,7 +210,6 @@ import {
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
 import { createSafeStorage } from "./core/storage.js";
-import { compositorGrade } from "./core/post-grade.js";
 import { createAudioEngine } from "./audio-engine.js";
 import {
   ambientMix,
@@ -261,6 +251,7 @@ import { createVesselDetails } from "./ui/vessel-details.js";
 import { createReportPanels } from "./ui/report-panels.js";
 import { createLedgerScreens } from "./ui/ledger-screens.js";
 import { createChartScreen } from "./ui/chart-screen.js";
+import { createWorldRendering } from "./world-rendering.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
@@ -273,7 +264,7 @@ const session = {};
 const view = {};
 const automationConfig = automationOptions(window.location.search);
 session.automation = null;
-let automationTime = 0;
+view.automationTime = 0;
 
 // Startup builds the whole chart before the opening scene can play, which
 // takes many seconds on a phone. The work is sliced so the page keeps
@@ -408,7 +399,7 @@ const MAX_ZOOM = 1.5;
 const ZOOM_STEP = 1.12;
 view.vw = 0;
 view.vh = 0;
-let vignetteGradient = null;
+view.vignetteGradient = null;
 const camera = { x: 0, y: 0, zoom: 1 };
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const wakeSystem = createWakeSystem(WORLD.w);
@@ -672,9 +663,9 @@ const seaIce = createSeaIceRendering({
   biomeAt: (x, y) => seasonalWorldRendering.biomeAt(x, y),
 });
 const cloudShadows = createCloudShadowRendering(WORLD);
-let seaIceTime = 0;
+view.seaIceTime = 0;
 const localSeaIce = (position) =>
-  seaIce.at(position, session.debugSeasonDay ?? game.day, seaIceTime);
+  seaIce.at(position, session.debugSeasonDay ?? game.day, view.seaIceTime);
 const fishingGrounds = discoverySites.filter(
   (site) => site.type === "Seasonal fishing ground",
 );
@@ -752,8 +743,8 @@ const paperRelief = createPaperReliefRendering({
   worldHeight: WORLD.h,
   titleCartouche,
 });
-let typographyZoom = camera.zoom;
-let typographyFrameTime = null;
+view.typographyZoom = camera.zoom;
+view.typographyFrameTime = null;
 // Counts rendered frames so staggered layers can share them out.
 view.renderTick = 0;
 
@@ -1580,7 +1571,7 @@ function resize() {
     Math.min(1.05, Math.min(view.vw / 720, view.vh / 650)),
   );
   camera.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, viewportZoom * userZoom));
-  vignetteGradient = ctx.createRadialGradient(
+  view.vignetteGradient = ctx.createRadialGradient(
     view.vw / 2,
     view.vh / 2,
     Math.min(view.vw, view.vh) * 0.25,
@@ -1588,8 +1579,8 @@ function resize() {
     view.vh / 2,
     Math.max(view.vw, view.vh) * 0.72,
   );
-  vignetteGradient.addColorStop(0, "rgba(0,0,0,0)");
-  vignetteGradient.addColorStop(1, "rgba(32,20,10,.32)");
+  view.vignetteGradient.addColorStop(0, "rgba(0,0,0,0)");
+  view.vignetteGradient.addColorStop(1, "rgba(32,20,10,.32)");
 }
 addEventListener("resize", resize);
 resize();
@@ -2180,550 +2171,6 @@ const { drawDynamicTradeWorld } = createTradeWorldRendering({
   wrappedDistance,
 });
 
-function render() {
-  view.renderTick++;
-  ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
-  ctx.clearRect(0, 0, view.vw, view.vh);
-  if (updateSeason(session.debugSeasonDay ?? game.day)) {
-    if (minimapWrap.style.display === "grid") renderChart();
-    else minimapCtx.drawImage(mapLayer, 0, 0, minimap.width, minimap.height);
-  }
-  const z = camera.zoom;
-  const time = automationConfig ? automationTime * 1000 : performance.now();
-  const labelElapsed =
-    typographyFrameTime === null
-      ? 0
-      : Math.min(100, time - typographyFrameTime);
-  typographyFrameTime = time;
-  typographyZoom = reducedMotion.matches
-    ? z
-    : typographyZoom +
-      (z - typographyZoom) * (1 - Math.exp(-labelElapsed / 140));
-  const visualTime = reducedMotion.matches ? 0 : time;
-  const weather = currentWeather();
-  const lighting = sceneLighting(sceneTimeOfDay(), weather.roughness, game.day);
-  const arc = currentStormArc();
-  const moving =
-    !ship.anchored &&
-    !session.currentPort &&
-    !session.selectedTown &&
-    (!session.pendingCombat || Boolean(session.broadside));
-  const shake = broadsideShakeOffset(time);
-  const worldTransform = () => {
-    ctx.save();
-    ctx.translate(view.vw / 2 + shake.x, view.vh / 2 + shake.y);
-    ctx.scale(z, z * MAP_TILT_COS);
-    ctx.translate(-camera.x, -camera.y);
-  };
-
-  // World layer rendering: blit only visible slice of each world copy
-  worldTransform();
-  const halfW = view.vw / (2 * z);
-  const halfH = view.vh / (2 * z * MAP_TILT_COS);
-  for (const offset of worldCopiesNear(camera.x)) {
-    const margin = 2;
-    const sx = Math.max(0, Math.floor(camera.x - halfW - offset - margin));
-    const sy = Math.max(0, Math.floor(camera.y - halfH - margin));
-    const right = Math.min(
-      WORLD.w,
-      Math.ceil(camera.x + halfW - offset + margin),
-    );
-    const bottom = Math.min(WORLD.h, Math.ceil(camera.y + halfH + margin));
-    const sw = right - sx;
-    const sh = bottom - sy;
-    if (sw > 0 && sh > 0) {
-      // A phone's sheet is baked below world resolution; read the same
-      // world rectangle out of it and let drawImage scale it back up.
-      ctx.drawImage(
-        mapLayer,
-        sx * mapLayerScale,
-        sy * mapLayerScale,
-        sw * mapLayerScale,
-        sh * mapLayerScale,
-        offset + sx,
-        sy,
-        sw,
-        sh,
-      );
-    }
-  }
-  drawTerrainDetails(ctx, {
-    camera,
-    vw: view.vw,
-    vh: view.vh,
-    detail: effectDetail(),
-    time,
-    reducedMotion: reducedMotion.matches,
-  });
-  if (view.graphics.ambientEffects)
-    seaRendering.drawUnderwater(ctx, {
-      camera,
-      vw: view.vw,
-      vh: view.vh,
-      time: visualTime,
-      roughness: weather.roughness,
-      lighting,
-      reducedMotion: reducedMotion.matches,
-      detail: effectDetail(),
-    });
-  seaRendering.drawSurface(ctx, {
-    tick: view.renderTick,
-    bufferSurface: !encounters.active,
-    surfaceScale: view.graphics.surfaceScale,
-    deferLighting: true,
-    cacheLightBands: true,
-    detail: effectDetail(),
-    focus: { x: ship.x, y: ship.y, radius: 480 * effectDetail() },
-    camera,
-    vw: view.vw,
-    vh: view.vh,
-    time: visualTime,
-    day: session.debugSeasonDay ?? game.day,
-    roughness: weather.roughness,
-    windAngle: game.windAngle,
-    reducedMotion: reducedMotion.matches,
-    lighting,
-    front: weather.front,
-    arc,
-    encounterCreature: encounters.active?.preview
-      ? undefined
-      : encounters.active?.index,
-  });
-  drawAnimatedRoughSeas(ctx, visualTime, z, view.graphics.particleScale);
-  drawNavigationalHazards(ctx, z);
-  if (view.graphics.ambientEffects)
-    seaRendering.drawCaustics(ctx, {
-      tick: view.renderTick,
-      focus: { x: ship.x, y: ship.y, radius: 480 },
-      camera,
-      vw: view.vw,
-      vh: view.vh,
-      time: visualTime,
-      lighting,
-      shoals: cachedShoals,
-      reducedMotion: reducedMotion.matches,
-      detail: effectDetail(),
-    });
-  if (view.graphics.ambientEffects)
-    mountainShadows.draw(ctx, { camera, vw: view.vw, vh: view.vh, lighting });
-  seaIce.draw(ctx, {
-    camera,
-    vw: view.vw,
-    vh: view.vh,
-    day: session.debugSeasonDay ?? game.day,
-    time: seaIceTime,
-  });
-  const reflectedVessels = merchantShips.filter(
-    (vessel) =>
-      merchantVisible(vessel) && pointCurrentlyVisible(vessel.x, vessel.y),
-  );
-  for (const vessel of game.fleet?.ships || []) {
-    if (vessel.status !== "laidUp")
-      reflectedVessels.push(fleetRenderObject(vessel));
-  }
-  const raider = game.seaRaid.raider;
-  if (raider && pointCurrentlyVisible(raider.x, raider.y))
-    reflectedVessels.push({
-      ...raider,
-      vesselClass: raider.attackStrength > 1 ? "brig" : "cutter",
-    });
-  wakeSystem.update(
-    [
-      {
-        ...ship,
-        id: "player",
-        stern: 24,
-        active:
-          moving &&
-          ship.speed > 3 &&
-          !session.debugPaused &&
-          !encounters.active?.preview,
-      },
-      ...reflectedVessels.map((vessel) => ({
-        ...vessel,
-        id: vessel.damageKey ?? vessel.id ?? "raider",
-        active:
-          !session.debugPaused &&
-          !encounters.active?.preview &&
-          (!vessel.damageKey || vessel.damageKey.status === "sailing"),
-      })),
-    ],
-    time,
-  );
-  const wakeEnvironment = {
-    lighting,
-    bioluminescentSeas,
-    reducedMotion: reducedMotion.matches,
-    roughness: weather.roughness,
-    detail: effectDetail(),
-    crossings: wakeSystem.crossings,
-  };
-  for (const trail of wakeSystem.trails.values())
-    seaRendering.drawWake(
-      ctx,
-      trail.points,
-      time,
-      camera,
-      view.vw,
-      view.vh,
-      wakeEnvironment,
-    );
-  seaRendering.drawWakeCrossings(
-    ctx,
-    wakeSystem.crossings,
-    time,
-    camera,
-    view.vw,
-    view.vh,
-    wakeEnvironment,
-  );
-  seaRendering.drawReflections(ctx, {
-    camera,
-    vw: view.vw,
-    vh: view.vh,
-    time: visualTime,
-    roughness: weather.roughness,
-    lighting,
-    reducedMotion: reducedMotion.matches,
-    vessels: reflectedVessels,
-  });
-  drawDynamicTradeWorld(ctx, z, time, lighting);
-  seasonalWorldRendering.draw(ctx, {
-    camera,
-    vw: view.vw,
-    vh: view.vh,
-    day: session.debugSeasonDay ?? game.day,
-    time: visualTime,
-    reducedMotion: reducedMotion.matches,
-    windAngle: game.windAngle,
-  });
-  cloudShadows.draw(ctx, {
-    camera,
-    vw: view.vw,
-    vh: view.vh,
-    time: visualTime,
-    lighting,
-    cloud: weather.front?.cloud ?? 0,
-    detail: effectDetail(),
-    reducedMotion: reducedMotion.matches,
-  });
-
-  // Batch trail and wind rendering
-  ctx.save();
-  // wind streaks
-  ctx.strokeStyle = "rgba(244,231,190,.28)";
-  ctx.lineWidth = 1.5 / z;
-  const windLeft = camera.x - view.vw / (2 * z) - 60,
-    windSpan = view.vw / z + 120;
-  const windCos = Math.cos(game.windAngle) * 30;
-  const windSin = Math.sin(game.windAngle) * 30;
-
-  const windStreaks = Math.round(14 * view.graphics.particleScale);
-  for (let i = 0; i < windStreaks; i++) {
-    const x = windLeft + ((i * 173 + visualTime * 0.025) % windSpan),
-      y = (i * 197 + Math.floor(camera.y)) % WORLD.h;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + windCos, y + windSin);
-    ctx.stroke();
-  }
-  ctx.restore();
-  // The sheet itself answers the scene light: raised lettering, then fiber
-  // relief, fold creases, and gold-leaf glints over the finished chart.
-  const sheetLight =
-    view.graphics.paperRelief > 0 ? paperLight(lighting) : null;
-  const viewBounds = {
-    left: camera.x - halfW,
-    right: camera.x + halfW,
-    top: camera.y - halfH,
-    bottom: camera.y + halfH,
-  };
-  mapTypography.draw(ctx, {
-    zoom: typographyZoom,
-    copies: worldCopiesNear(camera.x),
-    bounds: viewBounds,
-    relief: sheetLight ? inkRelief(sheetLight, z) : null,
-  });
-  if (sheetLight)
-    paperRelief.draw(ctx, {
-      light: sheetLight,
-      bounds: viewBounds,
-      copies: worldCopiesNear(camera.x),
-      zoom: z,
-      relief: view.graphics.paperRelief,
-      eye: { x: camera.x, y: camera.y, z: (view.vh * 1.2) / z },
-    });
-  ctx.restore(); // Restore world transform
-
-  shipScreen.x =
-    view.vw / 2 + (nearestWrappedX(ship.x, camera.x) - camera.x) * z;
-  shipScreen.y = view.vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS;
-  shipScreen.angle = ship.angle;
-  if (view.graphics.ambientEffects)
-    depthRendering.draw(ctx, {
-      tick: view.renderTick,
-      time,
-      camera,
-      width: view.vw,
-      height: view.vh,
-      ship: shipScreen,
-      zoom: z,
-      lighting,
-      maskScale: view.graphics.maskScale,
-    });
-  renderFog(visualTime, lighting);
-  drawSceneLightWash(ctx, lighting, view.vw, view.vh);
-  activeLighthouses.length = 0;
-  if (lighting.night >= 0.015) {
-    const beaconCopies = visibleWorldCopies(
-      camera.x,
-      view.vw + MAX_LIGHTHOUSE_REACH * 2,
-      z,
-      WORLD.w,
-    );
-    for (let index = 0; index < ports.length; index++) {
-      const port = ports[index];
-      const y = view.vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS;
-      if (y < -MAX_LIGHTHOUSE_REACH || y > view.vh + MAX_LIGHTHOUSE_REACH)
-        continue;
-      // An unresolved crisis leaves the beacon guttering or dark, unless the
-      // captain paid to relight it.
-      const { lit, beacon } = harborBeacon(port);
-      if (!lit || beacon.strength <= 0) continue;
-      for (const copy of beaconCopies) {
-        const x = view.vw / 2 + (port.x + copy - camera.x) * z;
-        if (x > -MAX_LIGHTHOUSE_REACH && x < view.vw + MAX_LIGHTHOUSE_REACH)
-          activeLighthouses.push({
-            x,
-            y,
-            index,
-            strength: beacon.strength,
-            beams: beacon.beams,
-          });
-      }
-    }
-  }
-  drawNightAtmosphere(ctx, {
-    lighting,
-    width: view.vw,
-    height: view.vh,
-    ship: shipScreen,
-    lighthouses: activeLighthouses,
-    time: visualTime,
-    reducedMotion: reducedMotion.matches,
-    particleScale: view.graphics.particleScale,
-    maskScale: view.graphics.maskScale,
-    zoom: z,
-  });
-
-  // The ship and immediate docking cue remain readable above the fog layer.
-  worldTransform();
-  // Specular light sits above the night wash, within the current sight area.
-  if (view.graphics.ambientEffects) {
-    ctx.save();
-    polygonPath(
-      ctx,
-      visibility.polygon,
-      1,
-      1,
-      nearestWrappedX(ship.x, camera.x) - ship.x,
-    );
-    ctx.clip();
-    seaRendering.drawLighting(ctx, {
-      tick: view.renderTick,
-      camera,
-      vw: view.vw,
-      vh: view.vh,
-      time: visualTime,
-      lighting,
-      windAngle: game.windAngle,
-      roughness: weather.roughness,
-      detail: effectDetail(),
-      reducedMotion: reducedMotion.matches,
-    });
-    ctx.restore();
-  }
-  if (
-    (session.broadside && game.seaRaid.raider) ||
-    (encounters.active?.kind === "raider" &&
-      (encounters.active.preview || game.seaRaid.raider))
-  ) {
-    const raider = encounters.active?.preview
-      ? encounters.active
-      : game.seaRaid.raider;
-    drawMerchantShip(
-      ctx,
-      {
-        ...raider,
-        vesselClass:
-          raider.vesselClass || (raider.attackStrength > 1 ? "brig" : "cutter"),
-      },
-      z,
-      nearestWrappedX(raider.x, camera.x),
-      {
-        time: reducedMotion.matches ? 0 : time / 1000,
-        sailKey: raider,
-        roughness: weather.roughness,
-        windAngle: game.windAngle,
-        windStrength: game.windStrength,
-        reducedMotion: reducedMotion.matches,
-        lighting,
-        bioluminescence: vesselBioluminescence(
-          raider,
-          bioluminescentSeas,
-          WORLD.w,
-          lighting,
-        ),
-      },
-    );
-  }
-  if (encounters.active?.preview && encounters.active.kind !== "raider") {
-    seaRendering.drawEncounterCreature(ctx, {
-      ...encounters.active,
-      x: nearestWrappedX(encounters.active.x, camera.x),
-    });
-  }
-  const playerDamage = shipDamageState();
-  seaRendering.drawReflections(ctx, {
-    camera,
-    vw: view.vw,
-    vh: view.vh,
-    time: visualTime,
-    roughness: weather.roughness,
-    lighting,
-    reducedMotion: reducedMotion.matches,
-    vessels: [
-      {
-        x: ship.x,
-        y: ship.y,
-        angle: ship.angle,
-        vesselClass: game.shipUpgrades.activeClass,
-        scale: 1.82,
-        speed: moving ? ship.speed : 0,
-        anchored: ship.anchored,
-        heel: playerDamage?.heel ?? 0,
-        settle: playerDamage?.settle ?? 0,
-      },
-    ],
-  });
-  drawShip(
-    ctx,
-    ship.x,
-    ship.y,
-    ship.angle,
-    game.windAngle,
-    game.windStrength,
-    game.shipUpgrades.activeClass,
-    z,
-    {
-      sailKey: ship,
-      time: visualTime / 1000,
-      roughness: weather.roughness,
-      swell: arc.swell,
-      crew: arc.crew,
-      speed: moving ? ship.speed : 0,
-      anchored: ship.anchored,
-      reducedMotion: reducedMotion.matches,
-      lighting,
-      worldWidth: WORLD.w,
-      damage: playerDamage,
-      damageKey: game,
-      ...playerShipLook(),
-      bioluminescence: vesselBioluminescence(
-        ship,
-        bioluminescentSeas,
-        WORLD.w,
-        lighting,
-      ),
-    },
-  );
-  drawBroadsideLayer(ctx, z);
-  if (session.nearPort) {
-    const px = nearestWrappedX(session.nearPort.x, ship.x);
-    ctx.strokeStyle = "rgba(182,115,61,.75)";
-    ctx.lineWidth = 1.7 / z;
-    ctx.setLineDash([5 / z, 6 / z]);
-    ctx.beginPath();
-    ctx.arc(px, session.nearPort.y, 28, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  ctx.restore();
-
-  if (session.edgeRecoveryActive) {
-    ctx.save();
-    ctx.strokeStyle = "rgba(225,176,86,.55)";
-    ctx.lineWidth = 7;
-    ctx.shadowColor = "rgba(225,176,86,.5)";
-    ctx.shadowBlur = 14;
-    ctx.strokeRect(5, 5, view.vw - 10, view.vh - 10);
-    ctx.restore();
-  }
-  // Atmospheric weather — clouds, fog, rain, and storms are drawn over the
-  // ship so they read as something the vessel is sailing through.
-  {
-    drawWeatherEffects(ctx, {
-      name: weather.name,
-      softLayerScale: view.graphics.maskScale,
-      particleScale: view.graphics.particleScale,
-      lightning: view.graphics.lightning,
-      front: weather.front,
-      arc,
-      daylight: lighting.daylight,
-      roughness: weather.roughness,
-      visibilityKm: weather.visibilityKm,
-      aheadVisibilityKm: currentWeather(ship.angle).visibilityKm,
-      asternVisibilityKm: currentWeather(ship.angle + Math.PI).visibilityKm,
-      headingAngle: ship.angle,
-      windAngle: game.windAngle,
-      windStrength: game.windStrength,
-      vw: view.vw,
-      vh: view.vh,
-      time: visualTime,
-      reducedMotion: reducedMotion.matches,
-    });
-  }
-  drawShipLanterns(ctx, shipScreen, lighting);
-  chartSpray.draw(ctx, {
-    vw: view.vw,
-    vh: view.vh,
-    particleScale: view.graphics.particleScale,
-  });
-
-  // Lamps and the docking ring sit above the weather wash, so ports and the
-  // immediate approach remain discoverable as the scene darkens.
-  worldTransform();
-  drawHarborLights(ctx, lighting, z, visualTime, weather.roughness);
-  if (session.nearPort) {
-    const px = nearestWrappedX(session.nearPort.x, ship.x);
-    ctx.strokeStyle = "rgba(255,231,172,.82)";
-    ctx.lineWidth = 0.9 / z;
-    ctx.beginPath();
-    ctx.arc(px, session.nearPort.y, 29, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  drawPortLabels(ctx, z, typographyZoom);
-
-  // vignette
-  ctx.fillStyle = vignetteGradient;
-  ctx.fillRect(0, 0, view.vw, view.vh);
-
-  compositor.present(
-    compositorGrade(lighting, {
-      flash: lightningFlashLevel(visualTime),
-      reducedMotion: reducedMotion.matches,
-    }),
-    {
-      time: visualTime / 1000,
-      pixelRatio: view.DPR,
-      cssWidth: view.vw,
-      cssHeight: view.vh,
-    },
-  );
-}
-
 const input = { x: 0, y: 0, power: 0 };
 
 function readInput() {
@@ -2963,7 +2410,8 @@ const underway = createUnderway({
   game,
   localCurrent,
   localSeaIce,
-  now: () => (automationConfig ? automationTime * 1000 : performance.now()),
+  now: () =>
+    automationConfig ? view.automationTime * 1000 : performance.now(),
   onLand,
   playCue,
   readInput,
@@ -2987,7 +2435,7 @@ function update(dt) {
     return;
   tickNotices(dt);
   chartSpray.update(dt, currentStormArc());
-  if (!reducedMotion.matches) seaIceTime += dt * 1000;
+  if (!reducedMotion.matches) view.seaIceTime += dt * 1000;
   const outcome = underway.advance(dt);
   // Keep the speed, wind and hull readouts live through the duel.
   if (outcome === "duel") updateHud();
@@ -3120,7 +2568,7 @@ function loop(now) {
       console.error("Automation stopped:", error);
     }
     render();
-    animatePortPanels(automationTime * 1000);
+    animatePortPanels(view.automationTime * 1000);
     requestAnimationFrame(loop);
     return;
   }
@@ -3999,6 +3447,67 @@ const { openChart, renderChart } = createChartScreen({
   ship,
   wrapX,
 });
+const { render } = createWorldRendering({
+  WORLD,
+  activeLighthouses,
+  automationConfig,
+  broadsideShakeOffset,
+  cachedShoals,
+  camera,
+  chartSpray,
+  cloudShadows,
+  compositor,
+  ctx,
+  currentStormArc,
+  currentWeather,
+  depthRendering,
+  drawAnimatedRoughSeas,
+  drawBroadsideLayer,
+  drawDynamicTradeWorld,
+  drawHarborLights,
+  drawMerchantShip,
+  drawNavigationalHazards,
+  drawPortLabels,
+  drawSceneLightWash,
+  drawShip,
+  drawTerrainDetails,
+  drawWeatherEffects,
+  effectDetail,
+  encounters,
+  game,
+  harborBeacon,
+  lightningFlashLevel,
+  mapLayer,
+  mapLayerScale,
+  mapTypography,
+  merchantShips,
+  merchantVisible,
+  minimap,
+  minimapCtx,
+  minimapWrap,
+  mountainShadows,
+  nearestWrappedX,
+  paperRelief,
+  playerShipLook,
+  pointCurrentlyVisible,
+  polygonPath,
+  reducedMotion,
+  renderChart,
+  renderFog,
+  sceneTimeOfDay,
+  seaIce,
+  seaRendering,
+  seasonalWorldRendering,
+  session,
+  ship,
+  shipDamageState,
+  shipScreen,
+  updateSeason,
+  view,
+  visibility,
+  wakeSystem,
+  worldCopiesNear,
+});
 mapButton.addEventListener("click", openChart);
 new ResizeObserver(() => {
   if (minimapWrap.style.display === "grid") renderChart();
@@ -4201,8 +3710,8 @@ if (automationConfig) {
       input.power = power;
     },
     advance(dt, seconds) {
-      automationTime = seconds + dt;
-      advanceGameFrame(dt, dt, automationTime * 1000);
+      view.automationTime = seconds + dt;
+      advanceGameFrame(dt, dt, view.automationTime * 1000);
     },
     refresh() {
       applyShipUpgrades();
@@ -4211,7 +3720,7 @@ if (automationConfig) {
     },
     render() {
       render();
-      animatePortPanels(automationTime * 1000);
+      animatePortPanels(view.automationTime * 1000);
     },
   });
   window.parchmentAutomation = session.automation;
