@@ -5,6 +5,8 @@
 import { createMapTransform } from "../../src/core/map-generation.js";
 import { LEGACY_SCENARIO } from "../../src/core/merchant-scenario.js";
 import { createMerchantRoutePaths } from "../../src/data/merchant-lanes.js";
+import { createCalendar } from "../../src/game/calendar.js";
+import { createCampaign } from "../../src/game/campaign.js";
 import { createConditions } from "../../src/game/conditions.js";
 import { createEconomySetup } from "../../src/game/economy-setup.js";
 import { createMarket } from "../../src/game/market.js";
@@ -31,10 +33,11 @@ function buildWorld() {
     mapPoint,
     navigation.seaField,
   );
-  return { mapTransform, WORLD, navigation, lanes };
+  // Campaigns shift harbor-council influence on the shared port records;
+  // each test world starts again from the councils as built.
+  const councils = ports.map((port) => structuredClone(port.factions));
+  return { mapTransform, WORLD, navigation, lanes, councils };
 }
-
-const wrap = (x, w) => ((x % w) + w) % w;
 
 /**
  * A fresh campaign on the shared seeded world. `overrides` replaces any
@@ -42,7 +45,10 @@ const wrap = (x, w) => ((x % w) + w) % w;
  */
 export function getTestWorld(overrides = {}) {
   built ??= buildWorld();
-  const { WORLD, navigation, lanes, mapTransform } = built;
+  const { WORLD, navigation, lanes, mapTransform, councils } = built;
+  ports.forEach((port, index) => {
+    port.factions = structuredClone(councils[index]);
+  });
   const fixture = createFixture({ WORLD });
   const { game, ship, session, visibility } = fixture;
   const effects = createEffects();
@@ -57,28 +63,24 @@ export function getTestWorld(overrides = {}) {
     passageDistances: new Map(),
     ...navigation,
     contractCargoCount: () => 0,
-    settledVoyageWatches: () => 0,
-    scenario: () => game.scenario || LEGACY_SCENARIO,
+    settledVoyageWatches: () => deps.settledVoyageWatches(),
     generateScenario: () => LEGACY_SCENARIO,
-    getPortByName: (name) => ports.find((port) => port.name === name),
-    dominantFaction: (port) =>
-      port.factions.slice().sort((a, b) => b.influence - a.influence)[0],
-    guildStanding: () =>
-      game.factionStanding[(game.scenario || LEGACY_SCENARIO).faction] || 0,
-    wrapX: (x) => wrap(x, WORLD.w),
-    wrappedDistance(x1, y1, x2, y2) {
-      const dx = Math.abs(wrap(x1, WORLD.w) - wrap(x2, WORLD.w));
-      return Math.hypot(Math.min(dx, WORLD.w - dx), y1 - y2);
-    },
+    queueNotice: (text, seconds) => effects.log.queued.push({ text, seconds }),
+    refreshOpenShipPanel: () => {},
+    revealContractDestination: () => {},
+    trackRivalShips: () => {},
     ...overrides,
   };
-  Object.assign(deps, createConditions(deps));
-  Object.assign(deps, createShipCondition(deps));
-  Object.assign(deps, createEconomySetup(deps));
+  // Each module's functions join the dependencies; overrides always win.
+  const install = (module) => Object.assign(deps, module, overrides);
+  install(createCampaign(deps));
+  install(createConditions(deps));
+  install(createShipCondition(deps));
+  install(createEconomySetup(deps));
   deps.initializeCargoState();
   deps.initializeEconomy();
-  Object.assign(deps, createMarket(deps));
-  Object.assign(deps, createRoutePlanning(deps));
-  Object.assign(deps, overrides);
+  install(createMarket(deps));
+  install(createRoutePlanning(deps));
+  install(createCalendar(deps));
   return { ...deps, effects, game, ship, session, visibility };
 }

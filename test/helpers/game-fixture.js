@@ -34,7 +34,7 @@ export function createVisibility(overrides = {}) {
 
 /** Records every call made through the effects a module reports with. */
 export function createEffects() {
-  const log = { news: [], messages: [], cues: [] };
+  const log = { news: [], messages: [], cues: [], queued: [] };
   return {
     log,
     addNews: (title, body) => log.news.push({ title, body }),
