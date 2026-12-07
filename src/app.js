@@ -28,23 +28,12 @@ import { harborFoamObstacles } from "./core/obstacle-foam.js";
 import { createCartographicRendering } from "./cartographic-rendering.js";
 import { createPaperReliefRendering } from "./paper-relief-rendering.js";
 import { inkRelief, paperLight } from "./core/paper-relief.js";
-import { labelZoomOpacity } from "./core/cartography.js";
 import { createSeasonalWorldRendering } from "./seasonal-world-rendering.js";
 import { createChartSprayRendering } from "./chart-spray-rendering.js";
 import { createSeaIceRendering } from "./sea-ice-rendering.js";
-import {
-  seasonalAppearance,
-  seasonalFishingBoats,
-  seasonAtDay,
-} from "./core/seasons.js";
+import { seasonalAppearance, seasonAtDay } from "./core/seasons.js";
 import { terrainBiome } from "./core/terrain.js";
-import { drawHarborPlate } from "./harbor-plate.js?v=5";
-import { generateCityPlan, layoutCityLabels } from "./core/city-plan.js";
-import {
-  cityAnchorPoints,
-  cityScreenBounds,
-  drawCityPlate,
-} from "./city-plan-rendering.js";
+import { generateCityPlan } from "./core/city-plan.js";
 import { getHarborLayout } from "./harbor-layouts.js";
 import {
   openPortWorkspace,
@@ -114,8 +103,6 @@ import {
   unprojectMapPoint,
   visibleWorldCopies,
 } from "./core/projection.js";
-import { createRadialStamp } from "./radial-stamp.js";
-import { anchorMapLabels } from "./core/label-layout.js?v=2";
 import {
   isHelmKey,
   readSailingInput,
@@ -217,7 +204,6 @@ import {
   plotCourse,
   routeGuidance,
 } from "./core/navigation.js";
-import { drawCourseLine } from "./course-rendering.js";
 import {
   OFFICER_AMBITIONS,
   resolveOfficerAmbition,
@@ -294,13 +280,9 @@ import {
 } from "./rendering.js?v=11";
 import { nightSightLimit, sceneLighting } from "./core/lighting.js";
 import {
-  drawHarborBoats,
-  drawSeasonalFishingBoat,
   createPortMiniatureCache,
-  drawPortActivity,
   hasPortMiniature,
 } from "./port-miniatures.js?v=6";
-import { portArrivalFrame, PORT_ARRIVAL_DURATION } from "./core/port-scene.js";
 import { planPortIllustration } from "./core/port-illustrations.js";
 import {
   chartIsPannable,
@@ -387,12 +369,21 @@ import { createEncounterAudio } from "./encounter-audio.js";
 import { createBroadsideHud } from "./ui/broadside-hud.js";
 import { createBroadsideRendering } from "./broadside-rendering.js";
 import { createCombatPanel } from "./ui/combat-panel.js";
+import { createTradeWorldRendering } from "./trade-world-rendering.js";
+import { createFogRendering } from "./fog-rendering.js";
+import { createHarborLightRendering } from "./harbor-light-rendering.js";
+import { createChartMarkingsRendering } from "./chart-markings-rendering.js";
+import { createPortArtSurfaces } from "./ui/port-art-surfaces.js";
 
 // Transient play state shared between app.js and the src/game modules: what
 // the ship is docked at or near, which panel or encounter is open, and the
 // live duel. Modules receive this object, so they can update a field that
 // app.js reads (an extracted module cannot reassign an app.js binding).
 const session = {};
+// The canvas's current size, pixel ratio and graphics profile, and the frame
+// counters the drawing passes share. Read through this object, as the values
+// change as the window resizes and the settings change.
+const view = {};
 const automationConfig = automationOptions(window.location.search);
 session.automation = null;
 let automationTime = 0;
@@ -455,7 +446,7 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 // Optionally post-processes the finished 2D frame on the GPU (WebGL effects).
 const compositor = createWebglCompositor(canvas);
-let DPR = 1;
+view.DPR = 1;
 let renderQuality = createRenderQuality();
 // At 60 FPS the 30 Hz soft layers share out display frames (see
 // createRenderCadence): the sea surface and depth wash refresh on even render
@@ -479,7 +470,7 @@ let adaptiveResolution = normalizeAdaptiveResolution(
   storage.getItem(ADAPTIVE_RESOLUTION_KEY),
 );
 let detectedTier = startupProfile.initialTier;
-let graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
+view.graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
 // GPU post-processing is its own toggle, independent of the quality tier.
 let webglEffects = normalizeWebglEffects(storage.getItem(WEBGL_EFFECTS_KEY));
 compositor.setEnabled(webglEffects);
@@ -490,17 +481,17 @@ const autoGraphicsTier = createAutoQualityTier({
 // Otherwise Auto adjusts effects while keeping the full-resolution target.
 function resolutionQuality() {
   return adaptiveResolution
-    ? Math.min(renderQuality.quality, graphics.resolutionScale)
+    ? Math.min(renderQuality.quality, view.graphics.resolutionScale)
     : graphicsQualityProfile(graphicsSetting).resolutionScale;
 }
 // Same shape for the sea renderers' continuous detail stride.
 function effectDetail() {
   return adaptiveResolution
-    ? Math.min(graphics.detail, renderQuality.quality)
-    : graphics.detail;
+    ? Math.min(view.graphics.detail, renderQuality.quality)
+    : view.graphics.detail;
 }
 function applyGraphicsProfile() {
-  graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
+  view.graphics = graphicsQualityProfile(graphicsSetting, detectedTier);
   resize();
   fogCadence.reset();
   updateGraphicsStatus();
@@ -536,9 +527,9 @@ await yieldToBrowser();
 const MIN_ZOOM = 0.7;
 const MAX_ZOOM = 1.5;
 const ZOOM_STEP = 1.12;
-let vw = 0,
-  vh = 0,
-  vignetteGradient = null;
+view.vw = 0;
+view.vh = 0;
+let vignetteGradient = null;
 const camera = { x: 0, y: 0, zoom: 1 };
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const wakeSystem = createWakeSystem(WORLD.w);
@@ -820,7 +811,6 @@ const fishingGrounds = discoverySites.filter(
   (site) => site.type === "Seasonal fishing ground",
 );
 const offshoreFleetPlans = new Map();
-let offshoreFleetDay;
 
 // The weathered-skin photograph that the opening scroll multiplies over the
 // chart. The chart bake waits for it (bounded by the timeout below) so the
@@ -897,7 +887,7 @@ const paperRelief = createPaperReliefRendering({
 let typographyZoom = camera.zoom;
 let typographyFrameTime = null;
 // Counts rendered frames so staggered layers can share them out.
-let renderTick = 0;
+view.renderTick = 0;
 
 seaRendering.setRivers(riverPaths, riverBridges);
 const explorationSampler = createExplorationSampler(exploredMask, exploredCtx);
@@ -906,7 +896,7 @@ const merchantShips = [];
 session.selectedMerchant = null;
 
 function worldCopiesNear(reference = camera.x) {
-  return visibleWorldCopies(reference, vw, camera.zoom, WORLD.w);
+  return visibleWorldCopies(reference, view.vw, camera.zoom, WORLD.w);
 }
 
 const clampNumber = clamp;
@@ -956,29 +946,6 @@ function harborEvolution(port) {
     ...harborWorks(game.portProjects, port.name),
     scar: portAftermath(game.regionalCrises, port.name).scar,
   };
-}
-// The captain's house flag over a trading post they founded.
-function drawTradingPostFlag(c, time) {
-  const flutter = Math.sin(time * 3.1) * 1.4;
-  c.save();
-  c.translate(18, -8);
-  c.strokeStyle = "#3a2618";
-  c.lineWidth = 1.4;
-  c.beginPath();
-  c.moveTo(0, 0);
-  c.lineTo(0, -26);
-  c.stroke();
-  c.fillStyle = "#8a2f24";
-  c.strokeStyle = "#e0bd6e";
-  c.lineWidth = 0.9;
-  c.beginPath();
-  c.moveTo(0, -26);
-  c.quadraticCurveTo(7, -24 + flutter, 14, -21 + flutter);
-  c.lineTo(0, -16);
-  c.closePath();
-  c.fill();
-  c.stroke();
-  c.restore();
 }
 // The beacon a harbor shows: its own lighthouse as crises left it, or one the
 // captain relit or raised, which always burns renewed.
@@ -1655,11 +1622,11 @@ function polygonPath(c, points, scaleX = 1, scaleY = scaleX, offsetX = 0) {
   );
   c.closePath();
 }
-let revealedVisibilityRevision = -1;
+view.revealedVisibilityRevision = -1;
 function revealCurrentView(force = false) {
   buildVisibilityPolygon(force);
   if (!visibility.polygon.length) return;
-  if (!force && revealedVisibilityRevision === visibility.revision) return;
+  if (!force && view.revealedVisibilityRevision === visibility.revision) return;
   const base = Math.floor(ship.x / WORLD.w) * WORLD.w;
   exploredCtx.save();
   exploredCtx.fillStyle = "#fff";
@@ -1677,7 +1644,7 @@ function revealCurrentView(force = false) {
   }
   exploredCtx.restore();
   explorationSampler.invalidate();
-  revealedVisibilityRevision = visibility.revision;
+  view.revealedVisibilityRevision = visibility.revision;
 }
 
 function explorationLandForSite(site) {
@@ -1764,7 +1731,7 @@ function restoreExploredMap(dataUrl) {
     exploredCtx.drawImage(image, 0, 0, exploredMask.width, exploredMask.height);
     pendingExploredMap = null;
     explorationSampler.invalidate();
-    revealedVisibilityRevision = -1;
+    view.revealedVisibilityRevision = -1;
     // Ports charted in the restored mask can now be offered as passages.
     if (session.currentPort) renderPortSystems();
     updateHud();
@@ -1809,103 +1776,6 @@ function loadGameState() {
   return true;
 }
 
-function punchCurrentVisibility(
-  c,
-  worldToTargetX,
-  worldToTargetY,
-  canonical = false,
-  visual = false,
-) {
-  const points = visual ? visibility.visualPolygon : visibility.polygon;
-  if (!points.length) return;
-  const base = canonical ? Math.floor(ship.x / WORLD.w) * WORLD.w : 0;
-  const offsets = canonical ? [-base - WORLD.w, -base, -base + WORLD.w] : [0];
-  for (const offsetX of offsets) {
-    c.save();
-    polygonPath(c, points, worldToTargetX, worldToTargetY, offsetX);
-    c.clip();
-    const sx = (ship.x + offsetX) * worldToTargetX,
-      sy = ship.y * worldToTargetY;
-    const radius = visibility.radius * Math.min(worldToTargetX, worldToTargetY);
-    const g = c.createRadialGradient(sx, sy, radius * 0.5, sx, sy, radius);
-    g.addColorStop(0, "rgba(0,0,0,1)");
-    g.addColorStop(0.72, "rgba(0,0,0,.98)");
-    g.addColorStop(0.89, "rgba(0,0,0,.66)");
-    g.addColorStop(1, "rgba(0,0,0,0)");
-    c.fillStyle = g;
-    c.fillRect(sx - radius, sy - radius, radius * 2, radius * 2);
-    c.restore();
-  }
-}
-
-function updateVisualVisibility(time) {
-  const points = visibility.polygon;
-  if (!points.length) return;
-  const previous = visibility.visualPolygon;
-  const elapsed = Math.max(0, Math.min(100, time - visibility.visualTime));
-  const mix = reducedMotion.matches ? 1 : 1 - Math.exp(-elapsed / 140);
-  const reset = previous.length !== points.length || elapsed > 100;
-  visibility.visualPolygon = points.map((point, index) => {
-    const dx = point.x - ship.x;
-    const dy = point.y - ship.y;
-    // Pull the painted edge slightly inward so it never reveals unseen water.
-    const ripple =
-      0.965 -
-      0.017 * Math.sin(index * 0.23 + time * 0.00018) -
-      0.012 * Math.sin(index * 0.61 - time * 0.00011);
-    const distance = Math.hypot(dx, dy) || 1;
-    const target = { x: ship.x + dx * ripple, y: ship.y + dy * ripple };
-    if (
-      reset ||
-      Math.hypot(target.x - previous[index].x, target.y - previous[index].y) >
-        180
-    )
-      return target;
-    const previousRadius =
-      ((previous[index].x - ship.x) * dx + (previous[index].y - ship.y) * dy) /
-      distance;
-    const radius = Math.min(
-      distance * 0.995,
-      Math.max(0, previousRadius + (distance * ripple - previousRadius) * mix),
-    );
-    return {
-      x: ship.x + (dx / distance) * radius,
-      y: ship.y + (dy / distance) * radius,
-    };
-  });
-  visibility.visualTime = time;
-}
-
-function punchNearShoreTerrain(c) {
-  if (!visibility.nearShoreLandIndices.length) return;
-  c.save();
-  c.globalAlpha = 0.38;
-  c.fillStyle = "#000";
-  for (const landIndex of visibility.nearShoreLandIndices) {
-    const land = lands[landIndex];
-    const center = visibilityLandGeometry[landIndex].center;
-    const nearestOffset = Math.round((ship.x - center.x) / WORLD.w) * WORLD.w;
-    for (const offset of [
-      nearestOffset - WORLD.w,
-      nearestOffset,
-      nearestOffset + WORLD.w,
-    ]) {
-      c.save();
-      c.beginPath();
-      land.poly.forEach(([x, y], index) => {
-        if (index) c.lineTo(x + offset, y);
-        else c.moveTo(x + offset, y);
-      });
-      c.closePath();
-      c.clip();
-      polygonPath(c, visibility.terrainPolygon, 1, 1, offset);
-      c.fill();
-      c.restore();
-    }
-  }
-  c.restore();
-}
-
 function isWorldCircleInViewport(x, y, radius, z = camera.zoom) {
   return wrappedCircleIntersectsViewport(
     x,
@@ -1913,8 +1783,8 @@ function isWorldCircleInViewport(x, y, radius, z = camera.zoom) {
     radius,
     camera.x,
     camera.y,
-    vw,
-    vh,
+    view.vw,
+    view.vh,
     z * MAP_TILT_COS,
     WORLD.w,
   );
@@ -1922,6 +1792,28 @@ function isWorldCircleInViewport(x, y, radius, z = camera.zoom) {
 
 const roughSeaCrestStyle = createAlphaPalette("249,232,184", 0.1, 0.3);
 const roughSeaShadowStyle = createAlphaPalette("57,61,47", 0.12, 0.23);
+const {
+  drawAnimatedRoughSeas,
+  drawNavigationalHazards,
+  drawPortLabels,
+  drawTradingPostFlag,
+} = createChartMarkingsRendering({
+  camera,
+  game,
+  isWorldCircleInViewport,
+  isWorldPointExplored,
+  nearestWrappedX,
+  pointCurrentlyVisible,
+  portAccentColor,
+  portLabelWidth,
+  roughSeaCrestStyle,
+  roughSeaParticles,
+  roughSeaShadowStyle,
+  session,
+  ship,
+  view,
+  wrappedDistance,
+});
 const cachedShoals = worldShoals.map(([sx, sy, rx, ry, name]) => {
   const shelf = new Path2D();
   for (let point = 0; point <= 32; point++) {
@@ -1938,74 +1830,6 @@ const cachedShoals = worldShoals.map(([sx, sy, rx, ry, name]) => {
   return { sx, sy, rx, ry, name, shelf };
 });
 
-function drawAnimatedRoughSeas(c, time, z, particleScale = 1) {
-  c.save();
-  c.lineCap = "round";
-  for (let seaIndex = 0; seaIndex < roughSeas.length; seaIndex++) {
-    const sea = roughSeas[seaIndex];
-    if (!isWorldCircleInViewport(sea.x, sea.y, Math.max(sea.rx, sea.ry), z))
-      continue;
-    const nearestX = nearestWrappedX(sea.x, camera.x);
-    const particles = roughSeaParticles[seaIndex];
-    if (!particles || particles.length === 0) continue;
-
-    // Particle arrays are seeded shuffles, so a deterministic prefix subsample
-    // keeps the same look at reduced counts.
-    const count = Math.round(particles.length * particleScale);
-    for (let i = 0; i < count; i++) {
-      const particle = particles[i];
-      const phase = time * particle.speed + particle.phaseOffset;
-      const x = nearestX + particle.baseX + Math.cos(phase) * particle.swell;
-      const y =
-        sea.y + particle.baseY + Math.sin(phase * 1.35) * particle.swell * 0.45;
-      const crest = (Math.sin(phase) + 1) * 0.5;
-      const cos = particle.cosScale;
-      const sin = particle.sinScale;
-
-      // First stroke
-      c.strokeStyle = roughSeaCrestStyle(0.1 + crest * 0.2);
-      c.lineWidth = (1.2 + crest) / z;
-      const c1y = -7 - crest * 3;
-      const c2y = -2 - crest * 2;
-      c.beginPath();
-      c.moveTo(x - 15 * cos - 3 * sin, y - 15 * sin + 3 * cos);
-      c.quadraticCurveTo(
-        x - 8 * cos - c1y * sin,
-        y - 8 * sin + c1y * cos,
-        x - 1 * cos - 1 * sin,
-        y - 1 * sin + 1 * cos,
-      );
-      c.quadraticCurveTo(
-        x + 6 * cos - 9 * sin,
-        y + 6 * sin + 9 * cos,
-        x + 14 * cos - c2y * sin,
-        y + 14 * sin + c2y * cos,
-      );
-      c.stroke();
-
-      // Second stroke
-      c.strokeStyle = roughSeaShadowStyle(0.12 + crest * 0.11);
-      c.lineWidth = 1 / z;
-      c.beginPath();
-      c.moveTo(x - 10 * cos - 8 * sin, y - 10 * sin + 8 * cos);
-      c.quadraticCurveTo(
-        x - 3 * cos - 4 * sin,
-        y - 3 * sin + 4 * cos,
-        x + 4 * cos - 8 * sin,
-        y + 4 * sin + 8 * cos,
-      );
-      c.quadraticCurveTo(
-        x + 10 * cos - 12 * sin,
-        y + 10 * sin + 12 * cos,
-        x + 16 * cos - 7 * sin,
-        y + 16 * sin + 7 * cos,
-      );
-      c.stroke();
-    }
-  }
-  c.restore();
-}
-
 const mapButton = document.getElementById("mapButton");
 const minimapWrap = document.getElementById("minimapWrap");
 const minimap = document.getElementById("minimap");
@@ -2014,28 +1838,36 @@ const chartedCities = document.getElementById("chartedCities");
 minimapCtx.drawImage(mapLayer, 0, 0, minimap.width, minimap.height);
 
 function resize() {
-  vw = innerWidth;
-  vh = innerHeight;
-  DPR = renderPixelRatio(vw, vh, window.devicePixelRatio, resolutionQuality());
-  canvas.width = Math.floor(vw * DPR);
-  canvas.height = Math.floor(vh * DPR);
-  canvas.style.width = vw + "px";
-  canvas.style.height = vh + "px";
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  view.vw = innerWidth;
+  view.vh = innerHeight;
+  view.DPR = renderPixelRatio(
+    view.vw,
+    view.vh,
+    window.devicePixelRatio,
+    resolutionQuality(),
+  );
+  canvas.width = Math.floor(view.vw * view.DPR);
+  canvas.height = Math.floor(view.vh * view.DPR);
+  canvas.style.width = view.vw + "px";
+  canvas.style.height = view.vh + "px";
+  ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
   // The exploration haze contains only soft washes and masks. Keep every
   // compositing pass at a fraction of CSS resolution, bounded by the tier.
-  fogCanvas.width = Math.ceil(vw * graphics.maskScale);
-  fogCanvas.height = Math.ceil(vh * graphics.maskScale);
+  fogCanvas.width = Math.ceil(view.vw * view.graphics.maskScale);
+  fogCanvas.height = Math.ceil(view.vh * view.graphics.maskScale);
   fogCadence.reset();
-  viewportZoom = Math.max(0.72, Math.min(1.05, Math.min(vw / 720, vh / 650)));
+  viewportZoom = Math.max(
+    0.72,
+    Math.min(1.05, Math.min(view.vw / 720, view.vh / 650)),
+  );
   camera.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, viewportZoom * userZoom));
   vignetteGradient = ctx.createRadialGradient(
-    vw / 2,
-    vh / 2,
-    Math.min(vw, vh) * 0.25,
-    vw / 2,
-    vh / 2,
-    Math.max(vw, vh) * 0.72,
+    view.vw / 2,
+    view.vh / 2,
+    Math.min(view.vw, view.vh) * 0.25,
+    view.vw / 2,
+    view.vh / 2,
+    Math.max(view.vw, view.vh) * 0.72,
   );
   vignetteGradient.addColorStop(0, "rgba(0,0,0,0)");
   vignetteGradient.addColorStop(1, "rgba(32,20,10,.32)");
@@ -3001,76 +2833,35 @@ for (const id of ["portCityIllustration", "townIllustration"]) {
   });
 }
 
-function drawMenuPort(surface, port, time) {
-  const pointer = portScenePointers.get(surface);
-  const lighting = sceneLighting(
-    sceneTimeOfDay(),
-    currentWeather().roughness,
-    game.day,
-  );
-  const resources = port.resources.join(" ").toLowerCase();
-  const name = hasPortMiniature(port.name)
-    ? port.name
-    : /iron|coal|ore|mine/.test(resources)
-      ? PORT_NAMES.drazhOvek
-      : /timber|grain|field/.test(resources)
-        ? PORT_NAMES.vesperport
-        : /pearl|fish|glass/.test(resources)
-          ? PORT_NAMES.mirravel
-          : PORT_NAMES.heliovar;
-  const options = {
-    width: surface.width,
-    height: surface.height,
-    name,
-    time,
-    lighting,
-    season: portSeason(port),
-    evolution: harborEvolution(port),
-    windAngle: game.windAngle,
-    pointer,
-    reducedMotion: reducedMotion.matches,
-    architecture: menuPortArt,
-    ship:
-      session.currentPort === port
-        ? portArrivalFrame(PORT_ARRIVAL_DURATION).ship
-        : undefined,
-    drawPlayerShip(c, pose, light, clock) {
-      c.save();
-      c.translate(pose.x, pose.y);
-      c.scale(pose.scale, pose.scale);
-      drawShip(
-        c,
-        0,
-        0,
-        pose.angle,
-        game.windAngle,
-        game.windStrength,
-        game.shipUpgrades.activeClass,
-        2,
-        {
-          sailKey: surface,
-          time: clock / 1000,
-          roughness: currentWeather().roughness * 0.2,
-          speed: pose.speed,
-          anchored: pose.speed === 0,
-          reducedMotion: reducedMotion.matches,
-          lighting: light,
-          ...playerShipLook(),
-        },
-      );
-      c.restore();
-    },
-  };
-  drawHarborPlate(surface, port, { ...options, art: menuPortArt });
-}
-
 // The dock's city tab is a bird's-eye town plan rather than the chart's
 // harbor miniature; its destination callouts follow the drawn landmarks.
 const cityPlans = new Map();
-let cityPlanHighlight = null;
 const cityPlanLabels = new WeakMap();
 const cityCallouts = new WeakMap();
 const cityPlateResize = new WeakMap();
+const {
+  wireCityPlanHighlights,
+  animatePortPanels,
+  drawMenuPort,
+  drawPortCityPlan,
+} = createPortArtSurfaces({
+  cityCallouts,
+  cityPlanFor,
+  cityPlanLabels,
+  cityPlateResize,
+  currentWeather,
+  drawShip,
+  game,
+  harborEvolution,
+  menuPortArt,
+  playerShipLook,
+  portScenePointers,
+  portSeason,
+  reducedMotion,
+  sceneTimeOfDay,
+  session,
+});
+wireCityPlanHighlights();
 function cityPlanFor(port) {
   const evolution = portEvolution(game.regionalEconomy[port.name]);
   const key = `${port.population}|${port.prosperity}|${JSON.stringify(evolution)}`;
@@ -3079,170 +2870,6 @@ function cityPlanFor(port) {
   const plan = generateCityPlan(port, { evolution });
   cityPlans.set(port.name, { key, plan });
   return plan;
-}
-
-function drawPortCityPlan(surface, port, time) {
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
-  const width = Math.round(surface.clientWidth * ratio);
-  const height = Math.round(surface.clientHeight * ratio);
-  if (!width || !height) return;
-  if (surface.width !== width || surface.height !== height) {
-    // Re-engraving the plate takes a few hundred milliseconds, so wait for
-    // a resize to settle; CSS stretches the old plate meanwhile.
-    const pending = cityPlateResize.get(surface);
-    const size = `${width}x${height}`;
-    if (pending?.size !== size) {
-      cityPlateResize.set(surface, { size, since: performance.now() });
-      if (surface.width > 1) return;
-    } else if (performance.now() - pending.since < 180 && surface.width > 1)
-      return;
-    surface.width = width;
-    surface.height = height;
-  }
-  const plan = cityPlanFor(port);
-  drawCityPlate(surface, plan, {
-    time,
-    reducedMotion: reducedMotion.matches,
-    highlight: cityPlanHighlight,
-    callouts: cityCallouts.get(surface) ?? [],
-  });
-  placeCityLabels(surface, plan, ratio);
-}
-
-function placeCityLabels(surface, plan, ratio) {
-  const key = `${plan.name}|${plan.seed}|${surface.width}x${surface.height}`;
-  if (cityPlanLabels.get(surface) === key) return;
-  const scene = surface.parentElement;
-  const buttons = [...scene.querySelectorAll(".city-location[data-landmark]")];
-  const sizes = {};
-  for (const button of buttons)
-    sizes[button.dataset.landmark] = {
-      width: button.offsetWidth,
-      height: button.offsetHeight,
-    };
-  if (buttons.some((button) => !button.offsetWidth)) return;
-  const width = surface.clientWidth;
-  const height = surface.clientHeight;
-  const anchors = cityAnchorPoints(plan, surface.width, surface.height).map(
-    (anchor) => ({ ...anchor, x: anchor.x / ratio, y: anchor.y / ratio }),
-  );
-  const heading = scene.querySelector(".city-scene-heading");
-  const note = scene.querySelector(".city-map-note");
-  const reserved = [heading, note].filter(Boolean).map((element) => ({
-    left: element.offsetLeft - 6,
-    top: element.offsetTop - 6,
-    width: element.offsetWidth + 12,
-    height: element.offsetHeight + 12,
-  }));
-  reserved.push(
-    { left: width - 125, top: 0, width: 125, height: 130 },
-    { left: width - 235, top: height - 70, width: 235, height: 70 },
-  );
-  const city = cityScreenBounds(plan, surface.width, surface.height);
-  const avoid = [
-    {
-      left: city.left / ratio,
-      top: city.top / ratio,
-      width: city.width / ratio,
-      height: city.height / ratio,
-    },
-  ];
-  const layout = layoutCityLabels(anchors, {
-    width,
-    height,
-    sizes,
-    reserved,
-    avoid,
-  });
-  const callouts = [];
-  for (const button of buttons) {
-    const spot = layout[button.dataset.landmark];
-    if (!spot) continue;
-    button.style.left = `${spot.left}px`;
-    button.style.top = `${spot.top}px`;
-    callouts.push({
-      id: button.dataset.landmark,
-      anchor: { x: spot.anchor.x * ratio, y: spot.anchor.y * ratio },
-      end: { x: spot.end.x * ratio, y: spot.end.y * ratio },
-    });
-  }
-  cityCallouts.set(surface, callouts);
-  cityPlanLabels.set(surface, key);
-}
-
-{
-  const surface = document.getElementById("portCityIllustration");
-  const scene = surface.parentElement;
-  for (const button of scene.querySelectorAll(".city-location")) {
-    const show = () => (cityPlanHighlight = button.dataset.landmark);
-    const hide = () => {
-      if (cityPlanHighlight === button.dataset.landmark)
-        cityPlanHighlight = null;
-    };
-    button.addEventListener("pointerenter", show);
-    button.addEventListener("focus", show);
-    button.addEventListener("pointerleave", hide);
-    button.addEventListener("blur", hide);
-  }
-  const nearestLandmark = (event) => {
-    if (!session.currentPort) return null;
-    const rect = surface.getBoundingClientRect();
-    const ratio = surface.width / rect.width;
-    const x = (event.clientX - rect.left) * ratio;
-    const y = (event.clientY - rect.top) * ratio;
-    let best = null;
-    for (const anchor of cityAnchorPoints(
-      cityPlanFor(session.currentPort),
-      surface.width,
-      surface.height,
-    )) {
-      const distance = Math.hypot(anchor.x - x, anchor.y - y) / ratio;
-      if (distance < 28 && (!best || distance < best.distance))
-        best = { id: anchor.id, distance };
-    }
-    return best?.id ?? null;
-  };
-  surface.addEventListener("pointermove", (event) => {
-    const id = nearestLandmark(event);
-    surface.style.cursor = id ? "pointer" : "";
-    cityPlanHighlight = id;
-  });
-  surface.addEventListener("pointerleave", () => {
-    cityPlanHighlight = null;
-  });
-  surface.addEventListener("click", (event) => {
-    const id = nearestLandmark(event);
-    if (id)
-      scene.querySelector(`.city-location[data-landmark="${id}"]`).click();
-  });
-}
-
-let lastPortPanelFrame = 0;
-function animatePortPanels(now) {
-  if (now - lastPortPanelFrame < (reducedMotion.matches ? 250 : 33)) return;
-  const elapsed = Math.min(100, now - lastPortPanelFrame);
-  lastPortPanelFrame = now;
-  for (const [id, port] of [
-    ["portCityIllustration", session.currentPort],
-    ["townIllustration", session.selectedTown],
-  ]) {
-    const surface = document.getElementById(id);
-    if (
-      !port ||
-      !surface.closest(".port-panel").classList.contains("active") ||
-      !surface.getClientRects().length
-    )
-      continue;
-    if (id === "portCityIllustration") {
-      drawPortCityPlan(surface, port, now);
-      continue;
-    }
-    const pointer = portScenePointers.get(surface);
-    const mix = 1 - Math.exp(-elapsed / 110);
-    pointer.x += (pointer.targetX - pointer.x) * mix;
-    pointer.y += (pointer.targetY - pointer.y) * mix;
-    drawMenuPort(surface, port, now);
-  }
 }
 
 // A port atlas opened from the chart returns to the chart when it closes, so
@@ -3529,667 +3156,49 @@ for (let index = 0; index < 480; index++) {
 grainCtx.globalAlpha = 1;
 const fogGrain = fogCtx.createPattern(fogGrainTile, "repeat");
 const mistRendering = createMistRendering(WORLD.w, mistStamp);
+const { punchCurrentVisibility, renderFog } = createFogRendering({
+  WORLD,
+  blurredHorizonCtx,
+  blurredHorizonMask,
+  buildVisibilityPolygon,
+  camera,
+  ctx,
+  exploredMask,
+  fogCadence,
+  fogCanvas,
+  fogCtx,
+  fogGrain,
+  game,
+  horizonCtx,
+  horizonMask,
+  mistRendering,
+  polygonPath,
+  reducedMotion,
+  seasonalWorldRendering,
+  session,
+  ship,
+  view,
+  visibility,
+  visibilityLandGeometry,
+  worldCopiesNear,
+});
 
-function renderFog(time, lighting) {
-  if (!session.gameStarted) return;
-  const season = seasonalAppearance(
-    session.debugSeasonDay ?? game.day,
-    seasonalWorldRendering.biomeAt(camera.x, camera.y),
-  );
-  buildVisibilityPolygon();
-  updateVisualVisibility(time);
-  if (
-    !fogCadence.shouldRender(time, {
-      x: camera.x * camera.zoom,
-      y: camera.y * camera.zoom * MAP_TILT_COS,
-      width: vw,
-      height: vh,
-      key: `${camera.zoom}:${visibility.revision}:${revealedVisibilityRevision}:${season.key}`,
-      drift: Math.round(lighting.daylight * 100),
-      tick: renderTick,
-    })
-  ) {
-    ctx.drawImage(fogCanvas, 0, 0, vw, vh);
-    return;
-  }
-  const f = fogCtx;
-  const scale = graphics.maskScale;
-  const width = Math.ceil(vw * scale),
-    height = Math.ceil(vh * scale);
-  if (horizonMask.width !== width || horizonMask.height !== height) {
-    horizonMask.width = width;
-    horizonMask.height = height;
-  }
-  const h = horizonCtx;
-  h.setTransform(1, 0, 0, 1, 0, 0);
-  h.clearRect(0, 0, width, height);
-  h.save();
-  h.translate(width / 2, height / 2);
-  h.scale(camera.zoom * scale, camera.zoom * MAP_TILT_COS * scale);
-  h.translate(-camera.x, -camera.y);
-  // Previously surveyed water reads as a faded chart beneath the haze.
-  h.globalAlpha = 0.78;
-  for (const offset of worldCopiesNear(camera.x))
-    h.drawImage(exploredMask, offset, 0, WORLD.w, WORLD.h);
-  h.globalAlpha = 1;
-  punchCurrentVisibility(h, 1, 1, false, true);
-  punchNearShoreTerrain(h);
-  h.restore();
-
-  f.setTransform(fogCanvas.width / vw, 0, 0, fogCanvas.height / vh, 0, 0);
-  f.clearRect(0, 0, vw, vh);
-  const wash = f.createLinearGradient(0, 0, 0, vh);
-  const sun = lighting.daylight;
-  wash.addColorStop(
-    0,
-    `rgba(${104 + sun * 99 + season.autumn * 8 - season.snow * 8},${111 + sun * 87 + season.snow * 9},${99 + sun * 61 + season.snow * 43 - season.autumn * 12},${0.86 - sun * 0.07})`,
-  );
-  wash.addColorStop(
-    0.55,
-    `rgba(${118 + sun * 95 + season.autumn * 8 - season.snow * 8},${119 + sun * 81 + season.snow * 9},${99 + sun * 62 + season.snow * 43 - season.autumn * 12},${0.85 - sun * 0.07})`,
-  );
-  wash.addColorStop(
-    1,
-    `rgba(${95 + sun * 98 + season.autumn * 8 - season.snow * 8},${103 + sun * 81 + season.snow * 9},${88 + sun * 58 + season.snow * 43 - season.autumn * 12},${0.86 - sun * 0.07})`,
-  );
-  f.fillStyle = wash;
-  f.fillRect(0, 0, vw, vh);
-  // Engraved paper grain over the unexplored water; lower tiers lighten or
-  // skip the pass entirely.
-  if (graphics.grainAlpha > 0) {
-    f.globalAlpha = graphics.grainAlpha;
-    f.fillStyle = fogGrain;
-    f.fillRect(0, 0, vw, vh);
-    f.globalAlpha = 1;
-  }
-
-  const z = camera.zoom;
-  mistRendering.draw(f, {
-    camera,
-    vw,
-    vh,
-    time: reducedMotion.matches ? 0 : time,
-    scale: fogCanvas.width / vw,
-  });
-  if (
-    blurredHorizonMask.width !== width ||
-    blurredHorizonMask.height !== height
-  ) {
-    blurredHorizonMask.width = width;
-    blurredHorizonMask.height = height;
-  }
-  blurredHorizonCtx.setTransform(1, 0, 0, 1, 0, 0);
-  blurredHorizonCtx.clearRect(0, 0, width, height);
-  // Feather the reveal at half scale; an outlined polygon would recreate the
-  // bright halo. Blurring the 0.5x mask is ~8x cheaper than full-viewport blur.
-  blurredHorizonCtx.filter = "blur(14px)";
-  blurredHorizonCtx.drawImage(horizonMask, 0, 0);
-
-  f.save();
-  f.globalCompositeOperation = "destination-out";
-  f.drawImage(blurredHorizonMask, 0, 0, vw, vh);
-  // Recover crisp relief near the vessel without revealing unsurveyed water:
-  // the unblurred visibility mask bounds this extra removal of nearby haze.
-  blurredHorizonCtx.filter = "none";
-  blurredHorizonCtx.clearRect(0, 0, width, height);
-  blurredHorizonCtx.drawImage(horizonMask, 0, 0);
-  blurredHorizonCtx.globalCompositeOperation = "destination-in";
-  const shipX = (vw / 2 + (ship.x - camera.x) * z) * scale;
-  const shipY = (vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS) * scale;
-  const clarityRadius = 210 * z * scale;
-  const clarity = blurredHorizonCtx.createRadialGradient(
-    shipX,
-    shipY,
-    0,
-    shipX,
-    shipY,
-    clarityRadius,
-  );
-  clarity.addColorStop(0, "rgba(0,0,0,.85)");
-  clarity.addColorStop(0.38, "rgba(0,0,0,.65)");
-  clarity.addColorStop(1, "rgba(0,0,0,0)");
-  blurredHorizonCtx.fillStyle = clarity;
-  blurredHorizonCtx.fillRect(0, 0, width, height);
-  blurredHorizonCtx.globalCompositeOperation = "source-over";
-  f.drawImage(blurredHorizonMask, 0, 0, vw, vh);
-  f.restore();
-
-  ctx.drawImage(fogCanvas, 0, 0, vw, vh);
-}
-
-function drawDynamicTradeWorld(c, z, time, lighting) {
-  chartPortArt.beginFrame(1);
-  c.save();
-  const seasonDay = session.debugSeasonDay ?? game.day;
-  if (offshoreFleetDay !== seasonDay) {
-    offshoreFleetDay = seasonDay;
-    offshoreFleetPlans.clear();
-  }
-  for (const site of fishingGrounds) {
-    if (!isWorldCircleInViewport(site.x, site.y, site.radius + 25, z)) continue;
-    if (!pointCurrentlyVisible(site.x, site.y)) continue;
-    if (!offshoreFleetPlans.has(site.id))
-      offshoreFleetPlans.set(
-        site.id,
-        seasonalFishingBoats(
-          site,
-          seasonDay,
-          WORLD.w,
-          seasonalWorldRendering.biomeAt(site.x, site.y),
-        ).filter(
-          (boat) =>
-            segmentClear(seaField, boat.x - 10, boat.y, boat.x + 10, boat.y) &&
-            segmentClear(seaField, boat.x, boat.y - 10, boat.x, boat.y + 10),
-        ),
-      );
-    for (const boat of offshoreFleetPlans.get(site.id)) {
-      if (!pointCurrentlyVisible(boat.x, boat.y)) continue;
-      c.save();
-      c.translate(nearestWrappedX(boat.x, camera.x), boat.y);
-      drawSeasonalFishingBoat(
-        c,
-        reducedMotion.matches ? 0 : time,
-        game.windAngle,
-        boat.heading,
-        seasonalAppearance(
-          seasonDay,
-          seasonalWorldRendering.biomeAt(site.x, site.y),
-        ),
-        lighting,
-      );
-      c.restore();
-    }
-  }
-  for (const port of ports) {
-    const placement = portMiniaturePlacements.get(port.name);
-    if (!placement) continue;
-    const evolution = harborEvolution(port);
-    if (
-      isWorldCircleInViewport(placement.x, placement.y, 52, z) &&
-      isWorldPointExplored(placement.x, placement.y)
-    ) {
-      c.save();
-      c.translate(nearestWrappedX(placement.x, camera.x), placement.y);
-      c.scale(placement.scale, placement.scale);
-      chartPortArt.draw(
-        c,
-        port.name,
-        evolution,
-        placement.heading,
-        lighting,
-        portSeason(port),
-        reducedMotion.matches ? 0 : time,
-      );
-      drawPortActivity(
-        c,
-        port.name,
-        reducedMotion.matches ? 0 : time,
-        z,
-        game.windAngle,
-        placement.heading,
-        evolution,
-        lighting,
-        portSeason(port),
-      );
-      if (evolution.tradingPost)
-        drawTradingPostFlag(c, reducedMotion.matches ? 0 : time);
-      c.restore();
-    }
-    if (!isWorldCircleInViewport(port.x, port.y, 100, z)) continue;
-    if (!pointCurrentlyVisible(port.x, port.y)) continue;
-    const seaX = port.x - placement.x;
-    const seaY = port.y - placement.y;
-    const seaDistance = Math.hypot(seaX, seaY) || 1;
-    c.save();
-    c.translate(nearestWrappedX(port.x, camera.x), port.y);
-    drawHarborBoats(
-      c,
-      port.name,
-      reducedMotion.matches ? 0 : time,
-      z,
-      game.windAngle,
-      seaX / seaDistance,
-      seaY / seaDistance,
-      placement.heading,
-      evolution,
-      lighting,
-      portSeason(port),
-    );
-    c.restore();
-  }
-  const courseDestination = getPortByName(game.navigation.destination);
-  if (courseDestination) {
-    const points = planCourse(ship, courseDestination);
-    const offset = nearestWrappedX(ship.x, camera.x) - ship.x;
-    drawCourseLine(c, points, {
-      zoom: z,
-      offsets: [offset - WORLD.w, offset, offset + WORLD.w],
-    });
-  }
-  // Batch text rendering setup - set common properties once
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-
-  for (const site of explorationSites) {
-    if (!isWorldCircleInViewport(site.x, site.y, site.radius * 3.2, z))
-      continue;
-    const progress = game.exploration.sites[site.id];
-    const visible = pointCurrentlyVisible(site.x, site.y);
-    if (!progress && !visible && !isWorldPointExplored(site.x, site.y))
-      continue;
-    const x = nearestWrappedX(site.x, camera.x);
-    const active = visible && site === session.nearExplorationSite;
-    c.save();
-    c.translate(x, site.y);
-    c.scale(1 / z, 1 / z);
-    siteMarkerRendering.draw(c, site, {
-      size: active ? 54 : 48,
-      surveyed: progress?.status === "surveyed",
-      active,
-      pixelRatio: DPR,
-    });
-    if ((visible || progress) && progress?.status !== "surveyed") {
-      c.fillStyle = "rgba(47,29,15,.82)";
-      c.font = `${progress ? "700 " : ""}12px Georgia`;
-      c.fillText("shore survey", 0, -30);
-    }
-    c.restore();
-  }
-  if (session.nearDiscovery) {
-    const x = nearestWrappedX(session.nearDiscovery.x, camera.x);
-    c.save();
-    c.translate(x, session.nearDiscovery.y);
-    c.scale(1 / z, 1 / z);
-    siteMarkerRendering.draw(c, session.nearDiscovery, {
-      kind: "discovery",
-      size: 54,
-      active: true,
-      pixelRatio: DPR,
-    });
-    c.restore();
-  }
-  for (const site of discoverySites) {
-    const record = game.discoveries.found[site.id];
-    if (!record) continue;
-    if (!isWorldCircleInViewport(site.x, site.y, 27 / z, z)) continue;
-    const x = nearestWrappedX(site.x, camera.x);
-    c.save();
-    c.translate(x, site.y);
-    c.scale(1 / z, 1 / z);
-    siteMarkerRendering.draw(c, site, {
-      kind: "discovery",
-      size: 43,
-      secret: record.disposition === "secret",
-      pixelRatio: DPR,
-    });
-    c.restore();
-  }
-  const charterPath = game.laws.charter ? scenarioCharterPath() : null;
-  if (charterPath) {
-    const mid = charterPath[Math.floor(charterPath.length / 2)];
-    const off = Math.round((camera.x - mid[0]) / WORLD.w) * WORLD.w;
-    c.save();
-    c.translate(off, 0);
-    c.strokeStyle = "rgba(190,132,45,.92)";
-    c.lineWidth = 5 / z;
-    c.setLineDash([18 / z, 10 / z]);
-    c.lineDashOffset = -(time * 0.025) % (28 / z);
-    c.beginPath();
-    charterPath.forEach(([x, y], index) =>
-      index ? c.lineTo(x, y) : c.moveTo(x, y),
-    );
-    c.stroke();
-    c.setLineDash([]);
-    c.fillStyle = "rgba(61,38,18,.9)";
-    c.font = "700 16px Georgia";
-    c.fillText(scenario().law.title.toUpperCase(), mid[0] + 12, mid[1] - 12);
-    c.restore();
-  }
-  for (const contract of game.activeContracts) {
-    const p = getPortByName(contract.destination);
-    if (!p) continue;
-    const x = nearestWrappedX(p.x, camera.x);
-    if (!isWorldCircleInViewport(p.x, p.y, 34, z)) continue;
-    const pulse = 25 + Math.sin(time / 220) * 5;
-    c.strokeStyle = "rgba(215,159,55,.95)";
-    c.lineWidth = 4 / z;
-    c.beginPath();
-    c.arc(x, p.y, pulse, 0, Math.PI * 2);
-    c.stroke();
-  }
-  for (const event of game.scheduledEvents) {
-    if (!event.known || event.started) continue;
-    const t = eventTemplates[event.templateId],
-      p = getPortByName(t.port);
-    if (!isWorldCircleInViewport(p.x, p.y, 37, z)) continue;
-    const x = nearestWrappedX(p.x, camera.x);
-    c.strokeStyle = "rgba(139,78,45,.9)";
-    c.lineWidth = 3 / z;
-    c.setLineDash([7 / z, 7 / z]);
-    c.beginPath();
-    c.arc(x, p.y, 34 + Math.sin(time / 300) * 3, 0, Math.PI * 2);
-    c.stroke();
-    c.setLineDash([]);
-  }
-  let labeledMerchant = null;
-  let closestMerchant = 155;
-  for (const merchant of merchantShips) {
-    if (
-      !merchantVisible(merchant) ||
-      !pointCurrentlyVisible(merchant.x, merchant.y)
-    )
-      continue;
-    const distance = wrappedDistance(ship.x, ship.y, merchant.x, merchant.y);
-    if (distance < closestMerchant) {
-      closestMerchant = distance;
-      labeledMerchant = merchant;
-    }
-  }
-  for (const merchant of merchantShips) {
-    if (!merchantVisible(merchant)) continue;
-    const x = nearestWrappedX(merchant.x, camera.x);
-    if (!isWorldCircleInViewport(merchant.x, merchant.y, 60, z)) continue;
-    drawMerchantShip(c, merchant, z, x, {
-      time: reducedMotion.matches ? 0 : time / 1000,
-      roughness: getInterpolatedWeather().roughness,
-      windAngle: game.windAngle,
-      windStrength: game.windStrength,
-      reducedMotion: reducedMotion.matches,
-      lighting,
-      bioluminescence: vesselBioluminescence(
-        merchant,
-        bioluminescentSeas,
-        WORLD.w,
-        lighting,
-      ),
-    });
-    if (pointCurrentlyVisible(merchant.x, merchant.y)) {
-      if (
-        merchant === labeledMerchant ||
-        session.selectedMerchant === merchant
-      ) {
-        c.fillStyle = "rgba(47,29,15,.9)";
-        c.font = `700 ${11 / z}px Georgia`;
-        c.strokeStyle = "rgba(241,225,185,.94)";
-        c.lineWidth = 3 / z;
-        c.strokeText(merchant.name, x, merchant.y - 22 / z);
-        c.fillText(merchant.name, x, merchant.y - 22 / z);
-      }
-    }
-  }
-  const raider = game.seaRaid.raider;
-  if (
-    raider &&
-    !session.broadside &&
-    pointCurrentlyVisible(raider.x, raider.y) &&
-    isWorldCircleInViewport(raider.x, raider.y, 60, z)
-  ) {
-    const x = nearestWrappedX(raider.x, camera.x);
-    c.beginPath();
-    c.arc(x, raider.y, 19 / z, 0, Math.PI * 2);
-    c.fillStyle = "rgba(133, 39, 29, .24)";
-    c.fill();
-    c.strokeStyle = "rgba(166, 51, 34, .95)";
-    c.lineWidth = 2 / z;
-    c.stroke();
-    drawMerchantShip(
-      c,
-      { ...raider, vesselClass: raider.attackStrength > 1 ? "brig" : "cutter" },
-      z,
-      x,
-      {
-        time: reducedMotion.matches ? 0 : time / 1000,
-        sailKey: raider,
-        roughness: currentWeather().roughness,
-        windAngle: game.windAngle,
-        windStrength: game.windStrength,
-        reducedMotion: reducedMotion.matches,
-        lighting,
-        bioluminescence: vesselBioluminescence(
-          raider,
-          bioluminescentSeas,
-          WORLD.w,
-          lighting,
-        ),
-      },
-    );
-    c.fillStyle = "#8c261b";
-    c.font = `bold ${12 / z}px Georgia`;
-    c.fillText("RAIDER", x, raider.y - 24 / z);
-  }
-  // Player fleet: assigned trade routes, then the vessels sailing them.
-  for (const ship of game.fleet?.ships || []) {
-    if (ship.status === "laidUp" || !ship.route) continue;
-    c.strokeStyle = "rgba(106,140,138,.5)";
-    c.lineWidth = 1.4 / z;
-    c.setLineDash([4 / z, 6 / z]);
-    for (const leg of ship.route.legs) {
-      c.beginPath();
-      leg.points.forEach((point, index) => {
-        const wx = nearestWrappedX(point[0], camera.x);
-        if (index === 0) c.moveTo(wx, point[1]);
-        else c.lineTo(wx, point[1]);
-      });
-      c.stroke();
-    }
-    c.setLineDash([]);
-  }
-  for (const ship of game.fleet?.ships || []) {
-    if (ship.status === "laidUp") continue;
-    const render = fleetRenderObject(ship, game.day);
-    const x = nearestWrappedX(render.x, camera.x);
-    if (!isWorldCircleInViewport(render.x, render.y, 60, z)) continue;
-    // A green halo marks player vessels apart from rival traffic, and the name
-    // reads in the same green so the fleet is identifiable at a glance.
-    c.beginPath();
-    c.arc(x, render.y, 12 / z, 0, Math.PI * 2);
-    c.fillStyle = "rgba(58,170,99,.22)";
-    c.fill();
-    c.lineWidth = 1.8 / z;
-    c.strokeStyle = "rgba(46,158,90,.9)";
-    c.stroke();
-    drawMerchantShip(c, render, z, x, {
-      time: reducedMotion.matches ? 0 : time / 1000,
-      roughness: getInterpolatedWeather().roughness,
-      windAngle: game.windAngle,
-      windStrength: game.windStrength,
-      reducedMotion: reducedMotion.matches,
-      lighting,
-      worldWidth: WORLD.w,
-      bioluminescence: vesselBioluminescence(
-        render,
-        bioluminescentSeas,
-        WORLD.w,
-        lighting,
-      ),
-    });
-    c.fillStyle = "#ddf1d9";
-    c.font = "bold " + 11 / z + "px Georgia";
-    c.textAlign = "center";
-    c.textBaseline = "alphabetic";
-    c.strokeStyle = "rgba(30,67,47,.95)";
-    c.lineWidth = 3 / z;
-    c.strokeText(ship.name, x, render.y - 19 / z);
-    c.fillText(ship.name, x, render.y - 19 / z);
-  }
-  c.restore();
-}
-let harborGlowStamp = null;
-function getHarborGlowStamp() {
-  if (!harborGlowStamp) {
-    harborGlowStamp = createRadialStamp({
-      stops: [
-        [0, "rgba(255,219,139,1)"],
-        [1, "rgba(255,186,86,0)"],
-      ],
-      size: 64,
-    });
-  }
-  return harborGlowStamp;
-}
-
-function drawNavigationalHazards(c, z) {
-  c.save();
-  for (const sea of roughSeas) {
-    if (!isWorldCircleInViewport(sea.x, sea.y, Math.max(sea.rx, sea.ry), z))
-      continue;
-    const x = nearestWrappedX(sea.x, camera.x);
-    c.beginPath();
-    c.ellipse(x, sea.y, sea.rx, sea.ry, 0, 0, Math.PI * 2);
-    c.fillStyle = "rgba(40, 64, 70, .16)";
-    c.fill();
-    c.strokeStyle = "rgba(218, 233, 218, .6)";
-    c.lineWidth = 2 / z;
-    c.setLineDash([12 / z, 11 / z]);
-    c.stroke();
-  }
-  c.setLineDash([]);
-  c.restore();
-}
-
-function drawHarborLights(c, lighting, z, time, roughness) {
-  if (lighting.night < 0.12) return;
-  const strength = lighting.night * (1 - lighting.storm * 0.2);
-  const stamp = getHarborGlowStamp();
-  const glowRadius = 11 / z;
-  const harborLampStyle = `rgba(255,229,160,${strength * 0.88})`;
-  const lamps = [];
-  const baseAlpha = c.globalAlpha;
-  c.save();
-  for (const port of ports) {
-    if (!isWorldCircleInViewport(port.x, port.y, 60, z)) continue;
-    if (!pointCurrentlyVisible(port.x, port.y)) continue;
-    const placement = portMiniaturePlacements.get(port.name);
-    if (placement && isWorldPointExplored(placement.x, placement.y)) {
-      c.save();
-      c.translate(nearestWrappedX(placement.x, camera.x), placement.y);
-      c.scale(placement.scale, placement.scale);
-      // A known harbor's practical lights remain visible through the coastal
-      // haze, while its architecture keeps the softer underlying pigments.
-      c.globalAlpha = baseAlpha * 0.62;
-      chartPortArt.drawLights(c, port.name, lighting);
-      c.restore();
-    }
-    c.save();
-    c.translate(nearestWrappedX(port.x, camera.x), port.y);
-    c.globalAlpha = baseAlpha * strength * 0.42;
-    for (const [x, y] of [
-      [-22, -14],
-      [-10, -21],
-      [15, -15],
-    ]) {
-      c.drawImage(
-        stamp,
-        x - glowRadius,
-        y - glowRadius,
-        glowRadius * 2,
-        glowRadius * 2,
-      );
-    }
-    c.globalAlpha = baseAlpha;
-    c.fillStyle = harborLampStyle;
-    for (const [x, y] of [
-      [-22, -14],
-      [-10, -21],
-      [15, -15],
-    ]) {
-      c.beginPath();
-      c.arc(x, y, 1.35 / z, 0, Math.PI * 2);
-      c.fill();
-    }
-    for (const [index, [x, y]] of [
-      [-22, -14],
-      [-10, -21],
-      [15, -15],
-    ].entries())
-      lamps.push({
-        x: port.x + x,
-        y: port.y + y,
-        index: index + port.x * 0.01,
-      });
-    c.restore();
-  }
-  c.restore();
-  seaRendering.drawReflections(c, {
-    camera,
-    vw,
-    vh,
-    time,
-    roughness,
-    lighting,
-    reducedMotion: reducedMotion.matches,
-    lamps,
-  });
-}
+const { drawHarborLights } = createHarborLightRendering({
+  camera,
+  chartPortArt,
+  isWorldCircleInViewport,
+  isWorldPointExplored,
+  nearestWrappedX,
+  pointCurrentlyVisible,
+  portMiniaturePlacements,
+  reducedMotion,
+  seaRendering,
+  view,
+});
 
 const portLabelWidths = new Map();
 // A font becoming available can change metrics even though port names do not.
 document.fonts?.addEventListener("loadingdone", () => portLabelWidths.clear());
-function drawPortLabels(c, z, labelZoom) {
-  c.save();
-  c.font = "700 14px Georgia";
-  const labels = ports
-    .filter(
-      (port) =>
-        isWorldCircleInViewport(port.x, port.y, 90, z) &&
-        isWorldPointExplored(port.x, port.y),
-    )
-    .map((port) => ({
-      id: port.name,
-      x: vw / 2 + (nearestWrappedX(port.x, camera.x) - camera.x) * z,
-      y: vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS,
-      width: portLabelWidth(c, port.name),
-      height: 26,
-      priority:
-        (port.name === game.navigation.destination ? 100 : 0) +
-        (port === session.nearPort ? 30 : 0) +
-        (port.home ? 20 : 0) +
-        (pointCurrentlyVisible(port.x, port.y) ? 10 : 0),
-      port,
-    }));
-  // Keep a port's name off the player's hull when she lies at its quay.
-  const shipHalf = Math.max(14, 24 * z);
-  const shipBox = {
-    x: vw / 2 + (nearestWrappedX(ship.x, camera.x) - camera.x) * z - shipHalf,
-    y: vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS - shipHalf * 0.75,
-    width: shipHalf * 2,
-    height: shipHalf * 1.5,
-  };
-  const placed = anchorMapLabels(labels, vw, vh, [shipBox]);
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  for (const label of placed) {
-    const distance = wrappedDistance(
-      ship.x,
-      ship.y,
-      label.port.x,
-      label.port.y,
-    );
-    const dim = z >= 1.08 && distance > 200 && label.priority < 20;
-    const reveal =
-      label.priority >= 20 ? 1 : labelZoomOpacity(labelZoom, "port");
-    c.globalAlpha = reveal * (dim ? 0.53 : label.priority >= 10 ? 0.98 : 0.82);
-    c.fillStyle =
-      label.port.name === game.navigation.destination
-        ? "rgba(255,234,185,.98)"
-        : "rgba(239,220,175,.94)";
-    c.strokeStyle = portAccentColor(label.port);
-    c.lineWidth = label.priority >= 30 ? 1.6 : 1;
-    c.beginPath();
-    c.roundRect(label.x, label.y, label.width, label.height, 5);
-    c.fill();
-    c.stroke();
-    c.fillStyle = portAccentColor(label.port);
-    c.fillRect(label.x + 5, label.y + 5, 3, label.height - 10);
-    c.fillStyle = "#302318";
-    c.fillText(
-      label.id,
-      label.x + label.width / 2 + 3,
-      label.y + label.height / 2 + 1,
-    );
-  }
-  c.restore();
-}
 function portLabelWidth(c, name) {
   if (!portLabelWidths.has(name))
     portLabelWidths.set(name, Math.ceil(c.measureText(name).width) + 29);
@@ -4199,11 +3208,44 @@ const shipScreen = { x: 0, y: 0, angle: 0 };
 const depthRendering = createDepthRendering();
 const activeLighthouses = [];
 const siteMarkerRendering = createSiteMarkerRendering();
+const { drawDynamicTradeWorld } = createTradeWorldRendering({
+  WORLD,
+  camera,
+  chartPortArt,
+  currentWeather,
+  drawMerchantShip,
+  drawTradingPostFlag,
+  fishingGrounds,
+  game,
+  getInterpolatedWeather,
+  getPortByName,
+  harborEvolution,
+  isWorldCircleInViewport,
+  isWorldPointExplored,
+  merchantShips,
+  merchantVisible,
+  nearestWrappedX,
+  offshoreFleetPlans,
+  planCourse,
+  pointCurrentlyVisible,
+  portMiniaturePlacements,
+  portSeason,
+  reducedMotion,
+  scenario,
+  scenarioCharterPath,
+  seaField,
+  seasonalWorldRendering,
+  session,
+  ship,
+  siteMarkerRendering,
+  view,
+  wrappedDistance,
+});
 
 function render() {
-  renderTick++;
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.clearRect(0, 0, vw, vh);
+  view.renderTick++;
+  ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
+  ctx.clearRect(0, 0, view.vw, view.vh);
   if (updateSeason(session.debugSeasonDay ?? game.day)) {
     if (minimapWrap.style.display === "grid") renderChart();
     else minimapCtx.drawImage(mapLayer, 0, 0, minimap.width, minimap.height);
@@ -4231,15 +3273,15 @@ function render() {
   const shake = broadsideShakeOffset(time);
   const worldTransform = () => {
     ctx.save();
-    ctx.translate(vw / 2 + shake.x, vh / 2 + shake.y);
+    ctx.translate(view.vw / 2 + shake.x, view.vh / 2 + shake.y);
     ctx.scale(z, z * MAP_TILT_COS);
     ctx.translate(-camera.x, -camera.y);
   };
 
   // World layer rendering: blit only visible slice of each world copy
   worldTransform();
-  const halfW = vw / (2 * z);
-  const halfH = vh / (2 * z * MAP_TILT_COS);
+  const halfW = view.vw / (2 * z);
+  const halfH = view.vh / (2 * z * MAP_TILT_COS);
   for (const offset of worldCopiesNear(camera.x)) {
     const margin = 2;
     const sx = Math.max(0, Math.floor(camera.x - halfW - offset - margin));
@@ -4269,17 +3311,17 @@ function render() {
   }
   drawTerrainDetails(ctx, {
     camera,
-    vw,
-    vh,
+    vw: view.vw,
+    vh: view.vh,
     detail: effectDetail(),
     time,
     reducedMotion: reducedMotion.matches,
   });
-  if (graphics.ambientEffects)
+  if (view.graphics.ambientEffects)
     seaRendering.drawUnderwater(ctx, {
       camera,
-      vw,
-      vh,
+      vw: view.vw,
+      vh: view.vh,
       time: visualTime,
       roughness: weather.roughness,
       lighting,
@@ -4287,16 +3329,16 @@ function render() {
       detail: effectDetail(),
     });
   seaRendering.drawSurface(ctx, {
-    tick: renderTick,
+    tick: view.renderTick,
     bufferSurface: !encounters.active,
-    surfaceScale: graphics.surfaceScale,
+    surfaceScale: view.graphics.surfaceScale,
     deferLighting: true,
     cacheLightBands: true,
     detail: effectDetail(),
     focus: { x: ship.x, y: ship.y, radius: 480 * effectDetail() },
     camera,
-    vw,
-    vh,
+    vw: view.vw,
+    vh: view.vh,
     time: visualTime,
     day: session.debugSeasonDay ?? game.day,
     roughness: weather.roughness,
@@ -4309,27 +3351,27 @@ function render() {
       ? undefined
       : encounters.active?.index,
   });
-  drawAnimatedRoughSeas(ctx, visualTime, z, graphics.particleScale);
+  drawAnimatedRoughSeas(ctx, visualTime, z, view.graphics.particleScale);
   drawNavigationalHazards(ctx, z);
-  if (graphics.ambientEffects)
+  if (view.graphics.ambientEffects)
     seaRendering.drawCaustics(ctx, {
-      tick: renderTick,
+      tick: view.renderTick,
       focus: { x: ship.x, y: ship.y, radius: 480 },
       camera,
-      vw,
-      vh,
+      vw: view.vw,
+      vh: view.vh,
       time: visualTime,
       lighting,
       shoals: cachedShoals,
       reducedMotion: reducedMotion.matches,
       detail: effectDetail(),
     });
-  if (graphics.ambientEffects)
-    mountainShadows.draw(ctx, { camera, vw, vh, lighting });
+  if (view.graphics.ambientEffects)
+    mountainShadows.draw(ctx, { camera, vw: view.vw, vh: view.vh, lighting });
   seaIce.draw(ctx, {
     camera,
-    vw,
-    vh,
+    vw: view.vw,
+    vh: view.vh,
     day: session.debugSeasonDay ?? game.day,
     time: seaIceTime,
   });
@@ -4384,8 +3426,8 @@ function render() {
       trail.points,
       time,
       camera,
-      vw,
-      vh,
+      view.vw,
+      view.vh,
       wakeEnvironment,
     );
   seaRendering.drawWakeCrossings(
@@ -4393,14 +3435,14 @@ function render() {
     wakeSystem.crossings,
     time,
     camera,
-    vw,
-    vh,
+    view.vw,
+    view.vh,
     wakeEnvironment,
   );
   seaRendering.drawReflections(ctx, {
     camera,
-    vw,
-    vh,
+    vw: view.vw,
+    vh: view.vh,
     time: visualTime,
     roughness: weather.roughness,
     lighting,
@@ -4410,8 +3452,8 @@ function render() {
   drawDynamicTradeWorld(ctx, z, time, lighting);
   seasonalWorldRendering.draw(ctx, {
     camera,
-    vw,
-    vh,
+    vw: view.vw,
+    vh: view.vh,
     day: session.debugSeasonDay ?? game.day,
     time: visualTime,
     reducedMotion: reducedMotion.matches,
@@ -4419,8 +3461,8 @@ function render() {
   });
   cloudShadows.draw(ctx, {
     camera,
-    vw,
-    vh,
+    vw: view.vw,
+    vh: view.vh,
     time: visualTime,
     lighting,
     cloud: weather.front?.cloud ?? 0,
@@ -4433,12 +3475,12 @@ function render() {
   // wind streaks
   ctx.strokeStyle = "rgba(244,231,190,.28)";
   ctx.lineWidth = 1.5 / z;
-  const windLeft = camera.x - vw / (2 * z) - 60,
-    windSpan = vw / z + 120;
+  const windLeft = camera.x - view.vw / (2 * z) - 60,
+    windSpan = view.vw / z + 120;
   const windCos = Math.cos(game.windAngle) * 30;
   const windSin = Math.sin(game.windAngle) * 30;
 
-  const windStreaks = Math.round(14 * graphics.particleScale);
+  const windStreaks = Math.round(14 * view.graphics.particleScale);
   for (let i = 0; i < windStreaks; i++) {
     const x = windLeft + ((i * 173 + visualTime * 0.025) % windSpan),
       y = (i * 197 + Math.floor(camera.y)) % WORLD.h;
@@ -4450,7 +3492,8 @@ function render() {
   ctx.restore();
   // The sheet itself answers the scene light: raised lettering, then fiber
   // relief, fold creases, and gold-leaf glints over the finished chart.
-  const sheetLight = graphics.paperRelief > 0 ? paperLight(lighting) : null;
+  const sheetLight =
+    view.graphics.paperRelief > 0 ? paperLight(lighting) : null;
   const viewBounds = {
     left: camera.x - halfW,
     right: camera.x + halfW,
@@ -4469,47 +3512,49 @@ function render() {
       bounds: viewBounds,
       copies: worldCopiesNear(camera.x),
       zoom: z,
-      relief: graphics.paperRelief,
-      eye: { x: camera.x, y: camera.y, z: (vh * 1.2) / z },
+      relief: view.graphics.paperRelief,
+      eye: { x: camera.x, y: camera.y, z: (view.vh * 1.2) / z },
     });
   ctx.restore(); // Restore world transform
 
-  shipScreen.x = vw / 2 + (nearestWrappedX(ship.x, camera.x) - camera.x) * z;
-  shipScreen.y = vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS;
+  shipScreen.x =
+    view.vw / 2 + (nearestWrappedX(ship.x, camera.x) - camera.x) * z;
+  shipScreen.y = view.vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS;
   shipScreen.angle = ship.angle;
-  if (graphics.ambientEffects)
+  if (view.graphics.ambientEffects)
     depthRendering.draw(ctx, {
-      tick: renderTick,
+      tick: view.renderTick,
       time,
       camera,
-      width: vw,
-      height: vh,
+      width: view.vw,
+      height: view.vh,
       ship: shipScreen,
       zoom: z,
       lighting,
-      maskScale: graphics.maskScale,
+      maskScale: view.graphics.maskScale,
     });
   renderFog(visualTime, lighting);
-  drawSceneLightWash(ctx, lighting, vw, vh);
+  drawSceneLightWash(ctx, lighting, view.vw, view.vh);
   activeLighthouses.length = 0;
   if (lighting.night >= 0.015) {
     const beaconCopies = visibleWorldCopies(
       camera.x,
-      vw + MAX_LIGHTHOUSE_REACH * 2,
+      view.vw + MAX_LIGHTHOUSE_REACH * 2,
       z,
       WORLD.w,
     );
     for (let index = 0; index < ports.length; index++) {
       const port = ports[index];
-      const y = vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS;
-      if (y < -MAX_LIGHTHOUSE_REACH || y > vh + MAX_LIGHTHOUSE_REACH) continue;
+      const y = view.vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS;
+      if (y < -MAX_LIGHTHOUSE_REACH || y > view.vh + MAX_LIGHTHOUSE_REACH)
+        continue;
       // An unresolved crisis leaves the beacon guttering or dark, unless the
       // captain paid to relight it.
       const { lit, beacon } = harborBeacon(port);
       if (!lit || beacon.strength <= 0) continue;
       for (const copy of beaconCopies) {
-        const x = vw / 2 + (port.x + copy - camera.x) * z;
-        if (x > -MAX_LIGHTHOUSE_REACH && x < vw + MAX_LIGHTHOUSE_REACH)
+        const x = view.vw / 2 + (port.x + copy - camera.x) * z;
+        if (x > -MAX_LIGHTHOUSE_REACH && x < view.vw + MAX_LIGHTHOUSE_REACH)
           activeLighthouses.push({
             x,
             y,
@@ -4522,21 +3567,21 @@ function render() {
   }
   drawNightAtmosphere(ctx, {
     lighting,
-    width: vw,
-    height: vh,
+    width: view.vw,
+    height: view.vh,
     ship: shipScreen,
     lighthouses: activeLighthouses,
     time: visualTime,
     reducedMotion: reducedMotion.matches,
-    particleScale: graphics.particleScale,
-    maskScale: graphics.maskScale,
+    particleScale: view.graphics.particleScale,
+    maskScale: view.graphics.maskScale,
     zoom: z,
   });
 
   // The ship and immediate docking cue remain readable above the fog layer.
   worldTransform();
   // Specular light sits above the night wash, within the current sight area.
-  if (graphics.ambientEffects) {
+  if (view.graphics.ambientEffects) {
     ctx.save();
     polygonPath(
       ctx,
@@ -4547,10 +3592,10 @@ function render() {
     );
     ctx.clip();
     seaRendering.drawLighting(ctx, {
-      tick: renderTick,
+      tick: view.renderTick,
       camera,
-      vw,
-      vh,
+      vw: view.vw,
+      vh: view.vh,
       time: visualTime,
       lighting,
       windAngle: game.windAngle,
@@ -4603,8 +3648,8 @@ function render() {
   const playerDamage = shipDamageState();
   seaRendering.drawReflections(ctx, {
     camera,
-    vw,
-    vh,
+    vw: view.vw,
+    vh: view.vh,
     time: visualTime,
     roughness: weather.roughness,
     lighting,
@@ -4673,7 +3718,7 @@ function render() {
     ctx.lineWidth = 7;
     ctx.shadowColor = "rgba(225,176,86,.5)";
     ctx.shadowBlur = 14;
-    ctx.strokeRect(5, 5, vw - 10, vh - 10);
+    ctx.strokeRect(5, 5, view.vw - 10, view.vh - 10);
     ctx.restore();
   }
   // Atmospheric weather — clouds, fog, rain, and storms are drawn over the
@@ -4681,9 +3726,9 @@ function render() {
   {
     drawWeatherEffects(ctx, {
       name: weather.name,
-      softLayerScale: graphics.maskScale,
-      particleScale: graphics.particleScale,
-      lightning: graphics.lightning,
+      softLayerScale: view.graphics.maskScale,
+      particleScale: view.graphics.particleScale,
+      lightning: view.graphics.lightning,
       front: weather.front,
       arc,
       daylight: lighting.daylight,
@@ -4694,14 +3739,18 @@ function render() {
       headingAngle: ship.angle,
       windAngle: game.windAngle,
       windStrength: game.windStrength,
-      vw,
-      vh,
+      vw: view.vw,
+      vh: view.vh,
       time: visualTime,
       reducedMotion: reducedMotion.matches,
     });
   }
   drawShipLanterns(ctx, shipScreen, lighting);
-  chartSpray.draw(ctx, { vw, vh, particleScale: graphics.particleScale });
+  chartSpray.draw(ctx, {
+    vw: view.vw,
+    vh: view.vh,
+    particleScale: view.graphics.particleScale,
+  });
 
   // Lamps and the docking ring sit above the weather wash, so ports and the
   // immediate approach remain discoverable as the scene darkens.
@@ -4721,14 +3770,19 @@ function render() {
 
   // vignette
   ctx.fillStyle = vignetteGradient;
-  ctx.fillRect(0, 0, vw, vh);
+  ctx.fillRect(0, 0, view.vw, view.vh);
 
   compositor.present(
     compositorGrade(lighting, {
       flash: lightningFlashLevel(visualTime),
       reducedMotion: reducedMotion.matches,
     }),
-    { time: visualTime / 1000, pixelRatio: DPR, cssWidth: vw, cssHeight: vh },
+    {
+      time: visualTime / 1000,
+      pixelRatio: view.DPR,
+      cssWidth: view.vw,
+      cssHeight: view.vh,
+    },
   );
 }
 
@@ -5155,12 +4209,12 @@ function loop(now) {
   else {
     if (adaptiveResolution && renderQuality.sample(frameMs)) {
       const ratio = renderPixelRatio(
-        vw,
-        vh,
+        view.vw,
+        view.vh,
         window.devicePixelRatio,
         resolutionQuality(),
       );
-      if (Math.abs(ratio - DPR) > 0.01) resize();
+      if (Math.abs(ratio - view.DPR) > 0.01) resize();
     }
     if (
       graphicsSetting === "auto" &&
@@ -5718,8 +4772,8 @@ const duel = createBroadsideSession({
     zoom: restingZoom(),
     minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,
-    width: vw,
-    height: vh,
+    width: view.vw,
+    height: view.vh,
   }),
   encounterTitleShowing: () => !encounterOverlay.hidden,
   game,
@@ -6212,11 +5266,11 @@ function updateGraphicsStatus() {
     adaptiveResolution,
   );
   updateElementProperty(webglEffectsToggle, "checked", webglEffects);
-  const tier = TIER_LABELS[graphics.tier] || "High";
+  const tier = TIER_LABELS[view.graphics.tier] || "High";
   const summary =
     graphicsSetting === "auto"
       ? `Auto — detected ${tier} from frame pacing.`
-      : graphics.ambientEffects
+      : view.graphics.ambientEffects
         ? `${tier} — resolution, ocean detail, particles, haze, and storm flashes scale with this tier.`
         : `${tier} — reduced resolution and ocean detail; decorative shadows, underwater detail, glitter, caustics, and depth blur are disabled.`;
   // Only mention the WebGL toggle when it cannot take effect.
