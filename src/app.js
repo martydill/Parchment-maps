@@ -23,6 +23,7 @@ import {
   broadsideReadout,
   broadsideResult,
   createBroadsideState,
+  nearestOpenWater,
   enemyBroadsideGuns,
   restoreBroadsideState,
   openingEnemyStation,
@@ -2041,10 +2042,13 @@ const courseField = () =>
     height: WORLD.h,
     conservative: true,
   });
-const planCourse = createCoursePlanner(
-  blockSeaEllipses(courseField(), worldShoals),
-  courseField(),
-);
+const courseSeaField = blockSeaEllipses(courseField(), worldShoals);
+const courseLandField = courseField();
+const planCourse = createCoursePlanner(courseSeaField, courseLandField);
+// Port-to-port estimates (the atlas, commissions, departure readiness) plot
+// the same course the chart steers, with a planner of their own so they never
+// evict the course the ship is following from its cache.
+const planEstimateCourse = createCoursePlanner(courseSeaField, courseLandField);
 for (const route of merchantRoutePaths) {
   route.points = routeLaneAroundLand(seaField, route.points);
 }
@@ -5473,6 +5477,89 @@ function showMessage(text, seconds = 2.2) {
   if (kind !== "normal") void ui.message.offsetWidth;
   ui.message.classList.add("show");
   messageTimer = seconds;
+  messagePlacementTimer = 0;
+  placeMessage();
+}
+
+// Panels a notice must never cover. The notice is fixed above them all, so
+// while one is open it is moved into space the panel leaves free.
+const MESSAGE_CLEAR_PANELS = [
+  "portPanel",
+  "townPanel",
+  "explorationPanel",
+  "ledgerPanel",
+  "shipPanel",
+  "menuPanel",
+  "leaderboardPanel",
+  "shipwreckPanel",
+  "reportPanel",
+  "combatReport",
+];
+const MESSAGE_MARGIN = 6;
+const MESSAGE_MIN_WIDTH = 220;
+let messagePlacementTimer = 0;
+
+function openNoticePanel() {
+  for (const id of MESSAGE_CLEAR_PANELS) {
+    const panel = document.getElementById(id);
+    if (
+      panel &&
+      !panel.hidden &&
+      getComputedStyle(panel).display !== "none" &&
+      panel.getClientRects().length
+    )
+      return panel;
+  }
+  return null;
+}
+
+// Width of a block's text, not of the box it stretches to fill.
+function textRight(element) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect().right;
+}
+
+function placeMessage() {
+  const style = ui.message.style;
+  style.left = style.top = style.bottom = style.maxWidth = "";
+  if (!ui.message.classList.contains("show")) return;
+  const panel = openNoticePanel();
+  if (!panel) return;
+  const height = ui.message.offsetHeight;
+  // In harbor the header has a gap between the port's name and the purse
+  // readouts: the notice sits there, clear of the tabs and the purse.
+  const header = panel.querySelector(".port-header");
+  const identity = header?.querySelector(".port-identity");
+  const stats = header?.querySelector(".port-grid");
+  if (identity && stats) {
+    const statsBox = stats.getBoundingClientRect();
+    const headerBox = header.getBoundingClientRect();
+    const start = textRight(identity) + MESSAGE_MARGIN * 2;
+    const end = statsBox.left - MESSAGE_MARGIN * 2;
+    const sameRow = statsBox.top < identity.getBoundingClientRect().bottom;
+    if (sameRow && end - start >= MESSAGE_MIN_WIDTH) {
+      style.left = `${(start + end) / 2}px`;
+      style.maxWidth = `${Math.min(540, end - start)}px`;
+      style.top = `${Math.max(
+        MESSAGE_MARGIN,
+        headerBox.top + (headerBox.height - ui.message.offsetHeight) / 2,
+      )}px`;
+      style.bottom = "auto";
+      return;
+    }
+  }
+  // A centred dialog usually leaves a band above or below its paper.
+  const paper = panel.firstElementChild?.getBoundingClientRect();
+  if (!paper) return;
+  style.bottom = "auto";
+  if (paper.top >= height + MESSAGE_MARGIN * 2)
+    style.top = `${Math.max(MESSAGE_MARGIN, (paper.top - height) / 2)}px`;
+  else if (innerHeight - paper.bottom >= height + MESSAGE_MARGIN * 2)
+    style.top = `${paper.bottom + (innerHeight - paper.bottom - height) / 2}px`;
+  // A dialog that fills the screen (a harbor on a phone): the top edge holds
+  // its title, never its controls.
+  else style.top = `${MESSAGE_MARGIN}px`;
 }
 
 function hideMessage() {
@@ -5544,18 +5631,26 @@ function marketAssessment(port, key) {
 }
 
 function portVoyageEstimate(origin, destination) {
-  const laneDistance = routeDistanceBetween(origin.name, destination.name);
   const key = `${origin.x},${origin.y}:${destination.x},${destination.y}`;
-  let passageDistance = passageDistances.get(key);
-  if (passageDistance === undefined) {
-    passageDistance =
-      passagePlanner.plan(origin, destination)?.distance ?? null;
-    passageDistances.set(key, passageDistance);
+  // Measured along the course the chart would plot, so the atlas, the
+  // commission board and the plotted-course card agree on a passage.
+  let courseDistance = passageDistances.get(key);
+  if (courseDistance === undefined) {
+    courseDistance =
+      routeGuidance(planEstimateCourse(origin, destination), WORLD.w)
+        ?.distance ??
+      passagePlanner.plan(origin, destination)?.distance ??
+      null;
+    passageDistances.set(key, courseDistance);
   }
-  const direct = passageDistance === null && laneDistance === null;
+  const laneDistance =
+    courseDistance === null
+      ? routeDistanceBetween(origin.name, destination.name)
+      : null;
+  const direct = courseDistance === null && laneDistance === null;
   const distance = direct
     ? wrappedDistance(origin.x, origin.y, destination.x, destination.y)
-    : Math.max(passageDistance ?? 0, laneDistance ?? 0);
+    : (courseDistance ?? laneDistance);
   const stats = operationalShipStats();
   const crew = crewVoyageModifiers(game.operations.crew);
   return {
@@ -8217,6 +8312,12 @@ function update(dt) {
   if (messageTimer > 0) {
     messageTimer -= dt;
     if (messageTimer <= 0) ui.message.classList.remove("show");
+    // A panel opened or resized under a showing notice moves it again.
+    messagePlacementTimer -= dt;
+    if (messagePlacementTimer <= 0) {
+      messagePlacementTimer = 0.2;
+      placeMessage();
+    }
   }
   if (queuedNotice && messageTimer <= 0) {
     showMessage(queuedNotice.text, queuedNotice.seconds);
@@ -9834,6 +9935,13 @@ function startBroadside() {
   const raider = game.seaRaid.raider;
   const { profile, stats, encounter, seed } = pendingCombat;
   hideCombatTooltip();
+  // Just after casting off the hull can overlap the coast. Float her onto the
+  // nearest open water first, so the duel never opens with the ship ashore.
+  const afloat = nearestOpenWater(ship.x, ship.y, raiderOpenWater);
+  if (afloat && afloat.distance > 0) {
+    ship.x = afloat.x;
+    ship.y = afloat.y;
+  }
   const enemy = openingEnemyStation({
     player: ship,
     enemy: raider
@@ -11626,13 +11734,16 @@ minimap.addEventListener("pointercancel", () => (chartDrag = null));
 minimapWrap.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
   const step = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
-  if (step && panChart(step * Math.max(40, minimap.clientWidth / 4)))
+  if (step && panChart(step * Math.max(40, minimap.clientWidth / 4))) {
     e.preventDefault();
+    renderChart();
+  }
 });
 minimap.addEventListener("pointerup", (e) => {
   const dragged = chartDrag?.id === e.pointerId && chartDrag.moved > 6;
   chartDrag = null;
-  if (dragged) return;
+  // Lay the callouts out again for the part of the chart now in view.
+  if (dragged) return renderChart();
   const point = chartWorldPoint(
     e.clientX,
     e.clientY,

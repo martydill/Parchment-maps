@@ -23,6 +23,9 @@ import {
   stepBroadside,
   ENEMY_ROUTE_SECONDS,
   ENEMY_STALL_SECONDS,
+  KEDGE_SPEED,
+  STRANDED_SEARCH_RADIUS,
+  nearestOpenWater,
 } from "../src/core/broadside.js";
 import { COMBAT_ENEMY_PROFILES } from "../src/core/operations.js";
 
@@ -486,6 +489,68 @@ test("a ship boxed in on every side stops", () => {
   assert.equal(state.player.x, 0);
   assert.equal(state.player.y, 0);
   assert.ok(state.player.speed <= 80 * 0.25 + 1);
+});
+
+test("a player ship stranded on a peninsula never sails further across it", () => {
+  // Open water west of x = 100; the ship starts ashore at x = 140 heading
+  // east (further inland) at the duel's default power, with nobody at the helm.
+  const isOpen = (x) => x < 100;
+  const state = duel({
+    player: { x: 140, y: 0, angle: 0 },
+    enemy: { x: -60, y: -300, angle: 0 },
+  });
+  state.player.speed = 60;
+  let furthest = state.player.x;
+  for (let frame = 0; frame < 60 * 12; frame++) {
+    stepBroadside(state, { desiredAngle: 0, power: 0.85 }, STEP, { isOpen });
+    furthest = Math.max(furthest, state.player.x);
+  }
+  assert.equal(furthest, 140);
+  assert.ok(isOpen(state.player.x, state.player.y));
+});
+
+test("a stranded ship takes a helm step that brings it nearer the sea", () => {
+  const isOpen = (x) => x < 100;
+  const state = duel({
+    player: { x: 140, y: 0, angle: Math.PI },
+    enemy: { x: -60, y: -300, angle: 0 },
+  });
+  state.player.speed = 60;
+  stepBroadside(state, { desiredAngle: Math.PI, power: 1 }, STEP, { isOpen });
+  assert.ok(state.player.x < 140);
+  assert.ok(140 - state.player.x > KEDGE_SPEED * STEP);
+});
+
+test("a ship stranded far from any water holds still", () => {
+  const state = duel({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: -60, y: -300, angle: 0 },
+  });
+  state.player.speed = 60;
+  stepBroadside(state, { desiredAngle: 0, power: 1 }, STEP, {
+    isOpen: () => false,
+  });
+  assert.equal(state.player.x, 0);
+  assert.equal(state.player.y, 0);
+  assert.ok(state.player.speed < 60 * 0.3);
+});
+
+test("nearestOpenWater finds the closest open point or reports none", () => {
+  assert.deepEqual(
+    nearestOpenWater(5, 5, () => true),
+    { x: 5, y: 5, distance: 0 },
+  );
+  const found = nearestOpenWater(140, 0, (x) => x < 100);
+  assert.ok(found.x < 100);
+  assert.ok(found.distance >= 40 && found.distance < 50);
+  assert.equal(
+    nearestOpenWater(0, 0, () => false),
+    null,
+  );
+  assert.equal(
+    nearestOpenWater(0, 0, (x) => x > STRANDED_SEARCH_RADIUS + 50),
+    null,
+  );
 });
 
 test("a raider that starts the duel in the shallows works out to open water", () => {

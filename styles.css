@@ -694,6 +694,7 @@ body.encounter-active #hud {
   left: 50%;
   bottom: calc(132px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
+  width: max-content;
   max-width: min(86vw, 540px);
   text-align: center;
   opacity: 0;
@@ -763,11 +764,16 @@ body:is(.port-open, .combat-active) #message {
   top: calc(12px + env(safe-area-inset-top));
   bottom: auto;
 }
-/* On a phone the harbor header spans the width, so a notice at the top edge
-   would cover the port's name; it sits just beneath the header instead. */
+/* On a phone the harbor header spans the width. Beneath it are the tabs, so
+   a notice keeps to the top edge over the port's name, set small enough that
+   a two-line notice stays clear of the purse. */
 @media (max-width: 700px) {
   body.port-open #message {
-    top: calc(100px + env(safe-area-inset-top));
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  body.port-open #message.event {
+    padding-left: 40px;
   }
 }
 #seaWarning {
@@ -5824,7 +5830,9 @@ body.port-open {
   left: 26px;
   /* Override the full-height rule for .port-activity > div. */
   height: auto;
-  max-width: calc(100% - 52px);
+  /* Stay within the goods column so the order panel beside it (and its
+     "Inspect cargo lots" link) remains clickable. */
+  max-width: calc(100% - 52px - var(--market-order-column, 340px));
   padding: 8px 14px;
   margin: 0;
   border: 1px solid #839369;
@@ -5890,6 +5898,9 @@ body.port-open {
 }
 
 @media (max-width: 1100px) {
+  #portPanel {
+    --market-order-column: 320px;
+  }
   .collection-layout,
   .market-workspace,
   .inspection-workspace,
