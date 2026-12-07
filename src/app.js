@@ -42,7 +42,6 @@ import {
   voyageProfit,
 } from "./core/voyage-ledger.js";
 import {
-  averageVoyageRoughness,
   createVoyageWeather,
   recordVoyageWeather,
 } from "./core/voyage-weather.js";
@@ -192,7 +191,6 @@ import {
 } from "./core/routes.js";
 import {
   addNews as recordNews,
-  cargoCount as countCargo,
   changeStanding as adjustStanding,
   createGameState,
 } from "./core/state.js?v=3";
@@ -224,7 +222,6 @@ import { beginAtHomePort, recoverNavigablePosition } from "./core/startup.js";
 import {
   ageCargo,
   bestCargoCompartment,
-  cargoCompartmentCapacities,
   CARGO_COMPARTMENTS,
   cargoCondition,
   cargoLotDescription,
@@ -238,7 +235,6 @@ import { ageWarehouseCargo } from "./core/warehouses.js";
 import {
   calculateShipIdentity,
   calculateShipStats,
-  normalizeShipUpgradeState,
   SHIP_CLASSES,
   SHIP_UPGRADES,
   UPGRADE_SLOTS,
@@ -298,14 +294,11 @@ import {
   processObligations,
   processWages,
   resolveCombatAction,
-  resolveVoyageOperations,
   routePlanEffects,
   SHIP_COMPONENTS,
-  voyageProvisionStatus,
   weatherRoughness,
 } from "./core/operations.js";
 import { combatAftermath } from "./core/combat-aftermath.js";
-import { shipDamageVisuals } from "./core/ship-damage.js";
 import {
   advanceRegionalResources,
   availableMarketGoods,
@@ -389,7 +382,6 @@ import {
   specialistExplorationBonus,
   specialistPower,
   specialistRewardMultiplier,
-  specialistVoyageModifiers,
   officerRequestNeedingAction,
 } from "./core/specialists.js";
 import {
@@ -439,7 +431,6 @@ import {
   updateFleetShip,
 } from "./core/fleet.js";
 import {
-  currentAtPosition,
   hazardAhead,
   courseLegHazard,
   markHazardEncounter,
@@ -459,10 +450,9 @@ import {
 } from "./core/sea-raiders.js";
 import {
   directionalVisibilityRadius,
-  localWeatherAtBearing,
   sampleWeatherFront,
 } from "./core/weather.js";
-import { stormArc, stormArcForStage } from "./core/storm-arc.js";
+import { stormArcForStage } from "./core/storm-arc.js";
 import {
   bioluminescentSeas,
   discoverySites,
@@ -474,7 +464,6 @@ import {
   productionChains,
   roughSeas,
   seaRegionLabels,
-  weatherPatterns,
   worldCurrents,
   worldMonsters,
   worldShoals,
@@ -574,7 +563,7 @@ import {
   DEBUG_DAMAGE_PRESETS,
   debugWeatherPatterns,
 } from "./data/debug-presets.js";
-import { ARC_STAGE_PHRASES, TIER_LABELS } from "./data/labels.js";
+import { TIER_LABELS } from "./data/labels.js";
 import {
   ADAPTIVE_RESOLUTION_KEY,
   AUDIO_KEY,
@@ -586,7 +575,14 @@ import {
   SAVE_KEY,
   WEBGL_EFFECTS_KEY,
 } from "./storage-keys.js";
+import { createConditions } from "./game/conditions.js";
+import { createShipCondition } from "./game/ship-condition.js";
 
+// Transient play state shared between app.js and the src/game modules: what
+// the ship is docked at or near, which panel or encounter is open, and the
+// live duel. Modules receive this object, so they can update a field that
+// app.js reads (an extracted module cannot reassign an app.js binding).
+const session = {};
 const automationConfig = automationOptions(window.location.search);
 let automation = null;
 let automationTime = 0;
@@ -755,7 +751,7 @@ let nearPort = null;
 const SHIP_BOW_CLEARANCE = 14;
 let nearExplorationSite = null;
 let nearDiscovery = null;
-let currentPort = null;
+session.currentPort = null;
 // A ship within this many world units of a harbor can dock; once in range it
 // stays in range until it passes the wider release radius.
 const DOCK_RADIUS = 78;
@@ -779,7 +775,7 @@ let combatTooltipPinned = false;
 let pendingEncounterCombat = null;
 // The live broadside duel is transient presentation and simulation state; a
 // save taken mid-fight keeps the pursuing raider, so a reload resumes the chase.
-let broadside = null;
+session.broadside = null;
 let broadsideFx = [];
 let broadsideShake = 0;
 const broadsideQueue = { fire: null, ammo: null, strike: false };
@@ -802,14 +798,14 @@ let lastSquallAhead = false;
 function playCue(name, options) {
   return soundscape.play(name, options);
 }
-let debugWeather = null;
-let debugTimeOfDay = null;
-let debugStormArc = null;
-let debugSeasonDay = null;
+session.debugWeather = null;
+session.debugTimeOfDay = null;
+session.debugStormArc = null;
+session.debugSeasonDay = null;
 let seasonalDay;
 const seasonalPortStyles = new Map();
 function portSeason(port) {
-  const day = debugSeasonDay ?? game.day;
+  const day = session.debugSeasonDay ?? game.day;
   if (seasonalDay !== day) {
     seasonalDay = day;
     seasonalPortStyles.clear();
@@ -819,14 +815,14 @@ function portSeason(port) {
     seasonalPortStyles.set(biome, seasonalAppearance(day, biome));
   return seasonalPortStyles.get(biome);
 }
-let debugPaused = false;
+session.debugPaused = false;
 let debugPreviewPanels = [];
 let suppressSaving = false;
 // The saved chart while it is still being decoded; null once it is painted.
 let pendingExploredMap = null;
 let unreadableSaveKept = false;
 
-let debugDamagePreset = null;
+session.debugDamagePreset = null;
 
 const game = createGameState();
 game.mapSeed = mapSeed;
@@ -863,101 +859,40 @@ const visibility = {
   lastRadius: -1,
   revealCooldown: 0,
 };
-let weatherFrontProgress = -1;
-let weatherFront;
-function sceneTimeOfDay() {
-  return debugTimeOfDay ?? game.timeOfDay;
-}
-function getInterpolatedWeather() {
-  if (debugWeather) return debugWeather;
-  const weatherInterval = 1050;
-  const progress =
-    ((game.day - 1) * 620 + game.voyageDistance) / weatherInterval;
-  if (progress !== weatherFrontProgress) {
-    weatherFront = sampleWeatherFront(weatherPatterns, progress);
-    weatherFrontProgress = progress;
-  }
-  const idx1 = Math.floor(progress) % weatherPatterns.length;
-  const idx2 = (idx1 + 1) % weatherPatterns.length;
-  const t = progress % 1;
-  const smoothT = (1 - Math.cos(t * Math.PI)) / 2;
+const {
+  currentStormArc,
+  currentVisibilityKm,
+  currentWeather,
+  getInterpolatedWeather,
+  localCurrent,
+  sceneTimeOfDay,
+  seamanshipBonus,
+  setWeatherForDay,
+  stormArcPhrase,
+  weatherInSeaZone,
+} = createConditions({ WORLD, game, session, ship, visibility });
 
-  const w1 = weatherPatterns[idx1];
-  const w2 = weatherPatterns[idx2];
-
-  return {
-    name: t < 0.5 ? w1.name : w2.name,
-    visibilityKm:
-      w1.visibilityKm + (w2.visibilityKm - w1.visibilityKm) * smoothT,
-    roughness: w1.roughness + (w2.roughness - w1.roughness) * smoothT,
-    front: weatherFront,
-  };
-}
-function setWeatherForDay() {
-  const weather = getInterpolatedWeather();
-  game.weatherName = weather.name;
-  game.weatherVisibilityKm = weather.visibilityKm;
-  visibility.lastRadius = -1;
-}
-function weatherInSeaZone(baseWeather, position = ship) {
-  if (debugWeather) return baseWeather;
-  const sea = roughSeaAtPosition(position, roughSeas, WORLD.w);
-  if (!sea) return baseWeather;
-  return {
-    ...baseWeather,
-    name: sea.exposure > 0.4 ? "Squall waters" : baseWeather.name,
-    roughness: clamp(
-      baseWeather.roughness + sea.exposure * sea.strength * 0.55,
-      0,
-      1,
-    ),
-    visibilityKm: Math.max(
-      2,
-      baseWeather.visibilityKm * (1 - sea.exposure * 0.55),
-    ),
-  };
-}
-function currentVisibilityKm(angle = ship.angle) {
-  const weather = currentWeather(angle);
-  return nightSightLimit(
-    sceneLighting(sceneTimeOfDay(), weather.roughness, game.day),
-    weather.visibilityKm,
-  );
-}
-function currentWeather(angle = ship.angle) {
-  if (debugWeather) return debugWeather;
-  return localWeatherAtBearing({
-    baseWeather: weatherInSeaZone(getInterpolatedWeather()),
-    position: ship,
-    angle,
-    day: game.day,
-    voyageDistance: game.voyageDistance,
-    horizonKm: visibility.horizonKm,
-  });
-}
-
-// The storm narrative arc: sky grades, swell, birds, crew, lightning cadence,
-// and the golden break with its rainbow. Derived purely from the weather
-// front, so it needs no state of its own.
-function currentStormArc() {
-  if (debugStormArc) return debugStormArc;
-  const weather = getInterpolatedWeather();
-  return stormArc({ front: weather.front, roughness: weather.roughness });
-}
-
-function stormArcPhrase() {
-  return ARC_STAGE_PHRASES[currentStormArc().stage] || "";
-}
-
-function seamanshipBonus() {
-  return specialistExplorationBonus(game.specialists) / 4;
-}
-
-function localCurrent(position = ship) {
-  return currentAtPosition(position, worldCurrents, WORLD.w);
-}
-// Below this hull condition the sea warning tells the captain she may sink.
-const HULL_CRITICAL = 20;
+const {
+  HULL_CRITICAL,
+  PASSAGE_SETTLE_DISTANCE,
+  activeShipClass,
+  applyShipUpgrades,
+  cargoCapacities,
+  cargoCount,
+  hullConditionReadout,
+  operationalShipStats,
+  passageWear,
+  seaProvisionStatus,
+  shipDamageState,
+} = createShipCondition({
+  contractCargoCount,
+  currentWeather,
+  game,
+  session,
+  settledVoyageWatches,
+  ship,
+  visibility,
+});
 
 // A combat result is applied while the encounter dialog is still open, so the
 // loss is settled once the dialog has closed.
@@ -1090,135 +1025,6 @@ function showShipwreck() {
     `Day ${wreck.day}. With no other vessel in your fleet, your merchant venture ends here.`;
   panel.style.display = "grid";
   document.getElementById("shipwreckNewGame").focus({ preventScroll: true });
-}
-
-function applyShipUpgrades() {
-  game.shipUpgrades = normalizeShipUpgradeState(game.shipUpgrades);
-  const stats = operationalShipStats();
-  game.holdMax = stats.holdMax;
-  ship.maxSpeed = stats.maxSpeed;
-  ship.accel = stats.accel;
-  ship.turnRate = stats.turnRate;
-  visibility.eyeHeightM = stats.visibilityHeightM;
-  visibility.horizonKm = 3.57 * Math.sqrt(visibility.eyeHeightM);
-  visibility.lastRadius = -1;
-  return stats;
-}
-
-function operationalShipStats() {
-  const stats = calculateShipStats(game.shipUpgrades);
-  const components = game.operations.components;
-  const rigging = componentEfficiency(components.rigging);
-  const rudder = componentEfficiency(components.rudder);
-  const hull = componentEfficiency(components.hull);
-  stats.maxSpeed *= rigging;
-  stats.accel *= Math.min(rigging, hull);
-  stats.turnRate *= rudder;
-  stats.stormResistance *= hull;
-  stats.defense *= componentEfficiency(components.weapons);
-  return stats;
-}
-
-// The player vessel's damage state at sea: torn sails, list, splinters,
-// smoke, and fresh repair patches all read from the modeled components. A
-// debug-menu preset overrides the read without touching the saved state.
-function shipDamageState() {
-  if (debugDamagePreset) {
-    return shipDamageVisuals(
-      {
-        components: debugDamagePreset.components,
-        patchedDay: debugDamagePreset.patchedToday ? game.day : 0,
-      },
-      { seed: 0, day: game.day },
-    );
-  }
-  return shipDamageVisuals(game.operations, { seed: 0, day: game.day });
-}
-
-// The wear, stores and crew strain of the passage so far, priced as docking
-// will settle them. Pure: the HUD previews it at sea without changing state.
-function passageWear(distance, watches) {
-  const routePlan = routePlanEffects(game.operations.routePlan);
-  const stats = operationalShipStats();
-  const crewModifiers = crewVoyageModifiers(game.operations.crew);
-  stats.stormResistance *= crewModifiers.stormResistance;
-  stats.defense += crewModifiers.defense;
-  // Wear reflects the whole passage, not the weather over the harbor.
-  const roughness = weatherRoughness(
-    {
-      roughness: averageVoyageRoughness(
-        game.voyageWeather,
-        currentWeather().roughness,
-      ),
-    },
-    stats.stormResistance,
-  );
-  const specialistModifiers = specialistVoyageModifiers(game.specialists);
-  const operations = resolveVoyageOperations(game.operations, {
-    distance: distance * specialistModifiers.distanceMultiplier,
-    watches,
-    roughness,
-    routePlan: routePlan.id,
-    stats: {
-      ...stats,
-      provisionMultiplier: specialistModifiers.provisionMultiplier,
-      crewProvisionMultiplier: crewModifiers.provisionMultiplier,
-      damageMultiplier: specialistModifiers.damageMultiplier,
-      moraleLossMultiplier: specialistModifiers.moraleLossMultiplier,
-    },
-  });
-  return { operations, roughness };
-}
-
-// Docking settles a passage only past this distance, so a ship that weighs
-// anchor and returns pays no voyage costs.
-const PASSAGE_SETTLE_DISTANCE = 35;
-
-// Hull as it will stand on arrival, once the passage's wear is settled, so the
-// sea HUD does not read healthier than the ship will be at the quay. Sampled a
-// few times a second: the projection changes only with distance and weather.
-const PASSAGE_HULL_SAMPLE_MS = 400;
-let passageHullSample = { at: -Infinity, hull: null };
-function projectedPassageHull() {
-  if (
-    currentPort ||
-    game.departedFromPort === null ||
-    game.voyageDistance <= PASSAGE_SETTLE_DISTANCE
-  )
-    return null;
-  const now = performance.now();
-  if (now - passageHullSample.at < PASSAGE_HULL_SAMPLE_MS)
-    return passageHullSample.hull;
-  const { operations } = passageWear(
-    game.voyageDistance,
-    settledVoyageWatches(),
-  );
-  passageHullSample = { at: now, hull: operations.operations.components.hull };
-  return passageHullSample.hull;
-}
-
-// Hull percentage for the sea HUD, honoring any debug damage override.
-function hullConditionReadout() {
-  if (debugDamagePreset) return debugDamagePreset.components.hull;
-  // During a duel, show the hull as it will stand once the damage taken so
-  // far is applied (broadsideResult subtracts the points lost).
-  const duelLoss = broadside
-    ? Math.max(0, Math.round(broadside.player.maxHull - broadside.player.hull))
-    : 0;
-  // At sea, include the wear the passage will settle on arrival.
-  const hull =
-    projectedPassageHull() ?? (Number(game.operations.components?.hull) || 0);
-  return Math.round(Math.max(0, Math.min(100, hull - duelLoss)));
-}
-
-function activeShipClass() {
-  return SHIP_CLASSES[game.shipUpgrades.activeClass];
-}
-
-function cargoCapacities() {
-  return cargoCompartmentCapacities(game.holdMax, {
-    concealedLocker: game.shipUpgrades.equipped.cargo === "smugglers-lockers",
-  });
 }
 
 Object.assign(contractRoutes, {
@@ -1390,7 +1196,7 @@ const seaIce = createSeaIceRendering({
 const cloudShadows = createCloudShadowRendering(WORLD);
 let seaIceTime = 0;
 const localSeaIce = (position) =>
-  seaIce.at(position, debugSeasonDay ?? game.day, seaIceTime);
+  seaIce.at(position, session.debugSeasonDay ?? game.day, seaIceTime);
 const fishingGrounds = discoverySites.filter(
   (site) => site.type === "Seasonal fishing ground",
 );
@@ -1532,7 +1338,7 @@ function renameFlagship(name) {
 }
 
 function refitFlagship(changes) {
-  if (!currentPort) {
+  if (!session.currentPort) {
     showMessage("Dock at a port to have a shipwright paint and carve her.");
     return false;
   }
@@ -1549,7 +1355,7 @@ function refitFlagship(changes) {
     game.voyageLedger,
     "repairs",
     result.cost,
-    currentPort.name,
+    session.currentPort.name,
   );
   showMessage(`REFIT COMPLETE · ${game.flagship.name} wears her new colors.`);
   renderShipPanel();
@@ -1795,7 +1601,7 @@ function settleHarborWorksUpkeep() {
       game.voyageLedger,
       "upkeep",
       result.paid,
-      currentPort?.name,
+      session.currentPort?.name,
     );
   if (result.lapsedNow) {
     addNews(
@@ -2102,9 +1908,14 @@ function processOfficerAmbitions() {
     game.day,
     (destination) => {
       const port = getPortByName(destination);
-      const distance = currentPort
-        ? (routeDistanceBetween(currentPort.name, destination) ??
-          wrappedDistance(currentPort.x, currentPort.y, port.x, port.y))
+      const distance = session.currentPort
+        ? (routeDistanceBetween(session.currentPort.name, destination) ??
+          wrappedDistance(
+            session.currentPort.x,
+            session.currentPort.y,
+            port.x,
+            port.y,
+          ))
         : wrappedDistance(ship.x, ship.y, port.x, port.y);
       return estimateVoyageDays(distance, {
         maxSpeed: operationalShipStats().maxSpeed,
@@ -2123,8 +1934,9 @@ function processOfficerAmbitions() {
 
 function chooseOfficerAmbition(officerId, action) {
   const portName =
-    currentPort && (game.legal.portBans[currentPort.name] || 0) < game.day
-      ? currentPort.name
+    session.currentPort &&
+    (game.legal.portBans[session.currentPort.name] || 0) < game.day
+      ? session.currentPort.name
       : null;
   const result = resolveOfficerAmbition(game.specialists, {
     officerId,
@@ -2139,7 +1951,7 @@ function chooseOfficerAmbition(officerId, action) {
   addNews(result.event.title, result.event.body);
   showMessage(result.event.body, 6);
   renderShipPanel();
-  if (currentPort) renderPortSystems();
+  if (session.currentPort) renderPortSystems();
   updateHud();
   saveGameState();
   // Keep focus in whichever view the choice was made from.
@@ -2164,14 +1976,14 @@ function plotOfficerCourse(officerId) {
     ports.map((port) => port.name),
   );
   document.getElementById("shipPanel").style.display = "none";
-  if (currentPort) renderPortSystems();
+  if (session.currentPort) renderPortSystems();
   showMessage(
     `Course plotted for ${destination} · promise due Day ${officer.ambition.deadline}.`,
     5,
   );
   updateHud();
   saveGameState();
-  (currentPort
+  (session.currentPort
     ? document.querySelector("#portPanel .port-tab.active")
     : document.getElementById("shipButton")
   )?.focus();
@@ -2220,7 +2032,7 @@ function runCalendarDay() {
         game.voyageLedger,
         "wages",
         wages.paid,
-        currentPort?.name,
+        session.currentPort?.name,
       );
     if (wages.paid)
       addNews("Crew paid", `${formatCrowns(wages.paid)} paid in weekly wages.`);
@@ -2317,7 +2129,7 @@ function settleElapsedTime(days, watches) {
   const retained = [];
   const lapsed = [];
   for (const contract of game.activeContracts) {
-    if (isContractLapsed(contract, game.day, currentPort?.name)) {
+    if (isContractLapsed(contract, game.day, session.currentPort?.name)) {
       lapsed.push(contract);
       game.failedContracts++;
       changeStanding(contract.faction, -3);
@@ -2470,8 +2282,8 @@ function contractCargoCount() {
   return countContractCargo(game.activeContracts);
 }
 function acceptContract(id) {
-  if (!currentPort) return;
-  const offers = ensureContractOffers(currentPort),
+  if (!session.currentPort) return;
+  const offers = ensureContractOffers(session.currentPort),
     index = offers.findIndex((c) => c.id === id);
   if (index < 0) return;
   const contract = offers[index];
@@ -2512,7 +2324,7 @@ function acceptContract(id) {
   );
   // Warn when no order of passages delivers every commission on time.
   const schedule = deliveryScheduleConflict({
-    origin: currentPort.name,
+    origin: session.currentPort.name,
     day: game.day,
     contracts: game.activeContracts,
     travelDays: (from, to) =>
@@ -2554,7 +2366,7 @@ function completeSurveyContracts(event) {
       game.voyageLedger,
       "commissions",
       rewards.coins,
-      currentPort?.name,
+      session.currentPort?.name,
     );
     changeStanding(contract.faction, rewards.standing);
     game.completedContracts++;
@@ -2772,8 +2584,8 @@ function currentLawText(port) {
 }
 function canPassConvoyLaw() {
   return (
-    currentPort &&
-    currentPort.name === scenario().port &&
+    session.currentPort &&
+    session.currentPort.name === scenario().port &&
     game.completedContracts >= 3 &&
     game.milestone.shortageExploited &&
     guildStanding() >= SCENARIO_LAW_COST &&
@@ -3106,7 +2918,7 @@ function challengeRival(rivalId) {
   addNews(result.title, result.body);
   showMessage(`${result.won ? "DUEL WON" : "DUEL LOST"} · ${result.title}`, 5);
   if (
-    !currentPort &&
+    !session.currentPort &&
     checkFlagshipFoundering("A rival's broadsides sent her to the bottom.")
   )
     return;
@@ -3127,21 +2939,24 @@ function mergeWithRival(rivalId) {
   saveGameState();
 }
 function answerRumor(rivalId) {
-  if (!currentPort)
+  if (!session.currentPort)
     return showMessage("Dock at the port to answer the whispers.");
   const result = answerRivalRumor(game.rivals, rivalId, {
-    port: currentPort.name,
+    port: session.currentPort.name,
     day: game.day,
     coins: game.coins,
   });
   if (!result.ok) return showMessage(result.reason);
   game.rivals = result.state;
   game.coins = result.coins;
-  changeStanding(dominantFaction(currentPort).name, result.standingRestored);
+  changeStanding(
+    dominantFaction(session.currentPort).name,
+    result.standingRestored,
+  );
   const rival = RIVAL_CAPTAINS.find((entry) => entry.id === rivalId);
   addNews(
     "Whispers answered",
-    `You stood a round in ${currentPort.name} and put ${rival.captain}'s tales to rest.`,
+    `You stood a round in ${session.currentPort.name} and put ${rival.captain}'s tales to rest.`,
   );
   applyRivalEvents(result.events);
   updateHud();
@@ -3648,13 +3463,13 @@ function showIntelReport(report) {
   document.getElementById("closeReport").focus();
 }
 function buyIntel(id) {
-  if (!currentPort) return;
-  const offers = ensureIntelOffers(currentPort),
+  if (!session.currentPort) return;
+  const offers = ensureIntelOffers(session.currentPort),
     offer = offers.find((o) => o.id === id);
   if (!offer) return;
   const localStanding = Math.max(
     0,
-    ...currentPort.factions.map(
+    ...session.currentPort.factions.map(
       (faction) => game.factionStanding[faction.name] || 0,
     ),
   );
@@ -3663,7 +3478,7 @@ function buyIntel(id) {
     return showMessage("You cannot afford that intelligence report.");
   game.coins -= cost;
   offer.boughtDay = game.day;
-  offer.origin = currentPort.name;
+  offer.origin = session.currentPort.name;
   const purchased = { ...offer };
   game.intelligence.unshift(purchased);
   offers.splice(offers.indexOf(offer), 1);
@@ -3693,7 +3508,7 @@ function buyIntel(id) {
     "Intelligence purchased",
     offer.title +
       " acquired in " +
-      currentPort.name +
+      session.currentPort.name +
       " for " +
       cost +
       " crowns.",
@@ -3944,7 +3759,7 @@ function restoreExploredMap(dataUrl) {
     explorationSampler.invalidate();
     revealedVisibilityRevision = -1;
     // Ports charted in the restored mask can now be offered as passages.
-    if (currentPort) renderPortSystems();
+    if (session.currentPort) renderPortSystems();
     updateHud();
   });
   image.addEventListener("error", () => {
@@ -4277,7 +4092,7 @@ const panelContext = {
       captains: RIVAL_CAPTAINS,
       state: game.rivals,
       day: game.day,
-      currentPortName: currentPort?.name || null,
+      currentPortName: session.currentPort?.name || null,
       arcSummary: rivalArcSummary,
       relationshipLabel: rivalRelationshipLabel,
       activeRumors: activeRivalRumors,
@@ -4300,7 +4115,7 @@ const panelContext = {
   refreshPortWorkspace() {
     refreshPortWorkspaces({
       game,
-      port: currentPort,
+      port: session.currentPort,
       factionLore,
       openFleetLedger,
     });
@@ -4382,7 +4197,7 @@ const panelContext = {
   factionPrivilege,
   game,
   get currentPort() {
-    return currentPort;
+    return session.currentPort;
   },
   get nearExplorationSite() {
     return nearExplorationSite;
@@ -4517,10 +4332,6 @@ function resumeSavedVoyage() {
   }
 }
 
-function cargoCount() {
-  return countCargo(game, contractCargoCount());
-}
-
 // Guidance that weighs today's customs laws, crises and factions included.
 function objectiveFor(options) {
   return currentObjective({
@@ -4536,7 +4347,7 @@ function objectiveFor(options) {
 function objectivePort() {
   const objective = objectiveFor({
     game,
-    currentPortName: currentPort?.name || null,
+    currentPortName: session.currentPort?.name || null,
     nearPortName: nearPort?.name || null,
     homePortName: HOME_PORT.name,
   });
@@ -4546,7 +4357,7 @@ function objectivePort() {
 function followCurrentObjective() {
   const objective = objectiveFor({
     game,
-    currentPortName: currentPort?.name || null,
+    currentPortName: session.currentPort?.name || null,
     nearPortName: nearPort?.name || null,
     homePortName: HOME_PORT.name,
   });
@@ -4554,7 +4365,7 @@ function followCurrentObjective() {
     openPort();
     // The first commissions are taken on the contract board, so land the
     // captain there rather than on the dock view the objective never named.
-    if (objective.id === "dock-home" && currentPort) {
+    if (objective.id === "dock-home" && session.currentPort) {
       openHarborService("trade", "contractBoard");
       document.getElementById("portPanel").style.display = "grid";
     }
@@ -4562,7 +4373,7 @@ function followCurrentObjective() {
   }
   if (
     ["trade", "vessel", "politics"].includes(objective.action) &&
-    currentPort
+    session.currentPort
   ) {
     openHarborService(
       objective.action === "vessel" ? "harbor" : objective.action,
@@ -4853,7 +4664,7 @@ function openHarborService(tab, target) {
 }
 
 function renderHarborPresentation() {
-  if (!currentPort) return;
+  if (!session.currentPort) return;
   rememberLocalMarket();
   document.querySelectorAll("[data-service]").forEach((button) => {
     button.onclick = () =>
@@ -4879,7 +4690,7 @@ function renderHarborBrief() {
   root.replaceChildren();
   const suggestion = harborSuggestion(
     game,
-    currentPort.name,
+    session.currentPort.name,
     worldEvents.shortage.active,
   );
   if (suggestion) {
@@ -4918,7 +4729,7 @@ function renderHarborBrief() {
     root.append(button);
   }
   const receipt = game.voyageLedger.history[0];
-  if (receipt?.destination === currentPort.name) {
+  if (receipt?.destination === session.currentPort.name) {
     const button = document.createElement("button");
     button.type = "button";
     button.id = "arrivalReceipt";
@@ -4931,7 +4742,7 @@ function renderHarborBrief() {
 }
 
 function grantShoreLeave() {
-  if (!currentPort)
+  if (!session.currentPort)
     return { ok: false, reason: "Dock before granting shore leave." };
   const preview = previewShoreLeave(
     game.operations,
@@ -4943,7 +4754,12 @@ function grantShoreLeave() {
     return { ok: false, reason: "Not enough crowns for shore leave." };
   game.operations = preview.operations;
   game.coins -= preview.cost;
-  recordVoyageEntry(game.voyageLedger, "leave", preview.cost, currentPort.name);
+  recordVoyageEntry(
+    game.voyageLedger,
+    "leave",
+    preview.cost,
+    session.currentPort.name,
+  );
   const coinsBeforeDay = game.coins;
   advanceDays(preview.days);
   rememberLocalMarket();
@@ -4960,8 +4776,8 @@ function grantShoreLeave() {
 }
 
 document.getElementById("crewReadiness").onclick = () => {
-  if (!currentPort && nearPort) openPort();
-  if (currentPort) openHarborService("harbor", "voyageReadiness");
+  if (!session.currentPort && nearPort) openPort();
+  if (session.currentPort) openHarborService("harbor", "voyageReadiness");
   else {
     renderShipPanel();
     activateSectionTabs(document.getElementById("shipPanel"), "crew");
@@ -4971,7 +4787,7 @@ document.getElementById("crewReadiness").onclick = () => {
 };
 
 function renderPortCity() {
-  const port = currentPort;
+  const port = session.currentPort;
   document.getElementById("portCityName").textContent = port.name;
   const surface = document.getElementById("portCityIllustration");
   surface.setAttribute(
@@ -5038,8 +4854,8 @@ function renderDepartureReadiness() {
   const root = document.getElementById("departureReadiness");
   const destination = getPortByName(game.navigation.destination);
   const estimate =
-    destination && destination !== currentPort
-      ? portVoyageEstimate(currentPort, destination)
+    destination && destination !== session.currentPort
+      ? portVoyageEstimate(session.currentPort, destination)
       : null;
   const ops = game.operations;
   const shortage = estimate
@@ -5063,7 +4879,7 @@ function renderDepartureReadiness() {
   for (const port of ports
     .filter(
       (port) =>
-        port !== currentPort &&
+        port !== session.currentPort &&
         (port.home ||
           port === destination ||
           listed.has(port.name) ||
@@ -5184,7 +5000,7 @@ function renderTownOverview(port) {
       : opportunity?.sell === port.name
         ? `Compare this market with ${opportunity.buy} before loading your hold.`
         : `Known exports: ${port.exports.slice(0, 3).join(", ")}.`;
-  const origin = currentPort || nearPort;
+  const origin = session.currentPort || nearPort;
   const atPort = origin === port;
   const estimate = origin && !atPort ? portVoyageEstimate(origin, port) : null;
   const standing = Math.max(
@@ -5318,7 +5134,7 @@ function drawMenuPort(surface, port, time) {
     reducedMotion: reducedMotion.matches,
     architecture: menuPortArt,
     ship:
-      currentPort === port
+      session.currentPort === port
         ? portArrivalFrame(PORT_ARRIVAL_DURATION).ship
         : undefined,
     drawPlayerShip(c, pose, light, clock) {
@@ -5472,14 +5288,14 @@ function placeCityLabels(surface, plan, ratio) {
     button.addEventListener("blur", hide);
   }
   const nearestLandmark = (event) => {
-    if (!currentPort) return null;
+    if (!session.currentPort) return null;
     const rect = surface.getBoundingClientRect();
     const ratio = surface.width / rect.width;
     const x = (event.clientX - rect.left) * ratio;
     const y = (event.clientY - rect.top) * ratio;
     let best = null;
     for (const anchor of cityAnchorPoints(
-      cityPlanFor(currentPort),
+      cityPlanFor(session.currentPort),
       surface.width,
       surface.height,
     )) {
@@ -5510,7 +5326,7 @@ function animatePortPanels(now) {
   const elapsed = Math.min(100, now - lastPortPanelFrame);
   lastPortPanelFrame = now;
   for (const [id, port] of [
-    ["portCityIllustration", currentPort],
+    ["portCityIllustration", session.currentPort],
     ["townIllustration", selectedTown],
   ]) {
     const surface = document.getElementById(id);
@@ -5541,7 +5357,7 @@ function openTownDetails(port) {
     minimapWrap.style.display === "grid" ||
     (townReturnsToChart &&
       document.getElementById("townPanel").style.display === "grid");
-  if (currentPort === port) {
+  if (session.currentPort === port) {
     townReturnsToChart = false;
     closeTownDetails();
     if (fromChart) minimapWrap.style.display = "none";
@@ -5767,7 +5583,7 @@ function closeTownDetails() {
     return;
   }
   if (
-    currentPort &&
+    session.currentPort &&
     document.getElementById("portPanel").style.display === "grid"
   )
     document.querySelector("#portPanel .port-tab.active").focus();
@@ -5820,7 +5636,7 @@ const mistRendering = createMistRendering(WORLD.w, mistStamp);
 function renderFog(time, lighting) {
   if (!gameStarted) return;
   const season = seasonalAppearance(
-    debugSeasonDay ?? game.day,
+    session.debugSeasonDay ?? game.day,
     seasonalWorldRendering.biomeAt(camera.x, camera.y),
   );
   buildVisibilityPolygon();
@@ -5947,7 +5763,7 @@ function renderFog(time, lighting) {
 function drawDynamicTradeWorld(c, z, time, lighting) {
   chartPortArt.beginFrame(1);
   c.save();
-  const seasonDay = debugSeasonDay ?? game.day;
+  const seasonDay = session.debugSeasonDay ?? game.day;
   if (offshoreFleetDay !== seasonDay) {
     offshoreFleetDay = seasonDay;
     offshoreFleetPlans.clear();
@@ -6204,7 +6020,7 @@ function drawDynamicTradeWorld(c, z, time, lighting) {
   const raider = game.seaRaid.raider;
   if (
     raider &&
-    !broadside &&
+    !session.broadside &&
     pointCurrentlyVisible(raider.x, raider.y) &&
     isWorldCircleInViewport(raider.x, raider.y, 60, z)
   ) {
@@ -6488,7 +6304,7 @@ function render() {
   renderTick++;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, vw, vh);
-  if (updateSeason(debugSeasonDay ?? game.day)) {
+  if (updateSeason(session.debugSeasonDay ?? game.day)) {
     if (minimapWrap.style.display === "grid") renderChart();
     else minimapCtx.drawImage(mapLayer, 0, 0, minimap.width, minimap.height);
   }
@@ -6509,9 +6325,9 @@ function render() {
   const arc = currentStormArc();
   const moving =
     !ship.anchored &&
-    !currentPort &&
+    !session.currentPort &&
     !selectedTown &&
-    (!pendingCombat || Boolean(broadside));
+    (!pendingCombat || Boolean(session.broadside));
   const shake = broadsideShakeOffset(time);
   const worldTransform = () => {
     ctx.save();
@@ -6582,7 +6398,7 @@ function render() {
     vw,
     vh,
     time: visualTime,
-    day: debugSeasonDay ?? game.day,
+    day: session.debugSeasonDay ?? game.day,
     roughness: weather.roughness,
     windAngle: game.windAngle,
     reducedMotion: reducedMotion.matches,
@@ -6614,7 +6430,7 @@ function render() {
     camera,
     vw,
     vh,
-    day: debugSeasonDay ?? game.day,
+    day: session.debugSeasonDay ?? game.day,
     time: seaIceTime,
   });
   const reflectedVessels = merchantShips.filter(
@@ -6640,14 +6456,14 @@ function render() {
         active:
           moving &&
           ship.speed > 3 &&
-          !debugPaused &&
+          !session.debugPaused &&
           !encounters.active?.preview,
       },
       ...reflectedVessels.map((vessel) => ({
         ...vessel,
         id: vessel.damageKey ?? vessel.id ?? "raider",
         active:
-          !debugPaused &&
+          !session.debugPaused &&
           !encounters.active?.preview &&
           (!vessel.damageKey || vessel.damageKey.status === "sailing"),
       })),
@@ -6696,7 +6512,7 @@ function render() {
     camera,
     vw,
     vh,
-    day: debugSeasonDay ?? game.day,
+    day: session.debugSeasonDay ?? game.day,
     time: visualTime,
     reducedMotion: reducedMotion.matches,
     windAngle: game.windAngle,
@@ -6845,7 +6661,7 @@ function render() {
     ctx.restore();
   }
   if (
-    (broadside && game.seaRaid.raider) ||
+    (session.broadside && game.seaRaid.raider) ||
     (encounters.active?.kind === "raider" &&
       (encounters.active.preview || game.seaRaid.raider))
   ) {
@@ -7400,26 +7216,6 @@ function hazardSpeedAdvice(safeSpeed) {
     : `slow below ${limit} knots or steer clear`;
 }
 
-// Stores are settled at landfall; this previews that bill while underway.
-function seaProvisionStatus() {
-  if (game.departedFromPort === null || ship.anchored || currentPort)
-    return null;
-  const stats = operationalShipStats();
-  const crewModifiers = crewVoyageModifiers(game.operations.crew);
-  const specialistModifiers = specialistVoyageModifiers(game.specialists);
-  return voyageProvisionStatus(
-    game.operations.provisions,
-    settledVoyageWatches(),
-    {
-      ...stats,
-      routePlan: game.operations.routePlan,
-      provisionMultiplier: specialistModifiers.provisionMultiplier,
-      crewProvisionMultiplier: crewModifiers.provisionMultiplier,
-      moraleLossMultiplier: specialistModifiers.moraleLossMultiplier,
-    },
-  );
-}
-
 function updateSeaWarning() {
   const warning = document.getElementById("seaWarning");
   // Sea notices wait until a cinematic has finished.
@@ -7478,7 +7274,7 @@ function updateSeaWarning() {
       `STORES RUNNING LOW · rations for about ${stores.watchesLeft} more watch${stores.watchesLeft === 1 ? "" : "es"}`,
     );
   const hullReading = hullConditionReadout();
-  if (!currentPort && hullReading <= HULL_CRITICAL)
+  if (!session.currentPort && hullReading <= HULL_CRITICAL)
     lines.push(
       `HULL CRITICAL · ${hullReading}% · she will founder if the hull gives out; make port for repairs`,
     );
@@ -7499,7 +7295,8 @@ function updateSeaWarning() {
   if (warning.textContent !== text) warning.textContent = text;
 }
 function update(dt) {
-  if (debugPaused || encounters.active?.preview || game.shipwreck) return;
+  if (session.debugPaused || encounters.active?.preview || game.shipwreck)
+    return;
   // Notices expire on every screen, including while docked or in a duel.
   if (messageTimer > 0) {
     messageTimer -= dt;
@@ -7527,7 +7324,7 @@ function update(dt) {
     game.timeOfDay = clockTimeOfDay(game.clock.watch, game.clock.progress);
     updateFleetShips(dt);
   }
-  if (broadside && gameStarted) {
+  if (session.broadside && gameStarted) {
     updateMerchantShips(dt);
     updateBroadside(dt);
     // Keep the speed, wind and hull readouts live through the duel.
@@ -7536,7 +7333,7 @@ function update(dt) {
   }
   if (
     !gameStarted ||
-    currentPort ||
+    session.currentPort ||
     selectedTown ||
     selectedMerchant ||
     pendingCombat ||
@@ -7888,7 +7685,12 @@ function advanceGameFrame(dt, encounterDt, now) {
       "--encounter-banner",
       presentation.banner,
     );
-  } else if (gameStarted && !currentPort && !selectedTown && !selectedMerchant)
+  } else if (
+    gameStarted &&
+    !session.currentPort &&
+    !selectedTown &&
+    !selectedMerchant
+  )
     checkCreatureEncounters(now);
   // Observations belong to simulation time, independent of rendering cadence.
   for (const merchant of merchantShips) {
@@ -7923,9 +7725,9 @@ function updateSoundscape(dt) {
         speed: ship.anchored ? 0 : ship.speed,
         maxSpeed: ship.maxSpeed,
         portProximity: portProximity(harborDistance),
-        docked: Boolean(currentPort),
+        docked: Boolean(session.currentPort),
       }),
-      season: seasonalKey(debugSeasonDay ?? game.day),
+      season: seasonalKey(session.debugSeasonDay ?? game.day),
       storm: musicIntensity({ stormBuild: arc.build, stage: arc.stage }),
     });
   }
@@ -8095,11 +7897,11 @@ joy.addEventListener("pointercancel", endJoy);
 
 let canvasTapStart = null;
 canvas.addEventListener("pointerdown", (e) => {
-  if (!gameStarted || selectedTown || currentPort) return;
+  if (!gameStarted || selectedTown || session.currentPort) return;
   canvasTapStart = { x: e.clientX, y: e.clientY };
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (!canvasTapStart || !gameStarted || selectedTown || currentPort) {
+  if (!canvasTapStart || !gameStarted || selectedTown || session.currentPort) {
     canvasTapStart = null;
     return;
   }
@@ -8158,7 +7960,7 @@ canvas.addEventListener("pointermove", (e) => {
     matchMedia("(pointer:fine)").matches &&
     gameStarted &&
     !selectedTown &&
-    !currentPort
+    !session.currentPort
   ) {
     const world = screenToWorld(e.clientX, e.clientY);
     canvas.style.cursor =
@@ -8193,7 +7995,7 @@ function sellPriceFor(port, key) {
   return sellPrice(pricingOptions(port, key));
 }
 function rememberLocalMarket() {
-  if (currentPort) rememberMarket(currentPort);
+  if (session.currentPort) rememberMarket(session.currentPort);
 }
 // Records a harbor's sale quotes in the ledger: on a visit, or daily from a
 // trading post's factor.
@@ -8232,11 +8034,11 @@ function resolveCrisisIntervention(result, body, standingReward) {
   game.regionalCrises = result.state;
   if (Number.isFinite(result.coins)) game.coins = result.coins;
   applyCrisisAftermath(
-    game.regionalEconomy[currentPort.name],
+    game.regionalEconomy[session.currentPort.name],
     result.template,
     "resolved",
   );
-  changeStanding(dominantFaction(currentPort).name, standingReward);
+  changeStanding(dominantFaction(session.currentPort).name, standingReward);
   addNews(result.template.title + ": intervention succeeds", body);
   showMessage(
     `STORY ARC RESOLVED · ${result.template.title} leaves a lasting recovery.`,
@@ -8295,22 +8097,22 @@ function applyCrewVoyageEvent(event) {
 }
 
 function openPort() {
-  if (!nearPort || currentPort) return;
+  if (!nearPort || session.currentPort) return;
   document.getElementById("townPanel").style.display = "none";
   selectedTown = null;
   minimapWrap.style.display = "none";
-  currentPort = nearPort;
-  game.dockedPortName = currentPort.name;
+  session.currentPort = nearPort;
+  game.dockedPortName = session.currentPort.name;
   // Each visit opens the exchange on all goods, not a filter left from an
   // earlier call at this harbor.
   resetMarketSelection();
-  recordQuestPort(game, currentPort.name);
+  recordQuestPort(game, session.currentPort.name);
   // Harbor talk marks the port the tracked goal names on the chart, as a
   // commission marks its destination.
   const goalPort = objectivePort();
   if (
     goalPort &&
-    goalPort !== currentPort &&
+    goalPort !== session.currentPort &&
     !isWorldPointExplored(goalPort.x, goalPort.y)
   )
     revealContractDestination(goalPort);
@@ -8334,21 +8136,22 @@ function openPort() {
   ) {
     const lighterage = lighterageFee(
       activeShipClass(),
-      portProjectsAt(game.portProjects, currentPort.name),
-      game.regionalEconomy[currentPort.name],
+      portProjectsAt(game.portProjects, session.currentPort.name),
+      game.regionalEconomy[session.currentPort.name],
     );
-    const fee = dockingFee(game.regionalEconomy[currentPort.name]) + lighterage;
+    const fee =
+      dockingFee(game.regionalEconomy[session.currentPort.name]) + lighterage;
     const paid = Math.min(game.coins, fee);
     game.coins -= paid;
     recordVoyageEntry(game.voyageLedger, "harbor", paid);
     if (paid < fee)
-      game.regionalEconomy[currentPort.name].unrest = clampNumber(
-        game.regionalEconomy[currentPort.name].unrest + 3,
+      game.regionalEconomy[session.currentPort.name].unrest = clampNumber(
+        game.regionalEconomy[session.currentPort.name].unrest + 3,
         0,
         100,
       );
     addNews(
-      `Docked at ${currentPort.name}`,
+      `Docked at ${session.currentPort.name}`,
       `${paid} crown${paid === 1 ? "" : "s"} paid in harbor dues${lighterage ? `, including ${lighterage} for lighters to work a deep keel in shallow berths` : ""}.${paid < fee ? " The unpaid balance angered local officials." : ""}`,
     );
     const watches = settledVoyageWatches();
@@ -8361,7 +8164,7 @@ function openPort() {
       roughness:
         roughness / componentEfficiency(game.operations.components.fittings),
       inspectionRisk: 0,
-      seed: game.day + currentPort.name.length,
+      seed: game.day + session.currentPort.name.length,
     });
     game.cargoLots = outcome.remaining;
     recordVoyageEntry(
@@ -8381,32 +8184,36 @@ function openPort() {
     if (outcome.confiscated.length) {
       const reputationLoss = outcome.counterfeits.length * 6;
       if (reputationLoss)
-        changeStanding(currentPort.factions[0].name, -reputationLoss);
+        changeStanding(session.currentPort.factions[0].name, -reputationLoss);
       addNews(
         "Customs seizure",
-        `${outcome.confiscated.length} illegal cargo unit${outcome.confiscated.length === 1 ? "" : "s"} confiscated at ${currentPort.name}.${reputationLoss ? " Discovered counterfeits damaged your reputation." : ""}`,
+        `${outcome.confiscated.length} illegal cargo unit${outcome.confiscated.length === 1 ? "" : "s"} confiscated at ${session.currentPort.name}.${reputationLoss ? " Discovered counterfeits damaged your reputation." : ""}`,
       );
       showMessage("CUSTOMS SEIZURE · Illegal goods confiscated.", 4);
     } else if (outcome.lost.length)
       showMessage("ROUGH VOYAGE · Fragile cargo was damaged.", 4);
     const laws = Object.fromEntries(
-      Object.keys(goods).map((key) => [key, legalStatusAt(currentPort, key)]),
+      Object.keys(goods).map((key) => [
+        key,
+        legalStatusAt(session.currentPort, key),
+      ]),
     );
     const customs = inEarlyVoyageGrace(game)
       ? gracefulCustomsClearance(game.legal)
       : resolveCustoms({
           state: game.legal,
-          portName: currentPort.name,
+          portName: session.currentPort.name,
           lots: game.cargoLots,
           day: game.day,
           reputation:
-            game.factionStanding[dominantFaction(currentPort).name] || 0,
+            game.factionStanding[dominantFaction(session.currentPort).name] ||
+            0,
           laws,
           seed: `${game.departedFromPort}:${distance}`,
           scrutinyRelief: specialistCustomsRelief(game.specialists),
         });
     if (!customs.admitted) {
-      addNews("Entry refused at " + currentPort.name, customs.reason);
+      addNews("Entry refused at " + session.currentPort.name, customs.reason);
       showMessage("PORT BAN · Registered trade is unavailable.", 4);
     }
     const customsPaid = Math.min(game.coins, customs.fine + customs.remoteFee);
@@ -8423,7 +8230,10 @@ function openPort() {
       syncCargoCounts(game, goods);
     }
     if (customs.standingChange)
-      changeStanding(dominantFaction(currentPort).name, customs.standingChange);
+      changeStanding(
+        dominantFaction(session.currentPort).name,
+        customs.standingChange,
+      );
     if (customs.admitted && !customs.waived)
       addNews(
         customs.inspected ? "Customs inspection" : "Customs clearance",
@@ -8443,7 +8253,7 @@ function openPort() {
       );
     const crewProgress = resolveCrewVoyageEvent(game.operations.crew, {
       origin: game.departedFromPort,
-      destination: currentPort.name,
+      destination: session.currentPort.name,
       // Crew workload thresholds are tuned in watches.
       days: watches,
       distance,
@@ -8451,21 +8261,21 @@ function openPort() {
       shortage: operations.shortage,
       routePlan: operations.routePlan,
       specialistId: leadingVoyageMentor(game.specialists),
-      seed: `${game.departedFromPort}:${currentPort.name}:${game.day}:${Math.round(distance)}`,
+      seed: `${game.departedFromPort}:${session.currentPort.name}:${game.day}:${Math.round(distance)}`,
     });
     game.operations.crew = crewProgress.crew;
     if (crewProgress.event) applyCrewVoyageEvent(crewProgress.event);
     arriveVoyageReceipt(
       game.voyageLedger,
       game.departedFromPort,
-      currentPort.name,
+      session.currentPort.name,
       // The day she tied up, as the deadlines and the HUD reckon it.
       arrivalDay,
     );
     announceHonors(
       recordPortCall(game.flagship, {
         day: game.day,
-        port: currentPort.name,
+        port: session.currentPort.name,
         origin: game.departedFromPort,
         days: Math.ceil(watches / WATCHES_PER_DAY),
       }),
@@ -8477,7 +8287,7 @@ function openPort() {
   }
   const obligations = fulfillObligationsAtPort(
     game.operations,
-    currentPort.factions.map((faction) => faction.name),
+    session.currentPort.factions.map((faction) => faction.name),
     game.day,
   );
   game.operations = obligations.operations;
@@ -8485,18 +8295,18 @@ function openPort() {
     changeStanding(obligation.faction, 4);
     addNews(
       "Faction obligation honored",
-      `Your call at ${currentPort.name} satisfied ${obligation.faction}.`,
+      `Your call at ${session.currentPort.name} satisfied ${obligation.faction}.`,
     );
   }
-  resolveContractsAtPort(currentPort, arrivalDay);
+  resolveContractsAtPort(session.currentPort, arrivalDay);
   // A course that ended here is spent; offer the next delivery instead.
   if (
     !game.navigation.destination ||
-    game.navigation.destination === currentPort.name
+    game.navigation.destination === session.currentPort.name
   ) {
     const next = nextContractDestination(
       game.activeContracts,
-      currentPort.name,
+      session.currentPort.name,
     );
     if (next)
       plotCourse(
@@ -8505,20 +8315,21 @@ function openPort() {
         ports.map((port) => port.name),
       );
   }
-  rivalsAtDocking(currentPort, arrivedFrom);
+  rivalsAtDocking(session.currentPort, arrivedFrom);
   rememberLocalMarket();
   const officerAtPort = game.specialists.officers.find(
     (officer) =>
       officer.ambition.status === "accepted" &&
-      OFFICER_AMBITIONS[officer.id].destination === currentPort.name,
+      OFFICER_AMBITIONS[officer.id].destination === session.currentPort.name,
   );
   if (officerAtPort)
     showMessage(
       "An officer’s promise can be fulfilled here · Open Dock → Officers",
       6,
     );
-  document.getElementById("portName").textContent = currentPort.name;
-  document.getElementById("portFlavor").textContent = currentPort.flavor;
+  document.getElementById("portName").textContent = session.currentPort.name;
+  document.getElementById("portFlavor").textContent =
+    session.currentPort.flavor;
   renderPortSystems();
   // Docking opens on the Harbor tab so arrival context — harbor state,
   // current events, and customs standing — is seen before trading. While
@@ -8526,8 +8337,8 @@ function openPort() {
   // the Guildhall it names instead.
   const arrivalObjective = objectiveFor({
     game,
-    currentPortName: currentPort.name,
-    nearPortName: currentPort.name,
+    currentPortName: session.currentPort.name,
+    nearPortName: session.currentPort.name,
     homePortName: HOME_PORT.name,
   });
   activateSectionTabs(
@@ -8557,7 +8368,7 @@ function combatLocationAdvantage() {
   let advantage = 0;
   if (weather.visibilityKm < 8) advantage += 0.04;
   if ((weather.roughness || 0) > 0.35) advantage += 0.03;
-  if (nearPort && nearPort === currentPort) advantage += 0.03;
+  if (nearPort && nearPort === session.currentPort) advantage += 0.03;
   return advantage;
 }
 
@@ -8904,7 +8715,7 @@ function showCombatTooltip(option, pinned = false) {
 }
 
 function chooseCombatAction(action) {
-  if (!pendingCombat || broadside) return;
+  if (!pendingCombat || session.broadside) return;
   if (action === "fight" && !automation) {
     startBroadside();
     return;
@@ -9148,7 +8959,7 @@ function startBroadside() {
     isOpen: raiderOpenWater,
   });
   const weather = currentWeather();
-  broadside = createBroadsideState({
+  session.broadside = createBroadsideState({
     seed,
     windAngle: game.windAngle,
     roughness: weather.roughness,
@@ -9165,9 +8976,9 @@ function startBroadside() {
     player: { x: ship.x, y: ship.y, angle: ship.angle },
     enemy,
   });
-  broadside.player.speed = Math.min(
+  session.broadside.player.speed = Math.min(
     ship.speed * 0.6,
-    broadside.player.maxSpeed,
+    session.broadside.player.maxSpeed,
   );
   enterBroadside(profile);
 }
@@ -9175,13 +8986,13 @@ function startBroadside() {
 // The duel's own state is the save's record of the fight, so a reload
 // resumes it rather than reopening the flee and parley choices.
 function rememberBroadside() {
-  if (!broadside || !pendingCombat) {
+  if (!session.broadside || !pendingCombat) {
     game.seaRaid.duel = null;
     return;
   }
   const { encounter, stats, seed } = pendingCombat;
   game.seaRaid.duel = {
-    state: broadside,
+    state: session.broadside,
     attackStrength: encounter.attackStrength,
     seed,
     stats,
@@ -9204,7 +9015,7 @@ function resumeSavedBroadside() {
     profile: combatEnemyProfile(saved.seed, state.strength),
     seed: saved.seed,
   };
-  broadside = state;
+  session.broadside = state;
   game.seaRaid.raider ||= {
     x: state.enemy.x,
     y: state.enemy.y,
@@ -9253,7 +9064,7 @@ function announceBroadside(text) {
 }
 
 function syncBroadsideWorld() {
-  const { player, enemy } = broadside;
+  const { player, enemy } = session.broadside;
   ship.x = player.x;
   ship.y = player.y;
   ship.angle = player.angle;
@@ -9269,13 +9080,13 @@ function syncBroadsideWorld() {
 }
 
 function queueBroadsideFire(side) {
-  if (broadside) broadsideQueue.fire = side;
+  if (session.broadside) broadsideQueue.fire = side;
 }
 
 function selectBroadsideAmmo(ammo) {
-  if (!broadside || !AMMUNITION[ammo]) return;
+  if (!session.broadside || !AMMUNITION[ammo]) return;
   broadsideQueue.ammo = ammo;
-  broadside.player.ammo = ammo;
+  session.broadside.player.ammo = ammo;
   announceBroadside(
     `${AMMUNITION[ammo].label} loaded. ${AMMUNITION[ammo].description}`,
   );
@@ -9290,7 +9101,7 @@ function addBroadsideFx(effect) {
 function handleBroadsideEvents(events) {
   for (const event of events) {
     if (event.type === "broadside") {
-      const vessel = broadside[event.owner];
+      const vessel = session.broadside[event.owner];
       const forward = { x: Math.cos(vessel.angle), y: Math.sin(vessel.angle) };
       for (let gun = 0; gun < event.guns; gun++) {
         const along =
@@ -9357,14 +9168,16 @@ function updateBroadside(dt) {
   const helm = readInput();
   const command = {
     active: helm.active,
-    desiredAngle: helm.active ? helm.desiredAngle : broadside.player.angle,
+    desiredAngle: helm.active
+      ? helm.desiredAngle
+      : session.broadside.player.angle,
     power: helm.active ? helm.power : 0.85,
     fire: broadsideQueue.fire,
     ammo: broadsideQueue.ammo,
     strike: broadsideQueue.strike,
   };
   Object.assign(broadsideQueue, { fire: null, ammo: null, strike: false });
-  const { events } = stepBroadside(broadside, command, dt, {
+  const { events } = stepBroadside(session.broadside, command, dt, {
     worldWidth: WORLD.w,
     isOpen: raiderOpenWater,
     // A raider pinned in a bay is routed round the land toward the player.
@@ -9384,9 +9197,10 @@ function updateBroadside(dt) {
   }
   broadsideFx = broadsideFx.filter((effect) => effect.age < effect.life);
   broadsideShake = Math.max(0, broadsideShake - dt * 2.4);
-  const readout = broadsideReadout(broadside);
-  const midX = ship.x + wrappedDelta(broadside.enemy.x, ship.x, WORLD.w) / 2;
-  const midY = (ship.y + broadside.enemy.y) / 2;
+  const readout = broadsideReadout(session.broadside);
+  const midX =
+    ship.x + wrappedDelta(session.broadside.enemy.x, ship.x, WORLD.w) / 2;
+  const midY = (ship.y + session.broadside.enemy.y) / 2;
   const baseZoom = clamp(viewportZoom * userZoom, MIN_ZOOM, MAX_ZOOM);
   const fitZoom =
     (Math.min(vw, vh) * 0.36) / Math.max(120, readout.distance / 2 + 70);
@@ -9406,7 +9220,7 @@ function updateBroadside(dt) {
   });
   if (ship.trail.length > 28) ship.trail.pop();
   updateBroadsideHud(readout);
-  if (broadside.outcome) finishBroadside();
+  if (session.broadside.outcome) finishBroadside();
 }
 
 function broadsideMeters(id, values) {
@@ -9452,12 +9266,12 @@ function broadsideMeters(id, values) {
 }
 
 function updateBroadsideHud(
-  readout = broadside && broadsideReadout(broadside),
+  readout = session.broadside && broadsideReadout(session.broadside),
 ) {
   if (!readout) return;
   broadsideMeters("broadsidePlayerMeters", readout.player);
   broadsideMeters("broadsideEnemyMeters", readout.enemy);
-  const ammo = AMMUNITION[broadside.player.ammo];
+  const ammo = AMMUNITION[session.broadside.player.ammo];
   const distanceText = `Range ${Math.round(readout.distance)} · ${ammo.short} reaches ${Math.round(ammo.range * (readout.weatherGauge ? 1.15 : 1))}`;
   updateElementProperty(
     document.getElementById("broadsideRange"),
@@ -9508,7 +9322,7 @@ function updateBroadsideHud(
   }
   broadsideHud.querySelectorAll("[data-broadside-ammo]").forEach((button) => {
     const pressed = String(
-      button.dataset.broadsideAmmo === broadside.player.ammo,
+      button.dataset.broadsideAmmo === session.broadside.player.ammo,
     );
     if (button.getAttribute("aria-pressed") !== pressed)
       button.setAttribute("aria-pressed", pressed);
@@ -9516,14 +9330,14 @@ function updateBroadsideHud(
 }
 
 function finishBroadside() {
-  const state = broadside;
+  const state = session.broadside;
   const result = broadsideResult(state, {
     coins: game.coins,
     cargoValue: combatCargoValue(),
     components: game.operations.components,
   });
   const action = state.outcome === "surrendered" ? "surrender" : "fight";
-  broadside = null;
+  session.broadside = null;
   game.seaRaid.duel = null;
   broadsideFx = [];
   broadsideShake = 0;
@@ -9547,14 +9361,14 @@ broadsideHud.addEventListener("click", (event) => {
   const ammo = event.target.closest("[data-broadside-ammo]");
   if (ammo) selectBroadsideAmmo(ammo.dataset.broadsideAmmo);
   if (event.target.closest("#broadsideStrike")) {
-    if (broadside) broadsideQueue.strike = true;
+    if (session.broadside) broadsideQueue.strike = true;
   }
   // Return focus to the region so helm keys keep steering after a tap.
   if (fire || ammo) broadsideHud.focus({ preventScroll: true });
 });
 
 addEventListener("keydown", (event) => {
-  if (!broadside || event.defaultPrevented || event.repeat) return;
+  if (!session.broadside || event.defaultPrevented || event.repeat) return;
   if (event.target.closest?.("input, textarea, select")) return;
   const key = event.key.toLowerCase();
   const onButton = event.target.closest?.("button");
@@ -9569,7 +9383,7 @@ addEventListener("keydown", (event) => {
 });
 
 function broadsideShakeOffset(time) {
-  if (!broadside || reducedMotion.matches || broadsideShake <= 0)
+  if (!session.broadside || reducedMotion.matches || broadsideShake <= 0)
     return { x: 0, y: 0 };
   const strength = broadsideShake * broadsideShake * 7;
   return {
@@ -9579,8 +9393,8 @@ function broadsideShakeOffset(time) {
 }
 
 function drawBroadsideArcs(c, z) {
-  const player = broadside.player;
-  const readout = broadsideReadout(broadside);
+  const player = session.broadside.player;
+  const readout = broadsideReadout(session.broadside);
   const reach =
     AMMUNITION[player.ammo].range * (readout.weatherGauge ? 1.15 : 1);
   const x = nearestWrappedX(player.x, camera.x);
@@ -9605,7 +9419,7 @@ function drawBroadsideArcs(c, z) {
 }
 
 function drawBroadsideLayer(c, z) {
-  if (!broadside) return;
+  if (!session.broadside) return;
   drawBroadsideArcs(c, z);
   for (const effect of broadsideFx) {
     const t = effect.age / effect.life;
@@ -9650,7 +9464,7 @@ function drawBroadsideLayer(c, z) {
       c.fill();
     }
   }
-  for (const shot of broadside.shots) {
+  for (const shot of session.broadside.shots) {
     const x = nearestWrappedX(shot.x, camera.x);
     const speed = Math.hypot(shot.vx, shot.vy) || 1;
     c.beginPath();
@@ -9664,7 +9478,7 @@ function drawBroadsideLayer(c, z) {
     c.fillStyle = "#1f1914";
     c.fill();
   }
-  const enemy = broadside.enemy;
+  const enemy = session.broadside.enemy;
   const ex = nearestWrappedX(enemy.x, camera.x);
   const share = enemy.hull / enemy.maxHull;
   const width = 46 / z;
@@ -9709,20 +9523,20 @@ function rumorTargetsForPort(port) {
   return factional.length ? factional : candidates;
 }
 function buyRumorLead() {
-  if (!currentPort) return;
+  if (!session.currentPort) return;
   if (game.coins < RUMOR_COST)
     return showMessage("You cannot afford tavern rumors.");
-  const targets = rumorTargetsForPort(currentPort);
+  const targets = rumorTargetsForPort(session.currentPort);
   if (!targets.length) return showMessage("No fresh rumors circulate here.");
   const target = targets[game.day % targets.length];
   const lead = createRumorLead({
-    port: currentPort,
+    port: session.currentPort,
     target,
     day: game.day,
     worldWidth: WORLD.w,
     factionRelated: targetMatchesFaction(
       target,
-      currentPort.factions.map((f) => f.name),
+      session.currentPort.factions.map((f) => f.name),
     ),
     specialistBonus: hasRumorSpecialist(),
     falseLead: game.day % 9 === 0,
@@ -9731,7 +9545,7 @@ function buyRumorLead() {
   game.discoveries.rumorLeads.unshift(lead);
   addNews(
     "Rumor purchased",
-    `${currentPort.name} whispers point ${lead.clue} The search circle has been marked on your chart through Day ${lead.expiresDay}.`,
+    `${session.currentPort.name} whispers point ${lead.clue} The search circle has been marked on your chart through Day ${lead.expiresDay}.`,
   );
   showMessage(`RUMOR LEAD · ${lead.clue}`, 4);
   renderPortSystems();
@@ -9966,7 +9780,7 @@ function undertakeExpedition(site, approach) {
   const damageResult = applyComponentDamage(game.operations, hazardDamage);
   game.operations = damageResult.operations;
   if (
-    !currentPort &&
+    !session.currentPort &&
     checkFlagshipFoundering("The expedition's hazards broke her hull.")
   )
     return;
@@ -10128,7 +9942,7 @@ function closeIntelReport() {
   const tab = document.querySelector(
     '#portPanel .port-panel.active .activity-tab[aria-selected="true"]',
   );
-  if (currentPort && tab) tab.focus({ preventScroll: true });
+  if (session.currentPort && tab) tab.focus({ preventScroll: true });
   else document.getElementById("ledgerButton").focus();
 }
 document
@@ -10240,11 +10054,11 @@ document.getElementById("townCourseButton").addEventListener("click", () => {
   saveGameState();
 });
 function departPort() {
-  const leaving = currentPort;
+  const leaving = session.currentPort;
   if (leaving) beginVoyageReceipt(game.voyageLedger, leaving.name, game.day);
   document.body.classList.remove("port-open");
   document.getElementById("portPanel").style.display = "none";
-  currentPort = null;
+  session.currentPort = null;
   game.dockedPortName = null;
   ship.anchored = true;
   game.departedFromPort = leaving ? leaving.name : null;
@@ -10367,7 +10181,7 @@ function openShipRegister(tab = null) {
   renderShipPanel();
   const pendingRequest = officerRequestNeedingAction(
     game.specialists,
-    currentPort?.name ?? null,
+    session.currentPort?.name ?? null,
   );
   activateSectionTabs(
     shipPanel,
@@ -10380,7 +10194,8 @@ shipButton.addEventListener("click", () => openShipRegister());
 document.getElementById("closeShip").addEventListener("click", () => {
   shipPanel.style.display = "none";
   (
-    (currentPort && document.querySelector("#portPanel .port-tab.active")) ||
+    (session.currentPort &&
+      document.querySelector("#portPanel .port-tab.active")) ||
     canvas
   ).focus({
     preventScroll: true,
@@ -10615,15 +10430,17 @@ function applyDebugSettings() {
   const pattern = debugWeatherPatterns.find(
     (weather) => weather.name === settings.weather,
   );
-  debugWeather = pattern
+  session.debugWeather = pattern
     ? { ...pattern, front: sampleWeatherFront([pattern], 0) }
     : null;
-  debugStormArc =
+  session.debugStormArc =
     settings.arc === "auto" ? null : stormArcForStage(settings.arc);
-  debugTimeOfDay = settings.time === "auto" ? null : Number(settings.time);
-  debugSeasonDay = settings.season === "auto" ? null : Number(settings.season);
-  debugDamagePreset = DEBUG_DAMAGE_PRESETS[settings.damage] ?? null;
-  debugPaused = settings.paused;
+  session.debugTimeOfDay =
+    settings.time === "auto" ? null : Number(settings.time);
+  session.debugSeasonDay =
+    settings.season === "auto" ? null : Number(settings.season);
+  session.debugDamagePreset = DEBUG_DAMAGE_PRESETS[settings.damage] ?? null;
+  session.debugPaused = settings.paused;
 }
 let debugToolsEnabled = false;
 try {
@@ -10709,7 +10526,7 @@ function refreshDebugScene() {
   revealCurrentView(true);
   fogCadence.reset();
   updateHud();
-  if (currentPort) renderHarborPresentation();
+  if (session.currentPort) renderHarborPresentation();
   if (selectedTown)
     drawMenuPort(document.getElementById("townIllustration"), selectedTown, 0);
   render();
@@ -10727,7 +10544,7 @@ debugShipTypeSelect.addEventListener("change", () => {
   }
   applyShipUpgrades();
   ship.speed = Math.min(ship.speed, ship.maxSpeed);
-  if (currentPort) renderShipyard();
+  if (session.currentPort) renderShipyard();
   if (document.getElementById("shipPanel").style.display === "grid")
     renderShipPanel();
   refreshDebugScene();
@@ -10742,19 +10559,19 @@ for (const select of Object.values(debugSelects)) {
   });
 }
 debugPauseToggle.addEventListener("change", () => {
-  debugPaused = debugPauseToggle.checked;
+  session.debugPaused = debugPauseToggle.checked;
   saveDebugSettings();
   keys.clear();
   input.x = input.y = input.power = 0;
 });
 document.getElementById("resetDebug").addEventListener("click", () => {
-  debugWeather = null;
-  debugTimeOfDay = null;
-  debugStormArc = null;
-  debugSeasonDay = null;
+  session.debugWeather = null;
+  session.debugTimeOfDay = null;
+  session.debugStormArc = null;
+  session.debugSeasonDay = null;
   debugSeasonSelect.value = "auto";
-  debugDamagePreset = null;
-  debugPaused = false;
+  session.debugDamagePreset = null;
+  session.debugPaused = false;
   debugWeatherSelect.value =
     debugArcSelect.value =
     debugTimeSelect.value =
@@ -10868,7 +10685,7 @@ function renderChart() {
     chartedCities,
     planCourse,
     currentObjective: objectiveFor,
-    currentPort,
+    currentPort: session.currentPort,
     drawShipOptions: {
       angle: ship.angle,
       classId: game.shipUpgrades.activeClass,
@@ -11087,7 +10904,7 @@ if (automationConfig) {
     ports,
     world: WORLD,
     seaField,
-    currentPort: () => currentPort,
+    currentPort: () => session.currentPort,
     nearPort: () => nearPort,
     inCombat: () => Boolean(pendingCombat),
     inEncounter: () => Boolean(encounters.active),
