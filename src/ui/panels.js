@@ -1657,11 +1657,17 @@ function renderFleetRouteSection(ship, suggestions) {
     option.textContent = template.name;
     select.append(option);
   }
+  // A lone template is the only choice; offer it ready to assign.
+  if (suggestions.length === 1) select.value = suggestions[0].id;
   section.append(select);
 
   const assign = document.createElement("button");
   assign.className = "parchment";
   assign.textContent = "Assign route";
+  assign.disabled = !select.value;
+  select.addEventListener("change", () => {
+    assign.disabled = !select.value;
+  });
   assign.onclick = () => {
     if (!select.value) return showMessage("Pick a route to assign.");
     const result = startFleetRoute(ship.id, select.value);
