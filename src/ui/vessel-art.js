@@ -10,7 +10,7 @@ const VESSEL_ART = {
   galleon: "./assets/vessels/carrack.webp",
 };
 
-export function vesselArtworkUrl(id = "cutter") {
+function vesselArtworkUrl(id = "cutter") {
   return VESSEL_ART[id] || VESSEL_ART.cutter;
 }
 

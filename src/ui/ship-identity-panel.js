@@ -9,25 +9,19 @@ import {
   liveryCost,
   shipIdentitySummary,
 } from "../core/ship-identity.js";
+import { element } from "./dom.js";
 
 // Livery choices the player is previewing but has not paid for yet.
 let draft = {};
 
 const TIMBER_SWATCH = "#8d5934";
 
-export function resetLiveryDraft() {
+function resetLiveryDraft() {
   draft = {};
 }
 
 export function previewLivery(identity) {
   return { ...identity.livery, ...draft };
-}
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
 }
 
 export function renderShipLivery(

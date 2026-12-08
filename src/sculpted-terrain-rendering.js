@@ -6,6 +6,7 @@ import {
 } from "./core/terrain-detail.js";
 import { MAP_TILT_COS } from "./core/projection.js";
 import { shorelineCliffFaces } from "./core/shoreline.js";
+import { terrainSilhouettes } from "./core/terrain.js";
 import { drawPigmentGranulation } from "./shoreline-rendering.js";
 
 function path(c, points, close = false) {
@@ -242,14 +243,7 @@ export function drawTerrainDetails(c, terrain, palette, fine = false) {
       }
     }
   }
-  const marks = [
-    ...terrain.ranges.flatMap((range) =>
-      range.peaks.map((peak) => ({ ...peak, kind: "peak" })),
-    ),
-    ...terrain.groves.flatMap((grove) =>
-      grove.trees.map((tree) => ({ ...tree, kind: "tree" })),
-    ),
-  ].sort((a, b) => a.y - b.y);
+  const marks = terrainSilhouettes(terrain);
   // Remove rear engraving wherever a nearer silhouette overlaps it.
   for (const mark of marks) {
     clearTerrainSilhouette(c, mark, terrain.biome);

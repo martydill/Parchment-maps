@@ -5,6 +5,7 @@ import {
   createPolygonContainment,
   createWrappedPolygonLookup,
   expandPolygon,
+  isLandPoint,
   pointInPolygon,
   pointInWrappedPolygon,
   polygonCentroid,
@@ -323,4 +324,48 @@ test("polygon containment treats a flat polygon as empty", () => {
 
   assert.equal(inside(5, 4), false);
   assert.equal(inside(5, 4), pointInPolygon(5, 4, line));
+});
+
+test("map land checks include horizontally wrapped coordinates", () => {
+  const landShapes = [
+    {
+      poly: [
+        [10, 10],
+        [30, 10],
+        [30, 30],
+        [10, 30],
+      ],
+    },
+  ];
+
+  assert.equal(isLandPoint(20, 20, landShapes, 100), true);
+  assert.equal(isLandPoint(120, 20, landShapes, 100), true);
+  assert.equal(isLandPoint(-80, 20, landShapes, 100), true);
+  assert.equal(isLandPoint(50, 20, landShapes, 100), false);
+  assert.equal(isLandPoint(20, 20, [], 100), false);
+});
+
+test("map land checks include land polygons crossing the world seam", () => {
+  const landShapes = [
+    {
+      poly: [
+        [88, 10],
+        [112, 10],
+        [112, 30],
+        [88, 30],
+      ],
+    },
+    {
+      poly: [
+        [-14, 50],
+        [18, 50],
+        [18, 70],
+        [-14, 70],
+      ],
+    },
+  ];
+
+  assert.equal(isLandPoint(6, 20, landShapes, 100), true);
+  assert.equal(isLandPoint(94, 60, landShapes, 100), true);
+  assert.equal(isLandPoint(50, 60, landShapes, 100), false);
 });

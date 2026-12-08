@@ -438,7 +438,7 @@ export function updateHud() {
   }
 }
 
-export function renderMilestone(root) {
+function renderMilestone(root) {
   syncPanelContext();
 
   root.innerHTML = "";
@@ -504,7 +504,7 @@ export function renderMilestone(root) {
   }
 }
 
-export function renderLegacies(root) {
+function renderLegacies(root) {
   syncPanelContext();
 
   if (!root) return;
@@ -595,7 +595,7 @@ export function renderLegacies(root) {
   }
 }
 
-export function renderContractList(root, contracts, active = false) {
+function renderContractList(root, contracts, active = false) {
   syncPanelContext();
 
   root.innerHTML = "";
@@ -796,7 +796,7 @@ export function resetMarketSelection() {
   marketSelection.port = null;
 }
 
-export function renderMarket() {
+function renderMarket() {
   syncPanelContext();
   if (marketSelection.port !== currentPort.name) {
     marketSelection = {
@@ -2114,7 +2114,7 @@ export function renderShipPanel() {
   }
 }
 
-export function renderDiscoveries() {
+function renderDiscoveries() {
   syncPanelContext();
 
   const root = document.getElementById("discoveryLedger");
@@ -2171,35 +2171,41 @@ export function renderDiscoveries() {
       "</p><p><b>Consequence:</b> " +
       site.benefit +
       "</p>";
-    if (record.disposition) {
-      const status = document.createElement("div");
-      status.className = "discovery-status";
-      status.textContent =
-        DISCOVERY_DISPOSITIONS[record.disposition].label +
-        " · resolved Day " +
-        record.resolvedDay;
-      card.append(status);
-    } else {
-      const actions = document.createElement("div");
-      actions.className = "discovery-actions";
-      for (const disposition of ["secret", "sell", "share"]) {
-        const button = document.createElement("button");
-        button.className = "mini-action";
-        button.textContent =
-          disposition === "sell"
-            ? "Sell · " + site.saleValue + " crowns"
-            : disposition === "share"
-              ? "Share · +" + site.standingValue + " standing"
-              : "Keep secret";
-        button.addEventListener("click", () =>
-          handleDiscoveryDisposition(site.id, disposition),
-        );
-        actions.append(button);
-      }
-      card.append(actions);
-    }
+    card.append(
+      discoveryDispositionControls(site, record, "mini-action", (disposition) =>
+        handleDiscoveryDisposition(site.id, disposition),
+      ),
+    );
     root.append(card);
   }
+}
+
+// The resolved disposition of a discovery, or the buttons that choose one.
+function discoveryDispositionControls(site, record, buttonClass, onChoose) {
+  if (record.disposition) {
+    const status = document.createElement("div");
+    status.className = "discovery-status";
+    status.textContent =
+      DISCOVERY_DISPOSITIONS[record.disposition].label +
+      " · resolved Day " +
+      record.resolvedDay;
+    return status;
+  }
+  const actions = document.createElement("div");
+  actions.className = "discovery-actions";
+  for (const disposition of ["secret", "sell", "share"]) {
+    const button = document.createElement("button");
+    button.className = buttonClass;
+    button.textContent =
+      disposition === "sell"
+        ? "Sell · " + site.saleValue + " crowns"
+        : disposition === "share"
+          ? "Share · +" + site.standingValue + " standing"
+          : "Keep secret";
+    button.addEventListener("click", () => onChoose(disposition));
+    actions.append(button);
+  }
+  return actions;
 }
 
 export function renderDiscoveryPanel(id) {
@@ -2254,34 +2260,12 @@ export function renderDiscoveryPanel(id) {
   }
   const dispositionRoot = document.getElementById("discoveryDisposition");
   dispositionRoot.innerHTML = "";
-  if (record.disposition) {
-    const status = document.createElement("div");
-    status.className = "discovery-status";
-    status.textContent =
-      DISCOVERY_DISPOSITIONS[record.disposition].label +
-      " · resolved Day " +
-      record.resolvedDay;
-    dispositionRoot.append(status);
-  } else {
-    const actions = document.createElement("div");
-    actions.className = "discovery-actions";
-    for (const disposition of ["secret", "sell", "share"]) {
-      const button = document.createElement("button");
-      button.className = "parchment";
-      button.textContent =
-        disposition === "sell"
-          ? "Sell · " + site.saleValue + " crowns"
-          : disposition === "share"
-            ? "Share · +" + site.standingValue + " standing"
-            : "Keep secret";
-      button.addEventListener("click", () => {
-        handleDiscoveryDisposition(id, disposition);
-        renderDiscoveryPanel(id);
-      });
-      actions.append(button);
-    }
-    dispositionRoot.append(actions);
-  }
+  dispositionRoot.append(
+    discoveryDispositionControls(site, record, "parchment", (disposition) => {
+      handleDiscoveryDisposition(id, disposition);
+      renderDiscoveryPanel(id);
+    }),
+  );
 }
 
 export function openExploration() {

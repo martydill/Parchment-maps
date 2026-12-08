@@ -9,18 +9,18 @@ import { SHIP_NAMES } from "../names.js";
 export const SHIP_NAME_MAX_LENGTH = 28;
 export const DEFAULT_SHIP_NAME = SHIP_NAMES.starter;
 export const LOGBOOK_LIMIT = 80;
-export const LOG_TITLE_LIMIT = 80;
-export const LOG_DETAIL_LIMIT = 240;
+const LOG_TITLE_LIMIT = 80;
+const LOG_DETAIL_LIMIT = 240;
 export const PORTS_VISITED_LIMIT = 200;
 // A passage at least this long earns its own logbook line.
-export const LONG_PASSAGE_DAYS = 10;
+const LONG_PASSAGE_DAYS = 10;
 // Hull loss in a single action that leaves a lasting scar.
-export const SCAR_HULL_LOSS = 12;
+const SCAR_HULL_LOSS = 12;
 export const MAX_BATTLE_SCARS = 6;
 // Hull condition at or below this survived counts as nearly foundering.
-export const SURVIVOR_HULL = 28;
+const SURVIVOR_HULL = 28;
 
-export const HULL_PAINTS = Object.freeze({
+const HULL_PAINTS = Object.freeze({
   timber: Object.freeze({ label: "Oiled timber", color: null }),
   tar: Object.freeze({ label: "Tarred black", color: "#2e2723" }),
   admiralty: Object.freeze({ label: "Admiralty blue", color: "#2f4660" }),
@@ -30,7 +30,7 @@ export const HULL_PAINTS = Object.freeze({
   bone: Object.freeze({ label: "Bone white", color: "#d6cbb0" }),
 });
 
-export const SAIL_CLOTHS = Object.freeze({
+const SAIL_CLOTHS = Object.freeze({
   canvas: Object.freeze({ label: "Plain canvas", color: "#eadbb8" }),
   ivory: Object.freeze({ label: "Bleached ivory", color: "#f4eee0" }),
   tanbark: Object.freeze({ label: "Tanbark red", color: "#b9744a" }),
@@ -39,12 +39,12 @@ export const SAIL_CLOTHS = Object.freeze({
   azure: Object.freeze({ label: "Azure", color: "#8fa9c4" }),
 });
 
-export const SAIL_PATTERNS = Object.freeze({
+const SAIL_PATTERNS = Object.freeze({
   plain: Object.freeze({ label: "Plain cloth" }),
   bordered: Object.freeze({ label: "Trim-colored border" }),
 });
 
-export const TRIM_COLORS = Object.freeze({
+const TRIM_COLORS = Object.freeze({
   vermilion: Object.freeze({ label: "Vermilion", color: "#b84a30" }),
   gold: Object.freeze({ label: "Gold leaf", color: "#c99a3a" }),
   white: Object.freeze({ label: "Chalk white", color: "#ece3cc" }),
@@ -53,7 +53,7 @@ export const TRIM_COLORS = Object.freeze({
   black: Object.freeze({ label: "Pitch black", color: "#2a2420" }),
 });
 
-export const FIGUREHEADS = Object.freeze({
+const FIGUREHEADS = Object.freeze({
   none: Object.freeze({ label: "No figurehead" }),
   maiden: Object.freeze({ label: "Sea maiden" }),
   lion: Object.freeze({ label: "Lion" }),

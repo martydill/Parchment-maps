@@ -9,8 +9,8 @@
 export const WATCH_SECONDS = 12;
 export const WATCHES_PER_DAY = 2;
 export const SAILING_SECONDS_PER_DAY = WATCH_SECONDS * WATCHES_PER_DAY;
-export const BASELINE_WORLD_SPEED = 175;
-export const ESTIMATED_CRUISE_SPEED_FACTOR = 0.5;
+const BASELINE_WORLD_SPEED = 175;
+const ESTIMATED_CRUISE_SPEED_FACTOR = 0.5;
 // Time of day (0 = midnight, 0.25 = sunrise) at which a calendar day begins.
 export const DAY_START_TIME = 0.25;
 

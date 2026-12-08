@@ -7,7 +7,6 @@ import { createMountainShadowRendering } from "./mountain-shadow-rendering.js";
 import { PORT_NAMES, LAND_NAMES } from "./names.js";
 import {
   createWrappedPolygonLookup,
-  pointInWrappedPolygon,
   polygonCentroid,
 } from "./core/geometry.js";
 import { unwrapPath } from "./core/routes.js";
@@ -84,12 +83,6 @@ export function portAccentColor(port) {
   for (const character of region)
     hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
   return REGIONAL_PIGMENTS[hash % REGIONAL_PIGMENTS.length];
-}
-
-export function isLandPoint(x, y, worldWidth, landShapes = lands) {
-  return landShapes.some((land) =>
-    pointInWrappedPolygon(x, y, land.poly, worldWidth),
-  );
 }
 
 // Cache for viewport calculations to avoid redundant math operations

@@ -753,12 +753,8 @@ export function renderWarehouse() {
   aboard.querySelector("h4").textContent = `Aboard ${game.flagship.name}`;
   stored.innerHTML = `<h4>${currentPort.name} warehouse</h4>`;
 
-  if (!game.cargoLots.length)
-    aboard.insertAdjacentHTML(
-      "beforeend",
-      '<p class="empty-note">No trade cargo aboard.</p>',
-    );
-  for (const lot of game.cargoLots) {
+  // One cargo lot with the button that moves it between hold and warehouse.
+  const lotRow = (lot, label, disabled, move) => {
     const row = document.createElement("div");
     row.className = "warehouse-lot-row";
     row.dataset.entry = lot.id;
@@ -767,9 +763,20 @@ export function renderWarehouse() {
     const details = document.createElement("span");
     details.innerHTML = `<b>${goods[lot.key].name}</b><small>${cargoLotDescription(lot)}</small>`;
     const button = document.createElement("button");
-    button.textContent = "Store";
-    button.disabled = warehouse.lots.length >= warehouse.capacity;
-    button.onclick = () => {
+    button.textContent = label;
+    button.disabled = disabled;
+    button.onclick = move;
+    row.append(details, button);
+    return row;
+  };
+
+  if (!game.cargoLots.length)
+    aboard.insertAdjacentHTML(
+      "beforeend",
+      '<p class="empty-note">No trade cargo aboard.</p>',
+    );
+  for (const lot of game.cargoLots) {
+    const store = () => {
       const result = depositCargo(
         game.warehouses,
         currentPort.name,
@@ -782,8 +789,8 @@ export function renderWarehouse() {
       updateHud();
       saveGameState();
     };
-    row.append(details, button);
-    aboard.append(row);
+    const full = warehouse.lots.length >= warehouse.capacity;
+    aboard.append(lotRow(lot, "Store", full, store));
   }
 
   if (!warehouse.lots.length)
@@ -792,17 +799,7 @@ export function renderWarehouse() {
       '<p class="empty-note">The warehouse is empty.</p>',
     );
   for (const lot of warehouse.lots) {
-    const row = document.createElement("div");
-    row.className = "warehouse-lot-row";
-    row.dataset.entry = lot.id;
-    row.dataset.artKind = "goods";
-    row.dataset.artKey = lot.key;
-    const details = document.createElement("span");
-    details.innerHTML = `<b>${goods[lot.key].name}</b><small>${cargoLotDescription(lot)}</small>`;
-    const button = document.createElement("button");
-    button.textContent = "Load";
-    button.disabled = cargoCount() >= game.holdMax;
-    button.onclick = () => {
+    const load = () => {
       const result = withdrawCargo(
         game.warehouses,
         currentPort.name,
@@ -821,8 +818,7 @@ export function renderWarehouse() {
       updateHud();
       saveGameState();
     };
-    row.append(details, button);
-    stored.append(row);
+    stored.append(lotRow(lot, "Load", cargoCount() >= game.holdMax, load));
   }
   grid.append(aboard, stored);
   root.append(grid);

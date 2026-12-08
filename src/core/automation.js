@@ -4,7 +4,7 @@ import { createPassagePlanner } from "./passages.js";
 import { crewReadiness, previewShoreLeave } from "./crew-readiness.js";
 
 export const AUTOMATION_DT = 1 / 30;
-export const AUTOMATION_VERSION = 1;
+const AUTOMATION_VERSION = 1;
 
 export function automationOptions(search) {
   const params = new URLSearchParams(search);

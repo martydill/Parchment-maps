@@ -1,17 +1,11 @@
 import { formatCrowns } from "../core/economy.js";
 import { estimateChange } from "../core/passage-briefing.js";
 import { dayCount } from "../core/voyage-time.js";
+import { element } from "./dom.js";
 
 // Dock → Passage: where the ship is bound, how she will sail there, and what
 // the stores, repairs and crew need before she casts off. Every figure is laid
 // out where it can be compared, and every action says what it will do.
-
-const element = (tag, className, text) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-};
 
 function actionButton(key, label, onClick, { disabled = false, title } = {}) {
   const node = element("button", "parchment", label);

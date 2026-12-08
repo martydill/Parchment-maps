@@ -20,9 +20,9 @@ export function noticeKind(text) {
 
 export const MAX_QUEUED_NOTICES = 3;
 // A notice shown this recently is not cut short by a lesser one.
-export const NOTICE_HOLD_MS = 1500;
+const NOTICE_HOLD_MS = 1500;
 export const NOTICE_MARGIN = 6;
-export const NOTICE_MIN_WIDTH = 220;
+const NOTICE_MIN_WIDTH = 220;
 
 /**
  * Whether a new notice must wait for the one on screen: a confirmation the

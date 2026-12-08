@@ -68,7 +68,7 @@ export const HARBOR_WORK_UPKEEP = Object.freeze({
 // is being fought over its harbor.
 export const GARRISON_DAILY_COST = 18;
 // Rebuilding a sacked post costs this share of founding a new one.
-export const TRADING_POST_RESTORE_SHARE = 0.4;
+const TRADING_POST_RESTORE_SHARE = 0.4;
 export const TRADING_POST_RESTORE_COST = Math.round(
   TRADING_POST_COST * TRADING_POST_RESTORE_SHARE,
 );
@@ -77,18 +77,18 @@ export const TRADING_POST_RESTORE_COST = Math.round(
 // famously rich owner.
 export const WAR_SACK_BASE_CHANCE = 0.04;
 export const WAR_SACK_FRONT_CHANCE = 0.12;
-export const WAR_SACK_FORTUNE_SCALE = 1;
+const WAR_SACK_FORTUNE_SCALE = 1;
 // The share of stored cargo a sack carries off from the post's warehouse.
-export const WAR_SACK_CARGO_SHARE = 0.5;
+const WAR_SACK_CARGO_SHARE = 0.5;
 
 // Rival schemes: the roll threshold and the relationship a house must reach
 // before it stops scheming both rise with pressure.
-export const RIVAL_SCHEME_PRESSURE = 30;
-export const RIVAL_TOLERANCE_PRESSURE = 25;
+const RIVAL_SCHEME_PRESSURE = 30;
+const RIVAL_TOLERANCE_PRESSURE = 25;
 // Fleet pirates: exposure grows with pressure, and past the threshold the
 // raiders who come are one rank stronger.
-export const FLEET_PIRATE_PRESSURE = 1.5;
-export const FLEET_PIRATE_STRONG_PRESSURE = 0.5;
+const FLEET_PIRATE_PRESSURE = 1.5;
+const FLEET_PIRATE_STRONG_PRESSURE = 0.5;
 
 export function createFortuneState() {
   return { arrears: 0, tier: "modest" };

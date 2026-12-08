@@ -274,7 +274,7 @@ export function crewMutinyPressure(crew, arrearsPressure = 0) {
 }
 
 // A discontented crew can act up every other day.
-export const INCIDENT_INTERVAL_DAYS = 2;
+const INCIDENT_INTERVAL_DAYS = 2;
 
 export function resolveCrewIncident(crew, { day, arrears = 0, coins = 0 }) {
   const next = normalizeCrewState(crew);

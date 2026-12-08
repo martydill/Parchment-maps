@@ -371,3 +371,16 @@ export function planTerrainIllustration(
   }
   return result;
 }
+
+// Every peak and tree of an illustrated terrain, tagged by kind and ordered
+// back to front so nearer silhouettes are drawn over farther ones.
+export function terrainSilhouettes(terrain) {
+  return [
+    ...terrain.ranges.flatMap((range) =>
+      range.peaks.map((peak) => ({ ...peak, kind: "peak" })),
+    ),
+    ...terrain.groves.flatMap((grove) =>
+      grove.trees.map((tree) => ({ ...tree, kind: "tree" })),
+    ),
+  ].sort((a, b) => a.y - b.y);
+}

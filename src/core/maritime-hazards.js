@@ -85,17 +85,20 @@ export function roughSeaAtPosition(position, seas, worldWidth) {
   return nearest;
 }
 
-export function hazardAhead({
+// Sample `steps + 1` evenly spaced points from the position along the heading
+// and report the first ice, shoal or squall exposure strong enough to matter.
+function firstHazardAlong({
   position,
   heading,
-  distance,
+  length,
+  steps,
   shoals,
   roughSeas,
   worldWidth,
   iceAt,
 }) {
-  for (let step = 0; step <= 8; step++) {
-    const ahead = (distance * step) / 8;
+  for (let step = 0; step <= steps; step++) {
+    const ahead = steps ? (length * step) / steps : 0;
     const point = {
       x: position.x + Math.cos(heading) * ahead,
       y: position.y + Math.sin(heading) * ahead,
@@ -112,6 +115,10 @@ export function hazardAhead({
   return null;
 }
 
+export function hazardAhead({ distance, ...options }) {
+  return firstHazardAlong({ ...options, length: distance, steps: 8 });
+}
+
 // The first charted shoal or squall zone along a course leg, sampled every
 // `spacing` units, so the course card can warn before the bow finds it.
 export function courseLegHazard({
@@ -125,21 +132,15 @@ export function courseLegHazard({
   maxDistance = 2400,
 }) {
   const length = Math.min(Math.max(0, Number(distance) || 0), maxDistance);
-  const steps = Math.ceil(length / spacing);
-  for (let step = 0; step <= steps; step++) {
-    const ahead = steps ? (length * step) / steps : 0;
-    const point = {
-      x: position.x + Math.cos(heading) * ahead,
-      y: position.y + Math.sin(heading) * ahead,
-    };
-    const shoal = shoalAtPosition(point, shoals, worldWidth);
-    if (shoal && shoal.exposure >= 0.12)
-      return { type: "shoal", name: shoal.name, distance: ahead };
-    const storm = roughSeaAtPosition(point, roughSeas, worldWidth);
-    if (storm && storm.exposure >= 0.25)
-      return { type: "storm", name: "Squall waters", distance: ahead };
-  }
-  return null;
+  return firstHazardAlong({
+    position,
+    heading,
+    length,
+    steps: Math.ceil(length / spacing),
+    shoals,
+    roughSeas,
+    worldWidth,
+  });
 }
 
 export function resolveUnderwayHazard({
