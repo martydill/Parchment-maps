@@ -7,6 +7,7 @@
     "package": "mkdir -p dist .package-tmp && npx --yes esbuild@0.25.5 src/app.js --bundle --format=esm --target=es2022 --outfile=.package-tmp/game.js && node scripts/assemble-single-html.mjs .package-tmp/game.js dist/parchment-maps.html && rm -rf .package-tmp",
     "test": "node --test",
     "automate": "node scripts/automate.mjs",
+    "profile:render": "node scripts/profile-render.mjs",
     "test:automation": "node scripts/check-automation.mjs",
     "test:ui": "node scripts/check-harbor-ui.mjs",
     "test:gameplay": "node scripts/check-gameplay.mjs",

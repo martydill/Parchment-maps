@@ -20,7 +20,9 @@ export function createWorldLayerCache({ padding = 96 } = {}) {
     // the device pixel ratio follows. `resolution` is "device", or image
     // pixels per CSS pixel for soft artwork that does not need full detail.
     // `paint(context, view)` draws in world units; `view` widens the viewport
-    // by the padding for culling. Returns true when the image was repainted.
+    // by the padding for culling. A paint that returns false drew only part
+    // of its artwork (a budgeted bake is still under way), so the next draw
+    // paints again. Returns true when the image was repainted.
     draw(
       c,
       {
@@ -48,6 +50,7 @@ export function createWorldLayerCache({ padding = 96 } = {}) {
       const shiftY = painted ? m.f - painted.f : 0;
       const stale =
         !painted ||
+        !painted.complete ||
         painted.key !== key ||
         painted.width !== width ||
         painted.height !== height ||
@@ -92,11 +95,13 @@ export function createWorldLayerCache({ padding = 96 } = {}) {
           (m.e + margin) * scale,
           (m.f + margin) * scale,
         );
-        paint(context, {
-          vw: vw + (margin * 2) / pixelRatio,
-          vh: vh + (margin * 2) / pixelRatio,
-        });
+        const complete =
+          paint(context, {
+            vw: vw + (margin * 2) / pixelRatio,
+            vh: vh + (margin * 2) / pixelRatio,
+          }) !== false;
         painted = {
+          complete,
           key,
           width,
           height,

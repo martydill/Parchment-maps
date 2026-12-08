@@ -345,3 +345,80 @@ test("a cached caller advances the zoom fade every frame and paints at given lev
     else globalThis.document = previous;
   }
 });
+
+test("budgeted draws spread plate painting over frames and keep showing older plates meanwhile", () => {
+  const previous = globalThis.document;
+  const canvases = [];
+  globalThis.document = {
+    createElement() {
+      const { c, calls } = recorder();
+      const canvas = { getContext: () => c, calls };
+      canvases.push(canvas);
+      return canvas;
+    },
+  };
+  try {
+    const terrain = { biome: "temperate", ridges: [], ranges: [], groves: [] };
+    const islands = [0, 700, 1400, 2100].map((offset) => ({
+      poly: [
+        [offset, 0],
+        [offset + 600, 0],
+        [offset + 600, 600],
+        [offset, 600],
+      ],
+      terrain,
+      depth: 20,
+    }));
+    const renderer = createTerrainDetailRendering({
+      world: { w: 8000, h: 4000 },
+      islands,
+      paletteFor: terrainPalette,
+    });
+    const { c, calls } = recorder();
+    // Three islands in view; a zero budget paints exactly one per call.
+    const frame = {
+      camera: { x: 1000, y: 300, zoom: 1.5 },
+      vw: 3000,
+      vh: 1200,
+      reducedMotion: true,
+      budgetMs: 0,
+    };
+    const plates = () => calls.filter((call) => call.method === "drawImage");
+    assert.equal(renderer.draw(c, frame), false);
+    assert.equal(canvases.length, 2, "one island painted");
+    assert.equal(plates().length, 2, "only painted plates are drawn");
+    assert.equal(renderer.draw(c, frame), false);
+    assert.equal(renderer.draw(c, frame), true, "all three are current");
+    assert.equal(canvases.length, 6);
+    const painted = canvases.map((canvas) => canvas.calls.length);
+    assert.equal(renderer.draw(c, frame), true);
+    assert.deepEqual(
+      canvases.map((canvas) => canvas.calls.length),
+      painted,
+      "current plates are not painted again",
+    );
+
+    // One more island sailing into view paints only that island.
+    const wider = { ...frame, camera: { ...frame.camera, x: 1350 } };
+    assert.equal(renderer.draw(c, wider), true);
+    assert.equal(canvases.length, 8);
+    assert.deepEqual(
+      canvases.slice(0, 6).map((canvas) => canvas.calls.length),
+      painted,
+      "the islands already in view keep their plates",
+    );
+
+    // A new season repaints one plate per call, drawing the old ones meanwhile.
+    renderer.invalidate();
+    calls.length = 0;
+    assert.equal(renderer.draw(c, wider), false);
+    assert.equal(plates().length, 8, "every island is still drawn");
+    let frames = 2;
+    while (!renderer.draw(c, wider)) frames++;
+    assert.equal(frames, 4, "one call per island");
+    assert.equal(canvases.length, 8, "repainted in place");
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});

@@ -13,7 +13,7 @@ import { unwrapPath } from "./core/routes.js";
 import { portEvolution } from "./core/regional.js";
 import { MAP_TILT_TAN } from "./core/projection.js";
 import { mulberry32 } from "./core/math.js";
-import { createRenderCadence } from "./core/render-quality.js";
+import { createRenderCadence, RENDER_LANES } from "./core/render-quality.js";
 import { coastFaceDepth } from "./core/seascape.js";
 import { LIGHT_DIRECTION } from "./core/lighting.js";
 import {
@@ -234,6 +234,10 @@ const cloudPuffStyles = Array.from({ length: 28 * 4 }, () => ({
 }));
 const CLOUD_TONE_STEPS = 64;
 const CLOUD_RETINTS_PER_FRAME = 16;
+// Paper grain marks in the parchment base, painted in batches so a sliced
+// seasonal bake can pause between them.
+const PARCHMENT_GRAIN = 26000;
+const GRAIN_BATCH = 6500;
 let cloudShadowStamp;
 const fogBankStamps = [];
 let stormFrontStamp;
@@ -782,9 +786,12 @@ const weatherCache = {
 
 let softWeatherCanvas;
 let softWeatherContext;
-// Odd render ticks, beside the fog, sea glitter, and shallow caustics; the
-// even ticks carry the sea surface and the depth wash (createRenderCadence).
-const weatherSoftCadence = createRenderCadence(1000 / 30, 0, 1);
+// Opposite the sea surface and the depth wash at 60 Hz (see RENDER_LANES).
+const weatherSoftCadence = createRenderCadence(
+  1000 / 30,
+  0,
+  RENDER_LANES.softWeather,
+);
 
 function weatherSoftContext(opts, target) {
   if (!opts.softLayerScale) return target;
@@ -1016,7 +1023,7 @@ export async function createMapRendering({
       : 1;
   mapLayer.width = Math.max(1, Math.round(WORLD.w * bakeScale));
   mapLayer.height = Math.max(1, Math.round(WORLD.h * bakeScale));
-  const m = mapLayer.getContext("2d");
+  const sheetContext = mapLayer.getContext("2d");
   const riverPaths = [];
   const riverBridges = [];
   const terrainPlans = new Map();
@@ -1025,8 +1032,11 @@ export async function createMapRendering({
   );
   const coastOutlines = shorePlans.map(shorelineOutline);
   const terrainIslands = [];
+  // `seasonDay` and `seasonKey` describe the pigments the live sheet shows.
   let seasonDay = game.day;
   let seasonKey = seasonAtDay(seasonDay).key;
+  // A seasonal re-bake under way: its day, key, generator, and target sheet.
+  let seasonBake = null;
   const terrainDetailRendering = createTerrainDetailRendering({
     world: WORLD,
     islands: terrainIslands,
@@ -1529,12 +1539,15 @@ export async function createMapRendering({
     c.closePath();
   }
 
-  function drawParchmentBase(c) {
+  // The sheet's base pigment, paper grain, and fibers. It yields between
+  // sections and grain batches, each outside a balanced save/restore, so a
+  // sliced bake never spends a long stretch here.
+  function* parchmentBaseSteps(c, day) {
     c.clearRect(0, 0, WORLD.w, WORLD.h);
     const base = c.createLinearGradient(0, 0, 0, WORLD.h);
     // Desaturated verdigris pigment, with the same paper grain and engraved
     // marks as the land. The sea reads as a watercolor wash on the atlas.
-    const sea = seasonalSeaPalette(seasonDay);
+    const sea = seasonalSeaPalette(day);
     base.addColorStop(0, sea[0]);
     base.addColorStop(0.5, sea[1]);
     base.addColorStop(1, sea[2]);
@@ -1578,14 +1591,22 @@ export async function createMapRendering({
       c.ellipse(x, y, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
       c.fill();
     }
-    c.globalAlpha = 0.2;
-    for (let i = 0; i < 26000; i++) {
-      const x = rnd() * WORLD.w,
-        y = rnd() * WORLD.h,
-        a = 0.08 + rnd() * 0.34;
-      c.fillStyle = `rgba(70,42,20,${a})`;
-      c.fillRect(x, y, 0.5 + rnd() * 1.7, 0.5 + rnd() * 1.7);
+    c.restore();
+    yield;
+    for (let batch = 0; batch < PARCHMENT_GRAIN; batch += GRAIN_BATCH) {
+      c.save();
+      c.globalAlpha = 0.2;
+      for (let i = batch; i < batch + GRAIN_BATCH; i++) {
+        const x = rnd() * WORLD.w,
+          y = rnd() * WORLD.h,
+          a = 0.08 + rnd() * 0.34;
+        c.fillStyle = `rgba(70,42,20,${a})`;
+        c.fillRect(x, y, 0.5 + rnd() * 1.7, 0.5 + rnd() * 1.7);
+      }
+      c.restore();
+      yield;
     }
+    c.save();
     c.globalAlpha = 0.13;
     c.strokeStyle = "rgba(72,40,17,.55)";
     for (let i = 0; i < 1300; i++) {
@@ -1598,6 +1619,7 @@ export async function createMapRendering({
       c.stroke();
     }
     c.restore();
+    yield;
     // The same weathered-skin photograph the opening scroll multiplies over
     // the chart, so the living map keeps the intro's physical material.
     if (parchmentTexture) {
@@ -1734,7 +1756,7 @@ export async function createMapRendering({
     for (const step of mapLayerSteps()) void step;
   }
 
-  function* mapLayerSteps() {
+  function* mapLayerSteps(m = sheetContext, day = seasonDay) {
     m.setTransform(
       mapLayer.width / WORLD.w,
       0,
@@ -1743,7 +1765,7 @@ export async function createMapRendering({
       0,
       0,
     );
-    drawParchmentBase(m);
+    yield* parchmentBaseSteps(m, day);
     yield;
     const rnd = mulberry32(91);
 
@@ -2048,14 +2070,14 @@ export async function createMapRendering({
           0,
           terrainPalette(
             terrainBiome(l.name),
-            seasonalAppearance(seasonDay, terrainBiome(l.name)),
+            seasonalAppearance(day, terrainBiome(l.name)),
           ).paper,
         );
         pigment.addColorStop(
           1,
           seasonalLandColor(
             l.color,
-            seasonalAppearance(seasonDay, terrainBiome(l.name)),
+            seasonalAppearance(day, terrainBiome(l.name)),
           ),
         );
         m.fillStyle = pigment;
@@ -2087,7 +2109,7 @@ export async function createMapRendering({
         drawTerrainIllustration(
           m,
           terrain,
-          seasonalAppearance(seasonDay, terrain.biome),
+          seasonalAppearance(day, terrain.biome),
         );
         m.restore();
       }
@@ -2220,7 +2242,8 @@ export async function createMapRendering({
   }
 
   // Steps the generator yields: the fixed sections plus four per island.
-  const MAP_LAYER_FIXED_STEPS = 9;
+  const MAP_LAYER_FIXED_STEPS =
+    9 + 2 + Math.ceil(PARCHMENT_GRAIN / GRAIN_BATCH);
   async function bakeInSlices() {
     const total = MAP_LAYER_FIXED_STEPS + lands.length * 4;
     const budgetMs = 40;
@@ -2304,6 +2327,50 @@ export async function createMapRendering({
       (land, index) => coastFaceDepth(index, land.satellite) * MAP_TILT_TAN,
     ),
   });
+  // A sliced bake paints a spare sheet, so the chart stays whole meanwhile.
+  let bakeProbe = null;
+  function startSeasonBake(day, key, inPlace) {
+    let target = sheetContext;
+    let spare = null;
+    if (!inPlace) {
+      spare = document.createElement("canvas");
+      spare.width = mapLayer.width;
+      spare.height = mapLayer.height;
+      target = spare.getContext("2d");
+    }
+    return {
+      day,
+      key,
+      spare,
+      steps: mapLayerSteps(target, day),
+      // Drawing a 1x1 corner of the spare sheet makes the browser rasterize
+      // the slice queued so far, spreading that work across frames instead
+      // of leaving all of it for the final copy.
+      finishQueuedWork() {
+        if (!spare) return;
+        bakeProbe ||= document.createElement("canvas");
+        bakeProbe.width = bakeProbe.height = 1;
+        bakeProbe.getContext("2d").drawImage(spare, 0, 0, 1, 1, 0, 0, 1, 1);
+      },
+    };
+  }
+  function finishSeasonBake() {
+    const { day, key, spare } = seasonBake;
+    seasonBake = null;
+    if (spare) {
+      sheetContext.save();
+      sheetContext.setTransform(1, 0, 0, 1, 0, 0);
+      sheetContext.globalCompositeOperation = "copy";
+      sheetContext.drawImage(spare, 0, 0);
+      sheetContext.restore();
+      // Release the spare sheet's memory until the next season.
+      spare.width = spare.height = 0;
+    }
+    seasonDay = day;
+    seasonKey = key;
+    terrainDetailRendering.invalidate();
+  }
+
   return {
     mountainShadows,
     exploredCtx,
@@ -2322,16 +2389,36 @@ export async function createMapRendering({
     riverBridges,
     minimapFog,
     minimapFogCtx,
-    // Seasonal pigment steps reuse the canvas and deterministic terrain plans.
-    updateSeason(day = game.day) {
-      if (seasonDay === day) return false;
-      seasonDay = day;
-      const key = seasonAtDay(day).key;
-      if (seasonKey === key) return false;
-      seasonKey = key;
-      terrainDetailRendering.invalidate();
-      buildMapLayer();
-      return true;
+    // Seasonal pigment steps reuse the deterministic terrain plans. Returns
+    // true when the live sheet changed. Without a budget the sheet is rebuilt
+    // in place at once. With `budgetMs`, the new season is painted onto a
+    // spare sheet for about that long per call and copied over the chart
+    // when complete, so no single frame pays for the whole bake. A season
+    // asked for during a bake waits for it to finish, so slow devices still
+    // make progress however quickly days pass.
+    updateSeason(day = game.day, { budgetMs = Infinity } = {}) {
+      const started = performance.now();
+      let changed = false;
+      for (;;) {
+        if (!seasonBake) {
+          const key = seasonAtDay(day).key;
+          if (key === seasonKey) {
+            seasonDay = day;
+            return changed;
+          }
+          seasonBake = startSeasonBake(day, key, budgetMs === Infinity);
+        }
+        let done;
+        do done = seasonBake.steps.next().done;
+        while (!done && performance.now() - started < budgetMs);
+        if (!done) {
+          seasonBake.finishQueuedWork();
+          return changed;
+        }
+        finishSeasonBake();
+        changed = true;
+        if (performance.now() - started >= budgetMs) return changed;
+      }
     },
   };
 }

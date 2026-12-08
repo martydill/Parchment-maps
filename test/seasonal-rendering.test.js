@@ -255,6 +255,67 @@ test("the map refreshes only for changed seasonal pigments and retains rivers an
   }
 });
 
+test("a budgeted seasonal bake paints a spare sheet over many frames and swaps it in whole", async () => {
+  const previous = globalThis.document;
+  const canvases = [];
+  globalThis.document = {
+    createElement() {
+      const recorder = canvasRecorder();
+      const canvas = { getContext: () => recorder.context, recorder };
+      canvases.push(canvas);
+      return canvas;
+    },
+  };
+  try {
+    const rendering = await createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game: { day: 1, regionalEconomy: {} },
+      merchantRoutePaths: [],
+    });
+    const live = canvases[0];
+    const copies = [];
+    live.recorder.context.drawImage = (image) => copies.push(image);
+    const liveFills = live.recorder.fillCount();
+    const allocated = canvases.length;
+    // A zero budget paints exactly one step per call.
+    const bakeAutumn = (day) => {
+      let calls = 1;
+      while (!rendering.updateSeason(day, { budgetMs: 0 })) {
+        assert.equal(live.recorder.fillCount(), liveFills, "chart untouched");
+        assert.equal(copies.length, 0);
+        calls++;
+      }
+      return calls;
+    };
+    const calls = bakeAutumn(25);
+    assert.ok(calls > 20, `the bake spans many frames (${calls})`);
+    const spare = canvases[allocated];
+    assert.ok(spare.recorder.fillCount() > 0, "the spare sheet was painted");
+    assert.deepEqual(copies, [spare], "copied over the chart once");
+    assert.equal(spare.width, 0, "the spare sheet's memory is released");
+    assert.equal(rendering.updateSeason(25, { budgetMs: 0 }), false);
+
+    // Winter is asked for mid-bake, then the calendar returns to autumn: the
+    // winter sheet still lands, then autumn is painted again.
+    assert.equal(rendering.updateSeason(37, { budgetMs: 0 }), false);
+    let landed = 0;
+    for (let frame = 0; frame < 1000 && landed < 2; frame++)
+      if (rendering.updateSeason(25, { budgetMs: 0 })) landed++;
+    assert.equal(landed, 2);
+    assert.equal(copies.length, 3);
+    assert.equal(rendering.updateSeason(25, { budgetMs: 0 }), false);
+
+    // An unbudgeted call finishes a bake under way at once.
+    assert.equal(rendering.updateSeason(37, { budgetMs: 0 }), false);
+    assert.equal(rendering.updateSeason(37), true);
+    assert.equal(copies.length, 4);
+    assert.equal(rendering.updateSeason(37), false);
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
 test("the map bakes a parchment photograph passed up front into its first sheet", async () => {
   const previous = globalThis.document;
   const canvases = [];

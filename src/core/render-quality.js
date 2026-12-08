@@ -73,6 +73,22 @@ export function createRenderQuality() {
   };
 }
 
+// Phases for the 30 Hz layers (see createRenderCadence). At 60 Hz, two slots,
+// the even lanes share one frame and the odd lanes the other. With more
+// slots at higher refresh rates the lanes spread out: no frame carries more
+// than three of them (two from 144 Hz up), and from 120 Hz up the sea
+// surface, the heaviest layer, has its frame to itself (no other lane is a
+// multiple of 4, 5, 6, or 8).
+export const RENDER_LANES = Object.freeze({
+  seaSurface: 0,
+  fog: 1,
+  depthWash: 2,
+  shallowCaustics: 3,
+  softWeather: 7,
+  underwater: 9,
+  seaLight: 11,
+});
+
 // Soft atmospheric motion can update less often than controls and vessels.
 // A changed reveal, viewport, projection, or camera jump must redraw at once.
 // `drift` names inputs that change a little on most frames (daylight, storm,
@@ -80,15 +96,16 @@ export function createRenderQuality() {
 // them up, so they must not force extra redraws; on a frozen clock (reduced
 // motion) nothing else would refresh the layer, so a change redraws at once.
 //
-// `phase` (0 or 1) staggers layers that share an interval. Left alone, every
-// 30 Hz layer refreshes on the same display frame at 60 Hz, so frames alternate
-// between all of them and none of them: the heavy frame misses its deadline
-// while the light one idles. When about two frames arrive per interval (48 to
-// 66 FPS for 30 Hz layers) and each carries a running `tick` (one per rendered
-// frame), a phased layer whose refresh falls due only because time passed
-// refreshes on ticks of its own parity instead, still once per two frames.
-// Other frame rates, frames without a tick, and real changes keep the behavior
-// above.
+// `phase` (a lane from RENDER_LANES) staggers layers that share an interval.
+// Left alone, every 30 Hz layer refreshes on the same display frame, so frames
+// alternate between all of them and none of them: the heavy frame misses its
+// deadline while the light ones idle. When at least about 1.6 frames arrive
+// per interval (48 FPS and up for 30 Hz layers) and each carries a running
+// `tick` (one per rendered frame), the interval's frames become `slots`
+// (two at 60 Hz, four at 120 Hz, five at 144 Hz) and a phased layer whose
+// refresh falls due only because time passed waits for its own slot, `phase`
+// modulo `slots`, still refreshing about once per interval. Slower frame
+// rates, frames without a tick, and real changes keep the behavior above.
 export function createRenderCadence(
   interval = 1000 / 30,
   tolerance = 2,
@@ -99,6 +116,9 @@ export function createRenderCadence(
   // Smoothed frame interval: render timestamps jitter by milliseconds, which
   // must not flip a 60 FPS display in and out of the phased band.
   let pace = null;
+  // Display frames per interval. A rate near a half-way point (75 Hz shows
+  // 2.5 frames per 30 Hz interval) must not flip between slot counts.
+  let slots = null;
   return {
     // Forgets the last image; the observed frame pacing still holds.
     reset() {
@@ -109,6 +129,11 @@ export function createRenderCadence(
       lastCall = time;
       if (gap > 0 && gap < 1000)
         pace = pace === null ? gap : pace + (gap - pace) * 0.25;
+      if (pace !== null) {
+        const perInterval = interval / pace;
+        if (slots === null || Math.abs(perInterval - slots) > 0.65)
+          slots = Math.max(2, Math.round(perInterval));
+      }
       const steady =
         previous &&
         time >= previous.time &&
@@ -123,14 +148,15 @@ export function createRenderCadence(
         phase !== null &&
         Number.isInteger(frame.tick) &&
         gap > 0 &&
-        pace >= interval * 0.45 &&
         pace <= interval * 0.625
       ) {
-        // Allow a quarter interval early so the matching tick two frames on
-        // is never missed through timestamp jitter; never lag past 1.6x.
+        // Accept the layer's slot up to half a frame early, so timestamp
+        // jitter never skips a cycle (at 60 Hz, a quarter interval); never
+        // lag past 1.6 intervals.
+        const slot = ((frame.tick % slots) + slots) % slots;
         if (
           elapsed < interval * 1.6 &&
-          (elapsed < interval * 0.75 || ((frame.tick % 2) + 2) % 2 !== phase)
+          (elapsed < (slots - 0.5) * pace || slot !== phase % slots)
         )
           return false;
       } else if (

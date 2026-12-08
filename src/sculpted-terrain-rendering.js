@@ -3,6 +3,7 @@ import {
   cliffFacePlans,
   createTerrainDetailReveal,
   terrainDetailRasterScale,
+  terrainDetailScaleStep,
 } from "./core/terrain-detail.js";
 import { MAP_TILT_COS } from "./core/projection.js";
 import { shorelineCliffFaces } from "./core/shoreline.js";
@@ -371,17 +372,14 @@ export function createTerrainDetailRendering({ world, islands, paletteFor }) {
     }
     return boundsCache.get(island);
   }
+  // A plate is current for this season and no larger than the budget allows.
+  function current(plate, rasterScale) {
+    return (
+      plate && plate.revision === revision && plate.rasterScale <= rasterScale
+    );
+  }
   function bake(island, rasterScale) {
     let plate = cache.get(island);
-    if (
-      plate &&
-      plate.revision === revision &&
-      plate.rasterScale <= rasterScale
-    ) {
-      cache.delete(island);
-      cache.set(island, plate);
-      return plate;
-    }
     const { x, y, width, height } = boundsFor(island);
     if (!plate) {
       const layers = [
@@ -453,9 +451,13 @@ export function createTerrainDetailRendering({ world, islands, paletteFor }) {
       return reveal.update(camera.zoom, detail, time, reducedMotion);
     },
     // Without `levels`, draws at the fade's state after this frame's update.
+    // With `budgetMs`, plates that need painting are painted until that much
+    // time has passed (at least one per call), islands without a plate first;
+    // the rest keep showing their previous plate, or nothing, until a later
+    // call. Returns false while any visible plate is still waiting.
     draw(c, options, levels = this.update(options)) {
-      const { camera, vw, vh } = options;
-      if (levels.sculpting < 0.001) return;
+      const { camera, vw, vh, budgetMs = Infinity } = options;
+      if (levels.sculpting < 0.001) return true;
       const halfW = vw / (2 * camera.zoom),
         halfH = vh / (2 * camera.zoom * MAP_TILT_COS);
       const visible = [];
@@ -472,16 +474,31 @@ export function createTerrainDetailRendering({ world, islands, paletteFor }) {
       }
       // Fit the entire visible working set, not only the last island. Otherwise
       // the LRU continually discards and repaints neighboring islands every frame.
-      const rasterScale = terrainDetailRasterScale(
-        visibleArea,
-        maxPixels,
+      const rasterScale = terrainDetailScaleStep(
+        terrainDetailRasterScale(visibleArea, maxPixels, scale),
         scale,
       );
       const pinned = new Set(visible.map(({ island }) => island));
+      const due = visible
+        .filter(({ island }) => !current(cache.get(island), rasterScale))
+        .sort((a, b) => cache.has(a.island) - cache.has(b.island));
+      const started = performance.now();
+      let complete = true;
+      for (const [index, { island }] of due.entries()) {
+        if (index > 0 && performance.now() - started >= budgetMs) {
+          complete = false;
+          break;
+        }
+        bake(island, rasterScale);
+      }
       c.save();
       const alpha = c.globalAlpha;
       for (const { island, first, last } of visible) {
-        const plate = bake(island, rasterScale);
+        const plate = cache.get(island);
+        if (!plate) continue;
+        // Most recently drawn plates are the last to be released.
+        cache.delete(island);
+        cache.set(island, plate);
         for (let copy = first; copy <= last; copy++) {
           for (const [index, canvas] of plate.layers.entries()) {
             c.globalAlpha =
@@ -505,6 +522,7 @@ export function createTerrainDetailRendering({ world, islands, paletteFor }) {
         cachedPixels -= plate.pixels;
         for (const canvas of plate.layers) canvas.width = canvas.height = 0;
       }
+      return complete;
     },
   };
 }

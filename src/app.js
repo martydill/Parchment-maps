@@ -42,6 +42,7 @@ import { createAlphaPalette } from "./style-palette.js";
 import {
   createRenderCadence,
   createRenderQuality,
+  RENDER_LANES,
   renderPixelRatio,
 } from "./core/render-quality.js";
 import {
@@ -307,12 +308,12 @@ vignetteLayer.setAttribute("aria-hidden", "true");
 compositor.overlay.after(vignetteLayer);
 view.DPR = 1;
 let renderQuality = createRenderQuality();
-// At 60 FPS the 30 Hz soft layers share out display frames (see
-// createRenderCadence): the sea surface and depth wash refresh on even render
-// ticks; shallow caustics, sea glitter, and the fog on odd ones.
+// The 30 Hz soft layers share out display frames (see createRenderCadence
+// and RENDER_LANES): at 60 FPS the sea surface and depth wash refresh on even
+// render ticks and the other layers, the fog among them, on odd ones.
 // Panning only moves the fog's padded image (see renderFog), so the cadence
 // ignores camera motion and a pan past the padding repaints at once.
-const fogCadence = createRenderCadence(1000 / 30, Infinity, 1);
+const fogCadence = createRenderCadence(1000 / 30, Infinity, RENDER_LANES.fog);
 // Graphics quality: a user setting (auto/low/medium/high) persisted next to
 // the map seed, with "auto" tracking a frame-time detector. The resolved
 // profile scales particles, screen-space masks, grain, and lightning.

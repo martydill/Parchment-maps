@@ -182,3 +182,17 @@ test("a cadence refreshes moving artwork, and changes reset it at once", (t) => 
   assert.equal(frame(0, { key: "dusk" }), false);
   assert.equal(frame(0, { key: "dusk", drift: "squall" }), true);
 });
+
+test("a cached layer whose paint is unfinished paints again until it completes", (t) => {
+  const env = setup(t);
+  let pending = 2;
+  const paint = (layer) => {
+    layer.drawImage("art", 0, 0);
+    return pending-- <= 0;
+  };
+  assert.equal(env.draw({ paint }).repainted, true);
+  assert.equal(env.draw({ paint }).repainted, true, "still waiting");
+  assert.equal(env.draw({ paint }).repainted, true, "finished now");
+  assert.equal(env.draw({ paint }).repainted, false, "complete images keep");
+  assert.equal(env.canvases.length, 1);
+});

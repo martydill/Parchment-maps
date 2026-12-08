@@ -1,6 +1,6 @@
 import { MAP_TILT_COS } from "./core/projection.js";
 import { nearestWrapped } from "./core/math.js";
-import { createRenderCadence } from "./core/render-quality.js";
+import { createRenderCadence, RENDER_LANES } from "./core/render-quality.js";
 import { seasonAtDay } from "./core/seasons.js";
 
 // Ocean ripples move by fractions of a pixel between display frames. Keep a
@@ -10,8 +10,12 @@ export function createSeaSurfaceRendering(drawSurface, worldWidth = 0) {
   let context;
   let anchor;
   const padding = 64;
-  // Even render ticks; shallow caustics and the fog take the odd ones.
-  const cadence = createRenderCadence(1000 / 30, padding, 0);
+  // Its own lane: the heaviest 30 Hz layer (see RENDER_LANES).
+  const cadence = createRenderCadence(
+    1000 / 30,
+    padding,
+    RENDER_LANES.seaSurface,
+  );
   return {
     draw(c, options) {
       const {

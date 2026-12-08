@@ -121,6 +121,9 @@ does not advance time. `snapshot()` also returns a detached copy; editing it
 cannot change the simulation. Reload the page to reset the run or change its seed.
 Seed strings accept up to 128 characters.
 
+`elapsed()` returns the simulation seconds played so far, including the unfinished
+part of the current tick; demo rendering animates on it between ticks.
+
 `command(action)` returns `{ ok: true, ... }` or `{ ok: false, reason }` and records
 the result. Commands act immediately; pausing playback does not prevent them.
 
@@ -169,6 +172,31 @@ under `.context/harbor-ui-tests/`.
 Run `npm run test:gameplay` for crew warning and shore-leave previews, deadline
 warnings, contextual ship suggestions, legacy save migration, and real voyage
 receipt updates after trading and resting. Artifacts go to `.context/gameplay-tests/`.
+
+## Profile rendering
+
+```sh
+npm run profile:render
+npm run profile:render -- --hz 144 --frames 300
+npm run profile:render -- --season --frames 600
+```
+
+The profiler starts a seeded demo voyage in Chromium, sails `--warmup`
+simulation seconds (65 by default), and then renders `--frames` display frames
+on a virtual clock at `--hz`. The page's `performance.now()` and
+`requestAnimationFrame` follow that clock, so every run asks the renderer for
+the same frames whatever the machine's speed, and the game animates on the
+interpolated simulation clock (`elapsed()` on the demo session) rather than on
+whole 30 Hz ticks. `--season` sails instead to just before the next
+seasonal pigment change and records through the change.
+
+It reports, per frame, the Canvas 2D calls (fills, strokes, image draws, text,
+and clips), main-thread milliseconds, frames over 2.5 times the median, canvas
+reallocations, and copies of chart-sized images, followed by the slowest
+frames. The full per-frame record goes to `--output`
+(`.context/profile-render.json` by default). Headless Chromium usually
+rasterizes in software, so milliseconds compare runs on one machine only; call
+counts and the shape of the spikes carry over to real hardware.
 
 See [gameplay tuning suggestions](./gameplay-tuning.md) for findings from longer
 merchant voyages and proposed crew, economy, and progression experiments.
