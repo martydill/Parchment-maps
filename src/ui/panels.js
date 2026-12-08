@@ -26,7 +26,7 @@ import {
 } from "../core/contracts.js";
 import { inEarlyVoyageGrace } from "../core/early-voyage.js";
 import { formatCrowns } from "../core/economy.js";
-import { detailFactsMarkup } from "./detail-facts.js";
+import { detailFacts, detailFactsMarkup } from "./detail-facts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { compassBearingDegrees } from "../core/navigation.js";
@@ -47,7 +47,11 @@ import {
   renderWarehouse,
   upgradeEffects,
 } from "./port-panels.js";
-import { assignCaptain, decommissionFleetShip } from "../core/fleet.js";
+import {
+  assignCaptain,
+  decommissionFleetShip,
+  fleetDecommissionRefund,
+} from "../core/fleet.js";
 import { drawShip } from "../rendering.js";
 import { renderOfficerCards } from "./officer-ambitions.js";
 import { officerRequestNeedingAction } from "../core/specialists.js";
@@ -447,7 +451,7 @@ function renderMilestone(root) {
     {
       done: game.completedContracts >= 3,
       title: "Complete three contracts",
-      detail: game.completedContracts + "/3 fulfilled on time",
+      detail: `${Math.min(game.completedContracts, 3)}/3 fulfilled on time`,
     },
     {
       done: game.milestone.shortageExploited,
@@ -456,12 +460,10 @@ function renderMilestone(root) {
           ? `Exploit ${plan.port}’s ${plan.goodName} shortage`
           : "Exploit a regional shortage",
       detail: game.milestone.shortageExploited
-        ? Math.round(game.milestone.shortageProfit) +
-          " crowns of shortage profit"
+        ? `${formatCrowns(Math.round(game.milestone.shortageProfit))} of shortage profit`
         : worldEvents.shortage.active
           ? `Buy cheap ${plan.goodName} in ${plan.suppliers.join(" or ")}, then sell ${goodPronoun(plan.goodName)} in ${plan.port} · ` +
-            Math.round(game.milestone.shortageProfit) +
-            `/${plan.profitTarget} profit`
+            `${Math.round(game.milestone.shortageProfit)}/${plan.profitTarget} profit`
           : "Complete two contracts to trigger a regional market event",
     },
     {
@@ -469,8 +471,7 @@ function renderMilestone(root) {
       title: `Build influence with ${theFaction(plan.faction)}`,
       detail: game.laws.charter
         ? "Influence spent to pass the law"
-        : guildStanding() +
-          `/${SCENARIO_LAW_COST} with ${theFaction(plan.faction)}`,
+        : `${Math.min(guildStanding(), SCENARIO_LAW_COST)}/${SCENARIO_LAW_COST} with ${theFaction(plan.faction)}`,
     },
     {
       done: game.milestone.lawChanged,
@@ -517,8 +518,7 @@ function renderLegacies(root) {
   if (!game.legacy.selected) {
     const intro = document.createElement("p");
     intro.className = "small";
-    intro.textContent =
-      "Choose one long-term identity. The choice is permanent for this save and unlocks a checklist, final crisis, ending summary, and sandbox continuation.";
+    intro.textContent = "Choose one lasting legacy. The choice is permanent.";
     root.append(intro);
     const grid = document.createElement("div");
     grid.className = "legacy-grid";
@@ -556,13 +556,15 @@ function renderLegacies(root) {
   crisis.className = "legacy-crisis";
   crisis.innerHTML = `<b>${path.crisisTitle}</b><span>${path.crisis}</span>`;
   const ready = legacyReadyForCapstone(game);
-  if (!game.legacy.capstoneComplete) {
+  if (!game.legacy.capstoneComplete && !ready) {
+    const note = document.createElement("span");
+    note.className = "small";
+    note.textContent = "Finish the checklist to sail the capstone voyage.";
+    crisis.append(note);
+  } else if (!game.legacy.capstoneComplete) {
     const button = document.createElement("button");
     button.className = "parchment";
-    button.textContent = ready
-      ? "Complete capstone voyage"
-      : "Checklist incomplete";
-    button.disabled = !ready;
+    button.textContent = "Complete capstone voyage";
     button.onclick = () => {
       const result = completeLegacyCapstone(game);
       if (!result.ok) return showMessage(result.reason);
@@ -578,19 +580,23 @@ function renderLegacies(root) {
     const ending = document.createElement("div");
     ending.className = "event-banner legacy-ending";
     ending.innerHTML = `<b>Ending: ${path.name}</b>${path.ending}`;
-    const sandbox = document.createElement("button");
-    sandbox.className = "parchment";
-    sandbox.textContent = game.legacy.sandbox
-      ? "Sandbox mode active"
-      : "Continue in sandbox mode";
-    sandbox.disabled = game.legacy.sandbox;
-    sandbox.onclick = () => {
-      continueLegacySandbox(game);
-      showMessage("Sandbox mode active · Continue trading freely.", 5);
-      renderLegacies(root);
-      saveGameState();
-    };
-    ending.append(sandbox);
+    if (game.legacy.sandbox) {
+      const note = document.createElement("span");
+      note.className = "small";
+      note.textContent = "Sandbox mode: trade on freely.";
+      ending.append(note);
+    } else {
+      const sandbox = document.createElement("button");
+      sandbox.className = "parchment";
+      sandbox.textContent = "Continue in sandbox mode";
+      sandbox.onclick = () => {
+        continueLegacySandbox(game);
+        showMessage("Sandbox mode · trade on freely.", 5);
+        renderLegacies(root);
+        saveGameState();
+      };
+      ending.append(sandbox);
+    }
     root.append(ending);
   }
 }
@@ -616,41 +622,34 @@ function renderContractList(root, contracts, active = false) {
     if (contract.urgent) card.dataset.urgent = "true";
     const head = document.createElement("div");
     head.className = "contract-head";
-    head.innerHTML =
-      "<b>" +
-      contract.title +
-      "</b>" +
-      (active
-        ? '<span class="contract-tag">' +
-          (survey ? "Survey" : contract.cargoUnits + " hold") +
-          "</span>"
-        : "");
-    const desc = document.createElement("div");
-    desc.className = "small";
-    desc.textContent =
-      (survey ? "" : contract.cargoName + " · ") +
-      "Sponsored by " +
-      contract.faction;
+    head.innerHTML = "<b>" + contract.title + "</b>";
+    const cargo = survey
+      ? "Survey"
+      : `${contract.cargoUnits} hold · ${contract.cargoName}`;
     const meta = document.createElement("div");
     meta.className = "contract-meta";
+    // An accepted contract reads with the same labelled facts as the board,
+    // with the time left beside its due day.
+    const timeLeft = active ? contractTimeLeftLabel(contract, game.day) : "";
     if (active)
-      meta.innerHTML =
-        "<span>" +
-        (contract.perishable ? "Perishable · " : "") +
-        "Due Day " +
-        contract.deadline +
-        "</span><span>" +
-        contractTimeLeftLabel(contract, game.day) +
-        "</span><span>" +
-        contractRewardFor(contract) +
-        " crowns · +" +
-        contract.influence +
-        " influence</span>";
+      meta.innerHTML = detailFactsMarkup([
+        [
+          "Cargo",
+          cargo.charAt(0).toUpperCase() +
+            cargo.slice(1) +
+            (contract.perishable ? " · perishable" : ""),
+        ],
+        ["Destination", contract.destination],
+        ["Sponsor", contract.faction],
+        [
+          "Due",
+          `Day ${contract.deadline} · ${timeLeft.charAt(0).toLowerCase()}${timeLeft.slice(1)}`,
+        ],
+        ["Pay", formatCrowns(contractRewardFor(contract))],
+        ["Influence", `+${contract.influence}`],
+      ]);
     else {
       const days = Number(contract.estimatedDays);
-      const cargo = survey
-        ? "Survey"
-        : `${contract.cargoUnits} hold · ${contract.cargoName}`;
       meta.innerHTML = detailFactsMarkup([
         ["Cargo", cargo.charAt(0).toUpperCase() + cargo.slice(1)],
         ["Destination", contract.destination],
@@ -700,7 +699,6 @@ function renderContractList(root, contracts, active = false) {
         card.append(line);
       }
     }
-    if (active) card.append(desc);
     card.append(meta);
     if (!active) {
       const conflict = contractConflict(
@@ -1286,10 +1284,10 @@ function renderFortune(root) {
   root.className = "port-fortune";
   root.dataset.tier = tier.id;
   root.innerHTML =
-    `<span><b>${tier.name}</b> · ${value.toLocaleString()} crowns</span>` +
+    `<span><b>${tier.name}</b> · ${formatCrowns(value)}</span>` +
     `<span class="small">${tier.effect}</span>` +
     (arrears
-      ? `<span class="port-project-blocked">${arrears.toLocaleString()} crowns in arrears. Funded lights and shipyards stand idle until they are paid.</span>`
+      ? `<span class="port-project-blocked">${formatCrowns(arrears)} in arrears: funded lights and shipyards stand idle until paid.</span>`
       : "");
 }
 
@@ -1357,7 +1355,7 @@ export function renderLedger() {
           ? " · Rivals: " + factionRivals(name).join(", ")
           : "") +
         "</span></span><b>" +
-        value +
+        (value < 0 ? `−${Math.abs(value)}` : value) +
         "</b>";
       factions.append(row);
       if (value >= 45 && !game.factionCharter) {
@@ -1392,7 +1390,7 @@ export function renderLedger() {
   for (const obligation of obligations) {
     const row = document.createElement("div");
     row.className = "standing-row";
-    row.innerHTML = `<span>Call on ${obligation.faction}</span><b>Day ${obligation.dueDay}</b>`;
+    row.innerHTML = `<span>Call on ${obligation.faction}</span><b>By Day ${obligation.dueDay}</b>`;
     obligationList.append(row);
   }
   const intel = document.getElementById("intelLedger");
@@ -1414,13 +1412,13 @@ export function renderLedger() {
         freshness.label +
         '</span></div><p class="small">' +
         report.body +
-        '</p><div class="intel-meta">Purchased Day ' +
+        '</p><div class="intel-meta">Bought Day ' +
         report.boughtDay +
         " in " +
         report.origin +
-        " · source confidence " +
+        " · " +
         report.confidence +
-        "%</div>";
+        "% confidence</div>";
       intel.append(card);
     });
   const traffic = document.getElementById("merchantLedger");
@@ -1430,7 +1428,7 @@ export function renderLedger() {
   );
   if (!sightings.length)
     traffic.innerHTML =
-      '<p class="empty-note">No merchant vessels have been identified yet. Sail close enough to sight them or buy a shipping list.</p>';
+      '<p class="empty-note">No merchant vessels sighted yet. Sail close to one, or buy a shipping list.</p>';
   else
     sightings.forEach((s) => {
       const rival = RIVAL_CAPTAINS.find((entry) => entry.id === s.rivalId);
@@ -1486,7 +1484,7 @@ function renderFleet() {
   const ships = Array.isArray(fleet?.ships) ? fleet.ships : [];
   if (!ships.length) {
     root.innerHTML =
-      '<p class="empty-note">Buy a fleet vessel at a port shipyard to begin automated trade.</p>';
+      '<p class="empty-note">No fleet vessels yet. Buy one at a port shipyard.</p>';
     return;
   }
 
@@ -1515,46 +1513,27 @@ function renderFleetShipCard(ship, suggestions, assignments) {
   const morale = Math.round(ship.operations?.morale ?? 0);
 
   const header = document.createElement("div");
-  header.className = "standing-row";
-  const captainName = ship.captain
-    ? SPECIALIST_ROSTER.find((officer) => officer.id === ship.captain)?.name ||
-      "Officer"
-    : "No officer";
+  header.className = "fleet-ship-head";
   header.innerHTML =
-    "<span><b>" +
+    "<b>" +
     ship.name +
-    '</b><br><span class="small">' +
+    '</b><span class="small">' +
     shipClass.name +
     " · " +
-    captainName +
-    " · " +
     fleetStatusLabel(ship) +
-    "</span></span>" +
-    '<span class="contract-tag">F' +
-    (ship.id || "").replace(/^F/, "") +
     "</span>";
   card.append(header);
 
-  const stats = document.createElement("div");
-  stats.className = "ship-stats";
-  stats.innerHTML =
-    "<strong>" +
-    condition +
-    "% condition</strong><span>" +
-    ship.cargoLots.length +
-    "/" +
-    ship.holdMax +
-    " hold" +
-    (ship.cargoKey
-      ? " · " +
-        ship.cargoUnits +
-        " " +
-        (goods[ship.cargoKey]?.name || ship.cargoKey)
-      : "") +
-    "</span><span>" +
-    morale +
-    " morale</span>";
-  card.append(stats);
+  const cargo = ship.cargoKey
+    ? `${ship.cargoUnits} ${goods[ship.cargoKey]?.name || ship.cargoKey}`
+    : "Empty";
+  card.append(
+    detailFacts([
+      ["Condition", `${condition}%`, condition < 40 ? "blocked" : ""],
+      ["Morale", morale],
+      ["Hold", `${ship.cargoLots.length}/${ship.holdMax} · ${cargo}`],
+    ]),
+  );
 
   card.append(renderFleetRouteSection(ship, suggestions));
   card.append(renderFleetCaptainRow(ship, assignments));
@@ -1564,18 +1543,28 @@ function renderFleetShipCard(ship, suggestions, assignments) {
   actions.className = "town-actions";
   const decommission = document.createElement("button");
   decommission.className = "parchment";
+  decommission.type = "button";
   decommission.textContent = "Decommission";
+  // Selling a vessel cannot be undone: quote the refund, and any cargo lost
+  // with her, and ask once more.
+  let confirming = false;
   decommission.onclick = () => {
+    if (!confirming) {
+      confirming = true;
+      const lost = ship.cargoUnits > 0 ? " · cargo aboard is lost" : "";
+      decommission.textContent = `Sell her for ${formatCrowns(fleetDecommissionRefund(ship))}${lost}`;
+      return;
+    }
     const refund = decommissionFleetShip(game, ship.id);
     if (!refund.ok) return showMessage(refund.reason);
     addNews(
       "Fleet vessel retired",
-      `${ship.name} has been sold off for ${refund.refund} crowns.`,
+      `${ship.name} has been sold off for ${formatCrowns(refund.refund)}.`,
     );
-    showMessage(`${ship.name} decommissioned for ${refund.refund} crowns.`);
-    saveGameState();
-    renderFleet();
-    updateHud();
+    showMessage(
+      `${ship.name} decommissioned for ${formatCrowns(refund.refund)}.`,
+    );
+    refreshFleetLedger();
   };
   actions.append(decommission);
   card.append(actions);
@@ -1583,31 +1572,38 @@ function renderFleetShipCard(ship, suggestions, assignments) {
   return card;
 }
 
+// A fleet change moves crowns and the fleet's worth: redraw the fleet and the
+// fortune it counts toward, then save.
+function refreshFleetLedger() {
+  saveGameState();
+  renderFleet();
+  renderFortune(document.getElementById("fortuneLedger"));
+  updateHud();
+}
+
 function renderFleetRouteSection(ship, suggestions) {
   const section = document.createElement("div");
   section.className = "detail-block";
 
   if (ship.route) {
-    const summary = document.createElement("p");
-    summary.className = "small";
     const routeLine = ship.route.ports.join(" → ");
     const leg =
       ship.origin && ship.destination
         ? ship.origin + " → " + ship.destination
         : routeLine;
-    summary.innerHTML =
-      "<b>Route</b> " +
-      routeLine +
-      "<br>Now sailing " +
-      leg +
-      " · leg " +
-      (ship.route.legIndex + 1) +
-      "/" +
-      ship.route.legs.length;
-    section.append(summary);
+    section.append(
+      detailFacts([
+        ["Route", routeLine],
+        [
+          "Leg",
+          `${leg} · ${ship.route.legIndex + 1} of ${ship.route.legs.length}`,
+        ],
+      ]),
+    );
 
     const layUp = document.createElement("button");
     layUp.className = "parchment";
+    layUp.type = "button";
     layUp.textContent = "Lay up";
     // Cargo aboard is sold where she lies: say so, and ask once more,
     // before she is laid up.
@@ -1617,19 +1613,17 @@ function renderFleetRouteSection(ship, suggestions) {
       if (sale?.units > 0 && !confirming) {
         confirming = true;
         const goodName = goods[sale.key]?.name || sale.key;
-        layUp.textContent = `Sell ${sale.units} ${goodName} for ${sale.proceeds} crowns and lay up`;
+        layUp.textContent = `Sell ${sale.units} ${goodName} for ${formatCrowns(sale.proceeds)} and lay up`;
         layUp.title = `Her cargo is sold in ${sale.port}.`;
         return;
       }
       const result = layUpFleetShip(ship.id);
       if (!result.ok) return showMessage(result.reason);
       const sold = result.sale?.units
-        ? ` Her ${result.sale.units} ${goods[result.sale.key]?.name || result.sale.key} sold for ${result.sale.proceeds} crowns.`
+        ? ` Her ${result.sale.units} ${goods[result.sale.key]?.name || result.sale.key} sold for ${formatCrowns(result.sale.proceeds)}.`
         : "";
       showMessage(`${ship.name} laid up in ${ship.origin}.${sold}`);
-      saveGameState();
-      renderFleet();
-      updateHud();
+      refreshFleetLedger();
     };
     section.append(layUp);
     return section;
@@ -1639,14 +1633,15 @@ function renderFleetRouteSection(ship, suggestions) {
   note.className = "small";
   note.textContent =
     ship.status === "repairing"
-      ? "Awaiting repair before she can sail again."
+      ? "Under repair. Assign her next route meanwhile."
       : suggestions.length
-        ? "No route assigned. Choose a template below."
-        : "No route assigned. Chart at least two harbors joined by a sea lane to plan one.";
+        ? "No route. Choose one, or plot your own."
+        : "No route. Chart two harbors joined by a sea lane to plan one.";
   section.append(note);
 
   const select = document.createElement("select");
   select.className = "fleet-route-select";
+  select.setAttribute("aria-label", `Route for ${ship.name}`);
   const placeholder = document.createElement("option");
   placeholder.value = "";
   placeholder.textContent = "Choose a route…";
@@ -1663,6 +1658,7 @@ function renderFleetRouteSection(ship, suggestions) {
 
   const assign = document.createElement("button");
   assign.className = "parchment";
+  assign.type = "button";
   assign.textContent = "Assign route";
   assign.disabled = !select.value;
   select.addEventListener("change", () => {
@@ -1673,9 +1669,7 @@ function renderFleetRouteSection(ship, suggestions) {
     const result = startFleetRoute(ship.id, select.value);
     if (!result.ok) return showMessage(result.reason);
     showMessage(fleetRouteNotice(ship, result));
-    saveGameState();
-    renderFleet();
-    updateHud();
+    refreshFleetLedger();
   };
   section.append(assign);
 
@@ -1691,7 +1685,7 @@ function fleetRouteNotice(ship, result) {
   const loaded = result.loaded;
   const cargo =
     loaded?.units > 0
-      ? ` Loaded ${loaded.units} ${goods[loaded.cargoKey]?.name || loaded.cargoKey} at ${loaded.port} for ${loaded.cost} crowns.`
+      ? ` Loaded ${loaded.units} ${goods[loaded.cargoKey]?.name || loaded.cargoKey} at ${loaded.port} for ${formatCrowns(loaded.cost)}.`
       : loaded?.reason === "purse"
         ? " She sails empty: the purse cannot spare crowns for cargo."
         : "";
@@ -1703,7 +1697,7 @@ function renderFleetCustomBuilder(ship) {
   builder.className = "fleet-custom-route";
   const heading = document.createElement("p");
   heading.className = "small";
-  heading.textContent = "Or plot a custom route:";
+  heading.textContent = "Custom route";
   builder.append(heading);
 
   // Only harbors on the captain's chart can be stops.
@@ -1718,6 +1712,7 @@ function renderFleetCustomBuilder(ship) {
     stopWrap.innerHTML = "";
     stops.forEach((value, index) => {
       const select = document.createElement("select");
+      select.setAttribute("aria-label", `Stop ${index + 1}`);
       const blank = document.createElement("option");
       blank.value = "";
       blank.textContent = "Port…";
@@ -1738,7 +1733,8 @@ function renderFleetCustomBuilder(ship) {
         remove.className = "parchment";
         remove.type = "button";
         remove.textContent = "✕";
-        remove.title = "Remove stop";
+        remove.title = `Remove stop ${index + 1}`;
+        remove.setAttribute("aria-label", `Remove stop ${index + 1}`);
         remove.onclick = () => {
           stops.splice(index, 1);
           renderStops();
@@ -1752,7 +1748,7 @@ function renderFleetCustomBuilder(ship) {
   const addStop = document.createElement("button");
   addStop.type = "button";
   addStop.className = "parchment";
-  addStop.textContent = "+ Stop";
+  addStop.textContent = "Add stop";
   addStop.disabled = stops.length >= 5;
   addStop.onclick = () => {
     if (stops.length < 5) {
@@ -1764,7 +1760,8 @@ function renderFleetCustomBuilder(ship) {
 
   const plot = document.createElement("button");
   plot.className = "parchment";
-  plot.textContent = "Plot custom route";
+  plot.type = "button";
+  plot.textContent = "Assign custom route";
   plot.onclick = () => {
     const chosen = stops.filter(Boolean);
     if (chosen.length < 2)
@@ -1774,9 +1771,7 @@ function renderFleetCustomBuilder(ship) {
     const result = startFleetRoute(ship.id, chosen);
     if (!result.ok) return showMessage(result.reason);
     showMessage(fleetRouteNotice(ship, result));
-    saveGameState();
-    renderFleet();
-    updateHud();
+    refreshFleetLedger();
   };
 
   builder.append(stopWrap, addStop, plot);
@@ -1784,17 +1779,17 @@ function renderFleetCustomBuilder(ship) {
 }
 
 function renderFleetCaptainRow(ship, assignments) {
-  const row = document.createElement("div");
-  row.className = "detail-block";
+  const row = document.createElement("label");
+  row.className = "detail-block fleet-officer";
   const label = document.createElement("span");
   label.className = "small";
-  label.innerHTML = "<b>Officer</b> ";
+  label.textContent = "Officer";
   row.append(label);
 
   const select = document.createElement("select");
   const none = document.createElement("option");
   none.value = "";
-  none.textContent = "— Uncommanded —";
+  none.textContent = "No officer";
   select.append(none);
   for (const officer of SPECIALIST_ROSTER) {
     const option = document.createElement("option");
@@ -1813,32 +1808,27 @@ function renderFleetCaptainRow(ship, assignments) {
   select.onchange = () => {
     const result = assignCaptain(game, ship.id, select.value || null);
     if (!result.ok) return showMessage(result.reason);
-    saveGameState();
-    renderFleet();
-    updateHud();
+    refreshFleetLedger();
   };
   row.append(select);
   return row;
 }
 
 function renderFleetTally(ship) {
-  const tally = document.createElement("div");
-  tally.className = "ship-stats";
   const profit = ship.totalRevenue - ship.totalCosts;
-  tally.innerHTML =
-    "<strong>" +
-    profit +
-    " crowns net</strong><span>" +
-    ship.totalRevenue +
-    " earned · " +
-    ship.totalCosts +
-    " spent</span><span>" +
-    ship.deliveries +
-    " deliver" +
-    (ship.deliveries === 1 ? "y" : "ies") +
-    (ship.homePort ? " · home " + ship.homePort : "") +
-    "</span>";
-  return tally;
+  return detailFacts([
+    [
+      "Net",
+      `${profit < 0 ? "−" : ""}${formatCrowns(Math.abs(profit))}`,
+      profit < 0 ? "blocked" : "",
+    ],
+    [
+      "Earned · spent",
+      `${formatCrowns(ship.totalRevenue)} · ${formatCrowns(ship.totalCosts)}`,
+    ],
+    ["Deliveries", ship.deliveries],
+    ["Home port", ship.homePort],
+  ]);
 }
 
 // Portrait of the vessel for the top of the ship's register: the same
@@ -2127,7 +2117,7 @@ function renderDiscoveries() {
   );
   if (!records.length && !visibleLeads) {
     root.innerHTML =
-      '<p class="empty-note">No hidden places recorded. Sail beyond familiar coasts and investigate close sightings.</p>';
+      '<p class="empty-note">No discoveries yet. Sail beyond familiar coasts and investigate sightings.</p>';
     return;
   }
   const leads = game.discoveries.rumorLeads
@@ -2142,7 +2132,7 @@ function renderDiscoveries() {
     card.innerHTML =
       `<div class="intel-head"><h4>🗺 ${lead.title || "Rumor lead"}</h4><span class="contract-tag">${status}</span></div>` +
       `<div class="town-kicker">${lead.source} · ${lead.origin}${lead.interpreted ? " · interpreted" : ""}</div>` +
-      `<p class="small">“${lead.clue}”</p><p><b>Search zone:</b> broad circle on the chart, radius ${leaguesText(lead.radius)}.</p>`;
+      `<p class="small">“${lead.clue}”</p><p><b>Search zone:</b> within ${leaguesText(lead.radius)} of the circle on the chart.</p>`;
     root.append(card);
   }
   for (const record of records) {
@@ -2198,7 +2188,7 @@ function discoveryDispositionControls(site, record, buttonClass, onChoose) {
     button.className = buttonClass;
     button.textContent =
       disposition === "sell"
-        ? "Sell · " + site.saleValue + " crowns"
+        ? "Sell · " + formatCrowns(site.saleValue)
         : disposition === "share"
           ? "Share · +" + site.standingValue + " standing"
           : "Keep secret";

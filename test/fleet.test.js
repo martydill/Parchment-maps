@@ -10,6 +10,7 @@ import {
   createFleetState,
   currentFleetLeg,
   decommissionFleetShip,
+  fleetDecommissionRefund,
   fleetHullCost,
   fleetLayUpSale,
   fleetProvisionCost,
@@ -427,8 +428,10 @@ test("decommissionFleetShip refunds a fraction and removes the vessel", () => {
   const { ship } = commissionFleetShip(game, "sloop");
   const coinsBefore = game.coins;
 
+  const quoted = fleetDecommissionRefund(ship);
   const result = decommissionFleetShip(game, ship.id);
   assert.equal(result.ok, true);
+  assert.equal(result.refund, quoted);
   assert.equal(
     result.refund,
     Math.round(SHIP_CLASSES.sloop.cost * FLEET_DECOMMISSION_REFUND_FRACTION),
@@ -478,6 +481,15 @@ test("vessels from older saves are refunded at the price they were bought at", (
     Math.round(legacyPrice * FLEET_DECOMMISSION_REFUND_FRACTION),
   );
   assert.equal(game.coins, result.refund);
+});
+
+test("fleetDecommissionRefund quotes nothing for an unknown hull", () => {
+  assert.equal(fleetDecommissionRefund({ classId: "missing" }), 0);
+  assert.equal(fleetDecommissionRefund(null), 0);
+  assert.equal(
+    fleetDecommissionRefund({ classId: "sloop", hullCost: 1000 }),
+    Math.round(1000 * FLEET_DECOMMISSION_REFUND_FRACTION),
+  );
 });
 
 test("decommissionFleetShip releases the captain assignment", () => {
@@ -671,6 +683,28 @@ test("clearFleetRoute lays a vessel up and forgets its route", () => {
   assert.equal(ship.status, "laidUp");
   assert.equal(ship.destination, null);
   assert.equal(ship.cargoUnits, 0);
+});
+
+test("a vessel under repair stays in the yard when her route changes", () => {
+  const game = makeGame();
+  const { ship } = commissionFleetShip(game, "cutter");
+  const ctx = makeCtx();
+  assignRoute(game, ship.id, ["A", "B"], ctx);
+  ship.status = "repairing";
+  ship.repairDaysLeft = 2;
+
+  assert.equal(clearFleetRoute(game, ship.id).ok, true);
+  assert.equal(ship.route, null);
+  assert.equal(ship.status, "repairing");
+  assert.equal(
+    normalizeFleetShip(JSON.parse(JSON.stringify(ship))).status,
+    "repairing",
+  );
+
+  assert.equal(assignRoute(game, ship.id, ["A", "B"], ctx).ok, true);
+  assert.ok(ship.route);
+  assert.equal(ship.status, "repairing");
+  assert.equal(ship.repairDaysLeft, 2);
 });
 
 test("clearFleetRoute empties a loaded hold as well as the route", () => {

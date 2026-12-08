@@ -1105,12 +1105,17 @@
       </div>
     </div>
 
-    <div id="ledgerPanel">
+    <div
+      id="ledgerPanel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ledgerTitle"
+    >
       <div class="menu-paper">
         <span class="hud-paper-edge" aria-hidden="true"></span>
         <div class="scroll ledger-scroll">
           <header class="port-header">
-            <h2>Captain’s Ledger</h2>
+            <h2 id="ledgerTitle">Captain’s Ledger</h2>
             <div class="ornament" aria-hidden="true"></div>
           </header>
           <nav class="port-tabs" role="tablist" aria-label="Ledger sections">
@@ -1167,10 +1172,8 @@
               <div class="detail-card">
                 <h3>Quests &amp; goals</h3>
                 <p class="small">
-                  Follow three quest chains at your own pace. Earlier
-                  achievements count toward later quests. Collect each reward to
-                  unlock the next quest in its chain. Track a quest to put it on
-                  the Captain’s course; active delivery deadlines take priority.
+                  Collect a quest’s reward to unlock the next in its chain.
+                  Track a quest to put it on your course.
                 </p>
                 <p
                   id="questStatus"
@@ -1192,35 +1195,30 @@
               </div>
               <div class="detail-card" id="obligationsCard" hidden>
                 <h3>Outstanding obligations</h3>
-                <p class="small">Favors called in by factions you owe.</p>
+                <p class="small">
+                  Dock where each faction sits by the day shown.
+                </p>
                 <div id="obligationsLedger"></div>
               </div>
             </section>
             <section class="port-panel" data-tab="voyages" role="tabpanel">
               <div class="detail-card">
                 <h3>Fortune</h3>
-                <p class="small">
-                  Crowns in hand plus what your fleet would fetch. A larger
-                  fortune draws rival schemes, pirates, and war bands.
-                </p>
+                <p class="small">Crowns in hand plus your fleet’s worth.</p>
                 <div id="fortuneLedger"></div>
               </div>
               <div class="detail-card">
                 <h3>Voyage receipts</h3>
                 <p class="small">
-                  Realized trading profit includes the cost of cargo sold or
-                  lost and recorded voyage expenses. Unsold cargo remains
-                  inventory. Arrival sales and upkeep update the latest receipt
-                  until the next departure. Ship purchases, fleet income, and
-                  personal investments are separate.
+                  Profit on cargo sold or lost, less voyage costs. Fleet income
+                  and investments are not counted.
                 </p>
                 <div id="voyageLedger"></div>
               </div>
               <div class="detail-card">
                 <h3>Remembered market prices</h3>
                 <p class="small">
-                  Local sell quotes recorded on harbor visits. Prices change as
-                  markets trade; older quotes are estimates.
+                  Sell prices from your last visit to each harbor.
                 </p>
                 <div id="marketNotesLedger"></div>
               </div>
@@ -1229,20 +1227,16 @@
               <div class="detail-card">
                 <h3>Faction standing</h3>
                 <p class="small">
-                  Favors cost standing with rival powers. At 45 standing you may
-                  accept one formal charter, permanently closing rival
-                  contracts.
+                  At 45 standing you may swear one charter. Its rivals then
+                  close their contracts to you for good.
                 </p>
                 <div id="factionLedger"></div>
               </div>
               <div class="detail-card">
                 <h3>Rival houses</h3>
                 <p class="small">
-                  Every captain keeps a story with you. Rivals you crowd will
-                  shadow your routes, undercut the markets you rely on and
-                  spread rumors in your favorite harbors. Push a rivalry far
-                  enough and it ends in a duel; earn real trust and it may end
-                  in a merger — unless the captain was only ever using you.
+                  Crowd a rival and they work against you; earn their trust and
+                  they may offer a merger.
                 </p>
                 <div id="rivalLedger" class="rival-ledger"></div>
               </div>
@@ -1251,10 +1245,8 @@
               <div class="detail-card">
                 <h3>Fleet &amp; trade routes</h3>
                 <p class="small">
-                  Commission vessels at a port shipyard, then assign each a
-                  route and an officer. Fleet traders sail, sell, and resupply
-                  on their own — but wages, repairs, and the perils of the sea
-                  steadily cost crowns, so mind the net tally.
+                  Fleet vessels trade on their own. Wages and repairs come out
+                  of each vessel’s net.
                 </p>
                 <div id="fleetLedger"></div>
               </div>

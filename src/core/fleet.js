@@ -156,7 +156,12 @@ export function normalizeFleetShip(raw) {
     deliveries: Math.max(0, Math.floor(Number(raw.deliveries) || 0)),
     lastEventDay: Math.max(0, Math.floor(Number(raw.lastEventDay) || 0)),
     homePort: typeof raw.homePort === "string" ? raw.homePort : null,
-    status: route ? normalizeStatus(raw.status) : "laidUp",
+    // A vessel in the yard stays there until her repair is done, with or
+    // without a route to return to.
+    status:
+      route || raw.status === "repairing"
+        ? normalizeStatus(raw.status)
+        : "laidUp",
     repairDaysLeft: Math.max(0, Math.floor(Number(raw.repairDaysLeft) || 0)),
     hullCost: normalizeHullCost(raw.hullCost, classId),
   };
@@ -371,16 +376,22 @@ export function commissionFleetShip(game, classId, name, options = {}) {
   return { ok: true, ship, cost };
 }
 
+// What decommissioning a vessel pays back: a share of the price she was
+// bought at, so the ledger can quote it before the captain confirms.
+export function fleetDecommissionRefund(ship) {
+  const hullCost = Number.isFinite(ship?.hullCost)
+    ? ship.hullCost
+    : previousHullCost(ship?.classId);
+  return Math.round(hullCost * FLEET_DECOMMISSION_REFUND_FRACTION);
+}
+
 export function decommissionFleetShip(game, shipId) {
   const state = ensureFleetState(game);
   const index = state.ships.findIndex((ship) => ship.id === shipId);
   if (index === -1) return { ok: false, reason: "No such fleet vessel." };
 
   const ship = state.ships[index];
-  const hullCost = Number.isFinite(ship.hullCost)
-    ? ship.hullCost
-    : previousHullCost(ship.classId);
-  const refund = Math.round(hullCost * FLEET_DECOMMISSION_REFUND_FRACTION);
+  const refund = fleetDecommissionRefund(ship);
   game.coins += refund;
   state.ships.splice(index, 1);
 
@@ -479,7 +490,8 @@ export function assignRoute(game, shipId, routeSpec, ctx) {
   }
 
   ship.route = built.route;
-  ship.status = "sailing";
+  // A vessel under repair takes up her new route once the yard releases her.
+  if (ship.status !== "repairing") ship.status = "sailing";
   ship.distance = 0;
   ship.legCount = 0;
   ship.homePort = ports[0];
@@ -527,7 +539,7 @@ export function clearFleetRoute(game, shipId, ctx = null) {
   }
   const berth = ship.origin || ship.homePort;
   ship.route = null;
-  ship.status = "laidUp";
+  if (ship.status !== "repairing") ship.status = "laidUp";
   ship.distance = 0;
   ship.origin = berth;
   ship.homePort = berth;

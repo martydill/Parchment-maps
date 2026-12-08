@@ -7,6 +7,7 @@ import { activateLedgerReport, activateSectionTabs } from "./tabs.js";
 // Dialogs that keep Tab and Shift+Tab cycling within their own controls.
 const FOCUS_TRAP_PANELS = [
   "portPanel",
+  "ledgerPanel",
   "townPanel",
   "reportPanel",
   "combatReport",
@@ -34,7 +35,13 @@ function trapTabFocus(panel) {
   });
 }
 
-export function wirePanels({ canvas, openLedger, openShipRegister, session }) {
+export function wirePanels({
+  canvas,
+  closeLedger,
+  openLedger,
+  openShipRegister,
+  session,
+}) {
   const byId = (id) => document.getElementById(id);
   for (const id of FOCUS_TRAP_PANELS) trapTabFocus(byId(id));
 
@@ -81,12 +88,9 @@ export function wirePanels({ canvas, openLedger, openShipRegister, session }) {
       reportTabs[next].focus();
     });
   }
-  byId("closeLedger").addEventListener(
-    "click",
-    () => (ledgerPanel.style.display = "none"),
-  );
+  byId("closeLedger").addEventListener("click", closeLedger);
   ledgerPanel.addEventListener("click", (event) => {
-    if (event.target === ledgerPanel) ledgerPanel.style.display = "none";
+    if (event.target === ledgerPanel) closeLedger();
   });
 
   const shipPanel = byId("shipPanel");

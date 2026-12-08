@@ -120,6 +120,15 @@ try {
       await page.locator("#activeContractsLedger").innerText(),
       /0\/1 sites recorded/,
     );
+    // The ledger takes focus on its open tab, as the ship register does.
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document.activeElement?.closest("#ledgerPanel .port-tab")?.dataset
+            .tab,
+      ),
+      "contracts",
+    );
     assert.deepEqual(
       (await page.locator("#ledgerPanel .port-tab").allTextContents()).map(
         (text) => text.trim(),
