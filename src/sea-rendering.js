@@ -16,7 +16,10 @@ import {
   bioluminescentSeaAt,
   bioluminescentTwinkle,
 } from "./core/bioluminescence.js";
-import { polygonContainsBounds } from "./core/geometry.js";
+import {
+  createPolygonBoundsContainment,
+  polygonContainsBounds,
+} from "./core/geometry.js";
 import { MAP_TILT_COS, MAP_TILT_TAN } from "./core/projection.js";
 import { createAlphaPalette } from "./style-palette.js";
 import { createRadialStamp } from "./radial-stamp.js";
@@ -32,7 +35,7 @@ import {
   sampleCoastalBird,
   sampleCreatureAppearance,
   sampleSeaLife,
-  sampleShoreAnimal,
+  placeShoreAnimal,
   shoreAnimalProfile,
   sampleWaterReflection,
 } from "./core/seascape.js";
@@ -286,6 +289,8 @@ export function createSeaRendering({
       depth,
       flocks,
       animals,
+      // Answers whether a rectangle lies wholly on this land.
+      ground: animals.length ? createPolygonBoundsContainment(poly) : null,
       index,
       poly,
     };
@@ -879,28 +884,67 @@ export function createSeaRendering({
     }
   }
 
-  function drawShoreAnimals(c, visible, time, view, zoom) {
-    for (const { animals, land, offset } of visible) {
+  // Figures of one group that the layer can show, and the rectangle they
+  // cover; reused across groups and frames.
+  const herd = [];
+  const herdArea = { left: 0, right: 0, top: 0, bottom: 0 };
+  function drawShoreAnimals(c, visible, time, view, zoom, layer) {
+    // Antialiased edges reach past a figure by up to a pixel of the coarsest
+    // layer. Culling also allows for broadside shake, which moves the chart
+    // by up to 7 pixels when the surface is painted straight onto it.
+    const fringe = 4 / zoom;
+    const margin = fringe + 8 / zoom;
+    for (const { animals, land, offset, ground } of visible) {
       if (!animals.length) continue;
       c.save();
       c.translate(offset, 0);
-      c.clip(land);
       for (const animal of animals) {
         if (!inView(animal.x + offset, animal.y, 90, view)) continue;
+        let count = 0;
         for (let member = 0; member < animal.pack; member++) {
-          const pose = sampleShoreAnimal(
-            time * animal.pace,
-            animal.index * 3 + member,
-          );
-          const size =
-            (animal.species === "fox" ? 0.62 : 0.82) * (1 - member * 0.1);
+          const figure = placeShoreAnimal(animal, member, time);
+          if (
+            figure.right + offset + margin < layer.left ||
+            figure.left + offset - margin > layer.right ||
+            figure.bottom + margin < layer.top ||
+            figure.top - margin > layer.bottom
+          )
+            continue;
+          if (!count) {
+            herdArea.left = figure.left;
+            herdArea.right = figure.right;
+            herdArea.top = figure.top;
+            herdArea.bottom = figure.bottom;
+          }
+          herdArea.left = Math.min(herdArea.left, figure.left - fringe);
+          herdArea.right = Math.max(herdArea.right, figure.right + fringe);
+          herdArea.top = Math.min(herdArea.top, figure.top - fringe);
+          herdArea.bottom = Math.max(herdArea.bottom, figure.bottom + fringe);
+          herd[count++] = figure;
+        }
+        if (!count) continue;
+        // Most groups graze well inland. Only those that can reach the shore
+        // are clipped to the coast, and only within their own rectangle, so
+        // the clip's mask stays as small as the figures.
+        const clipped = !ground(herdArea);
+        if (clipped) {
           c.save();
-          c.translate(
-            animal.x + pose.x + member * 28,
-            animal.y + pose.y + member * 12,
+          c.beginPath();
+          c.rect(
+            herdArea.left,
+            herdArea.top,
+            herdArea.right - herdArea.left,
+            herdArea.bottom - herdArea.top,
           );
+          c.clip();
+          c.clip(land);
+        }
+        drawShoreAnimal ??= createShoreAnimalRendering();
+        for (let index = 0; index < count; index++) {
+          const { member, pose, size, x, y } = herd[index];
+          c.save();
+          c.translate(x, y);
           c.scale(pose.facing * size, size);
-          drawShoreAnimal ??= createShoreAnimalRendering();
           drawShoreAnimal(c, pose, {
             species: animal.species,
             antlers: animal.species === "deer" && member === 0,
@@ -909,6 +953,7 @@ export function createSeaRendering({
           });
           c.restore();
         }
+        if (clipped) c.restore();
       }
       c.restore();
     }
@@ -1378,7 +1423,12 @@ export function createSeaRendering({
       detailView,
       clamp(arc?.birds ?? 1, 0, 1),
     );
-    drawShoreAnimals(c, visible, t, detailView, z);
+    drawShoreAnimals(c, visible, t, detailView, z, {
+      left: camera.x - vw / (2 * z),
+      right: camera.x + vw / (2 * z),
+      top: camera.y - vh / (2 * z * MAP_TILT_COS),
+      bottom: camera.y + vh / (2 * z * MAP_TILT_COS),
+    });
   }
 
   function drawSurface(c, options) {

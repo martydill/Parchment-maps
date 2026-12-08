@@ -11,7 +11,9 @@ import {
   sampleLighthouse,
   MAX_LIGHTHOUSE_REACH,
   sampleSeaLife,
+  placeShoreAnimal,
   sampleShoreAnimal,
+  SHORE_ANIMAL_REACH,
   shoreAnimalProfile,
   sampleWaterReflection,
 } from "../src/core/seascape.js";
@@ -241,6 +243,52 @@ test("sea life and shore animals move deterministically within their locations",
       assert.ok([-1, 1].includes(shore.facing));
       assert.ok(Math.abs(shore.step) <= 1);
     }
+  }
+});
+
+test("shore group members trail their leader and bound the figures they paint", () => {
+  const facings = new Set();
+  for (const species of [
+    "deer",
+    "horse",
+    "goat",
+    "boar",
+    "fox",
+    "unknown",
+    "constructor",
+  ]) {
+    const reach = Object.hasOwn(SHORE_ANIMAL_REACH, species)
+      ? SHORE_ANIMAL_REACH[species]
+      : SHORE_ANIMAL_REACH.deer;
+    const animal = { x: 120, y: -40, index: 5, pace: 0.75, species };
+    for (let member = 0; member < 3; member++)
+      for (let time = -3; time < 45; time += 0.7) {
+        const figure = placeShoreAnimal(animal, member, time);
+        const pose = sampleShoreAnimal(time * 0.75, 15 + member);
+        const size = (species === "fox" ? 0.62 : 0.82) * (1 - member * 0.1);
+        assert.deepEqual(figure.pose, pose);
+        assert.equal(figure.member, member);
+        assert.equal(figure.size, size);
+        assert.equal(figure.x, 120 + pose.x + member * 28);
+        assert.equal(figure.y, -40 + pose.y + member * 12);
+        // A figure facing west is the eastward one mirrored about its hooves.
+        const [back, front] =
+          pose.facing > 0
+            ? [figure.x - figure.left, figure.right - figure.x]
+            : [figure.right - figure.x, figure.x - figure.left];
+        assert.ok(Math.abs(back + reach.left * size) < 1e-9);
+        assert.ok(Math.abs(front - reach.right * size) < 1e-9);
+        assert.ok(Math.abs(figure.top - figure.y - reach.top * size) < 1e-9);
+        assert.ok(
+          Math.abs(figure.bottom - figure.y - reach.bottom * size) < 1e-9,
+        );
+        facings.add(pose.facing);
+      }
+  }
+  assert.deepEqual([...facings].sort(), [-1, 1]);
+  for (const reach of Object.values(SHORE_ANIMAL_REACH)) {
+    assert.ok(reach.left < 0 && reach.right > 0);
+    assert.ok(reach.top < 0 && reach.bottom > 0);
   }
 });
 

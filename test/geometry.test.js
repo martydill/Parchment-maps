@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createPolygonBoundsContainment,
   createPolygonContainment,
   createWrappedPolygonLookup,
   expandPolygon,
@@ -312,6 +313,89 @@ test("polygon containment rejects rows outside the polygon and bad input", () =>
     [10, 5],
   ])
     assert.equal(inside(x, y), pointInPolygon(x, y, square));
+});
+
+test("bucketed bounds containment matches the full coastline test exactly", () => {
+  // The same jagged, concave coast, so cells hold spikes, notches and a
+  // horizontal edge.
+  const coast = Array.from({ length: 90 }, (_, index) => {
+    const angle = (index / 90) * Math.PI * 2;
+    const radius = 60 + (index % 7) * 9 - (index % 3) * 14;
+    return [100 + Math.cos(angle) * radius, 100 + Math.sin(angle) * radius];
+  });
+  coast.splice(10, 0, [190, 112], [150, 112], [150, 96]);
+  const answers = new Set();
+  for (const cellSize of [1, 9, 64, 1000]) {
+    const contains = createPolygonBoundsContainment(coast, cellSize);
+    for (let y = -10; y <= 210; y += 7.5)
+      for (let x = -10; x <= 210; x += 6.5)
+        for (const [width, height] of [
+          [0, 0],
+          [3, 2],
+          [14, 9],
+          [40, 25],
+          [400, 400],
+        ]) {
+          const bounds = {
+            left: x,
+            right: x + width,
+            top: y,
+            bottom: y + height,
+          };
+          const expected = polygonContainsBounds(coast, bounds);
+          answers.add(expected);
+          assert.equal(
+            contains(bounds),
+            expected,
+            `${x},${y} ${width}x${height} in cells of ${cellSize}`,
+          );
+        }
+    // Rectangles that touch a vertex, or whose sides lie on cell boundaries.
+    for (const [x, y] of coast)
+      for (const bounds of [
+        { left: x, right: x + 5, top: y - 2, bottom: y + 2 },
+        { left: x - 5, right: x, top: y, bottom: y + 3 },
+      ])
+        assert.equal(contains(bounds), polygonContainsBounds(coast, bounds));
+    for (const line of [0, cellSize, cellSize * 2])
+      for (const bounds of [
+        { left: 40 + line, right: 40 + line + 4, top: 100, bottom: 104 },
+        { left: 100, right: 104, top: 40 + line, bottom: 40 + line + 4 },
+      ])
+        assert.equal(contains(bounds), polygonContainsBounds(coast, bounds));
+  }
+  assert.deepEqual([...answers].sort(), [false, true]);
+});
+
+test("bucketed bounds containment rejects empty land and broken rectangles", () => {
+  const square = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+  ];
+  const contains = createPolygonBoundsContainment(square, 4);
+  assert.equal(contains({ left: 2, right: 8, top: 2, bottom: 8 }), true);
+  for (const bounds of [
+    { left: 0, right: 8, top: 2, bottom: 8 },
+    { left: 2, right: 8, top: 2, bottom: 10 },
+    { left: -1, right: 11, top: -1, bottom: 11 },
+    { left: 12, right: 14, top: 2, bottom: 8 },
+    { left: Number.NaN, right: 8, top: 2, bottom: 8 },
+    { left: 2, right: 8, top: 2, bottom: Number.NaN },
+    { left: -Infinity, right: Infinity, top: 2, bottom: 8 },
+    { left: -Infinity, right: 8, top: 2, bottom: 8 },
+  ])
+    assert.equal(contains(bounds), polygonContainsBounds(square, bounds));
+  assert.equal(
+    createPolygonBoundsContainment([])({
+      left: 0,
+      right: 1,
+      top: 0,
+      bottom: 1,
+    }),
+    false,
+  );
 });
 
 test("polygon containment treats a flat polygon as empty", () => {

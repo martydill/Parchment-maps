@@ -142,6 +142,52 @@ export function polygonContainsBounds(polygon, bounds) {
   return true;
 }
 
+// Answers polygonContainsBounds for many small rectangles against one static
+// polygon. Edges are bucketed once into a coarse grid of square cells, so a
+// query only tests the edges whose own bounds share a cell with it. The
+// center and edge tests are the same expressions, so results match exactly.
+export function createPolygonBoundsContainment(polygon, cellSize = 64) {
+  if (!polygon.length) return () => false;
+  const contains = createPolygonContainment(polygon);
+  const xs = polygon.map(([x]) => x);
+  const ys = polygon.map(([, y]) => y);
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  const columns = Math.floor((Math.max(...xs) - left) / cellSize) + 1;
+  const rows = Math.floor((Math.max(...ys) - top) / cellSize) + 1;
+  const cells = Array.from({ length: columns * rows }, () => []);
+  const column = (x) =>
+    Math.min(columns - 1, Math.max(0, Math.floor((x - left) / cellSize)));
+  const row = (y) =>
+    Math.min(rows - 1, Math.max(0, Math.floor((y - top) / cellSize)));
+  for (let index = 0; index < polygon.length; index++) {
+    const [ax, ay] = polygon[index];
+    const [bx, by] = polygon[(index + 1) % polygon.length];
+    const edge = [ax, ay, bx - ax, by - ay];
+    for (let r = row(Math.min(ay, by)); r <= row(Math.max(ay, by)); r++)
+      for (let c = column(Math.min(ax, bx)); c <= column(Math.max(ax, bx)); c++)
+        cells[r * columns + c].push(edge);
+  }
+  return (bounds) => {
+    if (
+      !contains(
+        (bounds.left + bounds.right) / 2,
+        (bounds.top + bounds.bottom) / 2,
+      )
+    )
+      return false;
+    // An edge that touches the rectangle has a point inside it, and that
+    // point's cell lies in both the edge's and the rectangle's cell ranges.
+    const lastColumn = column(bounds.right);
+    const lastRow = row(bounds.bottom);
+    for (let r = row(bounds.top); r <= lastRow; r++)
+      for (let c = column(bounds.left); c <= lastColumn; c++)
+        for (const [ax, ay, dx, dy] of cells[r * columns + c])
+          if (rayIntersectsBounds(ax, ay, dx, dy, bounds, 1)) return false;
+    return true;
+  };
+}
+
 export function raySegmentDistance(
   px,
   py,
