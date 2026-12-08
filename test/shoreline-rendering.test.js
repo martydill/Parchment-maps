@@ -8,6 +8,7 @@ import {
 } from "../src/core/shoreline.js";
 import { drawCliffDetails } from "../src/sculpted-terrain-rendering.js";
 import {
+  createShoreBreakBatch,
   drawCoastalWater,
   drawCoastalFaces,
   drawCoastalLand,
@@ -190,6 +191,64 @@ test("beach foam stays thin, stone throws broken spray, and marshes draw no surf
     1,
   );
   assert.deepEqual(quiet.calls, []);
+});
+
+test("batched surf paints many segments in one path per shade and width", () => {
+  const segments = planShoreline(poly, 1).map((segment, index) => ({
+    ...segment,
+    grain: 0.8,
+    kind: index % 2 ? "sand" : "rock",
+  }));
+  // Each segment on its own, as the surf was painted before batching.
+  const single = recordingContext();
+  for (const segment of segments)
+    drawShoreBreak(single.context, segment, 12, 0, 1, 1.5);
+  const count = (recording, key) =>
+    recording.calls.filter(([method]) => method === key).length;
+  const batch = createShoreBreakBatch();
+  const batched = recordingContext();
+  for (const segment of segments) batch.add(segment, 12, 0, 1);
+  batch.draw(batched.context, 1.5);
+  // The same marks...
+  for (const key of ["moveTo", "quadraticCurveTo", "arc"])
+    assert.equal(count(batched, key), count(single, key), key);
+  assert.ok(count(single, "stroke") > 10);
+  // ...in one stroke per foam shade and width, and one fill per spray shade.
+  const strokes = new Set();
+  let width;
+  for (const [method, value] of batched.calls) {
+    if (method === "lineWidth") width = value;
+    if (method === "strokeStyle") strokes.add(`${value}|${width}`);
+  }
+  assert.equal(count(batched, "stroke"), strokes.size);
+  assert.ok(count(batched, "stroke") < count(single, "stroke"));
+  assert.equal(
+    count(batched, "fill"),
+    new Set(
+      batched.calls
+        .filter(([method]) => method === "fillStyle")
+        .map(([, value]) => value),
+    ).size,
+  );
+  // Thin sand foam and heavier stone foam keep their widths.
+  const widths = batched.calls
+    .filter(([method]) => method === "lineWidth")
+    .map(([, value]) => value);
+  assert.deepEqual(widths, [0.7 / 1.5, 1.15 / 1.5]);
+  // A draw empties the batch, and a world copy's offset moves every mark.
+  const empty = recordingContext();
+  batch.draw(empty.context, 1.5);
+  assert.deepEqual(empty.calls, []);
+  const copy = recordingContext();
+  for (const segment of segments) batch.add(segment, 12, 0, 1, null, 1000);
+  batch.draw(copy.context, 1.5);
+  const starts = (recording) =>
+    recording.calls.filter(([method]) => method === "moveTo");
+  starts(copy).forEach(([, x, y], index) => {
+    const [, originalX, originalY] = starts(batched)[index];
+    assert.ok(Math.abs(x - 1000 - originalX) < 1e-9);
+    assert.equal(y, originalY);
+  });
 });
 
 test("material coastlines keep washes and use sparse engraving instead of continuous contour bands", () => {

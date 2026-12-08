@@ -17,7 +17,10 @@ const { values } = parseArgs({
   options: {
     hz: { type: "string", default: "60" },
     frames: { type: "string", default: "300" },
-    warmup: { type: "string", default: "65" },
+    // With the default seed this starts some 20 seconds of open water
+    // among islands. The merchant calls at a harbor every 5 to 30 seconds,
+    // so other values may land in port.
+    warmup: { type: "string", default: "190" },
     graphics: { type: "string", default: "high" },
     width: { type: "string", default: "1600" },
     height: { type: "string", default: "900" },
@@ -30,9 +33,10 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    "npm run profile:render -- [--hz 60] [--frames 300] [--warmup 65] [--graphics low|medium|high] [--width 1600] [--height 900] [--seed NAME] [--season] [--output FILE] [--headed]\n" +
+    "npm run profile:render -- [--hz 60] [--frames 300] [--warmup 190] [--graphics low|medium|high] [--width 1600] [--height 900] [--seed NAME] [--season] [--output FILE] [--headed]\n" +
       "--warmup sails that many simulation seconds before recording. --season instead\n" +
-      "sails to just before the next seasonal pigment change and records through it.",
+      "sails to just before the next seasonal pigment change and records through it.\n" +
+      "The report names the scene (at sea, or docked) and counts frames behind the harbor screen.",
   );
   process.exit(0);
 }
@@ -143,7 +147,13 @@ function instrument(graphics) {
         // Reading the frame as an image source makes the browser finish the
         // canvas work queued so far, without copying pixels back to the CPU.
         drawImage.call(probeContext, game, 0, 0, 1, 1);
-        records.push({ ms: realNow() - started, ...frame });
+        records.push({
+          ms: realNow() - started,
+          ...frame,
+          // The harbor screen hides the whole world while it is shown.
+          harbor:
+            document.getElementById("portPanel")?.style.display === "grid",
+        });
       }
       return records;
     },
@@ -221,10 +231,19 @@ try {
     ([count, step]) => window.__renderProfiler.run(count, step),
     [Math.ceil(hz / 2), interval],
   );
+  // Where the ship is decides what is drawn: open water, or a harbor whose
+  // screen hides the world.
+  const scene = () =>
+    page.evaluate(() => {
+      const { currentPort, seconds } = window.parchmentAutomation.snapshot();
+      return { seconds, port: currentPort };
+    });
+  const sceneStart = await scene();
   const records = await page.evaluate(
     ([count, step]) => window.__renderProfiler.run(count, step),
     [frameCount, interval],
   );
+  const sceneEnd = await scene();
   const calls = stats(records.map((record) => record.calls));
   const ms = stats(records.map((record) => record.ms));
   const spikeLimit = calls.p50 * 2.5;
@@ -234,6 +253,11 @@ try {
     graphics: values.graphics,
     viewport: `${values.width}x${values.height}`,
     seasonChangeDay: changeDay,
+    scene: {
+      start: sceneStart,
+      end: sceneEnd,
+      harborFrames: records.filter((record) => record.harbor).length,
+    },
     canvasCallsPerFrame: calls,
     peakToMedianCalls: calls.max / calls.p50,
     spikeFrames: records.filter((r) => r.calls > spikeLimit).length,
@@ -255,6 +279,14 @@ try {
   console.log(
     `${hz} Hz, ${frameCount} frames, ${values.graphics} graphics, ${summary.viewport}` +
       (changeDay ? `, through the pigment change on day ${changeDay}` : ""),
+  );
+  const place = ({ port, seconds }) =>
+    `${port ? `docked at ${port}` : "at sea"} (${round(seconds)} s)`;
+  console.log(
+    (sceneStart.port === sceneEnd.port
+      ? `scene: ${place(sceneStart)} to ${round(sceneEnd.seconds)} s`
+      : `scene: ${place(sceneStart)}, then ${place(sceneEnd)}`) +
+      `; ${summary.scene.harborFrames} of ${frameCount} frames behind the harbor screen`,
   );
   console.log(line("canvas calls/frame", calls));
   console.log(line("main-thread ms/frame", ms));

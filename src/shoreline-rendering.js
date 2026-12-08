@@ -464,36 +464,95 @@ export function drawCoastalLand(c, poly, segments) {
   c.restore();
 }
 
+// Collects the surf of many shoreline segments and paints it in a handful of
+// paths: foam lines that share a shade and width are stroked together, and
+// spray drops that share a shade are filled together, rather than one stroke
+// and one fill per segment. Same-colored strokes and fills commute, so only
+// the order between foam and spray of neighboring segments changes. The
+// numeric buffers are kept between frames.
+export function createShoreBreakBatch() {
+  // Sand foam is drawn thinner than the foam on stone.
+  const foam = [new Map(), new Map()];
+  const spray = new Map();
+  const batch = (styles, style) => {
+    let entry = styles.get(style);
+    if (!entry) styles.set(style, (entry = { points: [], count: 0 }));
+    return entry;
+  };
+  return {
+    // `offsetX` places a world copy of the segment's coast.
+    add(segment, depth, time, roughness, tide, offsetX = 0) {
+      if (segment.grain < 0.38) return;
+      const wave = sampleShoreBreak(segment, time, roughness);
+      if (!wave || wave.alpha < 0.025) return;
+      const s = segment;
+      const sand = s.kind === "sand";
+      const reach = wave.reach + (tide?.waterline ?? 0);
+      const x = (s.a.x + s.b.x) / 2 + offsetX + s.nx * reach;
+      const y = (s.a.y + s.b.y) / 2 + depth + s.ny * reach;
+      const half = s.length * (sand ? 0.25 + s.grain * 0.2 : 0.18);
+      const line = batch(foam[sand ? 0 : 1], foamStroke(wave.alpha * 0.68));
+      const { points } = line;
+      points[line.count++] = x - s.tx * half;
+      points[line.count++] = y - s.ty * half;
+      points[line.count++] = x + s.nx * 1.5;
+      points[line.count++] = y + s.ny * 1.5;
+      points[line.count++] = x + s.tx * half;
+      points[line.count++] = y + s.ty * half;
+      if (wave.spray <= 0.4) return;
+      const drops = batch(spray, sprayFill(wave.spray * 0.55));
+      for (let drop = 0; drop < 3; drop++) {
+        const reach = (drop + 1) * 2.4 * wave.spray;
+        drops.points[drops.count++] = x + s.nx * reach + s.tx * (drop - 1) * 3;
+        drops.points[drops.count++] = y + s.ny * reach + s.ty * (drop - 1) * 3;
+      }
+    },
+    // Paints everything added since the last draw, then empties the batch.
+    draw(c, zoom) {
+      for (const [index, styles] of foam.entries()) {
+        let width = (index === 0 ? 0.7 : 1.15) / zoom;
+        for (const [style, line] of styles) {
+          if (!line.count) continue;
+          if (width) {
+            c.lineWidth = width;
+            width = 0;
+          }
+          const { points } = line;
+          c.strokeStyle = style;
+          c.beginPath();
+          for (let i = 0; i < line.count; i += 6) {
+            c.moveTo(points[i], points[i + 1]);
+            c.quadraticCurveTo(
+              points[i + 2],
+              points[i + 3],
+              points[i + 4],
+              points[i + 5],
+            );
+          }
+          c.stroke();
+          line.count = 0;
+        }
+      }
+      const radius = 0.7 / zoom;
+      for (const [style, drops] of spray) {
+        if (!drops.count) continue;
+        const { points } = drops;
+        c.fillStyle = style;
+        c.beginPath();
+        for (let i = 0; i < drops.count; i += 2) {
+          c.moveTo(points[i] + radius, points[i + 1]);
+          c.arc(points[i], points[i + 1], radius, 0, Math.PI * 2);
+        }
+        c.fill();
+        drops.count = 0;
+      }
+    },
+  };
+}
+
+// One segment's surf, for callers outside the batched sea surface.
 export function drawShoreBreak(c, segment, depth, time, roughness, zoom, tide) {
-  if (segment.grain < 0.38) return;
-  const wave = sampleShoreBreak(segment, time, roughness);
-  if (!wave || wave.alpha < 0.025) return;
-  const s = segment;
-  const reach = wave.reach + (tide?.waterline ?? 0);
-  const x = (s.a.x + s.b.x) / 2 + s.nx * reach;
-  const y = (s.a.y + s.b.y) / 2 + depth + s.ny * reach;
-  const half = s.length * (s.kind === "sand" ? 0.25 + s.grain * 0.2 : 0.18);
-  c.strokeStyle = foamStroke(wave.alpha * 0.68);
-  c.lineWidth = (s.kind === "sand" ? 0.7 : 1.15) / zoom;
-  c.beginPath();
-  c.moveTo(x - s.tx * half, y - s.ty * half);
-  c.quadraticCurveTo(
-    x + s.nx * 1.5,
-    y + s.ny * 1.5,
-    x + s.tx * half,
-    y + s.ty * half,
-  );
-  c.stroke();
-  if (wave.spray > 0.4) {
-    c.fillStyle = sprayFill(wave.spray * 0.55);
-    c.beginPath();
-    for (let drop = 0; drop < 3; drop++) {
-      const reach = (drop + 1) * 2.4 * wave.spray;
-      const xx = x + s.nx * reach + s.tx * (drop - 1) * 3;
-      const yy = y + s.ny * reach + s.ty * (drop - 1) * 3;
-      c.moveTo(xx + 0.7 / zoom, yy);
-      c.arc(xx, yy, 0.7 / zoom, 0, Math.PI * 2);
-    }
-    c.fill();
-  }
+  const batch = createShoreBreakBatch();
+  batch.add(segment, depth, time, roughness, tide);
+  batch.draw(c, zoom);
 }

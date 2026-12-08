@@ -42,6 +42,11 @@ function recordingContext() {
   const context = new Proxy(
     {
       globalAlpha: 1,
+      // World-anchored caches read the target's transform; the recording
+      // stays in world units.
+      getTransform() {
+        return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+      },
       beginPath() {
         calls.push(["beginPath"]);
         path = [];
@@ -1503,9 +1508,14 @@ test("storm arc presence thins the coastal flocks and fades the stragglers", () 
         },
       ],
     });
-    const birdStrokes = (recording) =>
+    const wingStrokes = (recording) =>
       recording.strokes.filter(({ style }) =>
         String(style).startsWith("rgba(35,42,34,"),
+      );
+    // All wings share one stroke; each bird is one subpath of it.
+    const birdStrokes = (recording) =>
+      wingStrokes(recording).flatMap(({ style, path }) =>
+        path.filter(([method]) => method === "moveTo").map(() => ({ style })),
       );
     const present = recordingContext();
     renderer.drawSurface(present.context, {
@@ -1513,7 +1523,8 @@ test("storm arc presence thins the coastal flocks and fades the stragglers", () 
       time: 4000,
       arc: { birds: 1, swell: 0 },
     });
-    assert.ok(birdStrokes(present).length > 0, "full presence drew no birds");
+    assert.ok(birdStrokes(present).length > 1, "full presence drew no flock");
+    assert.equal(wingStrokes(present).length, 1);
     const gone = recordingContext();
     renderer.drawSurface(gone.context, {
       ...options,
@@ -1569,6 +1580,86 @@ test("storm arc swell stretches the wave marks and quickens their pulse", () => 
   assert.ok(extent(rolling) > extent(flat), "swell should lengthen wave marks");
 });
 
+// The tidal shelf reaches the target as one cached image: the sand patches
+// in that image's latest paint.
+function tidalImage(recording) {
+  return recording.calls.find(
+    ([method, source]) =>
+      method === "drawImage" &&
+      source?.calls?.some(
+        ([key, value]) => key === "fillStyle" && value === "#c5b780",
+      ),
+  )?.[1];
+}
+function tidalPatches(recording) {
+  const image = tidalImage(recording);
+  if (!image) return [];
+  const start = image.calls.findLastIndex(([key]) => key === "clearRect");
+  return image.calls
+    .slice(start)
+    .filter(([key, value]) => key === "fillStyle" && value === "#c5b780");
+}
+
+test("the tidal shelf is cached and painted again only when the tide moves a step", async () => {
+  const { LAND_NAMES } = await import("../src/names.js");
+  withRecordedPaths(() => {
+    const renderer = createSeaRendering({
+      WORLD: { w: 1000, h: 800 },
+      lands: [
+        {
+          name: LAND_NAMES.eoslynKeys,
+          poly: [
+            [430, 350],
+            [570, 350],
+            [570, 470],
+            [430, 470],
+          ],
+        },
+      ],
+    });
+    const render = (time) => {
+      const recording = recordingContext();
+      renderer.drawSurface(recording.context, { ...options, time });
+      return recording;
+    };
+    const sandFills = (recording) =>
+      recording.calls.filter(
+        ([key, value]) => key === "fillStyle" && value === "#c5b780",
+      );
+    const paints = (image) =>
+      image.calls.filter(([key]) => key === "clearRect").length;
+    // Low water: the patches are painted into the image, not the target,
+    // and none of their clips reach the target.
+    const low = render(120000);
+    const image = tidalImage(low);
+    assert.ok(image, "low tide drew no tidal image");
+    assert.equal(sandFills(low).length, 0);
+    assert.ok(tidalPatches(low).length > 0);
+    assert.ok(image.calls.some(([key]) => key === "clip"));
+    assert.equal(paints(image), 1);
+    // Frames within the same tide step reuse the image.
+    for (const time of [120030, 121000, 119000])
+      assert.equal(tidalImage(render(time)), image);
+    assert.equal(paints(image), 1);
+    // A visible step paints it again, at that step's exposure.
+    const falling = render(61000);
+    assert.equal(tidalImage(falling), image);
+    assert.equal(paints(image), 2);
+    const start = image.calls.findLastIndex(([key]) => key === "clearRect");
+    const alphas = image.calls
+      .slice(start)
+      .filter(([key]) => key === "globalAlpha")
+      .map(([, value]) => value)
+      .filter((value) => value < 1);
+    assert.ok(alphas.length > 0);
+    for (const alpha of alphas)
+      assert.ok(Math.abs(alpha * 64 - Math.round(alpha * 64)) < 1e-9, alpha);
+    // High water and reduced motion (a frozen, full tide) draw no image.
+    assert.equal(tidalImage(render(0)), undefined);
+    assert.equal(tidalImage(render(239990)), undefined);
+  });
+});
+
 test("material surf wraps, freezes with reduced motion, and leaves marsh channels quiet", async () => {
   const { LAND_NAMES } = await import("../src/names.js");
   const previousPath = globalThis.Path2D;
@@ -1612,10 +1703,7 @@ test("material surf wraps, freezes with reduced motion, and leaves marsh channel
         String(style).startsWith("rgba(255,245,211,"),
       );
     const first = render(renderer);
-    const tidalPaint = (recording) =>
-      recording.calls.filter(
-        ([method, value]) => method === "fillStyle" && value === "#c5b780",
-      );
+    const tidalPaint = tidalPatches;
     assert.equal(tidalPaint(render(renderer, { time: 0 })).length, 0);
     const lowTide = render(renderer, { time: 120000 });
     assert.ok(tidalPaint(lowTide).length > 0);
@@ -1635,9 +1723,22 @@ test("material surf wraps, freezes with reduced motion, and leaves marsh channel
     );
     assert.ok(foam(first).length > 0);
     assert.notDeepEqual(foam(first), foam(render(renderer, { time: 4000 })));
+    // Batched surf carries each world copy's offset in its coordinates.
+    const atOrigin = (strokes, dx) =>
+      strokes.map((stroke) => ({
+        ...stroke,
+        path: stroke.path.map(([method, x, y]) => [
+          method,
+          Math.round((x + dx) * 1e6) / 1e6,
+          Math.round(y * 1e6) / 1e6,
+        ]),
+      }));
     assert.deepEqual(
-      foam(first),
-      foam(render(renderer, { camera: { ...options.camera, x: 1500 } })),
+      atOrigin(foam(first), 0),
+      atOrigin(
+        foam(render(renderer, { camera: { ...options.camera, x: 1500 } })),
+        -1000,
+      ),
     );
     assert.deepEqual(
       foam(render(renderer, { reducedMotion: true, time: 1000 })),

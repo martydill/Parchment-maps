@@ -121,24 +121,33 @@ export function createWorldRendering(deps) {
     }
   }
 
-  function render() {
-    view.renderTick++;
-    ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
-    ctx.clearRect(0, 0, view.vw, view.vh);
-    // Large bakes are spread over frames a few milliseconds at a time. Step
-    // automation bakes at once, so a screenshot taken after render() is whole.
-    const bakeBudgetMs =
-      automationConfig?.mode === "step" ? Infinity : BAKE_BUDGET_MS;
-    // A new season's chart is painted onto a spare sheet and swapped in whole.
+  // Large bakes are spread over frames a few milliseconds at a time. Step
+  // automation bakes at once, so a screenshot taken after render() is whole.
+  const bakeBudgetMs = () =>
+    automationConfig?.mode === "step" ? Infinity : BAKE_BUDGET_MS;
+
+  // A new season's chart is painted onto a spare sheet and swapped in whole.
+  // Frames whose world is out of sight (behind the harbor screen) draw
+  // nothing but still call this, so a bake under way keeps moving and the
+  // chart shows the current season as soon as the world is drawn again.
+  function advanceSeason() {
     if (
       updateSeason(session.debugSeasonDay ?? game.day, {
-        budgetMs: bakeBudgetMs,
+        budgetMs: bakeBudgetMs(),
       })
     ) {
       chartCache.invalidate();
       if (minimapWrap.style.display === "grid") renderChart();
       else minimapCtx.drawImage(mapLayer, 0, 0, minimap.width, minimap.height);
     }
+  }
+
+  function render() {
+    view.renderTick++;
+    ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
+    ctx.clearRect(0, 0, view.vw, view.vh);
+    const bakeBudget = bakeBudgetMs();
+    advanceSeason();
     const z = camera.zoom;
     // Automated runs animate on simulation time, including the part of the
     // next fixed tick that demo playback has already covered.
@@ -204,7 +213,7 @@ export function createWorldRendering(deps) {
         drawChartSlice(layer, area.vw, area.vh);
         return drawTerrainDetails(
           layer,
-          { ...terrainOptions, ...area, budgetMs: bakeBudgetMs },
+          { ...terrainOptions, ...area, budgetMs: bakeBudget },
           terrainLevels,
         );
       },
@@ -679,5 +688,5 @@ export function createWorldRendering(deps) {
     );
   }
 
-  return { render };
+  return { render, advanceHidden: advanceSeason };
 }

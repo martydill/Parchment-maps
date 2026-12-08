@@ -2355,6 +2355,28 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) soundscape.suspend();
   else soundscape.resume();
 });
+// The harbor screen is a fixed, full-window panel with an opaque background:
+// while it is shown no pixel of the world can be seen, so frames skip
+// drawing it (see advanceHidden).
+const portPanel = document.getElementById("portPanel");
+let worldWasCovered = false;
+function worldCovered() {
+  const covered = portPanel.style.display === "grid";
+  // Frame times while nothing is drawn describe an idle page, and the first
+  // frame drawn after them may repaint caches: neither may move the
+  // resolution or graphics tier, so both controllers start over.
+  if (covered !== worldWasCovered) {
+    worldWasCovered = covered;
+    renderQuality.reset();
+    autoGraphicsTier.reset();
+  }
+  return covered;
+}
+function renderWorld() {
+  if (worldCovered()) advanceHidden();
+  else render();
+}
+
 function loop(now) {
   if (!fpsSampleStart || now - fpsSampleStart > 2000) {
     fpsSampleStart = now;
@@ -2378,14 +2400,19 @@ function loop(now) {
     } catch (error) {
       console.error("Automation stopped:", error);
     }
-    render();
+    renderWorld();
     animatePortPanels(view.automationTime * 1000);
     requestAnimationFrame(loop);
     return;
   }
   if (mapOpening?.active) mapOpening.render(now);
   else {
-    if (preferences.adaptiveResolution && renderQuality.sample(frameMs)) {
+    const covered = worldCovered();
+    if (
+      !covered &&
+      preferences.adaptiveResolution &&
+      renderQuality.sample(frameMs)
+    ) {
       const ratio = renderPixelRatio(
         view.vw,
         view.vh,
@@ -2395,6 +2422,7 @@ function loop(now) {
       if (Math.abs(ratio - view.DPR) > 0.01) resize();
     }
     if (
+      !covered &&
       preferences.graphics === "auto" &&
       autoGraphicsTier.sample(
         frameMs,
@@ -2406,7 +2434,7 @@ function loop(now) {
     }
     advanceGameFrame(dt, Math.max(0, frameMs / 1000), now);
     updateSoundscape(dt);
-    render();
+    renderWorld();
     animatePortPanels(now);
   }
   requestAnimationFrame(loop);
@@ -2994,7 +3022,7 @@ const { openChart, renderChart } = createChartScreen({
   ship,
   wrapX,
 });
-const { render } = createWorldRendering({
+const { render, advanceHidden } = createWorldRendering({
   WORLD,
   activeLighthouses,
   automationConfig,

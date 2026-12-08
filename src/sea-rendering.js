@@ -5,7 +5,10 @@ import {
   sampleVisualTide,
 } from "./core/shoreline.js";
 import { terrainBiome } from "./core/terrain.js";
-import { drawShoreBreak, drawTidalShore } from "./shoreline-rendering.js";
+import {
+  createShoreBreakBatch,
+  drawTidalShore,
+} from "./shoreline-rendering.js";
 import { clamp, nearestWrapped } from "./core/math.js";
 import {
   BIOLUMINESCENT_RGB,
@@ -45,6 +48,7 @@ import { seasonAtDay } from "./core/seasons.js";
 import { wakeDisruption } from "./core/wake-crossings.js";
 import { createWakeCrossingRendering } from "./wake-crossing-rendering.js";
 import { createShoreAnimalRendering } from "./shore-animal-rendering.js";
+import { createWorldLayerCache } from "./world-layer-cache.js";
 
 const wakeStrokeStyle = createAlphaPalette("250,244,211", 0, 0.48, 128);
 const wakeFillStyle = createAlphaPalette("255,249,221", 0, 0.48, 128);
@@ -67,6 +71,9 @@ const currentFoamStyles = Array.from(
   { length: 4 },
   (_, strength) => `rgba(238,236,193,${0.2 + strength * 0.035})`,
 );
+
+// Visible steps of the tidal shelf over one rise or fall of the tide.
+const TIDE_STEPS = 64;
 
 const shadowCurve = [-1, 3, -0.3, -2, 0.4, 7, 1, 1];
 const glintCurve = [-0.8, 0, -0.35, -3, 0.25, 3, 0.72, -1];
@@ -344,6 +351,48 @@ export function createSeaRendering({
   const waveShadows = new Map();
   const waveGlints = new Map();
   const waveCrests = new Map();
+  const shoreBreaks = createShoreBreakBatch();
+  // The tidal shelf moves only with the visual tide, whose cycle takes
+  // minutes, yet each of its hundreds of patches needs its own clip. They
+  // are painted into one cached, world-anchored image instead, painted again
+  // when the tide moves a visible step (at most about once a second), the
+  // view pans past the image's padding, or the zoom changes.
+  const tidalCache = createWorldLayerCache({ padding: 128 });
+  function drawTidalPatches(c, camera, vw, vh, tide) {
+    const exposure = Math.round(tide.exposure * TIDE_STEPS) / TIDE_STEPS;
+    // drawTidalShore paints nothing this close to high water.
+    if (exposure < 0.001) return;
+    const stepped = { ...tide, exposure };
+    const z = camera.zoom;
+    tidalCache.draw(c, {
+      zoom: z,
+      vw,
+      vh,
+      key: exposure,
+      paint(layer, area) {
+        const halfW = area.vw / (2 * z);
+        const halfH = area.vh / (2 * z * MAP_TILT_COS);
+        const bounds = {
+          left: camera.x - halfW,
+          right: camera.x + halfW,
+          top: camera.y - halfH,
+          bottom: camera.y + halfH,
+        };
+        for (const { tidalShore, depth, offset } of visibleCoasts(
+          camera,
+          area.vw,
+          area.vh,
+        )) {
+          layer.save();
+          layer.translate(offset, 0);
+          for (const patch of tidalShore)
+            if (inView(patch.x + offset, patch.y + depth, 36, bounds))
+              drawTidalShore(layer, patch, depth, stepped);
+          layer.restore();
+        }
+      },
+    });
+  }
   function surfaceMark(row, column, columns, spacing, rowOffset) {
     const key = row * columns + column;
     if (surfaceMarks[key]) return surfaceMarks[key];
@@ -670,52 +719,74 @@ export function createSeaRendering({
     c.restore();
   }
 
+  // x, y, size, and wing height of each bird in view, kept between frames.
+  const birdPoses = [];
   function drawCoastalBirds(c, visible, time, zoom, view, presence = 1) {
     // Seabirds shelter ahead of a rising front: flocks thin out first, then
     // the stragglers fade, and the sky reads as abandoned before the squall.
     if (presence <= 0.02) return;
     const fade = Math.min(1, presence * 1.45);
-    c.save();
-    c.lineCap = "round";
-    c.lineJoin = "round";
+    // Every bird shares the frame's three inks, so all shadows, wings, and
+    // wing highlights are each painted as one path: three draws for the
+    // whole sky instead of three per bird.
+    let count = 0;
     for (const { flocks, offset } of visible) {
       for (const flock of flocks) {
         if (!inView(flock.x + offset, flock.y, 160, view)) continue;
         const full = coastalFlockSize(flock.index);
-        const count =
+        const members =
           presence >= 0.99
             ? full
             : Math.max(presence > 0.3 ? 1 : 0, Math.floor(full * presence));
-        for (let bird = 0; bird < count; bird++) {
+        for (let bird = 0; bird < members; bird++) {
           const pose = sampleCoastalBird(time, flock.index, bird);
-          const x = flock.x + offset + pose.x;
-          const y = flock.y + pose.y;
-          const wingHeight = pose.size * (0.55 + pose.wing * 0.4);
-          c.fillStyle = `rgba(34,58,51,${0.12 * fade})`;
-          c.beginPath();
-          c.ellipse(x + 7, y + 15, pose.size * 0.75, 1.9, 0, 0, Math.PI * 2);
-          c.fill();
-          c.strokeStyle = `rgba(35,42,34,${0.72 * fade})`;
-          c.lineWidth = 1.45 / zoom;
-          c.beginPath();
-          c.moveTo(x - pose.size, y);
-          c.quadraticCurveTo(x - pose.size * 0.5, y - wingHeight, x, y);
-          c.quadraticCurveTo(
-            x + pose.size * 0.5,
-            y - wingHeight,
-            x + pose.size,
-            y,
-          );
-          c.stroke();
-          c.strokeStyle = `rgba(248,239,198,${0.43 * fade})`;
-          c.lineWidth = 0.55 / zoom;
-          c.beginPath();
-          c.moveTo(x - pose.size * 0.75, y - 0.6);
-          c.lineTo(x - pose.size * 0.2, y - wingHeight * 0.47);
-          c.stroke();
+          birdPoses[count++] = flock.x + offset + pose.x;
+          birdPoses[count++] = flock.y + pose.y;
+          birdPoses[count++] = pose.size;
+          birdPoses[count++] = pose.size * (0.55 + pose.wing * 0.4);
         }
       }
     }
+    if (!count) return;
+    c.save();
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    c.fillStyle = `rgba(34,58,51,${0.12 * fade})`;
+    c.beginPath();
+    for (let i = 0; i < count; i += 4) {
+      const x = birdPoses[i] + 7,
+        y = birdPoses[i + 1] + 15,
+        radius = birdPoses[i + 2] * 0.75;
+      // Each shadow starts its own subpath, so none is joined to the last.
+      c.moveTo(x + radius, y);
+      c.ellipse(x, y, radius, 1.9, 0, 0, Math.PI * 2);
+    }
+    c.fill();
+    c.strokeStyle = `rgba(35,42,34,${0.72 * fade})`;
+    c.lineWidth = 1.45 / zoom;
+    c.beginPath();
+    for (let i = 0; i < count; i += 4) {
+      const x = birdPoses[i],
+        y = birdPoses[i + 1],
+        size = birdPoses[i + 2],
+        wingHeight = birdPoses[i + 3];
+      c.moveTo(x - size, y);
+      c.quadraticCurveTo(x - size * 0.5, y - wingHeight, x, y);
+      c.quadraticCurveTo(x + size * 0.5, y - wingHeight, x + size, y);
+    }
+    c.stroke();
+    c.strokeStyle = `rgba(248,239,198,${0.43 * fade})`;
+    c.lineWidth = 0.55 / zoom;
+    c.beginPath();
+    for (let i = 0; i < count; i += 4) {
+      const x = birdPoses[i],
+        y = birdPoses[i + 1],
+        size = birdPoses[i + 2],
+        wingHeight = birdPoses[i + 3];
+      c.moveTo(x - size * 0.75, y - 0.6);
+      c.lineTo(x - size * 0.2, y - wingHeight * 0.47);
+    }
+    c.stroke();
     c.restore();
   }
 
@@ -1267,23 +1338,18 @@ export function createSeaRendering({
       reducedMotion,
     });
     const tide = sampleVisualTide(t);
-    for (const { shoreline, tidalShore, depth, offset } of visible) {
-      c.save();
-      c.translate(offset, 0);
-      c.lineCap = "round";
-      for (const patch of tidalShore) {
-        if (!inView(patch.x + offset, patch.y + depth, 36, detailView))
-          continue;
-        drawTidalShore(c, patch, depth, tide);
-      }
+    drawTidalPatches(c, camera, vw, vh, tide);
+    for (const { shoreline, depth, offset } of visible)
       for (const segment of shoreline) {
         const x = (segment.a.x + segment.b.x) / 2 + offset;
         const y = (segment.a.y + segment.b.y) / 2 + depth;
         if (!inView(x, y, 36, detailView)) continue;
-        drawShoreBreak(c, segment, depth, t, roughness, z, tide);
+        shoreBreaks.add(segment, depth, t, roughness, tide, offset);
       }
-      c.restore();
-    }
+    c.save();
+    c.lineCap = "round";
+    shoreBreaks.draw(c, z);
+    c.restore();
     c.restore();
     if (clearLand) {
       c.save();

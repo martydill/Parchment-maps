@@ -179,16 +179,24 @@ receipt updates after trading and resting. Artifacts go to `.context/gameplay-te
 npm run profile:render
 npm run profile:render -- --hz 144 --frames 300
 npm run profile:render -- --season --frames 600
+npm run profile:render -- --warmup 66 --frames 50 # docked at Orvessa Quay
 ```
 
 The profiler starts a seeded demo voyage in Chromium, sails `--warmup`
-simulation seconds (65 by default), and then renders `--frames` display frames
+simulation seconds (190 by default), and then renders `--frames` display frames
 on a virtual clock at `--hz`. The page's `performance.now()` and
 `requestAnimationFrame` follow that clock, so every run asks the renderer for
 the same frames whatever the machine's speed, and the game animates on the
 interpolated simulation clock (`elapsed()` on the demo session) rather than on
 whole 30 Hz ticks. `--season` sails instead to just before the next
 seasonal pigment change and records through the change.
+
+The report first names the scene at the start and end of recording (at sea,
+or docked at a named harbor) and counts the frames recorded behind the harbor
+screen, which hides the world, so those frames draw almost nothing. With the
+default seed, 190 seconds starts some 20 seconds of open water among islands.
+The merchant calls at a harbor every 5 to 30 seconds and stays one or two, so
+other warmups can land in port or reach one during recording.
 
 It reports, per frame, the Canvas 2D calls (fills, strokes, image draws, text,
 and clips), main-thread milliseconds, frames over 2.5 times the median, canvas
