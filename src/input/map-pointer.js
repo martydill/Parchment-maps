@@ -10,7 +10,7 @@ import {
   chartIsPannable,
   chartWorldPoint,
   panChart,
-} from "../ui/chart-panel.js?v=10";
+} from "../ui/chart-panel.js";
 
 export function wireMapPointer(deps) {
   const {

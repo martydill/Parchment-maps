@@ -3,7 +3,7 @@ import { clamp } from "../core/math.js";
 import {
   currentAtPosition,
   roughSeaAtPosition,
-} from "../core/maritime-hazards.js?v=2";
+} from "../core/maritime-hazards.js";
 import { localWeatherAtBearing, sampleWeatherFront } from "../core/weather.js";
 import { nightSightLimit, sceneLighting } from "../core/lighting.js";
 import { roughSeas, weatherPatterns, worldCurrents } from "../world-data.js";

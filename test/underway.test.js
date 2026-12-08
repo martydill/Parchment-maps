@@ -84,6 +84,16 @@ test("nothing sails before the voyage starts, in port, or with a panel open", ()
   }
   const reported = sailing({ combatReportOpen: () => true });
   assert.equal(reported.advance(0.1), "idle");
+  // The ledger, register, menu or chart covering the sea holds the voyage:
+  // no drift, no passing days, no stores eaten behind the panel.
+  const covered = sailing({ panelCoversSea: () => true });
+  const { x, y } = covered.ship;
+  const day = covered.game.day;
+  const distance = covered.game.voyageDistance;
+  assert.equal(covered.advance(5), "idle");
+  assert.deepEqual([covered.ship.x, covered.ship.y], [x, y]);
+  assert.equal(covered.game.day, day);
+  assert.equal(covered.game.voyageDistance, distance);
 });
 
 test("a broadside duel runs instead of sailing", () => {

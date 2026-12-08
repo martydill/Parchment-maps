@@ -5,7 +5,7 @@ import {
   warFronts,
 } from "../core/faction-wars.js";
 import { eventTemplates } from "../data/world-events.js";
-import { recenterChart, renderChartPanel } from "./chart-panel.js?v=10";
+import { recenterChart, renderChartPanel } from "./chart-panel.js";
 import { rivalSightings } from "../core/rivals.js";
 
 export function createChartScreen(ctx) {

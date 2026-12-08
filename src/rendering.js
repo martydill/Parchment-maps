@@ -44,7 +44,7 @@ import {
   drawTerrainIllustration,
   terrainPalette,
   seasonalLandColor,
-} from "./terrain-rendering.js?v=5";
+} from "./terrain-rendering.js";
 import { drawRiverMouths, drawRiverSediment } from "./river-rendering.js";
 import { createTerrainDetailRendering } from "./sculpted-terrain-rendering.js";
 import { planShoreline, shorelineOutline } from "./core/shoreline.js";
@@ -57,7 +57,7 @@ export {
   drawMerchantShip,
   drawShip,
   shipDrawProfile,
-} from "./ship-rendering.js?v=5";
+} from "./ship-rendering.js";
 import {
   lands,
   ports,

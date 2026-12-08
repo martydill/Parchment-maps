@@ -69,7 +69,7 @@ export function placePlayerTag(x, y, width, blockers, bounds) {
     candidates[0]
   );
 }
-import { drawShip } from "../rendering.js?v=5";
+import { drawShip } from "../rendering.js";
 import { drawExplorationSite } from "../exploration-rendering.js";
 import { drawCourseLine } from "../course-rendering.js";
 

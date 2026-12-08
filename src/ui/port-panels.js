@@ -1,4 +1,4 @@
-import { renderVesselInspection } from "./vessel-inspection.js?v=6";
+import { renderVesselInspection } from "./vessel-inspection.js";
 import { productionPreview } from "../core/production-preview.js";
 import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
 import {
@@ -114,11 +114,7 @@ let currentLawText, canPassConvoyLaw, passConvoyLaw;
 let ensureContractOffers, bestTradeOpportunity, buyRumorLead;
 let renderPortSystems, updateHud;
 let cargoCapacities, cargoCount;
-let routesFrom,
-  portVoyageEstimate,
-  getPortByName,
-  applyShipUpgrades,
-  currentVisibilityKm;
+let routesFrom, portVoyageEstimate, getPortByName, applyShipUpgrades;
 let ensureIntelOffers, buyIntel, showIntelReport, openHarborService;
 
 export function configurePortPanels(context) {
@@ -151,7 +147,6 @@ function syncPortPanelContext() {
     portVoyageEstimate,
     getPortByName,
     applyShipUpgrades,
-    currentVisibilityKm,
     ensureIntelOffers,
     buyIntel,
     showIntelReport,
@@ -1515,8 +1510,8 @@ export function renderShipyard() {
     " knots · " +
     stats.turnRate.toFixed(2) +
     " turning · " +
-    currentVisibilityKm().toFixed(1) +
-    " km sight · defense " +
+    Math.round(stats.visibilityHeightM) +
+    " m lookout · defense " +
     stats.defense +
     "</span>";
   const classSection = document.createElement("div");

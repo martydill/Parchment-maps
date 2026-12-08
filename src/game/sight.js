@@ -1,9 +1,6 @@
 import { directionalVisibilityRadius } from "../core/weather.js";
 import { nightSightLimit, sceneLighting } from "../core/lighting.js";
-import {
-  rayIntersectsBounds,
-  raySegmentDistance,
-} from "../core/geometry.js?v=3";
+import { rayIntersectsBounds, raySegmentDistance } from "../core/geometry.js";
 
 /**
  * What the lookout can see: the sight polygon cast from the ship, the terrain

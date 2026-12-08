@@ -20,7 +20,7 @@ import {
   recordRaiderEvaded,
   recordStormWeathered,
 } from "../core/ship-identity.js";
-import { resolveUnderwayHazard } from "../core/maritime-hazards.js?v=2";
+import { resolveUnderwayHazard } from "../core/maritime-hazards.js";
 import { sampleCreatureAppearance } from "../core/seascape.js";
 import { shipSpeedKnots } from "../core/sailing.js";
 import { syncCargoCounts } from "../core/cargo.js";

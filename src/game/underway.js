@@ -20,7 +20,7 @@ import {
   shoalAtPosition,
   shouldTriggerStorm,
   stormCycle,
-} from "../core/maritime-hazards.js?v=2";
+} from "../core/maritime-hazards.js";
 import { seaIceSpeed } from "../core/sea-ice.js";
 import { recordVoyageWeather } from "../core/voyage-weather.js";
 import { recordMilestone } from "../core/ship-identity.js";
@@ -91,6 +91,9 @@ export function createUnderway(ctx) {
     localCurrent,
     localSeaIce,
     onLand,
+    // Whether a full-screen panel (ledger, register, menu, chart) covers the
+    // sea; the voyage holds still until the captain closes it.
+    panelCoversSea = () => false,
     playCue,
     readInput,
     reducedMotion,
@@ -139,7 +142,8 @@ export function createUnderway(ctx) {
       session.selectedTown ||
       session.selectedMerchant ||
       session.pendingCombat ||
-      combatReportOpen()
+      combatReportOpen() ||
+      panelCoversSea()
     )
       return "idle";
     updateMerchantShips(dt);

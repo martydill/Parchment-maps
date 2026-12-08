@@ -8,7 +8,7 @@ import { LEGACY_SCENARIO } from "../core/merchant-scenario.js";
 import {
   addNews as recordNews,
   changeStanding as adjustStanding,
-} from "../core/state.js?v=3";
+} from "../core/state.js";
 import { ports } from "../world-data.js";
 
 // Campaign-wide lookups and bookkeeping every system shares: ports by name,

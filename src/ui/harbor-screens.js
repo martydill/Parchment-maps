@@ -1,5 +1,5 @@
 import { SHIP_CLASSES } from "../core/upgrades.js";
-import { activateSectionTabs } from "./tabs.js?v=2";
+import { activateSectionTabs } from "./tabs.js";
 import { availableMarketGoods, portEvolution } from "../core/regional.js";
 import { bestTradeOpportunity as findBestTradeOpportunity } from "../core/intelligence.js";
 import { canTrade, lawDetails, tradeQuote } from "../core/jurisdictions.js";
@@ -14,12 +14,9 @@ import { generateCityPlan } from "../core/city-plan.js";
 import { goods, ports, productionChains } from "../world-data.js";
 import { harborSuggestion } from "../core/harbor-suggestion.js";
 import { leaguesText } from "../core/sailing.js";
-import { openMarketGood, renderPortSystems, updateHud } from "./panels.js?v=30";
-import {
-  openPortWorkspace,
-  selectCollectionEntry,
-} from "./port-workspace.js?v=8";
-import { passageDestinations } from "./port-panels.js?v=15";
+import { openMarketGood, renderPortSystems, updateHud } from "./panels.js";
+import { openPortWorkspace, selectCollectionEntry } from "./port-workspace.js";
+import { passageDestinations } from "./port-panels.js";
 import { portAftermath } from "../core/crises.js";
 import { portProjectsAt } from "../core/port-projects.js";
 import { detailFactsMarkup } from "./detail-facts.js";

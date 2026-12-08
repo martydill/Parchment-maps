@@ -4,7 +4,7 @@ import {
   createRenderCadence,
   createRenderQuality,
   renderPixelRatio,
-} from "../src/core/render-quality.js?v=1";
+} from "../src/core/render-quality.js";
 
 function feed(controller, frameMs, count) {
   let changes = 0;
