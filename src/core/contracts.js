@@ -65,7 +65,7 @@ export function createContractOffer({
 // Crowns a delivery commission pays: a base fee, the distance sailed and
 // the cargo carried, with premiums for urgent dispatches and perishables.
 export const PERISHABLE_REWARD_PREMIUM = 1.5;
-export const COMMISSION_BASE_REWARD = 16;
+const COMMISSION_BASE_REWARD = 16;
 export function commissionReward({
   distance = 0,
   cargoUnits = 0,
@@ -92,7 +92,7 @@ export const PERISHABLE_DEADLINE_SLACK = 0;
 // round up to a whole day. Perishables must beat it: their window is this
 // share of the estimate, which a direct, well-trimmed passage just makes and
 // a detour, storm or day ashore does not.
-export const PERISHABLE_ESTIMATE_SHARE = 0.4;
+const PERISHABLE_ESTIMATE_SHARE = 0.4;
 // Other deliveries are timed for a brisker pace than the half-speed estimate
 // players see: about 70% of full speed (0.5 / 0.7 of the estimate). A direct
 // passage still makes it comfortably; a storm, a raider, a detour or a day
@@ -153,7 +153,7 @@ export function contractDeadlineSlack(contract) {
 //
 // A new captain, still in the opening grace period, gets an extra day on every
 // commission while learning to sail, dock and read the chart.
-export const NEW_CAPTAIN_DEADLINE_SLACK = WATCHES_PER_DAY;
+const NEW_CAPTAIN_DEADLINE_SLACK = WATCHES_PER_DAY;
 export function contractDeadline(contract, day, { newCaptain = false } = {}) {
   const watches = Number(contract?.estimatedWatches);
   const cruise = Number.isFinite(watches)

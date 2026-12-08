@@ -1443,7 +1443,7 @@ function drawRepairPatches(
 
 // Thin smoke streaming from a critically holed hull. The trail lives in world
 // space and is keyed to the persistent vessel so it survives across frames.
-export function drawShipSmokeTrail(
+function drawShipSmokeTrail(
   c,
   damageKey,
   x,
@@ -2181,8 +2181,6 @@ const FIGUREHEAD_SHAPES = Object.freeze({
     head: null,
   },
 });
-
-export const FIGUREHEAD_KINDS = Object.freeze(Object.keys(FIGUREHEAD_SHAPES));
 
 function drawFigurehead(c, profile, heading, z, motion, lighting, options) {
   const shape = FIGUREHEAD_SHAPES[options.kind] || FIGUREHEAD_SHAPES.none;

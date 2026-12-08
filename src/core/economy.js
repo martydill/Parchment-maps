@@ -22,7 +22,7 @@ export const TRADE_PROFIT_SCALE = 1;
 function dampedQuote(value, base) {
   return base + (value - base) * TRADE_PROFIT_SCALE;
 }
-export const DEFAULT_MARKET_TARGET = 26;
+const DEFAULT_MARKET_TARGET = 26;
 
 export function economyCondition(state) {
   const ratio = state.stock / state.target;

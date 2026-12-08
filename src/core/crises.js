@@ -3,7 +3,7 @@ import { watchesToDays } from "./voyage-time.js";
 import { clamp } from "./math.js";
 
 // Days of warning before a crisis turns active.
-export const CRISIS_WARNING_DAYS = watchesToDays(3);
+const CRISIS_WARNING_DAYS = watchesToDays(3);
 
 export const CRISIS_TEMPLATES = Object.freeze({
   loomUnrest: crisis({

@@ -34,26 +34,26 @@ import { generateFleetShipName, RESERVED_SHIP_NAMES } from "../names.js";
 // Tunables (deterministic; covered by tests). More are added in later phases.
 export const FLEET_COMMISSION_FITTING_FEE = 50;
 export const FLEET_DECOMMISSION_REFUND_FRACTION = 0.4;
-export const FLEET_CAPTAIN_SPEED_POWER = 0.12;
-export const FLEET_CAPTAIN_REWARD_POWER = 0.08;
+const FLEET_CAPTAIN_SPEED_POWER = 0.12;
+const FLEET_CAPTAIN_REWARD_POWER = 0.08;
 export const FLEET_BASE_SPEED = 22;
-export const FLEET_REFERENCE_SPEED = 175;
-export const FLEET_MAX_BUY = 12;
-export const FLEET_BUY_RESERVE = 5;
+const FLEET_REFERENCE_SPEED = 175;
+const FLEET_MAX_BUY = 12;
+const FLEET_BUY_RESERVE = 5;
 export const FLEET_MIN_BUY = 2;
-export const FLEET_BIG_DELIVERY = 60;
-export const FLEET_ROUTE_SUGGEST_LIMIT = 6;
-export const FLEET_TRIANGLE_SUGGEST_LIMIT = 4;
-export const FLEET_STORM_CHANCE = 0.18;
-export const FLEET_PIRATE_RISK = 0.5;
-export const FLEET_REPAIR_CONDITION = 45;
+const FLEET_BIG_DELIVERY = 60;
+const FLEET_ROUTE_SUGGEST_LIMIT = 6;
+const FLEET_TRIANGLE_SUGGEST_LIMIT = 4;
+const FLEET_STORM_CHANCE = 0.18;
+const FLEET_PIRATE_RISK = 0.5;
+const FLEET_REPAIR_CONDITION = 45;
 // A day in the yard (two watches) mends a fleet vessel.
-export const FLEET_REPAIR_DAYS = 1;
+const FLEET_REPAIR_DAYS = 1;
 export const FLEET_REPAIR_COST_PER_POINT = 2;
-export const FLEET_LAYUP_WAGE_MULTIPLIER = 0.5;
+const FLEET_LAYUP_WAGE_MULTIPLIER = 0.5;
 export const FLEET_PROVISION_COST = 3;
-export const FLEET_PIRATE_CARGO_LOSS_FRACTION = 0.5;
-export const FLEET_SIGNIFICANT_DAMAGE = 4;
+const FLEET_PIRATE_CARGO_LOSS_FRACTION = 0.5;
+const FLEET_SIGNIFICANT_DAMAGE = 4;
 // The starting cutter is free to the captain, but a second hull of the class
 // is not: the fleet pays this for one.
 export const FLEET_STARTER_HULL_COST = 420;
@@ -62,7 +62,7 @@ export const FLEET_STARTER_HULL_COST = 420;
 export const FLEET_PURSE_RESERVE = 100;
 // A lane this much longer than the charted passage between its ports is
 // replaced by the passage.
-export const FLEET_LANE_DETOUR_LIMIT = 1.3;
+const FLEET_LANE_DETOUR_LIMIT = 1.3;
 export const FLEET_PALETTE = Object.freeze([
   "#7a9e7e",
   "#6f8aa6",

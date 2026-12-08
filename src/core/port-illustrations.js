@@ -125,7 +125,7 @@ export function opaqueBounds(image, threshold = 24) {
 // `{ heading, bounds }` with the chart's own heading first. The chart's
 // heading stays unless that leaves the town standing on end (taller than
 // wide) and another reads clearly wider.
-export const PLATE_UPRIGHT_ASPECT = 0.95;
+const PLATE_UPRIGHT_ASPECT = 0.95;
 export function choosePlateHeading(candidates = []) {
   const aspect = (candidate) =>
     candidate.bounds.width / Math.max(1, candidate.bounds.height);

@@ -36,9 +36,9 @@ export const LIGHTHOUSE_RAISE_COST = 2600;
 export const DREDGE_COST = 2200;
 export const TRADING_POST_COST = 2400;
 export const SHIPYARD_COST = 3600;
-export const SHIPYARD_MIN_INFRASTRUCTURE = 2;
-export const INFRASTRUCTURE_STEP_COST = 1500;
-export const MAX_INFRASTRUCTURE = 3;
+const SHIPYARD_MIN_INFRASTRUCTURE = 2;
+const INFRASTRUCTURE_STEP_COST = 1500;
+const MAX_INFRASTRUCTURE = 3;
 
 // Dredging multiplies a harbor's market stock, target, and flows by this.
 export const DREDGE_MARKET_DEPTH = 1.35;

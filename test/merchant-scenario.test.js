@@ -11,7 +11,6 @@ import {
   scenarioCandidates,
   scenarioLawAllows,
   scenarioDailyTransfer,
-  scenarioLawPassed,
   scenarioLawPriceMultiplier,
   scenarioOf,
   scenarioShortagePriceMultiplier,
@@ -461,8 +460,6 @@ test("scenario accessors default to the legacy campaign", () => {
   assert.equal(scenarioOf({}), LEGACY_SCENARIO);
   const scenario = createMerchantScenario("seed-a", options);
   assert.equal(scenarioOf({ scenario }), scenario);
-  assert.equal(scenarioLawPassed(undefined), false);
-  assert.equal(scenarioLawPassed({ laws: { charter: true } }), true);
 });
 
 test("guidance and harbor hints follow a seeded scenario", () => {

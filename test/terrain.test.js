@@ -5,6 +5,7 @@ import {
   planLandTerrain,
   planTerrainIllustration,
   terrainBiome,
+  terrainSilhouettes,
 } from "../src/core/terrain.js";
 import { LAND_NAMES } from "../src/names.js";
 
@@ -283,4 +284,17 @@ test("illustration plans wrap with their island and handle land too narrow for a
     ).ridges,
     [],
   );
+});
+
+test("terrain silhouettes tag peaks and trees and order them back to front", () => {
+  const marks = terrainSilhouettes({
+    ranges: [{ peaks: [{ x: 1, y: 30 }] }, { peaks: [{ x: 2, y: 10 }] }],
+    groves: [{ trees: [{ x: 3, y: 20 }] }],
+  });
+  assert.deepEqual(marks, [
+    { x: 2, y: 10, kind: "peak" },
+    { x: 3, y: 20, kind: "tree" },
+    { x: 1, y: 30, kind: "peak" },
+  ]);
+  assert.deepEqual(terrainSilhouettes({ ranges: [], groves: [] }), []);
 });

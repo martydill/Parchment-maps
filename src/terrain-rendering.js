@@ -5,6 +5,7 @@ import { mixSeasonColor } from "./core/seasons.js";
 import { drawSculptedRidge } from "./sculpted-terrain-rendering.js";
 import { drawPigmentGranulation } from "./shoreline-rendering.js";
 import { grainTileCell, planGrainTile } from "./core/shoreline.js";
+import { terrainSilhouettes } from "./core/terrain.js";
 
 // Tree crowns share one pre-granulated tile per pigment pair. A world holds
 // thousands of trees; painting 65 grains under two clips for every crown
@@ -729,14 +730,7 @@ export function drawTerrainIllustration(c, terrain, season) {
       220,
     );
   }
-  const silhouettes = [
-    ...terrain.ranges.flatMap((range) =>
-      range.peaks.map((peak) => ({ ...peak, kind: "peak" })),
-    ),
-    ...terrain.groves.flatMap((grove) =>
-      grove.trees.map((tree) => ({ ...tree, kind: "tree" })),
-    ),
-  ].sort((a, b) => a.y - b.y);
+  const silhouettes = terrainSilhouettes(terrain);
   for (const mark of silhouettes) {
     if (mark.kind === "peak")
       drawMountain(c, mark.x, mark.y, mark.size, terrain.biome, season);

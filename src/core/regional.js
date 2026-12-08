@@ -1,6 +1,6 @@
 import { clamp } from "./math.js";
 
-export const INFRASTRUCTURE_NAMES = Object.freeze([
+const INFRASTRUCTURE_NAMES = Object.freeze([
   "Subsistence",
   "Established",
   "Industrial",
@@ -111,8 +111,8 @@ export function infrastructureCapacity(level) {
   return [0.55, 1, 1.35, 1.7][clamp(Math.floor(level), 0, 3)];
 }
 
-export const INDUSTRY_BASE_COST = 300;
-export const INDUSTRY_LEVEL_COST = 250;
+const INDUSTRY_BASE_COST = 300;
+const INDUSTRY_LEVEL_COST = 250;
 
 // Each level costs more than the last: 300, 550 and 800 crowns, or 1,650 to
 // develop one chain fully.

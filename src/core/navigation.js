@@ -13,8 +13,8 @@ import { unwrapPath } from "./routes.js";
 // (and by a real distance), the land-only course is used instead. A ship that
 // is already inside a shoal patch near its harbor is then not sent back the
 // way it came to go around it.
-export const SHOAL_DETOUR_LIMIT = 1.5;
-export const SHOAL_DETOUR_CELLS = 8;
+const SHOAL_DETOUR_LIMIT = 1.5;
+const SHOAL_DETOUR_CELLS = 8;
 
 export function coursePathLength(points, width = Infinity) {
   let length = 0;

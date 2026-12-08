@@ -6,7 +6,7 @@ import { hashString } from "./math.js";
 // it, and the faction whose influence passes that law. Each world seed picks
 // its own combination from the generated map so mid-games differ by save.
 
-export const SCENARIO_SHORTAGE_MULTIPLIER = 1.72;
+const SCENARIO_SHORTAGE_MULTIPLIER = 1.72;
 export const SCENARIO_LAW_COST = 20;
 
 // Law archetypes share one mechanical shape: once passed, goods flow daily
@@ -339,10 +339,6 @@ export function replaceRestrictedScenario(
 
 export function scenarioOf(game) {
   return game?.scenario || LEGACY_SCENARIO;
-}
-
-export function scenarioLawPassed(game) {
-  return Boolean(game?.laws?.charter);
 }
 
 // Price multiplier the passed law applies at a port for a good.

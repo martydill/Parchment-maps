@@ -72,7 +72,7 @@ export function raidChance({
 // Raiders grow bolder as a captain's name spreads. A new captain meets only
 // light raiders; armed corsairs follow after a week or a few deliveries, and
 // heavy boarding ships once the captain is established.
-export const RAIDER_STRENGTH_RAMP = Object.freeze([
+const RAIDER_STRENGTH_RAMP = Object.freeze([
   Object.freeze({ strength: 3, day: 16, deliveries: 10 }),
   Object.freeze({ strength: 2, day: 8, deliveries: 4 }),
 ]);

@@ -18,7 +18,7 @@ const OUTCOME_TITLES = Object.freeze({
 
 // Hull and rigging points lost in one encounter that earn a full report even
 // when the ship got away or won.
-export const REPORTED_DAMAGE_POINTS = 10;
+const REPORTED_DAMAGE_POINTS = 10;
 
 function signed(value) {
   return `${value > 0 ? "+" : "−"}${Math.abs(value)}`;

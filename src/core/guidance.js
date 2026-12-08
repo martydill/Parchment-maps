@@ -21,7 +21,7 @@ export function overdueDelivery(contract, day) {
 
 // Warns when customs at the shortage port stand in the way of the trade the
 // milestone asks for, so the guidance never sends cargo into confiscation.
-export function shortageCustomsNote(plan, legalStatusAt) {
+function shortageCustomsNote(plan, legalStatusAt) {
   const status = legalStatusAt(plan.port, plan.good);
   const good = plan.goodName.toLowerCase();
   if (status === "prohibited")

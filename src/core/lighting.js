@@ -1,21 +1,10 @@
 import { clamp01, smoothstep } from "./math.js";
-import { SAILING_SECONDS_PER_DAY } from "./voyage-time.js";
 
 // Reference noon light for static chart engraving and older lighting callers.
 export const LIGHT_DIRECTION = Object.freeze({ x: -0.55, y: -0.45, z: 0.7 });
-// One sunrise-to-sunrise cycle is exactly one calendar day.
-export const LIGHTING_SECONDS_PER_CYCLE = SAILING_SECONDS_PER_DAY;
 
 export function normalizeTimeOfDay(value) {
   return Number.isFinite(value) ? ((value % 1) + 1) % 1 : 0.5;
-}
-
-export function advanceTimeOfDay(value, seconds) {
-  return normalizeTimeOfDay(
-    normalizeTimeOfDay(value) +
-      Math.max(0, Number.isFinite(seconds) ? seconds : 0) /
-        LIGHTING_SECONDS_PER_CYCLE,
-  );
 }
 
 // The sun crosses the northern sky from east to west. Elevation and bearing

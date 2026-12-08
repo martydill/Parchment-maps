@@ -66,6 +66,7 @@ import { clamp } from "./core/math.js";
 import {
   createWrappedPolygonLookup,
   expandPolygon,
+  isLandPoint,
   pointInWrappedPolygon,
   polygonCentroid,
 } from "./core/geometry.js";
@@ -643,8 +644,7 @@ function loadParchmentTexture(url) {
 
 // Seeded worlds can raise land under the title cartouche's preferred corner.
 const titleCartouche = placeTitleCartouche(
-  (x, y) =>
-    !lands.some((land) => pointInWrappedPolygon(x, y, land.poly, WORLD.w)),
+  (x, y) => !isLandPoint(x, y, lands, WORLD.w),
   WORLD.w,
   WORLD.h,
 );

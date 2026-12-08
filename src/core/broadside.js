@@ -33,19 +33,19 @@ export const AMMUNITION = Object.freeze({
   }),
 });
 
-export const BROADSIDE_SIDES = Object.freeze(["port", "starboard"]);
-export const SHOT_SPEED = 460;
-export const SHIP_HIT_RADIUS = 24;
+const BROADSIDE_SIDES = Object.freeze(["port", "starboard"]);
+const SHOT_SPEED = 460;
+const SHIP_HIT_RADIUS = 24;
 export const BOARDING_RANGE = 34;
 export const DISENGAGE_RANGE = 600;
-export const BASE_RELOAD = 4.2;
+const BASE_RELOAD = 4.2;
 export const MAX_DUEL_SECONDS = 240;
 const WEATHER_GAUGE_DOT = 0.3;
 // Raiders sail as a share of the player's own combat speed, so every hull,
 // from a nimble cutter to an armed merchantman, can choose its range. Heavy
 // boarding ships are the slowest; fast-cutter crews close most of the gap.
-export const ENEMY_SPEED_SHARE = Object.freeze([0.82, 0.86, 0.78]);
-export const MAX_ENEMY_SPEED_SHARE = 0.92;
+const ENEMY_SPEED_SHARE = Object.freeze([0.82, 0.86, 0.78]);
+const MAX_ENEMY_SPEED_SHARE = 0.92;
 
 // Outcomes in which the player kept the ship and drove the enemy off.
 export const BROADSIDE_VICTORIES = Object.freeze(
@@ -368,7 +368,7 @@ function workFree(ship, nx, ny, dt, isOpen) {
 }
 
 // Largest angle off the bow a ship blocked by the coast may glance along it.
-export const COAST_SLIDE_MAX = (75 * Math.PI) / 180;
+const COAST_SLIDE_MAX = (75 * Math.PI) / 180;
 const COAST_SLIDE_STEP = (15 * Math.PI) / 180;
 
 // A ship whose bow meets the coast glances along it, as on the open chart,

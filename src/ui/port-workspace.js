@@ -1,6 +1,7 @@
 import { illustrationMarkup, menuGlyph, heraldry } from "./port-art.js";
 import { distinctBlocks, sentenceChunks } from "../core/reading-text.js";
 import { detailFacts } from "./detail-facts.js";
+import { element } from "./dom.js";
 // Presentation state belongs to the port visit, never to the persisted voyage.
 const collections = new Map();
 const collectionSelections = new WeakMap();
@@ -11,12 +12,6 @@ let visit = null;
 let cityTopic = "brief";
 
 const byId = (id) => document.getElementById(id);
-const element = (tag, className, text) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-};
 const button = (label, action) => {
   const node = element("button", "", label);
   node.type = "button";
@@ -40,7 +35,7 @@ function revealCollectionDetail(detail) {
   target.scrollIntoView({ block: "nearest" });
 }
 
-export function activatePortActivity(section, name) {
+function activatePortActivity(section, name) {
   if (!section) return;
   const tabs = [...section.querySelectorAll(".activity-tab")];
   if (!tabs.some((tab) => tab.dataset.activity === name))
@@ -308,7 +303,7 @@ function cardDetail(root, card, name, art, meta = "") {
   };
 }
 
-export function pagedCollection(
+function pagedCollection(
   root,
   cards,
   {
@@ -492,7 +487,7 @@ const marketResizeWatchers = new WeakMap();
 
 // Goods per market page: as many rows as the desktop list has room for (six
 // to twelve), or six where the list grows with its content, as on phones.
-export function marketPageSize(root) {
+function marketPageSize(root) {
   const view = root.ownerDocument?.defaultView;
   const style = view?.getComputedStyle?.(root);
   if (!style || style.gridTemplateRows === "none" || !root.clientHeight)

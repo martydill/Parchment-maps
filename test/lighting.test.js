@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  advanceTimeOfDay,
   LIGHT_DIRECTION,
   litPigment,
   lightingHierarchy,
@@ -15,11 +14,6 @@ import { drawMerchantShip } from "../src/ship-rendering.js";
 test("time of day wraps and moves through dawn, noon, dusk, and night", () => {
   assert.equal(normalizeTimeOfDay(undefined), 0.5);
   assert.ok(Math.abs(normalizeTimeOfDay(-0.1) - 0.9) < 1e-9);
-  // A full cycle lasts one 24-second calendar day.
-  assert.equal(advanceTimeOfDay(0.75, 6), 0);
-  assert.equal(advanceTimeOfDay(0.25, 24), 0.25);
-  assert.equal(advanceTimeOfDay(0.5, -12), 0.5);
-  assert.equal(advanceTimeOfDay(NaN, NaN), 0.5);
   assert.equal(sceneLighting(1).night, sceneLighting(0).night);
   assert.equal(sceneLighting(NaN).night, 0);
 });

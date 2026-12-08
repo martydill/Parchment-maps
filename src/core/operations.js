@@ -9,7 +9,7 @@ import {
 import { estimateVoyageWatches, watchesToDays } from "./voyage-time.js";
 import { lateDeliveryGraceDays } from "./contracts.js";
 
-export const FACTION_PRIVILEGES = Object.freeze([
+const FACTION_PRIVILEGES = Object.freeze([
   {
     standing: 10,
     label: "Trusted factor",
@@ -463,10 +463,10 @@ export function resolveHostileEncounter({
 // Running is never free: a clean escape still strains the rigging and the
 // crew, and being run down costs a share of the purse as well as a toll, so
 // fleeing stays a real decision for a wealthy captain.
-export const FLEE_BASE_CHANCE = 0.12;
-export const FLEE_MIN_CHANCE = 0.08;
+const FLEE_BASE_CHANCE = 0.12;
+const FLEE_MIN_CHANCE = 0.08;
 export const FLEE_MAX_CHANCE = 0.75;
-export const FLEE_CAUGHT_PURSE_SHARE = 0.1;
+const FLEE_CAUGHT_PURSE_SHARE = 0.1;
 
 export function fleeCaughtCoins(coins, strength) {
   const purse = Math.max(0, Math.floor(Number(coins) || 0));
