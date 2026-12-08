@@ -9,7 +9,7 @@ import {
 } from "../core/gestures.js";
 
 // Open panels, dialogs and tab lists keep the helm keys for their own controls.
-export const HELM_KEY_FOCUS_TRAPS = [
+const HELM_KEY_FOCUS_TRAPS = [
   "[role='dialog']",
   "[aria-modal='true']",
   "[role='tablist']",

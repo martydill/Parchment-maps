@@ -54,7 +54,7 @@ function portMarkerBox(port, sx, sy) {
 const PLAYER_TAG_HEIGHT = 18;
 // The "You" tag sits above the locator unless that covers a harbor marker,
 // then below, then to either side.
-export function placePlayerTag(x, y, width, blockers, bounds) {
+function placePlayerTag(x, y, width, blockers, bounds) {
   const candidates = [
     { side: "above", x: x - width / 2, y: y - 58 },
     { side: "below", x: x - width / 2, y: y + 45 },
@@ -627,7 +627,7 @@ function drawRivalCallouts(c, anchors, blockers, boundsFor) {
   c.restore();
 }
 
-export function rivalSurname(captain) {
+function rivalSurname(captain) {
   return String(captain).trim().split(/\s+/).at(-1);
 }
 

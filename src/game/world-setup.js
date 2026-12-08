@@ -3,7 +3,7 @@
 // re-routing the authored merchant lanes around the generated coastlines.
 // Each step is separate so the caller can let the browser paint between them.
 import { LAND_NAMES } from "../names.js";
-import { pointInWrappedPolygon, polygonCentroid } from "../core/geometry.js";
+import { isLandPoint, polygonCentroid } from "../core/geometry.js";
 import {
   moveUnreachablePointsToOpenWater,
   separateWrappedPoints,
@@ -67,8 +67,7 @@ export function transformWorldData(mapTransform) {
   lands.forEach((land, index) => {
     land.poly = generated.lands[index].poly;
   });
-  const openWaterAt = (x, y) =>
-    !lands.some((land) => pointInWrappedPolygon(x, y, land.poly, width));
+  const openWaterAt = (x, y) => !isLandPoint(x, y, lands, width);
   for (const port of ports) mapRecord(port, port.land);
   separateWrappedPoints(ports, {
     width: width,

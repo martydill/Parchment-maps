@@ -185,7 +185,7 @@ export function factionLore(faction, port = {}) {
   };
 }
 
-export const FACTION_RIVALRIES = Object.freeze(
+const FACTION_RIVALRIES = Object.freeze(
   RIVAL_PAIRS.reduce((relationships, [left, right]) => {
     relationships[left] = Object.freeze([right]);
     relationships[right] = Object.freeze([left]);

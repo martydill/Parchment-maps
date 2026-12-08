@@ -23,6 +23,13 @@ export function pointInWrappedPolygon(x, y, polygon, worldWidth) {
   );
 }
 
+// Whether a point lies on any land polygon, checking every wrapped copy.
+export function isLandPoint(x, y, lands, worldWidth) {
+  return lands.some((land) =>
+    pointInWrappedPolygon(x, y, land.poly, worldWidth),
+  );
+}
+
 // Answers the same question as pointInPolygon for many points against one
 // static polygon. Edges are bucketed into horizontal bands once, so a query
 // only visits edges that can cross its row instead of the whole coastline.

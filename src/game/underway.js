@@ -36,11 +36,11 @@ import {
 
 // How far ahead of the hull's centre (in world units) the bow is checked for
 // land; about half of the drawn bow, so narrow channels stay navigable.
-export const SHIP_BOW_CLEARANCE = 14;
+const SHIP_BOW_CLEARANCE = 14;
 // A ship within this many world units of a harbor can dock; once in range it
 // stays in range until it passes the wider release radius.
 export const DOCK_RADIUS = 78;
-export const DOCK_RELEASE_RADIUS = 104;
+const DOCK_RELEASE_RADIUS = 104;
 // The chart's north and south edges: the ship is held this far inside them,
 // and is steered back once it sails into the recovery zone.
 export const MAP_MARGIN = 58;

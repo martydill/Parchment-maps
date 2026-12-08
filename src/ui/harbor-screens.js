@@ -24,6 +24,9 @@ import { seasonAtDay } from "../core/seasons.js";
 import { voyageProfit } from "../core/voyage-ledger.js";
 import { warsAtPort } from "../core/faction-wars.js";
 
+const ROUTE_ICON =
+  '<svg viewBox="0 0 52 24" aria-hidden="true"><circle cx="4" cy="18" r="3"/><path d="M7 18Q22 18 25 9T45 5"/><circle cx="48" cy="5" r="3"/></svg>';
+
 export function createHarborScreens(ctx) {
   const {
     HULL_CRITICAL,
@@ -60,6 +63,27 @@ export function createHarborScreens(ctx) {
     worldEvents,
     wrappedDistance,
   } = ctx;
+  // List the explored ports one route away, each opening its town details.
+  function renderConnectedPorts(connections, port, icon = "") {
+    for (const route of routesFrom(port.name)) {
+      const destination = getPortByName(
+        route.a === port.name ? route.b : route.a,
+      );
+      if (!destination || !isWorldPointExplored(destination.x, destination.y))
+        continue;
+      const estimate = portVoyageEstimate(port, destination);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "atlas-route";
+      button.innerHTML = `${icon}<span><b>${destination.name}</b><small>~${dayCount(estimate.days)} · ${estimate.provisionsNeeded} stores</small></span><span aria-hidden="true">→</span>`;
+      button.onclick = () => openTownDetails(destination);
+      connections.append(button);
+    }
+    if (!connections.children.length)
+      connections.innerHTML =
+        '<p class="small">Sail farther to reveal connected ports.</p>';
+  }
+
   function formatPopulation(value) {
     return new Intl.NumberFormat("en").format(value);
   }
@@ -202,24 +226,7 @@ export function createHarborScreens(ctx) {
         ]),
       ])}<button type="button" class="parchment" data-service="politics" data-target="localLaw">Visit the council →</button></article>` +
       `<article class="detail-card"><h3>Connected ports</h3><div class="city-connections"></div></article>`;
-    const connections = root.querySelector(".city-connections");
-    for (const route of routesFrom(port.name)) {
-      const destination = getPortByName(
-        route.a === port.name ? route.b : route.a,
-      );
-      if (!destination || !isWorldPointExplored(destination.x, destination.y))
-        continue;
-      const estimate = portVoyageEstimate(port, destination);
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "atlas-route";
-      button.innerHTML = `<span><b>${destination.name}</b><small>~${dayCount(estimate.days)} · ${estimate.provisionsNeeded} stores</small></span><span aria-hidden="true">→</span>`;
-      button.onclick = () => openTownDetails(destination);
-      connections.append(button);
-    }
-    if (!connections.children.length)
-      connections.innerHTML =
-        '<p class="small">Sail farther to reveal connected ports.</p>';
+    renderConnectedPorts(root.querySelector(".city-connections"), port);
     root.querySelectorAll("[data-service]").forEach((button) => {
       button.onclick = () =>
         openHarborService(button.dataset.service, button.dataset.target);
@@ -422,23 +429,11 @@ export function createHarborScreens(ctx) {
           button.dataset.townSection,
         );
     });
-    const connections = document.getElementById("townConnections");
-    for (const route of routesFrom(port.name)) {
-      const destination = getPortByName(
-        route.a === port.name ? route.b : route.a,
-      );
-      if (!isWorldPointExplored(destination.x, destination.y)) continue;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "atlas-route";
-      const passage = portVoyageEstimate(port, destination);
-      button.innerHTML = `<svg viewBox="0 0 52 24" aria-hidden="true"><circle cx="4" cy="18" r="3"/><path d="M7 18Q22 18 25 9T45 5"/><circle cx="48" cy="5" r="3"/></svg><span><b>${destination.name}</b><small>~${dayCount(passage.days)} · ${passage.provisionsNeeded} stores</small></span><span aria-hidden="true">→</span>`;
-      button.onclick = () => openTownDetails(destination);
-      connections.append(button);
-    }
-    if (!connections.children.length)
-      connections.innerHTML =
-        '<p class="small">Sail farther to reveal connected ports.</p>';
+    renderConnectedPorts(
+      document.getElementById("townConnections"),
+      port,
+      ROUTE_ICON,
+    );
     document.getElementById("townSeal").textContent = port.name
       .split(/\s+/)
       .map((word) => word[0])

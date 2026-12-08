@@ -12,7 +12,7 @@ import {
 
 // Panels a notice must never cover. The notice is fixed above them all, so
 // while one is open it is moved into space the panel leaves free.
-export const NOTICE_CLEAR_PANELS = [
+const NOTICE_CLEAR_PANELS = [
   "portPanel",
   "townPanel",
   "explorationPanel",

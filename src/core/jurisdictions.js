@@ -1,7 +1,7 @@
 import { PORT_NAMES } from "../names.js";
 import { clamp } from "./math.js";
 
-export const LEGAL_STATUSES = Object.freeze({
+const LEGAL_STATUSES = Object.freeze({
   legal: { label: "Legal", duty: 0, permit: false, limit: Infinity },
   taxed: { label: "Taxed", duty: 0.12, permit: false, limit: Infinity },
   licensed: { label: "Licensed", duty: 0.06, permit: true, limit: Infinity },
@@ -110,8 +110,8 @@ export function lawDetails(status) {
 }
 
 // Trade permits and smuggling bans last fifteen and ten days.
-export const PERMIT_DAYS = 15;
-export const PORT_BAN_DAYS = 10;
+const PERMIT_DAYS = 15;
+const PORT_BAN_DAYS = 10;
 
 export function hasPermit(state, portName, good, day) {
   return (state.permits[`${portName}:${good}`] || 0) >= day;
@@ -131,7 +131,7 @@ export const CUSTOMS_SERVICES = Object.freeze({
   remoteAnchorage: Object.freeze({ cost: 12, scrutiny: -0.28 }),
   cultivatedOfficial: Object.freeze({ cost: 55, scrutiny: -0.2 }),
 });
-export const UNDECLARED_UNIT_SCRUTINY = 0.055;
+const UNDECLARED_UNIT_SCRUTINY = 0.055;
 
 export function cultivateOfficial(
   state,
