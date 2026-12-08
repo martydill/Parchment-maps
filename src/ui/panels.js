@@ -76,6 +76,7 @@ import { crewVoyageModifiers, CREW_ROLES } from "../core/crew.js";
 import {
   UPGRADE_SLOTS,
   calculateShipIdentity,
+  calculateShipStats,
   SHIP_CLASSES,
   SHIP_UPGRADES,
 } from "../core/upgrades.js";
@@ -1909,6 +1910,9 @@ export function renderShipPanel() {
   syncPanelContext();
 
   const stats = operationalShipStats();
+  const repairedKnots = shipSpeedKnots(
+    calculateShipStats(game.shipUpgrades).maxSpeed,
+  ).toFixed(1);
   const identity = calculateShipIdentity(game.shipUpgrades);
   const activeClass = SHIP_CLASSES[game.shipUpgrades.activeClass];
   const ops = game.operations;
@@ -1942,7 +1946,12 @@ export function renderShipPanel() {
     stats.holdMax +
     " hold · " +
     shipSpeedKnots(stats.maxSpeed).toFixed(1) +
-    " knots · " +
+    " knots" +
+    // Worn rigging slows her; the shipyard quotes the repaired speed.
+    (repairedKnots !== shipSpeedKnots(stats.maxSpeed).toFixed(1)
+      ? ` (${repairedKnots} repaired)`
+      : "") +
+    " · " +
     stats.turnRate.toFixed(2) +
     " turning · " +
     Math.round(stats.visibilityHeightM) +
