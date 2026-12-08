@@ -41,7 +41,7 @@ export function createContractOffer({
       id: `C${serial}`,
       origin: origin.name,
       destination: destinationName,
-      title: `${courier ? "Urgent dispatch" : perishable ? "Perishable consignment" : "Cargo commission"} to ${destinationName}`,
+      title: `${courier ? "Urgent dispatch" : perishable ? "Perishable consignment" : "Cargo contract"} to ${destinationName}`,
       cargoName: perishable ? `fresh ${cargoName}` : cargoName,
       cargoUnits,
       urgent: courier,

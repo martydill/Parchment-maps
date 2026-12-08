@@ -1,5 +1,6 @@
 import { illustrationMarkup, menuGlyph, heraldry } from "./port-art.js?v=6";
 import { distinctBlocks, sentenceChunks } from "../core/reading-text.js";
+import { detailFacts } from "./detail-facts.js";
 // Presentation state belongs to the port visit, never to the persisted voyage.
 const collections = new Map();
 const collectionSelections = new WeakMap();
@@ -186,10 +187,18 @@ function cardText(card, heading) {
       node === heading ||
       (node.nodeType === 1 &&
         node.matches(
-          "button,select,svg,.confidence,.ship-name,.ship-comparison,.production-flow-label,.production-flow-arrow",
+          "button,select,svg,.confidence,.ship-name,.ship-comparison,.production-flow-label,.production-flow-arrow,.row-only",
         ))
     )
       return;
+    // Labelled facts and warnings keep their own styling in the detail panel.
+    if (
+      node.nodeType === 1 &&
+      node.matches(".detail-facts,.purchase-shortfall,.port-project-blocked")
+    ) {
+      if (node.textContent.trim()) blocks.push(node.cloneNode(true));
+      return;
+    }
     if (node.nodeType === 3) {
       if (node.textContent.trim()) blocks.push(node.textContent.trim());
     } else if (!node.children.length) {
@@ -227,7 +236,7 @@ function vesselMetrics(art) {
   return metrics;
 }
 
-function cardDetail(root, card, name, art) {
+function cardDetail(root, card, name, art, meta = "") {
   root.replaceChildren();
   const heading = card.querySelector("h4,h3,b");
   const title = element("h3", "", name);
@@ -247,7 +256,15 @@ function cardDetail(root, card, name, art) {
       : "Capacity and speed with your current fittings";
     root.append(metrics);
   }
-  const blocks = cardText(card, heading);
+  // The selected row already shows its summary line in full; the detail
+  // panel adds to it rather than repeating it.
+  // Unless that would leave the panel with nothing to say.
+  const allBlocks = cardText(card, heading);
+  const fresh = allBlocks.filter(
+    (block) =>
+      typeof block !== "string" || meta.length > 80 || block !== meta.trim(),
+  );
+  const blocks = fresh.length ? fresh : allBlocks;
   const recipe = [...card.querySelectorAll(".production-good")];
   const comparison = card.querySelector(".ship-comparison");
   const homes = [...recipe, ...(comparison ? [comparison] : [])].map((node) => [
@@ -269,15 +286,15 @@ function cardDetail(root, card, name, art) {
   // A vessel's stat comparison leads, ahead of the shipwright's description.
   if (comparison) blocks.unshift(comparison);
   const text = element("div", "workspace-reading");
-  readingPages(
-    text,
-    blocks.length ? blocks : ["Select an action below to continue."],
-  );
+  readingPages(text, blocks);
   root.append(text);
   const actions = element("div", "workspace-actions");
   card
     .querySelectorAll("button:not(.production-good),select")
     .forEach((control) => actions.append(control));
+  // A state that needs no action (already fitted, already sailing) is shown
+  // on the entry itself, not as a disabled button.
+  actions.hidden = !actions.children.length;
   root.append(actions);
   // Retain the remaining card so switching selections can rebuild its text.
   const cache = element("div");
@@ -355,11 +372,6 @@ export function pagedCollection(
   const detail = element("section", "collection-detail");
   detail.setAttribute("aria-label", "Selected entry details");
   detail.tabIndex = -1;
-  const count = element(
-    "span",
-    "",
-    `${records.length} ${records.length === 1 ? "entry" : "entries"}`,
-  );
   const controls = element("div");
   const previous = button("←", () => changePage(-1));
   previous.setAttribute("aria-label", "Previous collection page");
@@ -367,7 +379,7 @@ export function pagedCollection(
   next.setAttribute("aria-label", "Next collection page");
   const label = element("span");
   controls.append(previous, label, next);
-  pager.append(count, controls);
+  pager.append(controls);
   catalog.append(list, pager);
   root.append(catalog, detail);
   function show() {
@@ -434,13 +446,21 @@ export function pagedCollection(
     }
     const pageCount = Math.max(1, Math.ceil(records.length / pageSize));
     label.textContent = `${state.page + 1} / ${pageCount}`;
-    // A single page needs no page controls, only its count.
+    // A single page needs no page controls.
     controls.hidden = pageCount <= 1;
+    pager.hidden = pageCount <= 1;
+    root.classList.toggle("is-empty", !records.length);
     previous.disabled = state.page === 0;
     next.disabled = (state.page + 1) * pageSize >= records.length;
     const selected = records.find((record) => record.id === state.selected);
     if (selected)
-      cardDetail(detail, selected.card, selected.name, selected.art);
+      cardDetail(
+        detail,
+        selected.card,
+        selected.name,
+        selected.art,
+        selected.meta,
+      );
     else {
       list.append(element("p", "empty-note", empty));
       detail.replaceChildren();
@@ -524,14 +544,8 @@ export function paginateMarket(root, selected, scope) {
       next,
     );
     controls.hidden = pages <= 1;
-    pager.replaceChildren(
-      element(
-        "span",
-        "",
-        `${rows.length} ${rows.length === 1 ? "good" : "goods"}`,
-      ),
-      controls,
-    );
+    pager.hidden = pages <= 1;
+    pager.replaceChildren(controls);
   }
   show();
   // The list is measured hidden when the market tab is not open, and the
@@ -592,7 +606,19 @@ export function refreshPortWorkspaces({
     const title = card.querySelector("h3");
     const heading = title?.textContent;
     const blocks = cardText(card, title);
-    if (i === 0) blocks.push(byId("portEvolution").textContent);
+    if (i === 0) {
+      // How the harbor has grown, then any trouble it draws.
+      const [features, notes] = [...byId("portEvolution").children].map(
+        (node) => node.textContent.trim(),
+      );
+      if (features)
+        blocks.push(
+          detailFacts([
+            ["Harbor", features.charAt(0).toUpperCase() + features.slice(1)],
+          ]),
+        );
+      if (notes) blocks.push(notes);
+    }
     const actions = [...card.querySelectorAll("button")];
     card.replaceChildren(element("h3", "", heading));
     const reading = element("div", "workspace-reading");
@@ -630,22 +656,35 @@ export function refreshPortWorkspaces({
     item.replaceChildren(action);
   });
   const intel = byId("intelOffice");
-  if (rumorLead) intel.prepend(rumorLead);
-  pagedCollection(intel, [
-    ...intel.querySelectorAll(".intel-card,.port-opportunity"),
-  ]);
+  // A rumor lead is something to buy, not a report to read: it sits above
+  // the list as an action rather than among the reports.
+  let leadBar = null;
+  if (rumorLead) {
+    leadBar = element("div", "workspace-toolbar rumor-lead");
+    const action = rumorLead.querySelector("button");
+    action.className = "parchment";
+    leadBar.append(
+      element("span", "", rumorLead.querySelector(".small").textContent),
+      action,
+    );
+  }
+  pagedCollection(intel, [...intel.querySelectorAll(".intel-card")], {
+    toolbar: leadBar,
+    empty: "No reports for sale until the informants’ network refreshes.",
+  });
   const contractCards = [
     ...byId("contractBoard").querySelectorAll(".contract-card"),
   ];
   pagedCollection(byId("contractBoard"), contractCards, {
     metadata: contractCards.map((card) => card.dataset.summary),
-    empty:
-      "No commissions available. Return after the Guild refreshes its offers.",
+    empty: "No contracts until the guild refreshes its board.",
   });
   const cargo = byId("cargoPlan");
   const compartments = element("div", "workspace-toolbar");
   compartments.textContent = [
-    ...cargo.querySelectorAll(".cargo-compartment-head"),
+    ...cargo.querySelectorAll(
+      ".cargo-compartment:not(.locked) .cargo-compartment-head",
+    ),
   ]
     .map((node) => [...node.children].map((part) => part.textContent).join(" "))
     .join(" · ");
@@ -684,29 +723,23 @@ export function refreshPortWorkspaces({
     }
     renderWarehouseSide();
   } else {
-    const card = element("article");
-    card.append(element("b", "", "Lease a warehouse"), ...warehouse.childNodes);
-    pagedCollection(warehouse, [card]);
+    // No lease yet: one short empty state with its action, not a list of one.
+    warehouse.classList.remove("collection-layout", "is-empty");
+    const empty = element("div", "workspace-empty");
+    empty.append(
+      element("h3", "", "No warehouse here"),
+      ...warehouse.childNodes,
+    );
+    warehouse.replaceChildren(empty);
   }
 
+  // Ship-wide readiness and shore leave live under Passage; each crew card
+  // keeps to its own group and its recruiting offer.
   const readiness = byId("voyageReadiness");
   const crew = [...readiness.querySelectorAll(".crew-card")];
   const recruits = [...readiness.querySelectorAll(".crew-recruiting button")];
-  const shoreLeave = readiness.querySelector(".shore-leave-action");
-  const status = readiness.querySelector(".ship-stats")?.textContent;
   crew.forEach((card, i) => {
-    card.append(element("p", "small", status), recruits[i]);
-    const leave = button(shoreLeave.textContent, shoreLeave.onclick);
-    leave.className = "parchment";
-    leave.disabled = shoreLeave.disabled;
-    card.append(
-      element(
-        "p",
-        "small",
-        readiness.querySelector("#shoreLeavePreview").textContent,
-      ),
-    );
-    card.append(leave);
+    if (recruits[i]) card.append(recruits[i]);
   });
   pagedCollection(byId("crewWorkspace"), crew, {
     metadata: crew.map((card) => card.querySelector("span")?.textContent),
@@ -714,51 +747,60 @@ export function refreshPortWorkspaces({
   // The Passage workspace is drawn in place by renderReadiness.
   const customs = byId("customsOffice");
   const customsWorkspace = byId("customsWorkspace");
-  customsWorkspace.className = "customs-layout";
-  const manifest = element("article", "customs-manifest");
-  manifest.innerHTML = `<div class="town-kicker">Harbor master’s register</div><h3>Cargo declaration</h3><div><span>Port of arrival</span><b>${port.name}</b></div><div><span>Trade cargo</span><b>${game.cargoLots.length} lots</b></div><div><span>Hold capacity</span><b>${game.holdMax}</b></div><div><span>Manifest</span><b>${game.legal.forgedManifest ? "Forged papers" : "Ship’s register"}</b></div><div><span>Landing</span><b>${game.legal.remoteAnchorage ? "Remote anchorage" : "Public quay"}</b></div>`;
-  const customsDetail = element("section", "collection-detail");
-  customsDetail.append(element("h3", "", "Arrival arrangements"));
-  const customsReading = element("div", "workspace-reading");
-  readingPages(customsReading, [
-    ...[...customs.querySelector(".politics-box").children].map((node) =>
-      [...node.childNodes].map((part) => part.textContent).join(" · "),
+  const customsSummary = element(
+    "div",
+    "workspace-toolbar",
+    customs.querySelector(".customs-summary")?.textContent,
+  );
+  pagedCollection(
+    customsWorkspace,
+    [...customs.querySelectorAll(".customs-action")],
+    { toolbar: customsSummary },
+  );
+
+  const officers = byId("harborOfficers");
+  const officerCards = [...officers.querySelectorAll(".specialist-card")];
+  officerCards.forEach((card) => {
+    card.dataset.artKind = "officers";
+    // On phones the detail replaces the list, so it repeats the row's
+    // role and loyalty; wider screens show both side by side.
+    const role = card.querySelector("header .small")?.textContent;
+    const loyalty = card.querySelector(".officer-loyalty")?.textContent;
+    const facts = detailFacts([
+      ["Role", role],
+      ["Loyalty", loyalty?.replace(/^Loyalty\s*/, "")],
+    ]);
+    facts.classList.add("phone-only");
+    card.querySelector("header")?.after(facts);
+  });
+  pagedCollection(officers, officerCards, {
+    pageSize: 8,
+    metadata: officerCards.map((card) =>
+      [
+        card.querySelector("header .small")?.textContent,
+        card.querySelector(".officer-loyalty")?.textContent,
+        card.classList.contains("officer-has-request") && "Request waiting",
+      ]
+        .filter(Boolean)
+        .join(" · "),
     ),
-    customs.querySelector(".customs-guide")?.textContent || "",
-  ]);
-  const customsActions = customs.querySelector(".customs-actions");
-  customsActions.classList.add("workspace-actions");
-  // The register lists what each service does; the side column keeps only
-  // the buttons, which are too narrow to carry the explanations beside them.
-  const services = [...customsActions.querySelectorAll(".customs-action")];
-  if (services.length) {
-    const guide = element("section", "customs-services");
-    guide.append(element("div", "town-kicker", "Arrival services"));
-    for (const service of services) {
-      const control = service.querySelector("button");
-      const entry = element("p");
-      entry.append(
-        element("b", "", control.dataset.service || control.textContent),
-        element("span", "", service.querySelector(".small")?.textContent),
-      );
-      guide.append(entry);
-    }
-    manifest.append(guide);
-    customsActions.replaceChildren(
-      ...services.map((service) => service.querySelector("button")),
-    );
-  }
-  customsDetail.append(customsReading, customsActions);
-  customsWorkspace.replaceChildren(manifest, customsDetail);
+  });
+
+  const works = byId("portProjects");
+  const worksNote = works.querySelector(".port-projects-heading");
+  const workCards = [...works.querySelectorAll(".port-project")];
+  pagedCollection(works, workCards, {
+    toolbar: worksNote?.textContent ? worksNote : null,
+    metadata: workCards.map((card) => card.dataset.meta || ""),
+  });
 
   const production = byId("productionChains");
   const overview = production.querySelector(".ship-stats");
   const workshops = [...production.querySelectorAll(".production-chain")];
-  workshops.forEach((card) =>
-    card.append(element("p", "small", overview.textContent)),
-  );
+  // The town's economy applies to every workshop: one line above the list.
   pagedCollection(production, workshops, {
     metadata: workshops.map((card) => card.dataset.meta || ""),
+    toolbar: element("div", "workspace-toolbar", overview.textContent),
   });
   const yard = byId("shipyard");
   const sections = [...yard.querySelectorAll(".ship-class-section")];
@@ -808,7 +850,8 @@ export function refreshPortWorkspaces({
   const rows = [...standings.children];
   let factionIndex = collections.get("council-faction") || 0;
   const law = byId("localLaw");
-  const lawText = `${law.querySelector(".law-head b").textContent} · ${law.querySelector(".contract-tag").textContent}. ${law.querySelector(".law-effect").textContent}`;
+  const lawTag = law.querySelector(".contract-tag").textContent;
+  const lawText = `${lawTag === "Local" ? "" : `${lawTag} · `}${law.querySelector(".law-effect").textContent}`;
   const lawPane = law.parentElement;
   lawPane.querySelector(".selected-faction-heading")?.remove();
   const factionHeading = element("h3", "selected-faction-heading");
@@ -829,7 +872,7 @@ export function refreshPortWorkspaces({
       element(
         "span",
         "",
-        `${faction.influence}% local influence · ${game.factionStanding[faction.name] || 0} standing`,
+        `${faction.influence}% influence · standing ${game.factionStanding[faction.name] || 0}`,
       ),
     );
     const meter = element("span", "faction-influence");
@@ -840,10 +883,11 @@ export function refreshPortWorkspaces({
     control.append(meter);
     return control;
   });
-  standings.replaceChildren(
-    element("div", "town-kicker", "Local factions"),
-    ...factionButtons,
-  );
+  // The port's law applies whichever faction is selected: one line above
+  // the list rather than in every faction's history.
+  const lawNote = element("p", "council-law-note");
+  lawNote.append(element("b", "", "Current law "), lawText);
+  standings.replaceChildren(lawNote, ...factionButtons);
   function showFaction() {
     const faction = port.factions[factionIndex];
     const lore = factionLore(faction, port);
@@ -855,22 +899,37 @@ export function refreshPortWorkspaces({
     factionButtons.forEach((control, i) =>
       control.setAttribute("aria-pressed", String(i === factionIndex)),
     );
+    const [rank, privilege] = rows[factionIndex]
+      .querySelector(".small")
+      .textContent.split(" · ");
     readingPages(law, [
-      lawText,
-      rows[factionIndex].querySelector(".small").textContent,
+      detailFacts([
+        ["Influence", `${faction.influence}%`],
+        [
+          "Your standing",
+          `${game.factionStanding[faction.name] || 0} · ${rank}`,
+        ],
+        ["Privileges", privilege],
+      ]),
       ...(lore.backstory.includes(faction.note) ? [] : [faction.note]),
+      // The full history lives in the city's faction notes; the council
+      // keeps to who they are and what they want.
       lore.backstory,
-      lore.history,
       lore.motivations,
     ]);
   }
   showFaction();
-  const fleetAction = button(
-    "Assign fleet routes & officers →",
-    openFleetLedger,
+  // Fleet ships trade on their own, which is what sets this list apart
+  // from the vessels you can sail yourself.
+  const fleetBar = element(
+    "div",
+    "workspace-toolbar",
+    "Fleet ships trade on their own routes, with standard fittings.",
   );
-  fleetAction.className = "parchment";
-  byId("fleetCatalog").querySelector(".workspace-catalog").prepend(fleetAction);
+  const fleetAction = button("Manage fleet →", openFleetLedger);
+  fleetAction.className = "workspace-link";
+  fleetBar.append(fleetAction);
+  byId("fleetCatalog").querySelector(".workspace-catalog").prepend(fleetBar);
 
   decoratePortNavigation();
   const events = byId("portEvent");

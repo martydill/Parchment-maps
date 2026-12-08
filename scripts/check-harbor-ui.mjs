@@ -73,7 +73,7 @@ try {
     const snapshot = () =>
       page.evaluate(() => window.parchmentAutomation.snapshot());
     const accept = page.getByRole("button", {
-      name: "Accept Commission",
+      name: "Accept contract",
       exact: true,
     });
 
@@ -152,7 +152,7 @@ try {
 
     await boot();
     await activate(
-      board.getByRole("button", { name: /Cargo commission to Mirelune/ }),
+      board.getByRole("button", { name: /Cargo contract to Mirelune/ }),
     );
     await activate(accept);
     const course = (await snapshot()).game.navigation.destination;
@@ -215,7 +215,7 @@ try {
     await page.locator('#portPanel .port-tab[data-tab="trade"]').tap();
     await page
       .locator("#contractBoard")
-      .getByRole("button", { name: /Cargo commission to Mirelune/ })
+      .getByRole("button", { name: /Cargo contract to Mirelune/ })
       .tap();
     await page.evaluate(
       () =>
@@ -224,7 +224,7 @@ try {
         ),
     );
     const accept = page.getByRole("button", {
-      name: "Accept Commission",
+      name: "Accept contract",
       exact: true,
     });
     assert.ok(

@@ -101,10 +101,7 @@ test("several lapsed commissions share one notice", () => {
   });
   world.game.activeContracts = [make("a"), make("b")];
   world.advanceDays(2);
-  assert.match(
-    world.effects.log.queued[0].text,
-    /2 commissions were cancelled/,
-  );
+  assert.match(world.effects.log.queued[0].text, /2 contracts were cancelled/);
 });
 
 test("advanceDays ignores fractions and negative days", () => {

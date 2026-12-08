@@ -188,7 +188,7 @@ export const OFFICER_AMBITIONS = Object.freeze({
     ability: "Senate introductions",
     reward: "Contract reward multiplier increased by 10 percentage points.",
     outcome:
-      "Nadiya won the factors’ respect. Their introductions now strengthen every commission she negotiates.",
+      "Nadiya won the factors’ respect. Their introductions now strengthen every contract she negotiates.",
   },
   smuggler: {
     title: "One name in the Black Ledger",

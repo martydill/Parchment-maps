@@ -1,5 +1,6 @@
 import { dayCount } from "../core/voyage-time.js";
 import { OFFICER_AMBITIONS, SPECIALIST_ROSTER } from "../core/specialists.js";
+import { detailFactsMarkup } from "./detail-facts.js";
 
 export function renderOfficerCards(
   root,
@@ -40,7 +41,17 @@ export function renderOfficerCards(
     card.className = "specialist-card";
     card.dataset.officerId = officer.id;
     // All markup here comes from the fixed roster; saved state is rendered as text.
-    card.innerHTML = `<header><span class="specialist-emblem">${definition.emblem}</span><span><h4>${definition.name}</h4><span class="small">${definition.role} · ${definition.origin}</span></span><b>${Math.round(officer.loyalty)} ♥</b></header><p><b>Benefit:</b> ${definition.benefit}</p><p><b>Flaw:</b> ${definition.flaw}</p><p class="small"><b>Ambition:</b> ${definition.ambition}<br><b>Ties:</b> ${definition.relationship} · ${officer.events} event${officer.events === 1 ? "" : "s"}</p>`;
+    card.innerHTML = `<header><span class="specialist-emblem row-only">${definition.emblem}</span><span><h4>${definition.name}</h4><span class="small row-only">${definition.role} · ${definition.origin}</span></span><b class="officer-loyalty row-only">Loyalty ${Math.round(officer.loyalty)}</b></header>${detailFactsMarkup(
+      [
+        ["Benefit", definition.benefit],
+        ["Flaw", definition.flaw],
+        ["Ambition", definition.ambition],
+        [
+          "Ties",
+          `${definition.relationship}${officer.events ? ` · ${officer.events} event${officer.events === 1 ? "" : "s"}` : ""}`,
+        ],
+      ],
+    )}`;
     const section = document.createElement("section");
     section.className = "officer-request";
     section.setAttribute("aria-label", `${definition.name}’s personal request`);
@@ -54,7 +65,7 @@ export function renderOfficerCards(
     const pending = ["offered", "accepted"].includes(request.status);
     if (pending) card.classList.add("officer-has-request");
     const labels = {
-      unoffered: "No personal request yet",
+      unoffered: "",
       offered: "A personal request",
       accepted: "Your promise",
       completed: "Promise kept · +15 loyalty",
@@ -79,7 +90,7 @@ export function renderOfficerCards(
         if (commission)
           text(
             "p",
-            `Commission competing for your time: ${commission.destination} by Day ${commission.deadline}, worth ${rewardFor(commission)} crowns.`,
+            `Contract competing for your time: ${commission.destination} by Day ${commission.deadline}, worth ${rewardFor(commission)} crowns.`,
             "small",
           );
       }
@@ -132,8 +143,11 @@ export function renderOfficerCards(
       );
     }
     section.append(actions);
-    if (pending) card.insertBefore(section, card.querySelector("p"));
-    else card.append(section);
+    // An officer with no request yet shows nothing about requests.
+    if (request.status === "unoffered") status.remove();
+    if (pending) card.insertBefore(section, card.querySelector("dl"));
+    else if (section.children.length > 1 || status.isConnected)
+      card.append(section);
     root.append(card);
   }
 }

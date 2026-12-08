@@ -797,11 +797,12 @@ function chooseOfficerAmbition(officerId, action) {
   // Keep focus in whichever view the choice was made from.
   const shipOpen =
     document.getElementById("shipPanel").style.display === "grid";
-  document
-    .querySelector(
-      `${shipOpen ? "#shipRegisterSpecialists" : "#harborOfficers"} [data-officer-id="${officerId}"] .officer-request-status`,
-    )
-    ?.focus();
+  (shipOpen
+    ? document.querySelector(
+        `#shipRegisterSpecialists [data-officer-id="${officerId}"] .officer-request-status`,
+      )
+    : document.querySelector("#harborOfficers .collection-detail")
+  )?.focus();
 }
 
 function plotOfficerCourse(officerId) {
@@ -1611,8 +1612,8 @@ function beginGame() {
   });
   session.gameStarted = true;
   addNews(
-    "The first commission",
-    `The ${FACTION_NAMES.syrrelwakeOarwrightPact} has posted three introductory commissions at ${PORT_NAMES.orvessaQuay}. Fulfill them to build influence.`,
+    "The first contract",
+    `The ${FACTION_NAMES.syrrelwakeOarwrightPact} has posted three introductory contracts at ${PORT_NAMES.orvessaQuay}. Fulfill them to build influence.`,
   );
   addNews(
     "A captain’s prospects",

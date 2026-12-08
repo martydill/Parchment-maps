@@ -104,6 +104,8 @@ import { RUMOR_COST } from "../core/rumors.js";
 import { goods, productionChains } from "../world-data.js";
 import { activateSectionTabs } from "./tabs.js";
 import { eventTemplates } from "../data/world-events.js";
+import { formatCrowns } from "../core/economy.js";
+import { detailFactsMarkup } from "./detail-facts.js";
 
 let panelContext;
 let game, currentPort, worldEvents, showMessage, addNews, saveGameState;
@@ -204,7 +206,10 @@ function shipComparison(rows) {
   return table;
 }
 function upgradeAffinities(item) {
-  return item.affinities.map((id) => SHIP_IDENTITIES[id].name).join(" · ");
+  return item.affinities.map((id) => SHIP_IDENTITIES[id].name).join(", ");
+}
+function findFitting(slotId, id) {
+  return SHIP_UPGRADES[slotId].find((item) => item.id === id);
 }
 
 // Repairs at a shipyard the captain founded cost half: the yard's own
@@ -229,34 +234,31 @@ export function renderIntelOffice() {
   const root = document.getElementById("intelOffice");
   root.innerHTML = "";
   const offers = ensureIntelOffers(currentPort);
-  if (!offers.length)
-    root.innerHTML =
-      '<p class="empty-note">Your informants have nothing new until their network refreshes.</p>';
   for (const offer of offers) {
-    const localStanding = Math.max(
-      0,
-      ...currentPort.factions.map(
-        (faction) => game.factionStanding[faction.name] || 0,
-      ),
-    );
-    const cost = adjustedIntelCost(offer.cost, localStanding);
+    const cost = adjustedIntelCost(offer.cost, localWarehouseStanding());
     const card = document.createElement("div");
     card.className = "intel-card";
     card.innerHTML =
-      '<div class="intel-head"><h4>' +
+      "<h4>" +
       offer.title +
-      '</h4><span class="contract-tag">' +
-      cost +
-      ' crowns</span></div><div class="intel-meta">Source confidence: ' +
+      '</h4><div class="intel-meta row-only">' +
+      formatCrowns(cost) +
+      " · " +
       offer.confidence +
-      "% · useful through Day " +
+      "% confidence · until Day " +
       offer.expiresDay +
-      '</div><p class="small">The source will disclose the full report after payment.</p><div class="confidence"><span style="width:' +
+      "</div>" +
+      detailFactsMarkup([
+        ["Source confidence", `${offer.confidence}%`],
+        ["Useful until", `Day ${offer.expiresDay}`],
+      ]) +
+      '<div class="confidence"><span style="width:' +
       offer.confidence +
       '%"></span></div>';
     const b = document.createElement("button");
     b.className = "parchment";
-    b.textContent = "Buy & Reveal Report";
+    b.textContent = `Buy report · ${formatCrowns(cost)}`;
+    b.disabled = game.coins < cost;
     b.onclick = () => buyIntel(offer.id);
     card.append(b);
     root.append(card);
@@ -266,26 +268,24 @@ export function renderIntelOffice() {
       report.origin === currentPort.name && game.day <= report.expiresDay,
   );
   if (purchased.length) {
-    const heading = document.createElement("h4");
-    heading.className = "intel-purchased-heading";
-    heading.textContent = "Purchased reports";
-    root.append(heading);
     purchased.forEach((report) => {
       const card = document.createElement("div");
       card.className = "intel-card intel-known";
       card.innerHTML =
-        '<div class="intel-head"><h4>' +
+        "<h4>" +
         report.title +
-        '</h4><span class="contract-tag">Valid to Day ' +
+        '</h4><div class="intel-meta row-only">Bought · until Day ' +
         report.expiresDay +
-        '</span></div><p class="small">' +
+        '</div><p class="small">' +
         report.body +
-        '</p><div class="intel-result"><b>Active effect:</b> ' +
-        intelEffectText(report) +
-        "</div>";
+        "</p>" +
+        detailFactsMarkup([
+          ["Effect", intelEffectText(report)],
+          ["Useful until", `Day ${report.expiresDay}`],
+        ]);
       const b = document.createElement("button");
       b.className = "parchment";
-      b.textContent = "View Full Report";
+      b.textContent = "View report";
       b.onclick = () => showIntelReport(report);
       card.append(b);
       root.append(card);
@@ -485,10 +485,10 @@ export function renderPortOpportunities() {
       return {
         title: "Buy a rumor lead",
         detail: bought
-          ? `✓ Lead bought: ${bought.clue} Marked on your chart and logged in Ledger → Reports → Discoveries. Another costs ${RUMOR_COST} crowns.`
-          : `${RUMOR_COST} crowns · marks a hidden site on your chart`,
+          ? `✓ Lead bought: ${bought.clue} Marked on your chart and in Ledger → Reports → Discoveries.`
+          : "Rumor lead: marks a hidden site on your chart.",
         action: buyRumorLead,
-        actionLabel: bought ? "Buy another lead" : "Buy lead",
+        actionLabel: `${bought ? "Buy another lead" : "Buy lead"} · ${formatCrowns(RUMOR_COST)}`,
       };
     })(),
     {
@@ -537,45 +537,56 @@ export function renderCustomsOffice() {
   const root = document.getElementById("customsOffice");
   root.innerHTML = "";
   const inspection = game.legal.lastInspection;
+  const offenses = game.legal.offenses[currentPort.name] || 0;
+  // One line above the services: whose law applies, the record here, and
+  // whether there is anything aboard to declare.
   const summary = document.createElement("div");
-  summary.className = "politics-box";
-  summary.innerHTML =
-    `<div class="law-head"><b>${currentPort.realm} jurisdiction</b><span class="contract-tag">${game.legal.offenses[currentPort.name] || 0} offenses</span></div>` +
-    `<div class="law-effect">${inspection?.portName === currentPort.name ? `Last arrival: ${inspection.inspected ? "inspected" : "cleared"} at ${Math.round(inspection.scrutiny * 100)}% scrutiny${inspection.fine ? ` · ${inspection.fine} crowns assessed` : ""}.` : "No recent customs record at this port."}</div>`;
+  summary.className = "customs-summary";
+  summary.textContent = [
+    `${currentPort.realm} jurisdiction`,
+    `${offenses} ${offenses === 1 ? "offense" : "offenses"}`,
+    inspection?.portName === currentPort.name
+      ? `Last arrival ${inspection.inspected ? "inspected" : "cleared"}${inspection.fine ? ` · ${formatCrowns(inspection.fine)} fined` : ""}`
+      : "",
+    game.cargoLots.length
+      ? "Services matter only for goods customs would seize"
+      : "Hold empty: nothing to declare",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   root.append(summary);
   const percent = (value) => `${Math.round(Math.abs(value) * 100)}%`;
   const { forgedManifest, remoteAnchorage, cultivatedOfficial } =
     CUSTOMS_SERVICES;
-  const guide = document.createElement("p");
-  guide.className = "small customs-guide";
-  guide.textContent = game.cargoLots.length
-    ? "These services only matter if your hold carries goods customs would seize at your next port: prohibited, unlicensed, over-ration, or hidden in smuggler’s lockers."
-    : "Your hold is empty, so customs has nothing to seize. These services only matter when you carry prohibited, unlicensed, over-ration, or hidden goods.";
-  root.append(guide);
-  const actions = document.createElement("div");
-  actions.className = "customs-actions";
-  const service = ({ label, done, doneLabel, cost, effect, run }) => {
-    const row = document.createElement("div");
-    row.className = "customs-action";
-    const button = document.createElement("button");
-    button.className = "parchment";
-    button.type = "button";
-    button.dataset.service = label;
-    button.textContent = done ? doneLabel : `${label} · ${cost} crowns`;
-    button.disabled = done || game.coins < cost;
-    button.onclick = run;
-    const note = document.createElement("span");
-    note.className = "small";
-    note.textContent = effect;
-    row.append(button, note);
-    return row;
+  const service = ({ label, done, doneLabel, cost, term, effect, run }) => {
+    const card = document.createElement("article");
+    card.className = "customs-action";
+    card.dataset.artKind = "customs";
+    card.innerHTML =
+      `<b>${label}</b><span class="small row-only">${done ? doneLabel : `${term} · ${formatCrowns(cost)}`}</span><p>${effect}</p>` +
+      detailFactsMarkup([
+        ["Lasts", term],
+        ["Status", done ? doneLabel : ""],
+      ]);
+    if (!done) {
+      const button = document.createElement("button");
+      button.className = "parchment";
+      button.type = "button";
+      button.dataset.service = label;
+      button.textContent = `${label} · ${formatCrowns(cost)}`;
+      button.disabled = game.coins < cost;
+      button.onclick = run;
+      card.append(button);
+    }
+    return card;
   };
   const forgery = service({
     label: "Forge next manifest",
     done: game.legal.forgedManifest,
     doneLabel: "Forged manifest prepared",
     cost: forgedManifest.cost,
-    effect: `Next arrival only: declares just your lawful open cargo, so contraband isn’t counted against you. Adds ${percent(forgedManifest.scrutiny)} scrutiny, and an inspection may expose the forgery as an offense.`,
+    term: "Next arrival",
+    effect: `Declares only your lawful open cargo, so contraband isn’t counted. Adds ${percent(forgedManifest.scrutiny)} scrutiny; an inspection may expose the forgery.`,
     run: () => {
       game.coins -= forgedManifest.cost;
       game.legal.forgedManifest = true;
@@ -589,7 +600,8 @@ export function renderCustomsOffice() {
     done: game.legal.remoteAnchorage,
     doneLabel: "Remote landing arranged",
     cost: remoteAnchorage.cost,
-    effect: `Next arrival only: land at a quiet anchorage, cutting the chance of inspection by ${percent(remoteAnchorage.scrutiny)}.`,
+    term: "Next arrival",
+    effect: `Land at a quiet anchorage: ${percent(remoteAnchorage.scrutiny)} less chance of inspection.`,
     run: () => {
       game.coins -= remoteAnchorage.cost;
       game.legal.remoteAnchorage = true;
@@ -603,7 +615,8 @@ export function renderCustomsOffice() {
     done: game.legal.cultivatedOfficials[currentPort.name],
     doneLabel: "Customs contact cultivated",
     cost: cultivatedOfficial.cost,
-    effect: `Permanent: cuts the chance of inspection at ${currentPort.name} by ${percent(cultivatedOfficial.scrutiny)} on every arrival.`,
+    term: "Permanent",
+    effect: `${percent(cultivatedOfficial.scrutiny)} less chance of inspection on every arrival at ${currentPort.name}.`,
     run: () => {
       const result = cultivateOfficial(
         game.legal,
@@ -617,8 +630,7 @@ export function renderCustomsOffice() {
       saveGameState();
     },
   });
-  actions.append(forgery, remote, cultivate);
-  root.append(actions);
+  root.append(forgery, remote, cultivate);
 }
 
 export function renderCargoPlan() {
@@ -950,6 +962,7 @@ function renderPassage(preview) {
         game.coins < wages,
     },
     repair: {
+      sound: ops.condition >= 100,
       ok: repairPreview.repaired > 0,
       cost: repairCost,
       conditionBefore: Math.round(ops.condition),
@@ -1022,7 +1035,15 @@ export function renderReadiness() {
     `<div class="crew-grid">${Object.entries(ops.crew.groups)
       .map(
         ([role, group]) =>
-          `<article class="crew-card" data-art-kind="crew" data-art-key="${role}"><header><b>${CREW_ROLES[role].label}</b><strong data-count="${group.count}">${group.count} aboard</strong></header><span>${Math.round(group.experience)} exp · ${Math.round(group.fatigue)} fatigue</span><span>${group.injuries} injured · ${Math.round(group.loyalty)} loyalty</span></article>`,
+          `<article class="crew-card" data-art-kind="crew" data-art-key="${role}"><header><b>${CREW_ROLES[role].label}</b><strong class="row-only" data-count="${group.count}">${group.count} aboard</strong></header><span class="row-only">${Math.round(group.experience)} XP · ${Math.round(group.fatigue)} fatigue</span>${detailFactsMarkup(
+            [
+              ["Aboard", group.count],
+              ["Experience", Math.round(group.experience)],
+              ["Fatigue", Math.round(group.fatigue)],
+              ["Loyalty", Math.round(group.loyalty)],
+              ["Injured", group.injuries || ""],
+            ],
+          )}</article>`,
       )
       .join("")}</div>`;
   renderVesselInspection(document.getElementById("vesselInspection"), {
@@ -1062,7 +1083,7 @@ export function renderReadiness() {
   const leavePreview = document.createElement("p");
   leavePreview.id = "shoreLeavePreview";
   leavePreview.className = "shore-leave-preview";
-  leavePreview.textContent = `With a day of shore leave: ${Math.round(preview.moraleAfter)} morale · ${Math.round(preview.fatigueAfter)} fatigue. ${preview.wages ? `${preview.wages} crowns in wages also fall due. ` : ""}${preview.unpaidWages ? `${preview.unpaidWages} crowns of wages would go unpaid. ` : ""}${game.activeContracts.length ? "Uses 1 day of commission time. " : ""}${preview.urgentContracts.length ? `Deadline warning: ${preview.urgentContracts.join(", ")}. ` : ""}${!preview.ok ? "Not enough crowns for shore leave." : ""}`;
+  leavePreview.textContent = `With a day of shore leave: ${Math.round(preview.moraleAfter)} morale · ${Math.round(preview.fatigueAfter)} fatigue. ${preview.wages ? `${preview.wages} crowns in wages also fall due. ` : ""}${preview.unpaidWages ? `${preview.unpaidWages} crowns of wages would go unpaid. ` : ""}${game.activeContracts.length ? "Uses 1 day of contract time. " : ""}${preview.urgentContracts.length ? `Deadline warning: ${preview.urgentContracts.join(", ")}. ` : ""}${!preview.ok ? "Not enough crowns for shore leave." : ""}`;
   const leave = document.createElement("button");
   leave.className = "parchment shore-leave-action";
   // Wages that fall due during the leave are part of what it costs today.
@@ -1108,7 +1129,7 @@ export function renderProductionChains() {
   const summary = regionalSummary(regional);
   const overview = document.createElement("div");
   overview.className = "ship-stats";
-  overview.textContent = `${summary.infrastructure} infrastructure · ${summary.population.toLocaleString()} people · ${summary.laborPercent}% labor · ${summary.resourcePercent}% resources · ${summary.unrest}% unrest · ${summary.dockingFee} crown docking fee`;
+  overview.textContent = `Town economy: ${summary.laborPercent}% labor · ${summary.resourcePercent}% resources · ${summary.unrest}% unrest · ${summary.infrastructure} infrastructure · docking fee ${formatCrowns(summary.dockingFee)}`;
   root.append(overview);
   const reports = Object.fromEntries(
     (game.productionReports[currentPort.name] || []).map((report) => [
@@ -1136,15 +1157,22 @@ export function renderProductionChains() {
     const listing = industry.collapsed
       ? "Restore this workshop to resume production."
       : industry.investment > 0
-        ? "Manufactured goods are listed in the exchange."
+        ? "Its goods are on sale in the exchange."
         : listed
-          ? "Established local works: their goods are on sale in the exchange. Investment raises output."
-          : "Small local works: invest to list their manufactured goods in the exchange.";
+          ? "Its goods are on sale in the exchange. Investing raises output."
+          : "Too small to sell in the exchange. Invest to list its goods.";
     const recipeNote =
       preview.recipeId === "standard"
         ? preview.recipeLabel
         : `${preview.recipeLabel}, while the standard inputs run short`;
-    card.dataset.meta = `${status} · ${listed ? "goods on sale" : "goods not listed"}`;
+    const capacity = `${Math.round(efficiency * 100)}% capacity`;
+    card.dataset.meta = [
+      status === "Awaiting daily cycle" ? "" : status,
+      capacity,
+      listed ? "goods on sale" : "goods not listed",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     const cycleMetrics = [];
     if (Number.isFinite(report?.utilization))
       cycleMetrics.push(`${Math.round(report.utilization * 100)}% utilization`);
@@ -1153,13 +1181,25 @@ export function renderProductionChains() {
     if (Number.isFinite(report?.quality))
       cycleMetrics.push(`${Math.round(report.quality * 100)}% quality`);
     if (report?.fuelLimited) cycleMetrics.push("fuel limited");
-    const lastCycle = cycleMetrics.length
-      ? `Last cycle: ${cycleMetrics.join(" · ")}`
-      : "No completed daily cycle recorded yet.";
     card.classList.add("production-diagram-card");
     card.dataset.artKind = "workshops";
     card.dataset.artKey = chain.id;
-    card.innerHTML = `<div class="production-diagram-heading"><div><div class="town-kicker">Local production</div><h4>${chain.name}</h4></div><span class="contract-tag">${status} · ${Math.round(efficiency * 100)}% base capacity</span></div><div class="production-flow"><div class="production-flow-inputs"><span class="production-flow-label">Inputs per batch</span></div><span class="production-flow-arrow" aria-hidden="true">→</span><div class="production-workshop"><svg aria-hidden="true" viewBox="0 0 64 64"><path d="M8 54V28l16 8V24l16 10V12h9v42Z M49 28h7v26H8 M15 45h5m7 0h5m8 0h5 M40 8h9"/></svg><b>${chain.name}</b><small>Next batch: ${recipeNote}</small><span>${industry.investment}/3 investment</span></div><span class="production-flow-arrow" aria-hidden="true">→</span><div class="production-flow-outputs"><span class="production-flow-label">Base output per batch</span></div></div><div class="production-explanation"><span>${preview.limited ? "Inputs below one full batch; partial production may still run." : "Inputs cover one full batch."} ${listing}</span><small>Actual daily output also depends on labor, infrastructure, quality, and fuel.</small></div><div class="production-cycle-report">${lastCycle}</div>${industry.magnate ? `<span class="small magnate">Local power: ${industry.magnate}, ${industry.investment >= 2 ? "rival magnate" : "rising proprietor"}</span>` : ""}`;
+    card.innerHTML =
+      `<h4>${chain.name}</h4><div class="production-flow"><div class="production-flow-inputs"><span class="production-flow-label">Inputs per batch</span></div><span class="production-flow-arrow" aria-hidden="true">→</span><div class="production-flow-outputs"><span class="production-flow-label">Output per batch</span></div></div>` +
+      detailFactsMarkup([
+        ["Status", status],
+        ["Base capacity", `${Math.round(efficiency * 100)}%`],
+        ["Next batch", recipeNote],
+        ["Investment", `${industry.investment}/3`],
+        ["Last cycle", cycleMetrics.join(" · ")],
+        [
+          "Local power",
+          industry.magnate
+            ? `${industry.magnate}, ${industry.investment >= 2 ? "rival magnate" : "rising proprietor"}`
+            : "",
+        ],
+      ]) +
+      `<p class="production-explanation">${preview.limited ? "Inputs fall short of one batch; partial production may still run. " : ""}${listing}</p>`;
     const formatUnits = (units) => Number(units.toFixed(2)).toString();
     for (const input of preview.inputs) {
       const button = document.createElement("button");
@@ -1178,7 +1218,7 @@ export function renderProductionChains() {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "production-good production-output";
-      button.innerHTML = `<span class="resource-icon-frame"><svg class="resource-icon" aria-hidden="true"><use href="#resource-${output.key}"/></svg></span><span><b>${goods[output.key].name}</b><small>${formatUnits(output.units)} base units</small></span>`;
+      button.innerHTML = `<span class="resource-icon-frame"><svg class="resource-icon" aria-hidden="true"><use href="#resource-${output.key}"/></svg></span><span><b>${goods[output.key].name}</b><small>${formatUnits(output.units)} base ${output.units === 1 ? "unit" : "units"}</small></span>`;
       button.setAttribute(
         "aria-label",
         `Inspect ${goods[output.key].name} in the market`,
@@ -1190,12 +1230,9 @@ export function renderProductionChains() {
     const cost = investmentCost(industry);
     invest.className = "parchment";
     invest.textContent = industry.collapsed
-      ? `Restore industry · ${cost}`
-      : industry.investment >= 3
-        ? "Fully developed"
-        : `Invest ${cost} · level ${industry.investment}/3`;
-    invest.disabled =
-      (industry.investment >= 3 && !industry.collapsed) || game.coins < cost;
+      ? `Restore · ${formatCrowns(cost)}`
+      : `Invest · ${formatCrowns(cost)}`;
+    invest.disabled = game.coins < cost;
     invest.onclick = () => {
       const result = investInIndustry(
         regional,
@@ -1218,9 +1255,27 @@ export function renderProductionChains() {
       updateHud();
       saveGameState();
     };
-    card.append(invest);
+    if (industry.collapsed || industry.investment < 3) {
+      noteShortfall(card, cost);
+      card.append(invest);
+    }
     root.append(card);
   }
+}
+
+// A purchase the purse cannot cover says why its button is idle.
+function noteShortfall(card, cost, button = null) {
+  const shortfall = Math.max(0, cost - game.coins);
+  if (!shortfall) return;
+  const reason = `Need ${formatCrowns(shortfall)} more.`;
+  if (button) {
+    button.title = reason;
+    button.setAttribute("aria-description", reason);
+  }
+  const note = document.createElement("p");
+  note.className = "purchase-shortfall";
+  note.textContent = reason;
+  card.append(note);
 }
 
 const PROJECT_NEWS = {
@@ -1253,41 +1308,55 @@ export function renderPortProjects() {
     beaconCondition: lighthouse,
     coins: game.coins,
   });
+  // Totals and arrears apply to every work, so they sit above the list.
+  const totalUpkeep = harborUpkeep(game.portProjects, game.factionWars).total;
+  const arrears = game.fortune?.arrears || 0;
   const heading = document.createElement("div");
   heading.className = "port-projects-heading";
-  const totalUpkeep = harborUpkeep(game.portProjects, game.factionWars).total;
-  heading.innerHTML = `<div class="town-kicker">Harbor works</div><h4>Projects for ${currentPort.name}</h4><p class="small">Upkeep for all your harbor works: ${totalUpkeep.toLocaleString()} crowns a day.</p>`;
+  heading.textContent = [
+    totalUpkeep
+      ? `Upkeep for your harbor works: ${formatCrowns(totalUpkeep)} a day`
+      : "",
+    arrears
+      ? `${formatCrowns(arrears)} in arrears: funded lights and shipyards stand idle until paid`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (arrears) heading.classList.add("port-project-blocked");
   root.append(heading);
-  const arrears = game.fortune?.arrears || 0;
-  if (arrears) {
-    const warning = document.createElement("p");
-    warning.className = "port-project-blocked";
-    warning.textContent = `${arrears.toLocaleString()} crowns of upkeep in arrears. Funded lights and shipyards stand idle until they are paid.`;
-    root.append(warning);
-  }
   const grid = document.createElement("div");
   grid.className = "port-project-grid";
   for (const option of options) {
     const card = document.createElement("div");
     card.className = "port-project" + (option.done ? " complete" : "");
     card.dataset.project = option.id;
+    card.dataset.artKind = "works";
     const upkeep = projectUpkeepNote(option);
     const sacked =
       option.id === "tradingPost" &&
       portProjectsAt(game.portProjects, currentPort.name).tradingPost
         ?.sackedDay > 0;
-    card.innerHTML = `<b>${option.title}</b><span class="port-project-effect small"><b>Effect:</b> ${option.effect}</span>${option.status ? `<span class="${sacked ? "port-project-blocked" : "port-project-status"}">${option.status}</span>` : ""}${option.blocked ? `<span class="port-project-blocked">${option.blocked}</span>` : ""}${upkeep ? `<span class="port-project-upkeep small"><b>Upkeep:</b> ${upkeep}</span>` : ""}`;
+    card.dataset.meta = option.done
+      ? `Built${upkeep ? ` · ${upkeep}` : ""}`
+      : `${formatCrowns(option.cost)}${upkeep ? ` · ${upkeep}` : ""}`;
+    card.innerHTML =
+      `<b>${option.title}</b><p>${option.effect}</p>` +
+      detailFactsMarkup([
+        ["Upkeep", upkeep],
+        ["Status", option.status, sacked ? "blocked" : ""],
+      ]) +
+      (option.blocked
+        ? `<p class="port-project-blocked">${option.blocked}</p>`
+        : "");
     const button = document.createElement("button");
     button.type = "button";
     button.className = "parchment";
-    button.textContent = option.done
-      ? "Complete"
-      : `${option.cost.toLocaleString()} crowns`;
-    if (!option.done)
-      button.setAttribute(
-        "aria-label",
-        `${option.title} for ${option.cost.toLocaleString()} crowns`,
-      );
+    button.textContent = `Fund · ${formatCrowns(option.cost)}`;
+    button.setAttribute(
+      "aria-label",
+      `${option.title} for ${formatCrowns(option.cost)}`,
+    );
     button.disabled = !option.available;
     button.onclick = () => {
       const result = undertakePortProject({
@@ -1315,7 +1384,10 @@ export function renderPortProjects() {
       updateHud();
       saveGameState();
     };
-    card.append(button);
+    if (!option.done) {
+      if (!option.blocked) noteShortfall(card, option.cost, button);
+      card.append(button);
+    }
     if (option.id === "tradingPost") appendTradingPostDefense(card);
     grid.append(card);
   }
@@ -1363,7 +1435,7 @@ function appendTradingPostDefense(card) {
     rebuild.type = "button";
     rebuild.className = "parchment";
     rebuild.dataset.action = "restore-post";
-    rebuild.textContent = `${TRADING_POST_RESTORE_COST.toLocaleString()} crowns`;
+    rebuild.textContent = `Rebuild · ${formatCrowns(TRADING_POST_RESTORE_COST)}`;
     rebuild.setAttribute(
       "aria-label",
       `Rebuild the trading post for ${TRADING_POST_RESTORE_COST.toLocaleString()} crowns`,
@@ -1403,7 +1475,7 @@ function appendTradingPostDefense(card) {
   toggle.dataset.action = "garrison";
   toggle.textContent = post.garrison
     ? "Dismiss garrison"
-    : `Hire garrison · ${GARRISON_DAILY_COST} crowns a day`;
+    : `Hire garrison · ${formatCrowns(GARRISON_DAILY_COST)} a day`;
   toggle.onclick = () => {
     const result = setTradingPostGarrison(
       game.portProjects,
@@ -1470,12 +1542,12 @@ export function renderShipyard() {
     row.dataset.hold = preview.holdMax;
     row.dataset.speed = shipSpeedKnots(preview.maxSpeed).toFixed(1);
     row.dataset.availability = active
-      ? "Active vessel"
+      ? "Sailing"
       : owned
         ? "Owned"
         : shipClassBuildable(item, site)
-          ? `${item.cost} crowns`
-          : `${item.cost} crowns · built only at your shipyard`;
+          ? formatCrowns(item.cost)
+          : `${formatCrowns(item.cost)} · built only at your shipyard`;
     const details = document.createElement("div");
     details.innerHTML =
       `<b>${item.name}</b><span class="ship-name">${active ? "" : "Would sail as "}${game.flagship?.name || item.vesselName}</span>` +
@@ -1491,15 +1563,11 @@ export function renderShipyard() {
       );
     const buildable = shipClassBuildable(item, site);
     const button = document.createElement("button");
-    button.textContent = active
-      ? "Active"
-      : owned
-        ? "Select"
-        : buildable
-          ? `Buy ${item.cost}`
-          : "Needs your shipyard";
-    button.disabled =
-      active || (!owned && (!buildable || game.coins < item.cost));
+    button.textContent = owned
+      ? "Sail this vessel"
+      : `Buy · ${formatCrowns(item.cost)}`;
+    button.disabled = !owned && game.coins < item.cost;
+    if (!owned && buildable) noteShortfall(details, item.cost, button);
     button.onclick = () => {
       const result = buyOrSelectShipClass(game, item.id, cargoCount(), site);
       if (!result.ok) return showMessage(result.reason);
@@ -1521,7 +1589,10 @@ export function renderShipyard() {
       updateHud();
       saveGameState();
     };
-    row.append(details, button);
+    // The sailing vessel needs no button, and one only your shipyard can
+    // build says so on its card instead.
+    row.append(details);
+    if (!active && (owned || buildable)) row.append(button);
     classGrid.append(row);
   }
   classSection.append(classGrid);
@@ -1546,15 +1617,14 @@ export function renderShipyard() {
     row.dataset.speed = shipSpeedKnots(preview.maxSpeed).toFixed(1);
     const buildable = shipClassBuildable(item, site);
     row.dataset.availability = buildable
-      ? `${cost} crowns`
-      : `${cost} crowns · built only at your shipyard`;
+      ? formatCrowns(cost)
+      : `${formatCrowns(cost)} · built only at your shipyard`;
     const details = document.createElement("div");
-    details.innerHTML = `<b>${item.name}</b><span class="small">Fleet trader · ${item.description}</span>`;
+    details.innerHTML = `<b>${item.name}</b><span class="small">${item.description}</span>`;
     const button = document.createElement("button");
-    button.textContent = buildable
-      ? `Commission · ${cost}`
-      : "Needs your shipyard";
-    button.disabled = !buildable || game.coins < cost;
+    button.textContent = `Buy for fleet · ${formatCrowns(cost)}`;
+    button.disabled = game.coins < cost;
+    if (buildable) noteShortfall(details, cost, button);
     button.onclick = () => {
       const result = commissionFleetShip(game, item.id, undefined, {
         ...site,
@@ -1572,7 +1642,8 @@ export function renderShipyard() {
       updateHud();
       saveGameState();
     };
-    row.append(details, button);
+    row.append(details);
+    if (buildable) row.append(button);
     fleetGrid.append(row);
   }
   fleetSection.append(fleetGrid);
@@ -1590,7 +1661,7 @@ export function renderShipyard() {
         ? "Fitted"
         : owned
           ? "Owned"
-          : `${item.cost} crowns`;
+          : formatCrowns(item.cost);
       row.dataset.artKind = {
         hull: "systems",
         sails: "systems",
@@ -1607,32 +1678,38 @@ export function renderShipyard() {
         '</b><span class="small">' +
         item.description +
         "</span>" +
-        (upgradeEffects(item)
-          ? '<span class="upgrade-effects">' + upgradeEffects(item) + "</span>"
-          : "") +
         (item.affinities.length
-          ? '<span class="upgrade-affinities">Identity: ' +
-            upgradeAffinities(item) +
-            "</span>"
+          ? detailFactsMarkup([["Builds toward", upgradeAffinities(item)]])
           : "");
-      const button = document.createElement("button");
-      button.textContent = equipped
-        ? "Fitted"
-        : owned
-          ? "Equip"
-          : "Buy " + item.cost;
-      const shortfall = owned ? 0 : Math.max(0, item.cost - game.coins);
-      button.disabled = equipped || shortfall > 0;
-      // A fitting the purse cannot pay for says why its button is idle.
-      if (shortfall > 0) {
-        const reason = `Need ${shortfall} more crown${shortfall === 1 ? "" : "s"}.`;
-        button.title = reason;
-        button.setAttribute("aria-description", reason);
-        const note = document.createElement("span");
-        note.className = "upgrade-shortfall small";
-        note.textContent = reason;
-        details.append(note);
+      // What fitting it would change, laid out like the vessel comparison.
+      if (!equipped) {
+        const fitted = findFitting(
+          slot.id,
+          game.shipUpgrades.equipped[slot.id],
+        );
+        details.append(
+          shipComparison(
+            compareShipStats(
+              currentStats,
+              calculateShipStats({
+                ...game.shipUpgrades,
+                equipped: {
+                  ...game.shipUpgrades.equipped,
+                  [slot.id]: item.id,
+                },
+              }),
+              [
+                ...Object.keys(fitted?.modifiers || {}),
+                ...Object.keys(item.modifiers),
+              ],
+            ),
+          ),
+        );
       }
+      const button = document.createElement("button");
+      button.textContent = owned ? "Fit" : `Buy · ${formatCrowns(item.cost)}`;
+      button.disabled = !owned && game.coins < item.cost;
+      if (!owned) noteShortfall(details, item.cost, button);
       button.onclick = () => {
         const result = buyOrEquipUpgrade(game, slot.id, item.id, cargoCount());
         if (!result.ok) return showMessage(result.reason);
@@ -1647,7 +1724,8 @@ export function renderShipyard() {
         updateHud();
         saveGameState();
       };
-      row.append(details, button);
+      row.append(details);
+      if (!equipped) row.append(button);
       section.append(row);
     }
     root.append(section);

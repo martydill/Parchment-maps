@@ -87,7 +87,7 @@ test("intelligence report helpers describe every report type", () => {
   );
   assert.equal(
     intelActionLabel({ type: "shipping" }),
-    "Inspect Tracked Vessel",
+    "Inspect tracked vessel",
   );
-  assert.equal(intelActionLabel({ type: "other" }), "Open Ledger");
+  assert.equal(intelActionLabel({ type: "other" }), "Open ledger");
 });

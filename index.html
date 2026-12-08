@@ -546,7 +546,7 @@
                       data-target="contractBoard"
                     >
                       <span class="location-number">02</span
-                      ><span>Guildhall<small>Commissions</small></span>
+                      ><span>Guildhall<small>Contracts</small></span>
                     </button>
                     <button
                       type="button"
@@ -556,9 +556,7 @@
                       data-target="intelOffice"
                     >
                       <span class="location-number">03</span
-                      ><span
-                        >Whisper network<small>Reports & rumors</small></span
-                      >
+                      ><span>Tavern<small>Rumors</small></span>
                     </button>
                     <button
                       type="button"
@@ -592,11 +590,7 @@
                       data-target="vesselInspection"
                     >
                       <span class="location-number">06</span
-                      ><span
-                        >The waterfront<small
-                          >Return to your vessel</small
-                        ></span
-                      >
+                      ><span>Dock<small>Your ship & crew</small></span>
                     </button>
                   </nav>
                 </div>
@@ -620,7 +614,7 @@
                 <nav
                   class="activity-tabs"
                   role="tablist"
-                  aria-label="The waterfront activities"
+                  aria-label="Dock activities"
                 >
                   <button
                     type="button"
@@ -692,7 +686,7 @@
                 data-activity="officers"
                 role="tabpanel"
               >
-                <div id="harborOfficers" class="specialist-grid"></div>
+                <div id="harborOfficers"></div>
               </div>
               <div
                 class="port-activity"
@@ -726,7 +720,7 @@
                 <nav
                   class="activity-tabs"
                   role="tablist"
-                  aria-label="Market exchange activities"
+                  aria-label="Market activities"
                 >
                   <button
                     type="button"
@@ -741,14 +735,7 @@
                     role="tab"
                     data-activity="workshops"
                   >
-                    Workshops</button
-                  ><button
-                    type="button"
-                    class="activity-tab"
-                    role="tab"
-                    data-activity="works"
-                  >
-                    Harbor works
+                    Workshops
                   </button>
                 </nav>
               </div>
@@ -791,16 +778,13 @@
               >
                 <div id="productionChains"></div>
               </div>
-              <div class="port-activity" data-activity="works" role="tabpanel">
-                <div id="portProjects" class="port-projects"></div>
-              </div>
             </section>
             <section class="port-panel" data-tab="trade" role="tabpanel">
               <div class="port-section-heading">
                 <nav
                   class="activity-tabs"
                   role="tablist"
-                  aria-label="The guildhall activities"
+                  aria-label="Guildhall activities"
                 >
                   <button
                     type="button"
@@ -835,7 +819,7 @@
                 <nav
                   class="activity-tabs"
                   role="tablist"
-                  aria-label="The shipyard activities"
+                  aria-label="Shipyard activities"
                 >
                   <button
                     type="button"
@@ -888,7 +872,7 @@
                 <nav
                   class="activity-tabs"
                   role="tablist"
-                  aria-label="Council chambers activities"
+                  aria-label="Council activities"
                 >
                   <button
                     type="button"
@@ -903,7 +887,14 @@
                     role="tab"
                     data-activity="events"
                   >
-                    Local news
+                    Local news</button
+                  ><button
+                    type="button"
+                    class="activity-tab"
+                    role="tab"
+                    data-activity="works"
+                  >
+                    Harbor works
                   </button>
                 </nav>
               </div>
@@ -927,11 +918,14 @@
               <div class="port-activity" data-activity="events" role="tabpanel">
                 <div id="portEvent"></div>
               </div>
+              <div class="port-activity" data-activity="works" role="tabpanel">
+                <div id="portProjects" class="port-projects"></div>
+              </div>
             </section>
           </div>
           <div class="port-close-wrap departure-bar">
             <div id="departureReadiness" class="departure-readiness"></div>
-            <button class="parchment" id="closePort">Cast Off</button>
+            <button class="parchment" id="closePort">Cast off</button>
           </div>
         </div>
       </div>
@@ -967,11 +961,11 @@
           ></div>
           <div class="expedition-departure">
             <button class="parchment" id="closeExploration">
-              <span aria-hidden="true">←</span> Return to Ship
+              <span aria-hidden="true">←</span> Return to ship
             </button>
             <span id="explorationSupplies"></span>
             <button class="parchment" id="launchExploration">
-              Launch Expedition <span aria-hidden="true">→</span>
+              Launch expedition <span aria-hidden="true">→</span>
             </button>
           </div>
         </div>
@@ -1101,11 +1095,11 @@
             </section>
           </div>
           <div class="town-actions">
-            <button class="parchment" id="townCourseButton">Set Course</button>
+            <button class="parchment" id="townCourseButton">Set course</button>
             <button class="parchment" id="townDockButton">
-              Dock and Trade
+              Dock and trade
             </button>
-            <button class="parchment" id="closeTown">Close Atlas</button>
+            <button class="parchment" id="closeTown">Close atlas</button>
           </div>
         </div>
       </div>
@@ -1344,7 +1338,7 @@
             </section>
           </div>
           <div class="port-close-wrap">
-            <button class="parchment" id="closeLedger">Close Ledger</button>
+            <button class="parchment" id="closeLedger">Close ledger</button>
           </div>
         </div>
       </div>
@@ -1450,7 +1444,7 @@
             </section>
           </div>
           <div class="port-close-wrap">
-            <button class="parchment" id="closeShip">Close Register</button>
+            <button class="parchment" id="closeShip">Close register</button>
           </div>
         </div>
       </div>
@@ -1475,7 +1469,7 @@
           <div id="shipwreckLeaderboard" class="leaderboard"></div>
           <div class="menu-options">
             <button class="parchment" id="shipwreckNewGame">
-              Begin a New Voyage
+              Begin a new voyage
             </button>
           </div>
         </div>
@@ -1508,9 +1502,9 @@
           <h2>Game Menu</h2>
           <div class="ornament" aria-hidden="true"></div>
           <div class="menu-options">
-            <button class="parchment" id="newGameButton">New Game</button>
-            <button class="parchment" id="saveGameButton">Save Game</button>
-            <button class="parchment" id="loadGameButton">Load Game</button>
+            <button class="parchment" id="newGameButton">New game</button>
+            <button class="parchment" id="saveGameButton">Save game</button>
+            <button class="parchment" id="loadGameButton">Load game</button>
             <button class="parchment" id="leaderboardButton">
               Hall of Fame
             </button>
@@ -1642,7 +1636,7 @@
             </p>
             <div class="rival-actions" id="vesselRivalActions"></div>
           </div>
-          <button class="parchment" id="closeVessel">Return to Sea</button>
+          <button class="parchment" id="closeVessel">Return to sea</button>
         </div>
       </div>
     </div>
@@ -1666,8 +1660,8 @@
           </div>
           <div class="report-actions">
             <button class="parchment" id="reportAction">Inspect</button>
-            <button class="parchment" id="reportLedger">Open Ledger</button>
-            <button class="parchment" id="closeReport">Return to Port</button>
+            <button class="parchment" id="reportLedger">Open ledger</button>
+            <button class="parchment" id="closeReport">Return to port</button>
           </div>
         </div>
       </div>
@@ -1695,7 +1689,7 @@
           </div>
           <div class="report-actions">
             <button class="parchment" id="combatReportLedger" type="button">
-              Open Logbook
+              Open logbook
             </button>
             <button class="parchment" id="closeCombatReport" type="button">
               Continue voyage

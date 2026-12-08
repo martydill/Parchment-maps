@@ -1,3 +1,4 @@
+import { formatCrowns } from "../core/economy.js";
 import { estimateChange } from "../core/passage-briefing.js";
 import { dayCount } from "../core/voyage-time.js";
 
@@ -105,7 +106,7 @@ function renderDestinations(view, previewPlan) {
     if (destination.plotted)
       name.append(element("small", "passage-plotted", "Plotted course"));
     else if (destination.contract)
-      name.append(element("small", "", "Commission port"));
+      name.append(element("small", "", "Contract port"));
     const stores = figure(
       change.provisionsNeeded,
       (value) => `${value}`,
@@ -143,10 +144,7 @@ function renderDestinations(view, previewPlan) {
 function renderPlans(view, preview) {
   const section = element("section", "passage-section passage-orders");
   section.append(
-    sectionHeader(
-      "Sailing orders",
-      "Compared with a balanced passage · hover or focus to preview",
-    ),
+    sectionHeader("Sailing orders", "Compared with a balanced passage"),
   );
   const group = element("div", "passage-plans");
   group.setAttribute("role", "radiogroup");
@@ -222,7 +220,7 @@ function renderStores(view) {
   const order = (key, label, plan) =>
     actionButton(
       key,
-      plan.ok ? `${label} +${plan.units} · ${plan.cost} cr` : label,
+      plan.ok ? `${label} +${plan.units} · ${formatCrowns(plan.cost)}` : label,
       () => view.onBuy(plan.units, key),
       { disabled: !plan.ok, title: plan.reason || undefined },
     );
@@ -249,23 +247,25 @@ function renderShip(view) {
     tile("Mutiny", `${view.mutiny}%`, view.mutiny >= 25),
     tile(
       "Wages",
-      `${view.wages.amount} cr`,
+      formatCrowns(view.wages.amount),
       view.wages.dueSoon,
       `due Day ${view.wages.day}`,
     ),
   );
   const repair = view.repair;
-  block.append(
-    tiles,
-    actionButton(
-      "repair",
-      repair.ok
-        ? `Repair weakest systems · ${repair.conditionBefore}% → ${repair.conditionAfter}% · ${repair.cost} cr`
-        : repair.reason,
-      view.onRepair,
-      { disabled: !repair.ok },
-    ),
-  );
+  block.append(tiles);
+  // A ship in full repair needs no repair button at all.
+  if (!repair.sound)
+    block.append(
+      actionButton(
+        "repair",
+        repair.ok
+          ? `Repair weakest systems · ${repair.conditionBefore}% → ${repair.conditionAfter}% · ${formatCrowns(repair.cost)}`
+          : repair.reason,
+        view.onRepair,
+        { disabled: !repair.ok },
+      ),
+    );
   return block;
 }
 
@@ -278,7 +278,7 @@ function renderLeave(view) {
     element(
       "span",
       "",
-      `${dayCount(leave.days)} · ${leave.cost} cr${leave.wages ? ` + ${leave.wages} wages` : ""}`,
+      `${dayCount(leave.days)} · ${formatCrowns(leave.cost)}${leave.wages ? ` + ${leave.wages} wages` : ""}`,
     ),
   );
   const changes = element("dl", "passage-changes");
@@ -302,7 +302,7 @@ function renderLeave(view) {
     leave.unpaidWages
       ? `${leave.unpaidWages} crowns of wages would go unpaid.`
       : "",
-    leave.contractDays ? "Uses 1 day of commission time." : "",
+    leave.contractDays ? "Uses 1 day of contract time." : "",
     leave.urgentContracts.length
       ? `Deadline warning: ${leave.urgentContracts.join(", ")}.`
       : "",

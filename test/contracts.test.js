@@ -111,7 +111,7 @@ test("createContractOffer builds cargo commissions and advances the serial", () 
       id: "C7",
       origin: "Harbor",
       destination: "Near",
-      title: "Cargo commission to Near",
+      title: "Cargo contract to Near",
       cargoName: "tea",
       cargoUnits: 4,
       urgent: false,

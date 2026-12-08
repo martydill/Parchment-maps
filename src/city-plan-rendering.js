@@ -1108,7 +1108,7 @@ export function drawCityPlate(
   }
   c.setLineDash([]);
   const pulse = reducedMotion ? 0.5 : (Math.sin(time / 260) + 1) / 2;
-  cityAnchorPoints(plan, width, height).forEach((anchor, index) => {
+  cityAnchorPoints(plan, width, height).forEach((anchor) => {
     const active = highlight === anchor.id;
     if (active) {
       c.beginPath();
@@ -1117,17 +1117,17 @@ export function drawCityPlate(
       c.lineWidth = 2 * unit;
       c.stroke();
     }
+    // The numbered label names the place; the map marks only where it is.
     c.beginPath();
-    c.arc(anchor.x, anchor.y, 8 * unit, 0, Math.PI * 2);
+    c.arc(anchor.x, anchor.y, 5 * unit, 0, Math.PI * 2);
     c.fillStyle = active ? "#a8433a" : "#f3e6c6";
     c.fill();
     c.strokeStyle = INK;
     c.lineWidth = Math.max(0.8, unit * 1.1);
     c.stroke();
+    c.beginPath();
+    c.arc(anchor.x, anchor.y, 2 * unit, 0, Math.PI * 2);
     c.fillStyle = active ? "#f6e9c9" : "#3e2c1c";
-    c.font = `italic bold ${Math.round(10.5 * unit)}px Georgia`;
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    c.fillText(String(index + 1), anchor.x, anchor.y + 0.5 * unit);
+    c.fill();
   });
 }

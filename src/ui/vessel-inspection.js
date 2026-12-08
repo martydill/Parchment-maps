@@ -1,6 +1,8 @@
 import { SHIP_COMPONENTS, repairShipComponent } from "../core/operations.js";
 import { purseReserveWarning } from "../core/market-order.js";
 import { vesselInspectionArtwork } from "./vessel-art.js?v=3";
+import { formatCrowns } from "../core/economy.js";
+import { detailFactsMarkup } from "./detail-facts.js";
 
 const formatValue = (value) => Number(value.toFixed(2)).toString();
 
@@ -17,7 +19,7 @@ export function renderVesselInspection(
       (a, b) => game.operations.components[a] - game.operations.components[b],
     )[0];
   }
-  root.innerHTML = `<div class="inspection-workspace"><div class="inspection-blueprint"><div class="inspection-heading"><h4>${game.flagship?.name || vessel.vesselName}</h4><span>${vessel.name} · ${Math.round(game.operations.condition)}% condition</span></div>${vesselInspectionArtwork(vessel.id)}<div class="inspection-selectors" role="group" aria-label="Inspect ship systems"></div></div><section class="inspection-detail" aria-label="Selected ship system"></section></div>`;
+  root.innerHTML = `<div class="inspection-workspace"><div class="inspection-blueprint"><div class="inspection-heading"><h4>${game.flagship?.name || vessel.vesselName}</h4><span>${vessel.name}</span></div>${vesselInspectionArtwork(vessel.id)}<div class="inspection-selectors" role="group" aria-label="Inspect ship systems"></div></div><section class="inspection-detail" aria-label="Selected ship system"></section></div>`;
   const doc = root.ownerDocument;
   const selectors = root.querySelector(".inspection-selectors");
   for (const [index, [key, definition]] of Object.entries(
@@ -71,10 +73,25 @@ export function renderVesselInspection(
               wages,
             ) ?? "")
           : "";
-    detail.innerHTML = `<h4>${definition.label}</h4><strong class="inspection-percent">${formatValue(condition)}<small>% condition</small></strong><div class="inspection-repair-preview" aria-live="polite"><span>Condition after repair <b>${formatValue(preview.operations.components[key])}%</b></span><span>Repair cost <b>${formatValue(cost)} crowns</b></span></div><button type="button" class="parchment" id="repairSelectedComponent">${condition >= 100 ? "Fully repaired" : preview.repaired ? `Repair ${formatValue(preview.repaired)} points · ${formatValue(cost)} crowns` : "Repairs unavailable"}</button>${repairNote ? `<span class="inspection-repair-note">${repairNote}</span>` : ""}<button type="button" class="inspection-refit">Browse vessels & fittings →</button>`;
+    const sound = condition >= 100;
+    detail.innerHTML = `<h4>${definition.label}</h4><strong class="inspection-percent">${formatValue(condition)}%<small>condition</small></strong>${
+      sound
+        ? '<p class="inspection-repair-note">No repairs needed.</p>'
+        : `<div class="inspection-repair-preview" aria-live="polite">${detailFactsMarkup(
+            [
+              [
+                "After repair",
+                `${formatValue(preview.operations.components[key])}%`,
+              ],
+              ["Repair cost", formatCrowns(cost)],
+            ],
+          )}</div><button type="button" class="parchment" id="repairSelectedComponent">${preview.repaired ? `Repair ${formatValue(preview.repaired)} points · ${formatCrowns(cost)}` : "Repairs unavailable"}</button>`
+    }${repairNote ? `<span class="inspection-repair-note">${repairNote}</span>` : ""}<button type="button" class="inspection-refit">Browse vessels & fittings →</button>`;
     const repair = detail.querySelector("#repairSelectedComponent");
-    repair.disabled = !preview.repaired;
-    repair.onclick = () => onRepair(key);
+    if (repair) {
+      repair.disabled = !preview.repaired;
+      repair.onclick = () => onRepair(key);
+    }
     detail.querySelector(".inspection-refit").onclick = onRefit;
   }
   select(selectedComponent);

@@ -22,6 +22,7 @@ import {
 } from "../core/contracts.js";
 import { inEarlyVoyageGrace } from "../core/early-voyage.js";
 import { formatCrowns } from "../core/economy.js";
+import { detailFactsMarkup } from "./detail-facts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { compassBearingDegrees } from "../core/navigation.js";
@@ -586,7 +587,7 @@ export function renderContractList(root, contracts, active = false) {
       '<p class="empty-note">' +
       (active
         ? "No active contracts. Visit a port contract board."
-        : "No commissions remain on this board until it refreshes.") +
+        : "No contracts on this board until it refreshes.") +
       "</p>";
     return;
   }
@@ -601,9 +602,12 @@ export function renderContractList(root, contracts, active = false) {
     head.innerHTML =
       "<b>" +
       contract.title +
-      '</b><span class="contract-tag">' +
-      (survey ? "Survey" : contract.cargoUnits + " hold") +
-      "</span>";
+      "</b>" +
+      (active
+        ? '<span class="contract-tag">' +
+          (survey ? "Survey" : contract.cargoUnits + " hold") +
+          "</span>"
+        : "");
     const desc = document.createElement("div");
     desc.className = "small";
     desc.textContent =
@@ -625,24 +629,29 @@ export function renderContractList(root, contracts, active = false) {
         " crowns · +" +
         contract.influence +
         " influence</span>";
-    else
-      meta.innerHTML =
-        "<span>Est. " +
-        contract.estimatedDays +
-        (Number(contract.estimatedDays) === 1 ? " day" : " days") +
-        (survey ? " of survey work" : "") +
-        "</span><span>" +
-        (contract.urgent ? "No late delivery · " : "") +
-        (contract.perishable ? "Perishable · no late delivery · " : "") +
-        "Due Day " +
-        contractDeadline(contract, game.day, {
-          newCaptain: inEarlyVoyageGrace(game),
-        }) +
-        " if accepted today</span><span>" +
-        contractRewardFor(contract) +
-        " crowns</span><span>+" +
-        contract.influence +
-        " influence</span>";
+    else {
+      const days = Number(contract.estimatedDays);
+      const cargo = survey
+        ? "Survey"
+        : `${contract.cargoUnits} hold · ${contract.cargoName}`;
+      meta.innerHTML = detailFactsMarkup([
+        ["Cargo", cargo.charAt(0).toUpperCase() + cargo.slice(1)],
+        ["Destination", contract.destination],
+        ["Sponsor", contract.faction],
+        [
+          survey ? "Survey work" : "Passage",
+          `~${contract.estimatedDays} ${days === 1 ? "day" : "days"}`,
+        ],
+        [
+          "Due",
+          `Day ${contractDeadline(contract, game.day, {
+            newCaptain: inEarlyVoyageGrace(game),
+          })}${contract.urgent || contract.perishable ? " · no late delivery" : ""}`,
+        ],
+        ["Pay", formatCrowns(contractRewardFor(contract))],
+        ["Influence", `+${contract.influence}`],
+      ]);
+    }
     // A one-line comparison for the board's list rows: pay first, then the
     // deadline it would carry and the space it takes.
     if (!active)
@@ -652,7 +661,9 @@ export function renderContractList(root, contracts, active = false) {
           newCaptain: inEarlyVoyageGrace(game),
         })}`,
         survey ? "survey" : `${contract.cargoUnits} hold`,
-        contract.destination && `to ${contract.destination}`,
+        contract.destination &&
+          !contract.title.includes(contract.destination) &&
+          `to ${contract.destination}`,
         contract.perishable && "perishable",
       ]
         .filter(Boolean)
@@ -672,7 +683,8 @@ export function renderContractList(root, contracts, active = false) {
         card.append(line);
       }
     }
-    card.append(desc, meta);
+    if (active) card.append(desc);
+    card.append(meta);
     if (!active) {
       const conflict = contractConflict(
         contract,
@@ -682,8 +694,8 @@ export function renderContractList(root, contracts, active = false) {
       const button = document.createElement("button");
       button.className = "parchment";
       button.textContent = conflict
-        ? "Conflicting Allegiance"
-        : "Accept Commission";
+        ? "Conflicting allegiance"
+        : "Accept contract";
       button.disabled = Boolean(conflict);
       if (conflict) button.title = conflict;
       button.onclick = () => acceptContract(contract.id);
@@ -711,7 +723,7 @@ export function renderPortSystems() {
     .map(([id]) => productionChains.find((chain) => chain.id === id)?.name)
     .filter(Boolean);
   document.getElementById("portEvolution").innerHTML =
-    `<b>${features.length ? features.join(" · ") : "A modest working harbor"}</b>` +
+    `<b>${features.length ? features.join(", ") : "A modest working harbor"}</b>` +
     `<span>${summary.pirateAttention >= 50 ? "Pirates are watching this wealthy harbor. " : ""}${summary.politicalAttention >= 50 ? "Courts and factions contest its growing influence. " : ""}${summary.unrest >= 45 ? "Protests and outward migration trouble the streets. " : ""}${collapsed.length ? `Collapsed: ${collapsed.join(", ")}. Restoration capital is required.` : ""}</span>`;
   renderPortOpportunities();
   renderMarket();
@@ -853,7 +865,7 @@ export function renderMarket() {
     const saleHint = bestSale
       ? `<small class="exchange-best-sale">Best sale seen: ${bestSale.price} at ${bestSale.port}${bestSale.day === game.day ? " today" : ` · Day ${bestSale.day}`}</small>`
       : "";
-    label.innerHTML = `<span class="exchange-illustration">${goodsIllustration(key)}</span><span><b>${goods[key].name}</b><small>${Math.floor(state.stock)} local · ${game.cargo[key]} aboard · ${condition}${status === "legal" ? "" : " · " + lawDetails(status).label}${premium ? " · Premium market" : ""}</small>${saleHint}</span>`;
+    label.innerHTML = `<span class="exchange-illustration">${goodsIllustration(key)}</span><span><b>${goods[key].name}</b><small>${Math.floor(state.stock)} local${game.cargo[key] ? ` · ${game.cargo[key]} aboard` : ""} · ${condition}${status === "legal" ? "" : " · " + lawDetails(status).label}${premium ? " · Premium market" : ""}</small>${saleHint}</span>`;
     label.onclick = () => {
       marketSelection.key = key;
       marketSelection.quantity = 1;
@@ -1089,7 +1101,7 @@ function updateOrderPreview() {
   const { key, direction, quantity } = marketSelection;
   const plan = marketOrder(key, direction, quantity);
   document.getElementById("orderSummary").innerHTML =
-    `<div><span>${direction === "buy" ? "Total cost" : "Sale proceeds"}</span><strong>${plan.total === undefined ? "—" : plan.total} <small>crowns</small></strong></div><div><span>Purse after</span><b>${plan.ok ? plan.coinsAfter : "—"}</b></div><div><span>Hold after</span><b>${plan.ok ? plan.holdAfter : "—"} / ${game.holdMax}</b></div>`;
+    `<div><span>${direction === "buy" ? "Total cost" : "Sale proceeds"}</span><strong>${plan.total === undefined ? "—" : plan.total} <small>crowns</small></strong></div><div><span>Purse after</span><b>${plan.ok ? formatCrowns(plan.coinsAfter) : "—"}</b></div><div><span>Hold after</span><b>${plan.ok ? plan.holdAfter : "—"} / ${game.holdMax}</b></div>`;
   const confirm = document.getElementById("confirmOrder");
   const settling = marketOrderSettlingUntil - Date.now();
   confirm.disabled = !plan.ok || settling > 0;
@@ -1370,7 +1382,7 @@ export function renderLedger() {
   intel.innerHTML = "";
   if (!game.intelligence.length)
     intel.innerHTML =
-      '<p class="empty-note">Buy reports from a port Whisper Network.</p>';
+      '<p class="empty-note">Buy reports at any port: Guildhall → Rumors.</p>';
   else
     game.intelligence.forEach((report) => {
       const freshness = intelligenceFreshness(report, game.day),
@@ -1457,7 +1469,7 @@ function renderFleet() {
   const ships = Array.isArray(fleet?.ships) ? fleet.ships : [];
   if (!ships.length) {
     root.innerHTML =
-      '<p class="empty-note">Commission a fleet vessel at a port shipyard to begin automated trade.</p>';
+      '<p class="empty-note">Buy a fleet vessel at a port shipyard to begin automated trade.</p>';
     return;
   }
 

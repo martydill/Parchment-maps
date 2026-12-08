@@ -83,12 +83,7 @@ export function createRoutePlanning(ctx) {
         ? `${plan.law.title} — ${plan.law.effect}`
         : `${plan.law.previousTitle} — ${plan.law.previousText}`;
     const ruler = dominantFaction(port);
-    return (
-      ruler.name +
-      " currently holds the strongest bloc at " +
-      ruler.influence +
-      "% influence. Active crises can permanently shift this balance."
-    );
+    return `${ruler.name} holds the strongest bloc (${ruler.influence}%). Crises can shift the balance.`;
   }
 
   function canPassConvoyLaw() {

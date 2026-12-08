@@ -22,6 +22,7 @@ import {
 import { passageDestinations } from "./port-panels.js?v=15";
 import { portAftermath } from "../core/crises.js";
 import { portProjectsAt } from "../core/port-projects.js";
+import { detailFactsMarkup } from "./detail-facts.js";
 import { seasonAtDay } from "../core/seasons.js";
 import { voyageProfit } from "../core/voyage-ledger.js";
 import { warsAtPort } from "../core/faction-wars.js";
@@ -186,36 +187,24 @@ export function createHarborScreens(ctx) {
     );
     drawPortCityPlan(surface, port, 0);
     const root = document.getElementById("portCityDetails");
-    root.innerHTML = `<article class="detail-card"><div class="town-kicker">The local exchange</div><h3>Goods & industry</h3><p><b>Exports:</b> ${port.exports.join(", ")}</p><p><b>Imports:</b> ${port.imports.join(", ")}</p><div class="resource-list"></div><button type="button" class="parchment" data-service="market" data-target="productionChains">Visit the workshops →</button></article><article class="detail-card"><div class="town-kicker">The civic register</div><h3>People & power</h3><p>${formatPopulation(port.population)} people · ${port.government}</p><div class="city-factions"></div><button type="button" class="parchment" data-service="politics" data-target="localLaw">Visit council chambers →</button></article><article class="detail-card"><div class="town-kicker">Beyond this harbor</div><h3>Connected ports</h3><div class="city-connections"></div></article>`;
-    for (const resource of port.resources) {
-      const chip = document.createElement("span");
-      chip.className = "resource-chip";
-      chip.textContent = resource;
-      root.querySelector(".resource-list").append(chip);
-    }
-    for (const faction of port.factions) {
-      const row = document.createElement("div");
-      row.className = "city-faction";
-      row.innerHTML = `<div><b>${faction.name}</b><span>${faction.influence}% influence · standing ${game.factionStanding[faction.name] || 0}</span></div><div class="faction-bar"><span style="width:${faction.influence}%"></span></div>`;
-      const lore = factionLore(faction, port);
-      const details = document.createElement("details");
-      details.className = "faction-lore";
-      const summary = document.createElement("summary");
-      summary.textContent = "History & motivations";
-      details.append(summary);
-      for (const text of [
-        faction.note,
-        lore.backstory,
-        lore.history,
-        lore.motivations,
-      ]) {
-        const paragraph = document.createElement("p");
-        paragraph.textContent = text;
-        details.append(paragraph);
-      }
-      row.append(details);
-      root.querySelector(".city-factions").append(row);
-    }
+    const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+    root.innerHTML =
+      `<article class="detail-card"><h3>Goods & industry</h3>${detailFactsMarkup(
+        [
+          ["Exports", port.exports.join(", ")],
+          ["Imports", port.imports.join(", ")],
+          ["Resources", port.resources.map(capitalize).join(", ")],
+        ],
+      )}<button type="button" class="parchment" data-service="market" data-target="productionChains">Visit the workshops →</button></article>` +
+      `<article class="detail-card"><h3>People & power</h3>${detailFactsMarkup([
+        ["Population", formatPopulation(port.population)],
+        ["Government", port.government],
+        ...port.factions.map((faction) => [
+          faction.name,
+          `${faction.influence}% · standing ${game.factionStanding[faction.name] || 0}`,
+        ]),
+      ])}<button type="button" class="parchment" data-service="politics" data-target="localLaw">Visit the council →</button></article>` +
+      `<article class="detail-card"><h3>Connected ports</h3><div class="city-connections"></div></article>`;
     const connections = root.querySelector(".city-connections");
     for (const route of routesFrom(port.name)) {
       const destination = getPortByName(
@@ -233,7 +222,7 @@ export function createHarborScreens(ctx) {
     }
     if (!connections.children.length)
       connections.innerHTML =
-        '<p class="small">Sail farther to reveal connected ports on your chart.</p>';
+        '<p class="small">Sail farther to reveal connected ports.</p>';
     root.querySelectorAll("[data-service]").forEach((button) => {
       button.onclick = () =>
         openHarborService(button.dataset.service, button.dataset.target);
@@ -398,7 +387,7 @@ export function createHarborScreens(ctx) {
       ...port.factions.map((f) => game.factionStanding[f.name] || 0),
     );
     const privilege = factionPrivilege(standing);
-    root.innerHTML = `<div class="atlas-overview-grid"><article class="atlas-opportunity"><div class="town-kicker">A reason to call here</div><h3>${reason}</h3><p>${detail}</p><button class="parchment" type="button" data-town-section="market">Inspect prices →</button></article><article class="atlas-passage"><div class="town-kicker">Captain’s passage</div><h3>${atPort ? "You are in this harbor" : estimate ? `~${dayCount(estimate.days)} at sea` : "Chart your approach"}</h3><p>${estimate ? `From ${origin.name} · ${leaguesText(estimate.distance)} · ${estimate.provisionsNeeded} provisions${estimate.direct ? ". Direct estimate; actual sailing may take longer." : ". Estimated along a navigable sea route; weather and steering may change arrival."}` : atPort ? "Dock to trade, commission a vessel, or prepare the next voyage." : `${leaguesText(wrappedDistance(ship.x, ship.y, port.x, port.y))} from your ship. Inspect the chart before departing.`}</p><span class="atlas-note">${estimate ? `${game.operations.provisions >= estimate.provisionsNeeded ? "Stores cover this passage" : `Load ${estimate.provisionsNeeded - game.operations.provisions} more provisions`}` : "Your course is shown on the world chart"}</span></article></div><div class="atlas-section-heading"><div><div class="town-kicker">Local exchange</div><h3>Demand & supply</h3></div><span class="small">Live estimates · Day ${game.day}</span></div><div id="townDemand" class="town-demand"></div><div class="atlas-overview-grid"><article class="atlas-conditions"><div class="town-kicker">Before you arrive</div><h3>Law & local standing</h3><p>${currentLawText(port)}</p><span class="atlas-note">${privilege.label} · ${standing} standing · ${privilege.privilege}</span><button class="parchment" type="button" data-town-section="politics">Inspect factions →</button></article><article class="atlas-connections"><div class="town-kicker">Charted connections</div><h3>Where next?</h3><div id="townConnections"></div></article></div>`;
+    root.innerHTML = `<div class="atlas-overview-grid"><article class="atlas-opportunity"><div class="town-kicker">A reason to call here</div><h3>${reason}</h3><p>${detail}</p><button class="parchment" type="button" data-town-section="market">Inspect prices →</button></article><article class="atlas-passage"><div class="town-kicker">Captain’s passage</div><h3>${atPort ? "You are in this harbor" : estimate ? `~${dayCount(estimate.days)} at sea` : "Chart your approach"}</h3><p>${estimate ? `From ${origin.name} · ${leaguesText(estimate.distance)} · ${estimate.provisionsNeeded} provisions${estimate.direct ? ". Direct estimate; actual sailing may take longer." : ". Estimated along a navigable sea route; weather and steering may change arrival."}` : atPort ? "Dock to trade, contract a vessel, or prepare the next voyage." : `${leaguesText(wrappedDistance(ship.x, ship.y, port.x, port.y))} from your ship. Inspect the chart before departing.`}</p><span class="atlas-note">${estimate ? `${game.operations.provisions >= estimate.provisionsNeeded ? "Stores cover this passage" : `Load ${estimate.provisionsNeeded - game.operations.provisions} more provisions`}` : "Your course is shown on the world chart"}</span></article></div><div class="atlas-section-heading"><div><div class="town-kicker">Local exchange</div><h3>Demand & supply</h3></div><span class="small">Live estimates · Day ${game.day}</span></div><div id="townDemand" class="town-demand"></div><div class="atlas-overview-grid"><article class="atlas-conditions"><div class="town-kicker">Before you arrive</div><h3>Law & local standing</h3><p>${currentLawText(port)}</p><span class="atlas-note">${privilege.label} · ${standing} standing · ${privilege.privilege}</span><button class="parchment" type="button" data-town-section="politics">Inspect factions →</button></article><article class="atlas-connections"><div class="town-kicker">Charted connections</div><h3>Where next?</h3><div id="townConnections"></div></article></div>`;
     const available = availableMarketGoods(
       game.regionalEconomy[port.name],
       productionChains,
@@ -452,7 +441,7 @@ export function createHarborScreens(ctx) {
     }
     if (!connections.children.length)
       connections.innerHTML =
-        '<p class="small">Sail farther to reveal connected ports on your chart.</p>';
+        '<p class="small">Sail farther to reveal connected ports.</p>';
     document.getElementById("townSeal").textContent = port.name
       .split(/\s+/)
       .map((word) => word[0])
@@ -701,8 +690,8 @@ export function createHarborScreens(ctx) {
     const courseButton = document.getElementById("townCourseButton");
     const isCurrentCourse = game.navigation.destination === port.name;
     courseButton.textContent = isCurrentCourse
-      ? "Clear Plotted Course"
-      : `Set Course for ${port.name}`;
+      ? "Clear plotted course"
+      : `Set course for ${port.name}`;
     courseButton.dataset.action = isCurrentCourse ? "clear" : "plot";
     // No point plotting a course to the port you're already docked at.
     courseButton.style.display = session.nearPort === port ? "none" : "block";

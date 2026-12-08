@@ -330,7 +330,7 @@ test("guidance follows tracked quests while active deliveries retain priority", 
   game.completedContracts = 1;
   assert.equal(
     currentObjective({ game, currentPortName: PORT_NAMES.orvessaQuay }).title,
-    "Accept another commission",
+    "Accept another contract",
   );
   game.completedContracts = 3;
   game.milestone = {
