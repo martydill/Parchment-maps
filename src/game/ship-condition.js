@@ -5,7 +5,7 @@ import {
 } from "../core/upgrades.js";
 import { averageVoyageRoughness } from "../core/voyage-weather.js";
 import { cargoCompartmentCapacities } from "../core/cargo.js";
-import { cargoCount as countCargo } from "../core/state.js?v=3";
+import { cargoCount as countCargo } from "../core/state.js";
 import {
   componentEfficiency,
   resolveVoyageOperations,

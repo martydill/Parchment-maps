@@ -11,7 +11,7 @@ import {
 import { ports } from "../world-data.js";
 import { routeGuidance } from "../core/navigation.js";
 import { crewWeeklyWage } from "../core/crew.js";
-import { courseLegHazard } from "../core/maritime-hazards.js?v=2";
+import { courseLegHazard } from "../core/maritime-hazards.js";
 import { roughSeas, worldShoals } from "../world-data.js";
 
 export function createRoutePlanning(ctx) {

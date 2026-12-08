@@ -120,6 +120,7 @@ export function getTestWorld(overrides = {}) {
     }),
     modalPanelOpen: () => false,
     combatReportOpen: () => false,
+    panelCoversSea: () => false,
     encounterTitleShowing: () => false,
     now: () => 0,
     ...uiCalls(effects.log),

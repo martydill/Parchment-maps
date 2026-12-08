@@ -19,7 +19,7 @@ import { normalizeLegalState } from "../core/jurisdictions.js";
 import { createVoyageId } from "../core/leaderboard.js";
 import { normalizeLegacyState } from "../core/legacies.js";
 import { normalizeTimeOfDay } from "../core/lighting.js";
-import { normalizeMaritimeHazardState } from "../core/maritime-hazards.js?v=2";
+import { normalizeMaritimeHazardState } from "../core/maritime-hazards.js";
 import { normalizeMarketNotes } from "../core/market-memory.js";
 import { clamp } from "../core/math.js";
 import {
@@ -45,7 +45,7 @@ import { normalizeShipIdentity } from "../core/ship-identity.js";
 import { normalizeShipwreckState } from "../core/shipwreck.js";
 import { normalizeSpecialistState } from "../core/specialists.js";
 import { recoverNavigablePosition } from "../core/startup.js";
-import { normalizeCampaignCounters } from "../core/state.js?v=3";
+import { normalizeCampaignCounters } from "../core/state.js";
 import { SHIP_CLASSES } from "../core/upgrades.js";
 import { clockTimeOfDay, normalizeClock } from "../core/voyage-time.js";
 import { normalizeVoyageLedger } from "../core/voyage-ledger.js";

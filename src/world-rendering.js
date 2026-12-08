@@ -5,7 +5,7 @@ import { compositorGrade } from "./core/post-grade.js";
 import {
   drawNightAtmosphere,
   drawShipLanterns,
-} from "./atmosphere-rendering.js?v=3";
+} from "./atmosphere-rendering.js";
 import { fleetRenderObject } from "./core/fleet.js";
 import { inkRelief, paperLight } from "./core/paper-relief.js";
 import { sceneLighting } from "./core/lighting.js";

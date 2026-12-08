@@ -1,5 +1,5 @@
 import { MAP_TILT_COS } from "./core/projection.js";
-import { anchorMapLabels } from "./core/label-layout.js?v=2";
+import { anchorMapLabels } from "./core/label-layout.js";
 import { labelZoomOpacity } from "./core/cartography.js";
 import { ports, roughSeas } from "./world-data.js";
 

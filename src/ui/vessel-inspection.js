@@ -1,6 +1,6 @@
 import { SHIP_COMPONENTS, repairShipComponent } from "../core/operations.js";
 import { purseReserveWarning } from "../core/market-order.js";
-import { vesselInspectionArtwork } from "./vessel-art.js?v=3";
+import { vesselInspectionArtwork } from "./vessel-art.js";
 import { formatCrowns } from "../core/economy.js";
 import { detailFactsMarkup } from "./detail-facts.js";
 

@@ -5,8 +5,8 @@ import {
   cityScreenBounds,
   drawCityPlate,
 } from "../city-plan-rendering.js";
-import { drawHarborPlate } from "../harbor-plate.js?v=5";
-import { hasPortMiniature } from "../port-miniatures.js?v=6";
+import { drawHarborPlate } from "../harbor-plate.js";
+import { hasPortMiniature } from "../port-miniatures.js";
 import { layoutCityLabels } from "../core/city-plan.js";
 import { sceneLighting } from "../core/lighting.js";
 

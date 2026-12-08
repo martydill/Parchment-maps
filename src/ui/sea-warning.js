@@ -1,4 +1,4 @@
-import { hazardAhead } from "../core/maritime-hazards.js?v=2";
+import { hazardAhead } from "../core/maritime-hazards.js";
 import { roughSeas, worldShoals } from "../world-data.js";
 import { stormWarningCue } from "../core/soundscape.js";
 

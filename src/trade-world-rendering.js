@@ -9,7 +9,7 @@ import {
   drawHarborBoats,
   drawPortActivity,
   drawSeasonalFishingBoat,
-} from "./port-miniatures.js?v=6";
+} from "./port-miniatures.js";
 import { eventTemplates } from "./data/world-events.js";
 import { fleetRenderObject } from "./core/fleet.js";
 import { seasonalAppearance, seasonalFishingBoats } from "./core/seasons.js";

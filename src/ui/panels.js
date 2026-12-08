@@ -1,15 +1,15 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
 import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
-import { goodsIllustration } from "./port-art.js?v=6";
+import { goodsIllustration } from "./port-art.js";
 import { bestKnownSale } from "../core/market-memory.js";
-import { paginateMarket } from "./port-workspace.js?v=8";
+import { paginateMarket } from "./port-workspace.js";
 import {
   MAX_ORDER_UNITS,
   planMarketOrder,
   purseReserveWarning,
   sellQuoteLabel,
-} from "../core/market-order.js?v=1";
-import { marketOrderLimit } from "../core/market-order.js?v=1";
+} from "../core/market-order.js";
+import { marketOrderLimit } from "../core/market-order.js";
 import { leaguesText } from "../core/sailing.js";
 import { goodPronoun } from "../core/guidance.js";
 import { weatherReading } from "../core/weather.js";
@@ -28,7 +28,7 @@ import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { compassBearingDegrees } from "../core/navigation.js";
 import { renderVoyageLedger, renderMarketNotes } from "./voyage-receipt.js";
 import { updateElementProperty } from "./dom.js";
-import { openExpeditionPanel } from "./expedition-panel.js?v=2";
+import { openExpeditionPanel } from "./expedition-panel.js";
 import {
   renderCargoPlan,
   renderCustomsOffice,
@@ -42,9 +42,9 @@ import {
   renderShipyard,
   renderWarehouse,
   upgradeEffects,
-} from "./port-panels.js?v=15";
+} from "./port-panels.js";
 import { assignCaptain, decommissionFleetShip } from "../core/fleet.js";
-import { drawShip } from "../rendering.js?v=5";
+import { drawShip } from "../rendering.js";
 import { renderOfficerCards } from "./officer-ambitions.js";
 import { officerRequestNeedingAction } from "../core/specialists.js";
 import { renderQuestJournal } from "./quest-journal.js";
@@ -361,7 +361,18 @@ export function updateHud() {
     saveGameState();
     destination = null;
   }
-  updateElementProperty(ui.plottedCourse, "hidden", !destination);
+  // Lying off the course's own harbor, the objective card already says to
+  // dock there; a second card repeating "drop sail and dock" only stacks.
+  const dockingAtDestination =
+    Boolean(destination) &&
+    objective.action === "dock" &&
+    objective.destination === destination.name &&
+    nearPort?.name === destination.name;
+  updateElementProperty(
+    ui.plottedCourse,
+    "hidden",
+    !destination || dockingAtDestination,
+  );
   // A course plotted for the objective's own harbor says everything the
   // objective card would, so the two become one card (headed by the
   // objective) instead of stacking over the sea.
@@ -1929,8 +1940,8 @@ export function renderShipPanel() {
     " knots · " +
     stats.turnRate.toFixed(2) +
     " turning · " +
-    currentVisibilityKm().toFixed(1) +
-    " km sight · defense " +
+    Math.round(stats.visibilityHeightM) +
+    " m lookout · defense " +
     (stats.defense + crewVoyageModifiers(ops.crew).defense).toFixed(1) +
     "</span>";
 

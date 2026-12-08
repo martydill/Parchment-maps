@@ -9,7 +9,7 @@ import {
 } from "../core/rivals.js";
 import { formatCrowns } from "../core/economy.js";
 import { goods } from "../world-data.js";
-import { updateHud } from "./panels.js?v=30";
+import { updateHud } from "./panels.js";
 import { watchesToDays } from "../core/voyage-time.js";
 
 export function createVesselDetails(ctx) {

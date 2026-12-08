@@ -1,7 +1,7 @@
-import { activateLedgerReport, activateSectionTabs } from "./tabs.js?v=2";
+import { activateLedgerReport, activateSectionTabs } from "./tabs.js";
 import { officerRequestNeedingAction } from "../core/specialists.js";
 import { renderLeaderboard } from "./leaderboard-panel.js";
-import { renderLedger, renderShipPanel } from "./panels.js?v=30";
+import { renderLedger, renderShipPanel } from "./panels.js";
 
 export function createLedgerScreens(ctx) {
   const { game, readLeaderboard, session } = ctx;

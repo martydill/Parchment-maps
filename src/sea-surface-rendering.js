@@ -1,6 +1,6 @@
 import { MAP_TILT_COS } from "./core/projection.js";
 import { nearestWrapped } from "./core/math.js";
-import { createRenderCadence } from "./core/render-quality.js?v=1";
+import { createRenderCadence } from "./core/render-quality.js";
 import { seasonAtDay } from "./core/seasons.js";
 
 // Ocean ripples move by fractions of a pixel between display frames. Keep a

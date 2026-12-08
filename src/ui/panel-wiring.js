@@ -2,7 +2,7 @@
 // stays inside an open dialog, tab bars answer the arrow, Home and End keys,
 // and the ledger and ship register open and close from the HUD.
 import { tabKeyIndex } from "../core/gestures.js";
-import { activateLedgerReport, activateSectionTabs } from "./tabs.js?v=2";
+import { activateLedgerReport, activateSectionTabs } from "./tabs.js";
 
 // Dialogs that keep Tab and Shift+Tab cycling within their own controls.
 const FOCUS_TRAP_PANELS = [

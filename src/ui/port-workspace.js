@@ -1,4 +1,4 @@
-import { illustrationMarkup, menuGlyph, heraldry } from "./port-art.js?v=6";
+import { illustrationMarkup, menuGlyph, heraldry } from "./port-art.js";
 import { distinctBlocks, sentenceChunks } from "../core/reading-text.js";
 import { detailFacts } from "./detail-facts.js";
 // Presentation state belongs to the port visit, never to the persisted voyage.

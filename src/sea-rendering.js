@@ -13,7 +13,7 @@ import {
   bioluminescentSeaAt,
   bioluminescentTwinkle,
 } from "./core/bioluminescence.js";
-import { polygonContainsBounds } from "./core/geometry.js?v=3";
+import { polygonContainsBounds } from "./core/geometry.js";
 import { MAP_TILT_COS, MAP_TILT_TAN } from "./core/projection.js";
 import { createAlphaPalette } from "./style-palette.js";
 import { createRadialStamp } from "./radial-stamp.js";

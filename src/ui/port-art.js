@@ -1,6 +1,6 @@
 // Small engraved illustrations share the port's ink, brass, and watercolor palette.
 // These are decorative; the adjacent labels carry every gameplay meaning.
-import { vesselIllustration } from "./vessel-art.js?v=3";
+import { vesselIllustration } from "./vessel-art.js";
 
 const paths = {
   city: '<path d="M3 21h26M6 21V10l6-5 6 5v11M18 21V13l5-4 5 4v8M10 21v-7h4v7M9 10h6M22 14h3"/>',

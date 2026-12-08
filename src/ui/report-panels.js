@@ -1,6 +1,6 @@
 import { intelActionLabel, intelEffectText } from "../core/intelligence.js";
-import { readingPages } from "./port-workspace.js?v=8";
-import { renderDiscoveryPanel } from "./panels.js?v=30";
+import { readingPages } from "./port-workspace.js";
+import { renderDiscoveryPanel } from "./panels.js";
 
 export function createReportPanels(ctx) {
   const {

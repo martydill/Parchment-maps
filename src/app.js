@@ -30,8 +30,8 @@ import { createSeaIceRendering } from "./sea-ice-rendering.js";
 import { seasonalAppearance } from "./core/seasons.js";
 import { terrainBiome } from "./core/terrain.js";
 import { getHarborLayout } from "./harbor-layouts.js";
-import { refreshPortWorkspaces } from "./ui/port-workspace.js?v=8";
-import { createSeaRendering } from "./sea-rendering.js?v=11";
+import { refreshPortWorkspaces } from "./ui/port-workspace.js";
+import { createSeaRendering } from "./sea-rendering.js";
 import {
   advanceEncounter,
   createEncounterState,
@@ -43,7 +43,7 @@ import {
   createRenderCadence,
   createRenderQuality,
   renderPixelRatio,
-} from "./core/render-quality.js?v=1";
+} from "./core/render-quality.js";
 import {
   chartBakeScale,
   createAutoQualityTier,
@@ -68,14 +68,14 @@ import {
   expandPolygon,
   pointInWrappedPolygon,
   polygonCentroid,
-} from "./core/geometry.js?v=3";
+} from "./core/geometry.js";
 import {
   MAP_TILT_COS,
   unprojectMapPoint,
   visibleWorldCopies,
 } from "./core/projection.js";
 import { readSailingInput, worldDistanceToLeagues } from "./core/sailing.js";
-import { createGameState } from "./core/state.js?v=3";
+import { createGameState } from "./core/state.js";
 import { createMerchantScenario } from "./core/merchant-scenario.js";
 import {
   createSaveData,
@@ -137,11 +137,11 @@ import {
   lightningFlashLevel,
   portAccentColor,
   wrappedCircleIntersectsViewport,
-} from "./rendering.js?v=11";
+} from "./rendering.js";
 import {
   createPortMiniatureCache,
   hasPortMiniature,
-} from "./port-miniatures.js?v=6";
+} from "./port-miniatures.js";
 import { planPortIllustration } from "./core/port-illustrations.js";
 import { renderRivalDossier } from "./ui/rival-dossier.js";
 import {
@@ -154,14 +154,14 @@ import {
   renderShipPanel,
   tradeAtPort,
   updateHud,
-} from "./ui/panels.js?v=30";
-import { closeExpeditionPanel } from "./ui/expedition-panel.js?v=2";
-import { activateSectionTabs } from "./ui/tabs.js?v=2";
+} from "./ui/panels.js";
+import { closeExpeditionPanel } from "./ui/expedition-panel.js";
+import { activateSectionTabs } from "./ui/tabs.js";
 import {
   briskPassageDays,
   configurePortPanels,
   renderShipyard,
-} from "./ui/port-panels.js?v=15";
+} from "./ui/port-panels.js";
 import { createMapOpening } from "./map-opening.js";
 import {
   MAP_OPENING_SEEN,
@@ -2128,6 +2128,20 @@ function modalPanelOpen() {
   ].some((panel) => panel.getClientRects().length > 0);
 }
 
+// The ledger, ship register, game menu and chart cover the whole sea. Their
+// visibility is set inline, so reading it needs no layout pass each frame.
+const SEA_COVERING_PANELS = [
+  "ledgerPanel",
+  "shipPanel",
+  "menuPanel",
+  "minimapWrap",
+].map((id) => document.getElementById(id));
+function panelCoversSea() {
+  return SEA_COVERING_PANELS.some(
+    (panel) => panel && panel.style.display && panel.style.display !== "none",
+  );
+}
+
 const underway = createUnderway({
   WORLD,
   advanceUnderwayTime,
@@ -2138,6 +2152,7 @@ const underway = createUnderway({
   currentWeather,
   departurePortAtAnchor,
   encounterTitleShowing: () => !encounterOverlay.hidden,
+  panelCoversSea,
   encounters,
   fundedLighthousePositions,
   game,
