@@ -31,6 +31,8 @@ const paths = {
     '<path d="M21 4a7 7 0 0 0-9 9L3 23l6 6 10-10a7 7 0 0 0 9-9l-6 4-4-4z"/>',
   fleet:
     '<path d="M2 22h16l-3 6H5zM10 22V10l7 9h-7M17 13h13l-3 5h-6zM23 13V3l6 8h-6"/>',
+  officers:
+    '<path d="M3 19q13-15 26 0zM3 19h26M16 6v3"/><circle cx="16" cy="25" r="3"/>',
   milestone:
     '<circle cx="16" cy="12" r="8"/><path d="m11 19-3 11 8-4 8 4-3-11M16 7l2 3 4 1-3 3v4l-3-2-3 2v-4l-3-3 4-1z"/>',
 };

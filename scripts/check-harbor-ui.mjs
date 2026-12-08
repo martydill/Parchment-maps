@@ -73,7 +73,7 @@ try {
     const snapshot = () =>
       page.evaluate(() => window.parchmentAutomation.snapshot());
     const accept = page.getByRole("button", {
-      name: "Accept Commission",
+      name: "Accept contract",
       exact: true,
     });
 
@@ -224,7 +224,7 @@ try {
         ),
     );
     const accept = page.getByRole("button", {
-      name: "Accept Commission",
+      name: "Accept contract",
       exact: true,
     });
     assert.ok(

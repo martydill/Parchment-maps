@@ -22,6 +22,7 @@ import {
 import { passageDestinations } from "./port-panels.js?v=15";
 import { portAftermath } from "../core/crises.js";
 import { portProjectsAt } from "../core/port-projects.js";
+import { detailFactsMarkup } from "./detail-facts.js";
 import { seasonAtDay } from "../core/seasons.js";
 import { voyageProfit } from "../core/voyage-ledger.js";
 import { warsAtPort } from "../core/faction-wars.js";
@@ -186,36 +187,24 @@ export function createHarborScreens(ctx) {
     );
     drawPortCityPlan(surface, port, 0);
     const root = document.getElementById("portCityDetails");
-    root.innerHTML = `<article class="detail-card"><div class="town-kicker">The local exchange</div><h3>Goods & industry</h3><p><b>Exports:</b> ${port.exports.join(", ")}</p><p><b>Imports:</b> ${port.imports.join(", ")}</p><div class="resource-list"></div><button type="button" class="parchment" data-service="market" data-target="productionChains">Visit the workshops →</button></article><article class="detail-card"><div class="town-kicker">The civic register</div><h3>People & power</h3><p>${formatPopulation(port.population)} people · ${port.government}</p><div class="city-factions"></div><button type="button" class="parchment" data-service="politics" data-target="localLaw">Visit council chambers →</button></article><article class="detail-card"><div class="town-kicker">Beyond this harbor</div><h3>Connected ports</h3><div class="city-connections"></div></article>`;
-    for (const resource of port.resources) {
-      const chip = document.createElement("span");
-      chip.className = "resource-chip";
-      chip.textContent = resource;
-      root.querySelector(".resource-list").append(chip);
-    }
-    for (const faction of port.factions) {
-      const row = document.createElement("div");
-      row.className = "city-faction";
-      row.innerHTML = `<div><b>${faction.name}</b><span>${faction.influence}% influence · standing ${game.factionStanding[faction.name] || 0}</span></div><div class="faction-bar"><span style="width:${faction.influence}%"></span></div>`;
-      const lore = factionLore(faction, port);
-      const details = document.createElement("details");
-      details.className = "faction-lore";
-      const summary = document.createElement("summary");
-      summary.textContent = "History & motivations";
-      details.append(summary);
-      for (const text of [
-        faction.note,
-        lore.backstory,
-        lore.history,
-        lore.motivations,
-      ]) {
-        const paragraph = document.createElement("p");
-        paragraph.textContent = text;
-        details.append(paragraph);
-      }
-      row.append(details);
-      root.querySelector(".city-factions").append(row);
-    }
+    const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+    root.innerHTML =
+      `<article class="detail-card"><h3>Goods & industry</h3>${detailFactsMarkup(
+        [
+          ["Exports", port.exports.join(", ")],
+          ["Imports", port.imports.join(", ")],
+          ["Resources", port.resources.map(capitalize).join(", ")],
+        ],
+      )}<button type="button" class="parchment" data-service="market" data-target="productionChains">Visit the workshops →</button></article>` +
+      `<article class="detail-card"><h3>People & power</h3>${detailFactsMarkup([
+        ["Population", formatPopulation(port.population)],
+        ["Government", port.government],
+        ...port.factions.map((faction) => [
+          faction.name,
+          `${faction.influence}% · standing ${game.factionStanding[faction.name] || 0}`,
+        ]),
+      ])}<button type="button" class="parchment" data-service="politics" data-target="localLaw">Visit the council →</button></article>` +
+      `<article class="detail-card"><h3>Connected ports</h3><div class="city-connections"></div></article>`;
     const connections = root.querySelector(".city-connections");
     for (const route of routesFrom(port.name)) {
       const destination = getPortByName(
@@ -233,7 +222,7 @@ export function createHarborScreens(ctx) {
     }
     if (!connections.children.length)
       connections.innerHTML =
-        '<p class="small">Sail farther to reveal connected ports on your chart.</p>';
+        '<p class="small">Sail farther to reveal connected ports.</p>';
     root.querySelectorAll("[data-service]").forEach((button) => {
       button.onclick = () =>
         openHarborService(button.dataset.service, button.dataset.target);
@@ -452,7 +441,7 @@ export function createHarborScreens(ctx) {
     }
     if (!connections.children.length)
       connections.innerHTML =
-        '<p class="small">Sail farther to reveal connected ports on your chart.</p>';
+        '<p class="small">Sail farther to reveal connected ports.</p>';
     document.getElementById("townSeal").textContent = port.name
       .split(/\s+/)
       .map((word) => word[0])

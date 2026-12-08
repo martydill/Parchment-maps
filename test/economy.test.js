@@ -117,3 +117,8 @@ test("formatCrowns uses the singular for exactly one crown", () => {
   assert.equal(formatCrowns(12), "12 crowns");
   assert.equal(formatCrowns(undefined), "0 crowns");
 });
+
+test("formatCrowns groups thousands", () => {
+  assert.equal(formatCrowns(5460), "5,460 crowns");
+  assert.equal(formatCrowns(-12000), "-12,000 crowns");
+});

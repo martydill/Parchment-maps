@@ -797,11 +797,12 @@ function chooseOfficerAmbition(officerId, action) {
   // Keep focus in whichever view the choice was made from.
   const shipOpen =
     document.getElementById("shipPanel").style.display === "grid";
-  document
-    .querySelector(
-      `${shipOpen ? "#shipRegisterSpecialists" : "#harborOfficers"} [data-officer-id="${officerId}"] .officer-request-status`,
-    )
-    ?.focus();
+  (shipOpen
+    ? document.querySelector(
+        `#shipRegisterSpecialists [data-officer-id="${officerId}"] .officer-request-status`,
+      )
+    : document.querySelector("#harborOfficers .collection-detail")
+  )?.focus();
 }
 
 function plotOfficerCourse(officerId) {
