@@ -1154,6 +1154,7 @@ const {
   wrapX,
 });
 const {
+  closeLedger,
   closeLeaderboard,
   openFleetLedger,
   openLeaderboard,
@@ -2817,7 +2818,7 @@ function departPort() {
 }
 document.getElementById("closePort").addEventListener("click", departPort);
 
-wirePanels({ canvas, openLedger, openShipRegister, session });
+wirePanels({ canvas, closeLedger, openLedger, openShipRegister, session });
 
 wireSettingsMenu();
 function beginNewVoyage() {

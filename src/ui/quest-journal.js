@@ -5,6 +5,7 @@ import {
   questJournal,
   trackQuest,
 } from "../core/quests.js";
+import { formatCrowns } from "../core/economy.js";
 
 export function renderQuestJournal(root, { game, onChange, onMessage }) {
   const doc = root.ownerDocument;
@@ -21,7 +22,8 @@ export function renderQuestJournal(root, { game, onChange, onMessage }) {
   root.append(
     element(
       "p",
-      `${completed}/${QUESTS.length} quests complete · ${ready} reward${ready === 1 ? "" : "s"} ready`,
+      `${completed}/${QUESTS.length} quests complete` +
+        (ready ? ` · ${ready} reward${ready === 1 ? "" : "s"} ready` : ""),
       "quest-summary",
     ),
   );
@@ -65,7 +67,7 @@ export function renderQuestJournal(root, { game, onChange, onMessage }) {
         progress,
         element(
           "p",
-          `${item.progress}/${item.target} · ${item.reward} crowns${item.completed ? " collected" : " reward"}`,
+          `${Math.min(item.progress, item.target)}/${item.target} · ${formatCrowns(item.reward)}${item.completed ? " collected" : " reward"}`,
           "small",
         ),
       );
@@ -80,23 +82,27 @@ export function renderQuestJournal(root, { game, onChange, onMessage }) {
         );
       } else if (!item.completed) {
         const actions = element("div", null, "quest-actions");
-        const track = element(
-          "button",
-          item.tracked ? "Stop tracking" : "Track quest",
-          "parchment",
-        );
-        track.type = "button";
-        track.setAttribute("aria-pressed", String(item.tracked));
-        track.addEventListener("click", () => {
-          trackQuest(game, item.id);
-          onChange();
-          root.querySelector(`[data-quest-id="${item.id}"] button`).focus();
-        });
-        actions.append(track);
+        // A finished quest has nothing left to steer toward: offer only its
+        // reward.
+        if (!item.ready) {
+          const track = element(
+            "button",
+            item.tracked ? "Stop tracking" : "Track quest",
+            "parchment",
+          );
+          track.type = "button";
+          track.setAttribute("aria-pressed", String(item.tracked));
+          track.addEventListener("click", () => {
+            trackQuest(game, item.id);
+            onChange();
+            root.querySelector(`[data-quest-id="${item.id}"] button`).focus();
+          });
+          actions.append(track);
+        }
         if (item.ready) {
           const claim = element(
             "button",
-            `Collect ${item.reward} crowns`,
+            `Collect ${formatCrowns(item.reward)}`,
             "parchment",
           );
           claim.type = "button";
@@ -104,7 +110,7 @@ export function renderQuestJournal(root, { game, onChange, onMessage }) {
             const result = claimQuestReward(game, item.id);
             onMessage(
               result.ok
-                ? `${item.title} complete. +${item.reward} crowns.`
+                ? `${item.title} complete. +${formatCrowns(item.reward)}.`
                 : result.reason,
             );
             onChange();

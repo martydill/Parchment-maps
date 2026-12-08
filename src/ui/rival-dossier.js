@@ -1,3 +1,5 @@
+import { formatCrowns } from "../core/economy.js";
+
 // The Rivals card in the Ledger's Relations tab: one card per house with standing, the stage of the
 // captain's personal arc, their latest sighting, and any decision awaiting the
 // player (a challenge, a merger offer, or whispers to answer in this port).
@@ -55,31 +57,44 @@ export function renderRivalDossier(
       const seen = document.createElement("p");
       seen.className = "small rival-sighting-line";
       const age = day - sighting.day;
-      seen.textContent = `Last sighted ${age === 0 ? "today" : `${age} day${age === 1 ? "" : "s"} ago`}${sighting.place ? ` · ${sighting.place}` : ""}: ${sighting.line}`;
+      const place = sighting.place
+        ? `, ${sighting.place.charAt(0).toLowerCase()}${sighting.place.slice(1)}`
+        : "";
+      seen.textContent = `Last sighted ${age === 0 ? "today" : `${age} day${age === 1 ? "" : "s"} ago`}${place}. ${sighting.line}`;
       card.append(seen);
     }
     const actions = document.createElement("div");
     actions.className = "rival-actions";
-    if (arc.path === "merger" && !arc.outcome) {
-      const cost = mergerCost(state, rival.id);
-      const merge = document.createElement("button");
-      merge.type = "button";
-      merge.className = "parchment";
-      merge.textContent = `Accept merger · ${cost} crowns`;
-      merge.disabled = coins < cost;
-      merge.onclick = () => onMerge(rival.id);
-      actions.append(merge);
-    }
-    if (rumorsHere.some((rumor) => rumor.rivalId === rival.id)) {
-      const answer = document.createElement("button");
-      answer.type = "button";
-      answer.className = "parchment";
-      answer.textContent = `Answer the whispers · ${rumorCost} crowns`;
-      answer.disabled = coins < rumorCost;
-      answer.onclick = () => onAnswerRumor(rival.id);
-      actions.append(answer);
-    }
+    let shortfall = 0;
+    // An action the purse cannot cover stays idle and says why, as at the dock.
+    const action = (label, cost, onClick) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "parchment";
+      button.textContent = `${label} · ${formatCrowns(cost)}`;
+      if (coins < cost) {
+        button.disabled = true;
+        const reason = `Need ${formatCrowns(cost - coins)} more.`;
+        button.title = reason;
+        button.setAttribute("aria-description", reason);
+        shortfall = Math.max(shortfall, cost - coins);
+      }
+      button.onclick = onClick;
+      actions.append(button);
+    };
+    if (arc.path === "merger" && !arc.outcome)
+      action("Accept merger", mergerCost(state, rival.id), () =>
+        onMerge(rival.id),
+      );
+    if (rumorsHere.some((rumor) => rumor.rivalId === rival.id))
+      action("Answer the whispers", rumorCost, () => onAnswerRumor(rival.id));
     if (actions.childElementCount) card.append(actions);
+    if (shortfall) {
+      const note = document.createElement("p");
+      note.className = "purchase-shortfall";
+      note.textContent = `Need ${formatCrowns(shortfall)} more.`;
+      card.append(note);
+    }
     root.append(card);
   }
 }

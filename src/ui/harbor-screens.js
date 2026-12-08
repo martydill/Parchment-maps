@@ -104,9 +104,6 @@ export function createHarborScreens(ctx) {
 
   function openVoyageLedger() {
     openLedger("voyages");
-    document
-      .querySelector('#ledgerPanel .port-tab[data-tab="voyages"]')
-      .focus();
   }
 
   function renderHarborBrief() {

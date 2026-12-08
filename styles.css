@@ -2462,6 +2462,62 @@ body.menu-open #message {
   align-items: center;
   margin: 6px 0;
 }
+/* Each fleet vessel is one card: name and status, her labelled facts, then
+   her route, officer and tally, as the dock's detail panels read. */
+.fleet-ship-card {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(79, 47, 22, 0.28);
+  border-radius: 8px;
+  background: rgba(92, 55, 25, 0.08);
+}
+.fleet-ship-head {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.fleet-ship-head b {
+  font: 700 16px/1.25 var(--font-display);
+}
+.fleet-ship-card .detail-block {
+  margin: 10px 0;
+}
+.fleet-ship-card .detail-block > p.small,
+.fleet-custom-route > p.small {
+  margin: 0 0 4px;
+}
+.fleet-custom-route {
+  margin-top: 10px;
+}
+.fleet-custom-route > p.small {
+  font-weight: 700;
+}
+.fleet-officer {
+  display: grid;
+  gap: 4px;
+}
+.fleet-officer .small {
+  font-weight: 700;
+}
+.fleet-ship-card .town-actions {
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+/* Accepted contracts in the ledger read as labelled facts across the card. */
+.contract-meta > .detail-facts {
+  flex: 1 1 100%;
+  margin: 0;
+}
+/* A faction's privileges sit beneath its name rather than running on. */
+#ledgerPanel .standing-row .small {
+  display: block;
+}
+/* The ledger's section tabs read like the dock's: sentence case. */
+.ledger-scroll .port-tab {
+  font: 600 12px/1 var(--font-ui);
+  letter-spacing: 0.05em;
+  text-transform: none;
+}
 .warehouse-summary {
   display: flex;
   justify-content: space-between;
