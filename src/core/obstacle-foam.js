@@ -3,6 +3,8 @@ import { createPolygonContainment } from "./geometry.js";
 import { currentAtPosition } from "./maritime-hazards.js";
 
 const STEP = 1 / 20;
+// How far past the view the cached list of nearby emitters reaches.
+const EMITTER_PAD = 160;
 // World units per containment bucket: coarse enough that most footprints
 // span a few cells, fine enough that a lookup checks a handful of them.
 const BOUND_CELL = 128;
@@ -230,7 +232,16 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
         reachX %= worldWidth;
         if (reachX > halfWidth) reachX = worldWidth - reachX;
       }
-      if (reachX > s.reach || Math.abs(y - s.y) > s.reach) continue;
+      const reachY = y - s.y;
+      if (reachX > s.reach || Math.abs(reachY) > s.reach) continue;
+      if (!s.vortex) {
+        // Every point of a segment lies within half its length of its
+        // midpoint (s.x, s.y). One whose midpoint is farther than the nearest
+        // edge so far, or the 42-unit reach, plus that half length cannot be
+        // nearer, so skip its exact distance; the margin outlasts rounding.
+        const limit = (nearest ? nearest.distance : 42) + s.length / 2 + 0.001;
+        if (reachX * reachX + reachY * reachY > limit * limit) continue;
+      }
       const px = nearestWrapped(s.x, x, worldWidth);
       if (s.vortex) {
         const downstream = (flowX * s.nx + flowY * s.ny) / magnitude;
@@ -272,6 +283,53 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
   return { emitters, contains, sample };
 }
 
+function nearView(p, view, margin, worldWidth) {
+  const x = nearestWrapped(p.x, (view.left + view.right) / 2, worldWidth);
+  return (
+    x >= view.left - margin &&
+    x <= view.right + margin &&
+    p.y >= view.top - margin &&
+    p.y <= view.bottom + margin
+  );
+}
+
+// Returns, for each view, the emitters within the margin of it in their
+// original order, as filtering every emitter in the world would. It keeps
+// those near a padded copy of the view while later views stay inside it, so
+// most calls test a few thousand instead of all of them. While the padded
+// span (with the margin) is under half the world wide, an emitter has one
+// copy in it, so the padded test keeps every emitter the view's test would.
+export function createEmitterWindow(emitters, worldWidth, margin = 60) {
+  let candidates = [];
+  let padded = null;
+  return (view) => {
+    if (
+      !padded ||
+      !(
+        view.left >= padded.left &&
+        view.right <= padded.right &&
+        view.top >= padded.top &&
+        view.bottom <= padded.bottom
+      )
+    ) {
+      padded = {
+        left: view.left - EMITTER_PAD,
+        right: view.right + EMITTER_PAD,
+        top: view.top - EMITTER_PAD,
+        bottom: view.bottom + EMITTER_PAD,
+      };
+      if (!((padded.right - padded.left) / 2 + margin < worldWidth / 2 - 1)) {
+        padded = null;
+        return emitters.filter((s) => nearView(s, view, margin, worldWidth));
+      }
+      candidates = emitters.filter((s) =>
+        nearView(s, padded, margin, worldWidth),
+      );
+    }
+    return candidates.filter((s) => nearView(s, view, margin, worldWidth));
+  };
+}
+
 // Visual state only: fixed steps preserve a parcel's history through gusts and
 // render cadence changes. Catch-up, lifetime, trails, and population are bounded.
 export function createObstacleFoam(flow, worldWidth) {
@@ -281,15 +339,9 @@ export function createObstacleFoam(flow, worldWidth) {
   let clock = 0;
   let serial = 0;
   let carry = 0;
-  const nearby = (p, view, margin = 100) => {
-    const x = nearestWrapped(p.x, (view.left + view.right) / 2, worldWidth);
-    return (
-      x >= view.left - margin &&
-      x <= view.right + margin &&
-      p.y >= view.top - margin &&
-      p.y <= view.bottom + margin
-    );
-  };
+  const nearby = (p, view, margin = 100) =>
+    nearView(p, view, margin, worldWidth);
+  const nearbyEmitters = createEmitterWindow(flow.emitters, worldWidth);
   function step(dt, emitters, options, limit) {
     clock += dt;
     carry +=
@@ -349,7 +401,7 @@ export function createObstacleFoam(flow, worldWidth) {
   return {
     update(time, options) {
       const limit = Math.round(280 + clamp(options.detail ?? 1, 0, 1) * 440);
-      const emitters = flow.emitters.filter((s) => nearby(s, options.view, 60));
+      const emitters = nearbyEmitters(options.view);
       const changedEmitters =
         previousEmitters.length !== emitters.length ||
         emitters.some((emitter, index) => emitter !== previousEmitters[index]);

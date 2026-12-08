@@ -165,6 +165,63 @@ test("harbor masks follow the same world copy and distant walls are culled", () 
   }
 });
 
+test("only footprints that some filament comes near clip the foam", () => {
+  const original = globalThis.Path2D;
+  globalThis.Path2D = class {
+    rect() {}
+    moveTo() {}
+    lineTo() {}
+    closePath() {}
+  };
+  try {
+    const pier = (x, y) => ({
+      poly: [
+        [x, y],
+        [x + 30, y],
+        [x + 30, y + 6],
+        [x, y + 6],
+      ],
+      kind: "harbor",
+    });
+    const clips = (harbors, camera = options.camera, view = options.view) => {
+      const renderer = make();
+      renderer.setHarbors(harbors);
+      const recording = target();
+      renderer.draw(recording.context, { ...options, camera, view });
+      return recording.calls.filter(([name]) => name === "clip").length;
+    };
+    // A footprint inland, behind the rock face, masks no foam (it sheds none
+    // of its own), so the pass draws unclipped; a pier against the face,
+    // which foam washes around, clips.
+    assert.equal(clips([pier(230, 236)]), 0);
+    assert.equal(clips([pier(280, 240)]), 1);
+    assert.equal(clips([pier(230, 236), pier(280, 240)]), 1);
+    // The same holds for the world copy east of the seam.
+    assert.equal(
+      clips(
+        [pier(230, 236), pier(280, 240)],
+        { ...options.camera, x: 1250 },
+        { ...options.view, left: 1100, right: 1400 },
+      ),
+      1,
+    );
+  } finally {
+    if (original === undefined) delete globalThis.Path2D;
+    else globalThis.Path2D = original;
+  }
+});
+
+test("parcels too faint for any foam shade are left out of the strokes", () => {
+  const renderer = make();
+  // Newborn and expiring parcels round to transparent shades.
+  for (let time = 0; time <= 20; time += 0.25) {
+    const recording = target();
+    renderer.draw(recording.context, { ...options, time });
+    for (const [name, value] of recording.calls)
+      if (name === "strokeStyle") assert.ok(!value.endsWith(",0)"), value);
+  }
+});
+
 test("the flow field is built once on first draw and again after harbors change", () => {
   const original = globalThis.Path2D;
   globalThis.Path2D = class {
