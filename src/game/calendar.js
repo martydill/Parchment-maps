@@ -62,7 +62,10 @@ import { processObligations, processWages } from "../core/operations.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { resolveCrewIncident } from "../core/crew.js";
 import { runFleetDay } from "../core/fleet.js";
-import { scenarioDailyTransfer } from "../core/merchant-scenario.js";
+import {
+  scenarioDailyTransfer,
+  theFaction,
+} from "../core/merchant-scenario.js";
 
 export function createCalendar(ctx) {
   const {
@@ -413,7 +416,7 @@ export function createCalendar(ctx) {
       addNews(
         plan.title,
         plan.description +
-          ` The ${plan.faction} is seeking captains who can bring ${plan.goodName} from ${plan.suppliers.join(" or ")}.`,
+          ` ${theFaction(plan.faction).replace(/^t/, "T")} is seeking captains who can bring ${plan.goodName} from ${plan.suppliers.join(" or ")}.`,
       );
       showMessage(
         `PORT NEWS: ${plan.port} is suffering a shortage of ${plan.goodName}. Its buyers are paying a premium.`,

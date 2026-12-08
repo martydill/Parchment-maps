@@ -1,4 +1,8 @@
-import { SCENARIO_LAW_COST, scenarioOf } from "./merchant-scenario.js";
+import {
+  SCENARIO_LAW_COST,
+  scenarioOf,
+  theFaction,
+} from "./merchant-scenario.js";
 import {
   calculateShipStats,
   normalizeShipUpgradeState,
@@ -28,7 +32,7 @@ export function harborSuggestion(game, portName, shortageActive) {
     )
       return {
         title: `Pass the ${plan.law.title}`,
-        detail: `Spend ${SCENARIO_LAW_COST} influence with the ${plan.faction} for steady ${plan.goodName} shipments.`,
+        detail: `Spend ${SCENARIO_LAW_COST} influence with ${theFaction(plan.faction)} for steady ${plan.goodName} shipments.`,
         tab: "politics",
       };
     if (

@@ -56,3 +56,20 @@ export function savedMapSeed(serialized) {
   const seed = data?.mapSeed ?? data?.game?.mapSeed;
   return typeof seed === "string" && seed ? seed : null;
 }
+
+// The captain's manual save, if it was made on this world. A save from an
+// earlier world cannot be restored onto this map, so it reads as none.
+export function manualSaveFor(serialized, mapSeed) {
+  const data = parseSave(serialized);
+  if (!data || !data.gameStarted) return null;
+  const seed = data.mapSeed ?? data.game?.mapSeed ?? null;
+  return seed === mapSeed ? data : null;
+}
+
+// The menu's load button names the day the manual save was made.
+export function loadButtonLabel(save) {
+  const day = Number(save?.game?.day);
+  return Number.isFinite(day) && day > 0
+    ? `Load game · Day ${Math.floor(day)}`
+    : "Load game";
+}

@@ -1,5 +1,9 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
-import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
+import {
+  SCENARIO_LAW_COST,
+  scenarioOf,
+  theFaction,
+} from "../core/merchant-scenario.js";
 import { goodsIllustration } from "./port-art.js";
 import { bestKnownSale } from "../core/market-memory.js";
 import { paginateMarket } from "./port-workspace.js";
@@ -461,10 +465,11 @@ export function renderMilestone(root) {
     },
     {
       done: guildStanding() >= SCENARIO_LAW_COST || game.laws.charter,
-      title: `Build influence with the ${plan.faction}`,
+      title: `Build influence with ${theFaction(plan.faction)}`,
       detail: game.laws.charter
         ? "Influence spent to pass the law"
-        : guildStanding() + `/${SCENARIO_LAW_COST} with the ${plan.faction}`,
+        : guildStanding() +
+          `/${SCENARIO_LAW_COST} with ${theFaction(plan.faction)}`,
     },
     {
       done: game.milestone.lawChanged,
@@ -1220,7 +1225,7 @@ export function tradeAtPort(key, direction, quantity) {
           `Your ${campaign.goodName} sales into ${campaign.port}’s shortage proved the case for the ${campaign.law.title}.`,
         );
         showMessage(
-          `SHORTAGE EXPLOITED · Your sales strengthened the ${campaign.faction}’s petition.`,
+          `SHORTAGE EXPLOITED · Your sales strengthened ${theFaction(campaign.faction)}’s petition.`,
           4,
         );
       }
