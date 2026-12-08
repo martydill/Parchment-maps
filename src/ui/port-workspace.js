@@ -708,7 +708,23 @@ export function refreshPortWorkspaces({
         renderWarehouseSide();
       }),
     );
-    toolbar.append(...controls);
+    // The lease's capacity, which the workspace would otherwise drop.
+    const capacity = warehouse.querySelector(".warehouse-summary b");
+    toolbar.append(
+      ...controls,
+      ...(capacity
+        ? [element("span", "warehouse-capacity", capacity.textContent)]
+        : []),
+    );
+    // Point to the other side only when it holds something to move.
+    const emptyNote = [
+      rows[1].length
+        ? "No trade cargo aboard. Load goods from the Stored inventory."
+        : "No trade cargo aboard. Buy goods at the market to store them here.",
+      rows[0].length
+        ? "The warehouse is empty. Store cargo from the Aboard inventory."
+        : "The warehouse is empty.",
+    ];
     function renderWarehouseSide() {
       controls.forEach((control, i) =>
         control.setAttribute("aria-pressed", String(i === side)),
@@ -716,9 +732,7 @@ export function refreshPortWorkspaces({
       pagedCollection(warehouse, rows[side], {
         key: `warehouse-${side}`,
         toolbar,
-        empty: side
-          ? "The warehouse is empty. Store cargo from the Aboard inventory."
-          : "No trade cargo aboard. Load goods from the Stored inventory.",
+        empty: emptyNote[side],
       });
     }
     renderWarehouseSide();

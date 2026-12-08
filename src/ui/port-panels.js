@@ -567,7 +567,7 @@ export function renderCustomsOffice() {
       const button = document.createElement("button");
       button.className = "parchment";
       button.type = "button";
-      button.dataset.service = label;
+      button.dataset.customsService = label;
       button.textContent = `${label} · ${formatCrowns(cost)}`;
       button.disabled = game.coins < cost;
       button.onclick = run;
@@ -585,6 +585,8 @@ export function renderCustomsOffice() {
     run: () => {
       game.coins -= forgedManifest.cost;
       game.legal.forgedManifest = true;
+      // A service for the next arrival is charged to the coming voyage.
+      recordVoyageEntry(game.voyageLedger, "customs", forgedManifest.cost);
       renderPortSystems();
       updateHud();
       saveGameState();
@@ -600,6 +602,8 @@ export function renderCustomsOffice() {
     run: () => {
       game.coins -= remoteAnchorage.cost;
       game.legal.remoteAnchorage = true;
+      // A service for the next arrival is charged to the coming voyage.
+      recordVoyageEntry(game.voyageLedger, "customs", remoteAnchorage.cost);
       renderPortSystems();
       updateHud();
       saveGameState();
@@ -1631,7 +1635,7 @@ export function renderShipyard() {
         `${result.ship.name} joins your fleet in ${currentPort.name} and awaits a route.`,
       );
       showMessage(
-        `${result.ship.name} commissioned for ${result.cost} crowns. Assign her a route from the ledger.`,
+        `${result.ship.name} commissioned for ${formatCrowns(result.cost)}. Assign her a route from the ledger.`,
       );
       renderPortSystems();
       updateHud();

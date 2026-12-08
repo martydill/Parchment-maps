@@ -5174,6 +5174,9 @@ body.port-open {
   background: #eed9ad;
   border-color: #aa8b5a;
 }
+.workspace-toolbar .warehouse-capacity {
+  margin-left: auto;
+}
 .collection-rows {
   display: grid;
   grid-template-rows: repeat(6, minmax(0, 1fr));
