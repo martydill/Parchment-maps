@@ -896,15 +896,26 @@ export function repairShipComponent(operations, coins, component) {
   };
 }
 
+// The most stores a ship can carry, and what a harbor charges for each.
+export const PROVISION_CAPACITY = 30;
+export const PROVISION_PRICE = 3;
+
 export function buyProvisions(operations, coins, units = 5) {
   const next = normalizeOperationsState(operations);
-  const purchased = Math.min(
-    units,
-    30 - next.provisions,
-    Math.floor(coins / 3),
+  const purchased = Math.max(
+    0,
+    Math.min(
+      units,
+      PROVISION_CAPACITY - next.provisions,
+      Math.floor(coins / PROVISION_PRICE),
+    ),
   );
   next.provisions += purchased;
-  return { operations: next, coins: coins - purchased * 3, purchased };
+  return {
+    operations: next,
+    coins: coins - purchased * PROVISION_PRICE,
+    purchased,
+  };
 }
 
 export function contractOutcome(contract, day, standing = 0) {

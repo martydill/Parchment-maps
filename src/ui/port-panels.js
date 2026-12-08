@@ -21,8 +21,8 @@ import { recordMilestone } from "../core/ship-identity.js";
 import {
   factionPrivilege,
   routePlanEffects,
-  routePlanTotals,
   ROUTE_PLANS,
+  PROVISION_PRICE,
   buyProvisions,
   repairOperations,
   repairShipComponent,
@@ -87,7 +87,18 @@ import { intelEffectText } from "../core/intelligence.js";
 import { voyageWarnings } from "../core/guidance.js";
 import { CONTRACT_ESTIMATE_SHARE } from "../core/contracts.js";
 import { WATCHES_PER_DAY } from "../core/voyage-time.js";
-import { previewShoreLeave } from "../core/crew-readiness.js";
+import { crewReadiness, previewShoreLeave } from "../core/crew-readiness.js";
+import { clearCourse, plotCourse } from "../core/navigation.js";
+import {
+  passageVerdict,
+  provisionOptions,
+  routePlanChoices,
+  sharedPassageWarnings,
+} from "../core/passage-briefing.js";
+import {
+  refocusPassageControl,
+  renderPassageBriefing,
+} from "./passage-briefing.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { RUMOR_COST } from "../core/rumors.js";
 import { goods, productionChains } from "../world-data.js";
@@ -838,30 +849,174 @@ export function briskPassageDays(estimate) {
   );
 }
 
+// Today's estimate of a passage under one sailing plan, with its arrival
+// window and what needs attention before sailing.
+function passageEstimate(destination, plan) {
+  const estimate = portVoyageEstimate(
+    currentPort,
+    getPortByName(destination),
+    plan,
+  );
+  const arrivalDay = game.day + estimate.days;
+  const full = {
+    destination,
+    ...estimate,
+    arrivalDay,
+    // A brisk, direct passage often arrives sooner than the cautious
+    // estimate, so the panel gives the range.
+    earliestArrivalDay: Math.min(
+      arrivalDay,
+      game.day + Math.max(1, Math.round(briskPassageDays(estimate))),
+    ),
+  };
+  return {
+    ...full,
+    warnings: voyageWarnings(game.operations, full, game.activeContracts),
+  };
+}
+
+// Apply a Passage action, then redraw and return focus to its control.
+function passageAction(key, apply) {
+  return () => {
+    if (apply() === false) return;
+    renderPortSystems();
+    updateHud();
+    saveGameState();
+    refocusPassageControl(document.getElementById("passageWorkspace"), key);
+  };
+}
+
+function renderPassage(preview) {
+  const ops = game.operations;
+  const selectedPlan = routePlanEffects(ops.routePlan).id;
+  const plans = routePlanChoices(selectedPlan);
+  const names = passageDestinations();
+  const committed = new Set(
+    game.activeContracts.map((contract) => contract.destination),
+  );
+  const destinations = names.map((name) => ({
+    name,
+    plotted: game.navigation?.destination === name,
+    contract: committed.has(name),
+    estimates: Object.fromEntries(
+      plans.map((plan) => [plan.id, passageEstimate(name, plan.id)]),
+    ),
+  }));
+  // Ship-wide warnings are drawn once per plan; each row keeps its own.
+  const sharedWarnings = Object.fromEntries(
+    plans.map((plan) => {
+      const shared = sharedPassageWarnings(
+        destinations.map((entry) => entry.estimates[plan.id].warnings),
+      );
+      for (const entry of destinations)
+        entry.estimates[plan.id].verdict = passageVerdict(
+          entry.estimates[plan.id].warnings,
+          shared,
+        );
+      return [plan.id, shared];
+    }),
+  );
+  const plotted = getPortByName(game.navigation?.destination);
+  const bound =
+    plotted && plotted !== currentPort
+      ? (destinations.find((entry) => entry.plotted)?.estimates[selectedPlan] ??
+        passageEstimate(plotted.name, selectedPlan))
+      : null;
+  const repairPreview = repairOperations(ops, game.coins);
+  const repairCost = shipyardRepairCharge(game.coins - repairPreview.coins);
+  const wages = crewWeeklyWage(ops.crew);
+  renderPassageBriefing(document.getElementById("passageWorkspace"), {
+    day: game.day,
+    selectedPlan,
+    plans,
+    destinations,
+    sharedWarnings,
+    provisions: ops.provisions,
+    bound: bound?.destination ?? null,
+    provisioning: provisionOptions(
+      ops.provisions,
+      game.coins,
+      bound?.provisionsNeeded ?? 0,
+    ),
+    condition: Math.round(ops.condition),
+    morale: Math.round(ops.morale),
+    fatigue: Math.round(crewReadiness(ops).fatigue),
+    mutiny: Math.round(ops.crew.mutinyPressure),
+    wages: {
+      amount: wages,
+      day: ops.wagesDueDay,
+      dueSoon:
+        ops.wagesDueDay <= (bound?.arrivalDay ?? game.day + 2) ||
+        game.coins < wages,
+    },
+    repair: {
+      ok: repairPreview.repaired > 0,
+      cost: repairCost,
+      conditionBefore: Math.round(ops.condition),
+      conditionAfter: Math.round(repairPreview.operations.condition),
+      reason:
+        ops.condition >= 100
+          ? "Ship in full repair"
+          : "Not enough crowns to repair",
+    },
+    leave: {
+      ...preview,
+      moraleAfter: Math.round(preview.moraleAfter),
+      fatigueAfter: Math.round(preview.fatigueAfter),
+      contractDays: game.activeContracts.length > 0,
+    },
+    onPlan: (id) =>
+      passageAction(`plan:${id}`, () => {
+        if (id === selectedPlan) return false;
+        game.operations.routePlan = id;
+        showMessage(`${ROUTE_PLANS[id].label} set for the next passage.`);
+      })(),
+    onDestination: (name) =>
+      passageAction(`destination:${name}`, () => {
+        if (game.navigation.destination === name) clearCourse(game.navigation);
+        else plotCourse(game.navigation, name, names);
+      })(),
+    onBuy: (units, key) =>
+      passageAction(key, () => {
+        const result = buyProvisions(game.operations, game.coins, units);
+        game.operations = result.operations;
+        game.coins = result.coins;
+        recordVoyageEntry(
+          game.voyageLedger,
+          "supplies",
+          result.purchased * PROVISION_PRICE,
+          currentPort.name,
+        );
+        showMessage(`Loaded ${result.purchased} provisions.`);
+      })(),
+    onRepair: passageAction("repair", () => {
+      const result = repairOperations(game.operations, game.coins);
+      game.operations = result.operations;
+      const spent = shipyardRepairCharge(game.coins - result.coins);
+      game.coins -= spent;
+      recordVoyageEntry(game.voyageLedger, "repairs", spent, currentPort.name);
+      if (result.repaired > 0) game.operations.patchedDay = game.day;
+      applyShipUpgrades();
+      showMessage(
+        `Repaired ${result.repaired} component point${result.repaired === 1 ? "" : "s"}.`,
+      );
+    }),
+    onLeave: grantLeave,
+  });
+}
+
+// Shore leave is granted from the Passage and Crew workspaces alike; the
+// harbor handler redraws the panels itself.
+function grantLeave() {
+  const result = panelContext.grantShoreLeave();
+  if (!result.ok) showMessage(result.reason);
+}
+
 export function renderReadiness() {
   syncPortPanelContext();
   const root = document.getElementById("voyageReadiness");
   const ops = game.operations;
   const routePlan = routePlanEffects(ops.routePlan);
-  const destinations = passageDestinations();
-  const estimates = destinations.map((destination) => {
-    const estimate = portVoyageEstimate(
-      currentPort,
-      getPortByName(destination),
-    );
-    const arrivalDay = game.day + estimate.days;
-    return {
-      destination,
-      ...estimate,
-      arrivalDay,
-      // A brisk, direct passage often arrives sooner than the cautious
-      // estimate, so the panel gives the range.
-      earliestArrivalDay: Math.min(
-        arrivalDay,
-        game.day + Math.max(1, Math.round(briskPassageDays(estimate))),
-      ),
-    };
-  });
   root.innerHTML =
     `<div class="ship-stats">Plan: ${routePlan.label} · ${ops.provisions}/30 provisions · ${Math.round(ops.condition)}% overall condition · ${Math.round(ops.morale)} morale · ${Math.round(ops.crew.mutinyPressure)}% mutiny pressure · wages ${crewWeeklyWage(ops.crew)} crowns every 7 days</div>` +
     `<div class="crew-grid">${Object.entries(ops.crew.groups)
@@ -869,17 +1024,7 @@ export function renderReadiness() {
         ([role, group]) =>
           `<article class="crew-card" data-art-kind="crew" data-art-key="${role}"><header><b>${CREW_ROLES[role].label}</b><strong data-count="${group.count}">${group.count} aboard</strong></header><span>${Math.round(group.experience)} exp · ${Math.round(group.fatigue)} fatigue</span><span>${group.injuries} injured · ${Math.round(group.loyalty)} loyalty</span></article>`,
       )
-      .join("")}</div>` +
-    estimates
-      .map((estimate) => {
-        const warnings = voyageWarnings(ops, estimate, game.activeContracts);
-        const arrival =
-          estimate.earliestArrivalDay < estimate.arrivalDay
-            ? `Day ${estimate.earliestArrivalDay}–${estimate.arrivalDay}`
-            : `Day ${estimate.arrivalDay}`;
-        return `<div class="standing-row"><span><b>${estimate.destination}</b> <span class="small readiness-estimate">${estimate.days}d · sail now, arrive ${arrival} · ${estimate.provisionsNeeded} provisions · ~${estimate.conditionRisk}% wear</span>${warnings.length ? warnings.map((warning) => `<span class="readiness-warning">⚠ ${warning}</span>`).join("") : '<span class="readiness-ready">✓ Ready to sail</span>'}</span></div>`;
-      })
-      .join("");
+      .join("")}</div>`;
   renderVesselInspection(document.getElementById("vesselInspection"), {
     game,
     portName: currentPort.name,
@@ -907,91 +1052,25 @@ export function renderReadiness() {
     onRefit: () => panelContext.openHarborService("vessel", "shipyard"),
     wages: { amount: crewWeeklyWage(ops.crew), day: ops.wagesDueDay },
   });
-  const planner = document.createElement("div");
-  planner.className = "route-plan-grid";
-  for (const plan of Object.values(ROUTE_PLANS)) {
-    const totals = routePlanTotals(plan.id);
-    const button = document.createElement("button");
-    button.className =
-      "route-plan" + (plan.id === routePlan.id ? " selected" : "");
-    button.type = "button";
-    button.innerHTML =
-      `<b>${plan.label}</b><span>${plan.description}</span>` +
-      `<small>Per passage: ${Math.round(totals.days * 100)}% days · ${Math.round(totals.stores * 100)}% stores · ${Math.round(totals.wear * 100)}% wear · ${Math.round(plan.hostileRiskMultiplier * 100)}% raider risk</small>`;
-    button.onclick = () => {
-      game.operations.routePlan = plan.id;
-      showMessage(`${plan.label} set for the next passage.`);
-      renderPortSystems();
-      saveGameState();
-    };
-    planner.append(button);
-  }
-  root.append(planner);
-
-  const actions = document.createElement("div");
-  actions.className = "town-actions";
-  const provision = document.createElement("button");
-  provision.className = "parchment";
-  provision.textContent = "Buy provisions · 3 each";
-  provision.disabled = game.coins < 3 || ops.provisions >= 30;
-  provision.onclick = () => {
-    const result = buyProvisions(game.operations, game.coins);
-    game.operations = result.operations;
-    game.coins = result.coins;
-    recordVoyageEntry(
-      game.voyageLedger,
-      "supplies",
-      result.purchased * 3,
-      currentPort.name,
-    );
-    showMessage(`Loaded ${result.purchased} provisions.`);
-    renderPortSystems();
-    updateHud();
-    saveGameState();
-  };
-  const repairAll = document.createElement("button");
-  repairAll.className = "parchment";
-  repairAll.textContent = "Repair weakest systems · 2 per point";
-  repairAll.disabled = game.coins < 2 || ops.condition >= 100;
-  repairAll.onclick = () => {
-    const result = repairOperations(game.operations, game.coins);
-    game.operations = result.operations;
-    const spent = shipyardRepairCharge(game.coins - result.coins);
-    game.coins -= spent;
-    recordVoyageEntry(game.voyageLedger, "repairs", spent, currentPort.name);
-    if (result.repaired > 0) game.operations.patchedDay = game.day;
-    applyShipUpgrades();
-    showMessage(
-      `Repaired ${result.repaired} component point${result.repaired === 1 ? "" : "s"}.`,
-    );
-    renderPortSystems();
-    updateHud();
-    saveGameState();
-  };
-  actions.append(provision, repairAll);
-  const leave = document.createElement("button");
-  leave.className = "parchment";
-  leave.id = "grantShoreLeave";
   const preview = previewShoreLeave(
     ops,
     game.coins,
     game.day,
     game.activeContracts,
   );
-  // Wages that fall due during the leave are part of what it costs today.
-  leave.textContent = `Grant shore leave · ${preview.cost} crowns${preview.wages ? ` + ${preview.wages} wages due` : ""} · 1 day`;
-  leave.disabled = !preview.ok;
-  leave.onclick = () => {
-    const result = panelContext.grantShoreLeave();
-    if (!result.ok) return showMessage(result.reason);
-  };
+  // The Crew workspace offers shore leave on each crew card, with this preview.
   const leavePreview = document.createElement("p");
   leavePreview.id = "shoreLeavePreview";
   leavePreview.className = "shore-leave-preview";
   leavePreview.textContent = `With a day of shore leave: ${Math.round(preview.moraleAfter)} morale · ${Math.round(preview.fatigueAfter)} fatigue. ${preview.wages ? `${preview.wages} crowns in wages also fall due. ` : ""}${preview.unpaidWages ? `${preview.unpaidWages} crowns of wages would go unpaid. ` : ""}${game.activeContracts.length ? "Uses 1 day of commission time. " : ""}${preview.urgentContracts.length ? `Deadline warning: ${preview.urgentContracts.join(", ")}. ` : ""}${!preview.ok ? "Not enough crowns for shore leave." : ""}`;
-  root.append(leavePreview);
-  actions.append(leave);
-  root.append(actions);
+  const leave = document.createElement("button");
+  leave.className = "parchment shore-leave-action";
+  // Wages that fall due during the leave are part of what it costs today.
+  leave.textContent = `Grant shore leave · ${preview.cost} crowns${preview.wages ? ` + ${preview.wages} wages due` : ""} · 1 day`;
+  leave.disabled = !preview.ok;
+  leave.onclick = grantLeave;
+  root.append(leavePreview, leave);
+  renderPassage(preview);
   const recruiting = document.createElement("div");
   recruiting.className = "crew-recruiting";
   for (const offer of portRecruitmentPool(

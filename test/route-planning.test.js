@@ -139,6 +139,21 @@ test("voyage estimates lengthen with distance and are cached per passage", () =>
   if (longer.distance > near.distance) assert.ok(longer.days >= near.days);
 });
 
+test("a voyage estimate can be read for a sailing plan other than the chosen one", () => {
+  const world = getTestWorld();
+  const [origin, destination] = [ports[0], ports.at(-1)];
+  const chosen = world.portVoyageEstimate(origin, destination);
+  assert.deepEqual(
+    world.portVoyageEstimate(origin, destination, "balanced"),
+    chosen,
+  );
+  const fast = world.portVoyageEstimate(origin, destination, "fast");
+  const cautious = world.portVoyageEstimate(origin, destination, "cautious");
+  assert.equal(fast.distance, chosen.distance);
+  assert.ok(fast.watches < cautious.watches);
+  assert.ok(cautious.conditionRisk < fast.conditionRisk);
+});
+
 test("an unplottable passage falls back to the lane, then the straight line", () => {
   const world = getTestWorld({
     planEstimateCourse: () => null,

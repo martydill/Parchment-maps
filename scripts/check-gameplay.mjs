@@ -86,10 +86,11 @@ try {
       /Rest advised/,
     );
     const preview = await page
-      .locator("#passageWorkspace .reading-body")
+      .locator("#passageWorkspace .passage-leave")
       .innerText();
     // A day ashore is two watches of rest: +16 morale, −56 fatigue.
-    assert.match(preview, /36 morale · 29 fatigue/);
+    assert.match(preview, /Morale\s+20\s*→\s*36/);
+    assert.match(preview, /Fatigue\s+85\s*→\s*29/);
     assert.match(preview, /Deadline warning: Urgent pouch/);
     const prefix = mobile ? "phone" : "desktop";
     await page.screenshot({
