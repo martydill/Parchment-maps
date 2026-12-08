@@ -79,6 +79,8 @@ import { createGameState } from "./core/state.js";
 import { createMerchantScenario } from "./core/merchant-scenario.js";
 import {
   createSaveData,
+  loadButtonLabel,
+  manualSaveFor,
   savedMapSeed as readSavedMapSeed,
   serializeSave,
 } from "./core/persistence.js";
@@ -179,7 +181,12 @@ import {
   seasonalKey,
 } from "./core/soundscape.js";
 import { createMerchantRoutePaths } from "./data/merchant-lanes.js";
-import { MAP_SEED_KEY, SAVE_BACKUP_KEY, SAVE_KEY } from "./storage-keys.js";
+import {
+  MANUAL_SAVE_KEY,
+  MAP_SEED_KEY,
+  SAVE_BACKUP_KEY,
+  SAVE_KEY,
+} from "./storage-keys.js";
 import { createConditions } from "./game/conditions.js";
 import { createShipCondition } from "./game/ship-condition.js";
 import { createMarket } from "./game/market.js";
@@ -1259,8 +1266,9 @@ function revealExplorationSurvey(site, surveyed) {
   explorationSampler.invalidate();
 }
 
-function saveGameState() {
-  if (!session.gameStarted || session.suppressSaving) return;
+// Autosave writes SAVE_KEY; the menu's Save game also writes MANUAL_SAVE_KEY.
+function saveGameState({ manual = false } = {}) {
+  if (!session.gameStarted || session.suppressSaving) return false;
   updateQuestProgress(game);
   rememberBroadside();
   if (automationConfig) return;
@@ -1276,10 +1284,25 @@ function saveGameState() {
       gameStarted: session.gameStarted,
       mapSeed,
     });
-    if (!storage.setItem(SAVE_KEY, serializeSave(data)))
+    const serialized = serializeSave(data);
+    const saved =
+      storage.setItem(SAVE_KEY, serialized) &&
+      (!manual || storage.setItem(MANUAL_SAVE_KEY, serialized));
+    if (!saved)
       console.warn("Unable to save game state: storage is full or refused.");
+    return Boolean(saved);
   } catch (error) {
     console.warn("Unable to save game state.", error);
+    return false;
+  }
+}
+
+function readManualSave() {
+  if (automationConfig) return null;
+  try {
+    return manualSaveFor(storage.getItem(MANUAL_SAVE_KEY), mapSeed);
+  } catch {
+    return null;
   }
 }
 
@@ -1304,13 +1327,18 @@ function restoreExploredMap(dataUrl) {
   image.src = dataUrl;
 }
 
-function loadGameState() {
+// Restores the autosave, or the given save (the menu's manual save).
+function loadGameState(manualSave = null) {
   if (automationConfig) return false;
-  const { saved, keptUnreadable } = readStoredSave(storage, {
-    saveKey: SAVE_KEY,
-    backupKey: SAVE_BACKUP_KEY,
-  });
-  if (keptUnreadable) unreadableSaveKept = true;
+  let saved = manualSave;
+  if (!saved) {
+    const stored = readStoredSave(storage, {
+      saveKey: SAVE_KEY,
+      backupKey: SAVE_BACKUP_KEY,
+    });
+    if (stored.keptUnreadable) unreadableSaveKept = true;
+    saved = stored.saved;
+  }
   if (!saved) return false;
 
   wakeSystem.clear();
@@ -2801,6 +2829,7 @@ function beginNewVoyage() {
   session.suppressSaving = true;
   session.gameStarted = false;
   storage.removeItem(SAVE_KEY);
+  storage.removeItem(MANUAL_SAVE_KEY);
   storage.setItem(MAP_SEED_KEY, createDistinctMapSeed(mapSeed));
   location.reload();
 }
@@ -2819,18 +2848,35 @@ document
 document.getElementById("leaderboardPanel").addEventListener("click", (e) => {
   if (e.target.id === "leaderboardPanel") closeLeaderboard();
 });
+// The game autosaves every few seconds; Save game keeps a separate copy that
+// Load game returns to, however far the voyage has sailed on since.
+function refreshLoadButton() {
+  const button = document.getElementById("loadGameButton");
+  const save = readManualSave();
+  button.textContent = loadButtonLabel(save);
+  button.title = save
+    ? "Return to the voyage as you last saved it"
+    : "Save a voyage first to load it later";
+}
+document
+  .getElementById("menuButton")
+  .addEventListener("click", refreshLoadButton);
 document.getElementById("saveGameButton").addEventListener("click", () => {
-  saveGameState();
-  showMessage("Voyage progress saved.");
+  if (saveGameState({ manual: true }))
+    showMessage(`Voyage saved · Day ${game.day}.`);
+  else showMessage("The voyage could not be saved: storage is full or off.");
   setMenuOpen(false);
 });
 document.getElementById("loadGameButton").addEventListener("click", () => {
-  if (loadGameState()) {
+  const save = readManualSave();
+  if (save && loadGameState(save)) {
     updateHud();
     if (session.gameStarted) resumeSavedVoyage();
+    // Keep the autosave in step, so a reload wakes where the load left off.
+    saveGameState();
     setMenuOpen(false);
     showMessage(`Voyage restored · Day ${game.day}.`);
-  } else showMessage("No saved voyage to load.");
+  } else showMessage("No saved voyage to load. Use Save game first.");
 });
 function refreshDebugScene() {
   visibility.lastRadius = -1;

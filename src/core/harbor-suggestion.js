@@ -1,10 +1,15 @@
-import { SCENARIO_LAW_COST, scenarioOf } from "./merchant-scenario.js";
+import {
+  SCENARIO_LAW_COST,
+  scenarioOf,
+  theFaction,
+} from "./merchant-scenario.js";
 import {
   calculateShipStats,
   normalizeShipUpgradeState,
   SHIP_CLASSES,
 } from "./upgrades.js";
 import { contractCargoCount } from "./contracts.js";
+import { formatCrowns } from "./economy.js";
 
 export function harborSuggestion(game, portName, shortageActive) {
   const plan = scenarioOf(game);
@@ -28,7 +33,7 @@ export function harborSuggestion(game, portName, shortageActive) {
     )
       return {
         title: `Pass the ${plan.law.title}`,
-        detail: `Spend ${SCENARIO_LAW_COST} influence with the ${plan.faction} for steady ${plan.goodName} shipments.`,
+        detail: `Spend ${SCENARIO_LAW_COST} influence with ${theFaction(plan.faction)} for steady ${plan.goodName} shipments.`,
         tab: "politics",
       };
     if (
@@ -70,7 +75,7 @@ export function harborSuggestion(game, portName, shortageActive) {
           : "Faster acceleration and turning for deliveries; less cargo space.";
     return {
       title: `Consider the ${vessel.name}`,
-      detail: `${vessel.cost} crowns · ${benefit}`,
+      detail: `${formatCrowns(vessel.cost)} · ${benefit}`,
       tab: "vessel",
       vessel: id,
     };

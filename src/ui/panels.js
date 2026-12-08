@@ -1,5 +1,9 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
-import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
+import {
+  SCENARIO_LAW_COST,
+  scenarioOf,
+  theFaction,
+} from "../core/merchant-scenario.js";
 import { goodsIllustration } from "./port-art.js";
 import { bestKnownSale } from "../core/market-memory.js";
 import { paginateMarket } from "./port-workspace.js";
@@ -72,6 +76,7 @@ import { crewVoyageModifiers, CREW_ROLES } from "../core/crew.js";
 import {
   UPGRADE_SLOTS,
   calculateShipIdentity,
+  calculateShipStats,
   SHIP_CLASSES,
   SHIP_UPGRADES,
 } from "../core/upgrades.js";
@@ -461,10 +466,11 @@ export function renderMilestone(root) {
     },
     {
       done: guildStanding() >= SCENARIO_LAW_COST || game.laws.charter,
-      title: `Build influence with the ${plan.faction}`,
+      title: `Build influence with ${theFaction(plan.faction)}`,
       detail: game.laws.charter
         ? "Influence spent to pass the law"
-        : guildStanding() + `/${SCENARIO_LAW_COST} with the ${plan.faction}`,
+        : guildStanding() +
+          `/${SCENARIO_LAW_COST} with ${theFaction(plan.faction)}`,
     },
     {
       done: game.milestone.lawChanged,
@@ -1220,7 +1226,7 @@ export function tradeAtPort(key, direction, quantity) {
           `Your ${campaign.goodName} sales into ${campaign.port}’s shortage proved the case for the ${campaign.law.title}.`,
         );
         showMessage(
-          `SHORTAGE EXPLOITED · Your sales strengthened the ${campaign.faction}’s petition.`,
+          `SHORTAGE EXPLOITED · Your sales strengthened ${theFaction(campaign.faction)}’s petition.`,
           4,
         );
       }
@@ -1651,11 +1657,17 @@ function renderFleetRouteSection(ship, suggestions) {
     option.textContent = template.name;
     select.append(option);
   }
+  // A lone template is the only choice; offer it ready to assign.
+  if (suggestions.length === 1) select.value = suggestions[0].id;
   section.append(select);
 
   const assign = document.createElement("button");
   assign.className = "parchment";
   assign.textContent = "Assign route";
+  assign.disabled = !select.value;
+  select.addEventListener("change", () => {
+    assign.disabled = !select.value;
+  });
   assign.onclick = () => {
     if (!select.value) return showMessage("Pick a route to assign.");
     const result = startFleetRoute(ship.id, select.value);
@@ -1904,6 +1916,9 @@ export function renderShipPanel() {
   syncPanelContext();
 
   const stats = operationalShipStats();
+  const repairedKnots = shipSpeedKnots(
+    calculateShipStats(game.shipUpgrades).maxSpeed,
+  ).toFixed(1);
   const identity = calculateShipIdentity(game.shipUpgrades);
   const activeClass = SHIP_CLASSES[game.shipUpgrades.activeClass];
   const ops = game.operations;
@@ -1937,7 +1952,12 @@ export function renderShipPanel() {
     stats.holdMax +
     " hold · " +
     shipSpeedKnots(stats.maxSpeed).toFixed(1) +
-    " knots · " +
+    " knots" +
+    // Worn rigging slows her; the shipyard quotes the repaired speed.
+    (repairedKnots !== shipSpeedKnots(stats.maxSpeed).toFixed(1)
+      ? ` (${repairedKnots} repaired)`
+      : "") +
+    " · " +
     stats.turnRate.toFixed(2) +
     " turning · " +
     Math.round(stats.visibilityHeightM) +

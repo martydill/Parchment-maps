@@ -34,7 +34,7 @@ test("upgrade suggestions show concrete benefits and preserve operating reserves
   g.coins = 5520;
   let hint = harborSuggestion(g, "Other", false);
   assert.equal(hint.vessel, "sloop");
-  assert.match(hint.detail, /5460 crowns/);
+  assert.match(hint.detail, /5,460 crowns/);
   g.cargo.iron = 16;
   assert.equal(harborSuggestion(g, "Other", false), null);
   g.coins = 7620;

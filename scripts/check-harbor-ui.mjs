@@ -184,12 +184,24 @@ try {
     await page.locator("#orderQuantity").fill("2");
     await activate(page.locator("#confirmOrder"));
     assert.equal((await snapshot()).game.cargo.timber, 2);
+
+    // Customs services buy their effect; they are not links to a tab.
+    await openTab("harbor");
+    await activate(page.locator("#activity-harbor-customs"));
+    const coinsBeforeForgery = (await snapshot()).game.coins;
+    await activate(
+      page.getByRole("button", { name: /^Forge next manifest · / }),
+    );
+    const forged = await snapshot();
+    assert.equal(forged.game.legal.forgedManifest, true);
+    assert.ok(forged.game.coins < coinsBeforeForgery);
+    assert.ok(await page.locator("#customsWorkspace").isVisible());
     await page.screenshot({
       path: resolve(output, `${mobile ? "phone" : "desktop"}-market.png`),
     });
     await context.close();
     console.log(
-      `✓ ${mobile ? "phone touch" : "desktop keyboard"}: survey instructions, commission courses, and market purchase`,
+      `✓ ${mobile ? "phone touch" : "desktop keyboard"}: survey instructions, commission courses, market purchase, and customs service`,
     );
   }
   for (const viewport of [

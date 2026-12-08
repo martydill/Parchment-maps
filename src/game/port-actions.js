@@ -1,5 +1,5 @@
 import { clamp } from "../core/math.js";
-import { SCENARIO_LAW_COST } from "../core/merchant-scenario.js";
+import { SCENARIO_LAW_COST, theFaction } from "../core/merchant-scenario.js";
 import {
   adjustSpecialistLoyalty,
   normalizeSpecialistState,
@@ -82,7 +82,7 @@ export function createPortActions(ctx) {
   function passConvoyLaw() {
     if (!canPassConvoyLaw())
       return showMessage(
-        `You have not yet secured enough contracts, proof of trade, and influence with the ${scenario().faction}.`,
+        `You have not yet secured enough contracts, proof of trade, and influence with ${theFaction(scenario().faction)}.`,
       );
     const plan = scenario();
     changeStanding(plan.faction, -SCENARIO_LAW_COST);
@@ -93,7 +93,7 @@ export function createPortActions(ctx) {
     relief.stock = clamp(relief.stock + plan.law.stockRelief, 0, 70);
     addNews(
       `${plan.law.title} Passed`,
-      `Your petition passed with the backing of the ${plan.faction}. ${plan.law.effect}`,
+      `Your petition passed with the backing of ${theFaction(plan.faction)}. ${plan.law.effect}`,
     );
     showMessage(
       `LAW CHANGED · The ${plan.law.title} is now in force. Regional ${plan.goodName} trade has shifted.`,

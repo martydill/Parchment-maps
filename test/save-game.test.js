@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   createSaveData,
+  loadButtonLabel,
+  manualSaveFor,
   parseSave,
   serializeSave,
 } from "../src/core/persistence.js";
@@ -303,4 +305,41 @@ test("readStoredSave treats a refusing storage as having no save", (t) => {
     keptUnreadable: false,
   });
   assert.equal(warn.mock.callCount(), 1);
+});
+
+test("a manual save is offered only on the world it was made on", () => {
+  const save = (overrides = {}) =>
+    serializeSave({
+      ...createSaveData({
+        game: { day: 7 },
+        ship: { x: 1, y: 2 },
+        merchants: [],
+        worldEvents: {},
+        exploredMap: null,
+        gameStarted: true,
+        mapSeed: "north",
+      }),
+      ...overrides,
+    });
+  assert.equal(manualSaveFor(save(), "north").game.day, 7);
+  assert.equal(manualSaveFor(save(), "south"), null);
+  assert.equal(manualSaveFor(save({ gameStarted: false }), "north"), null);
+  assert.equal(
+    manualSaveFor(
+      save({ mapSeed: undefined, game: { mapSeed: "north" } }),
+      "north",
+    ).game.mapSeed,
+    "north",
+  );
+  assert.equal(manualSaveFor(save({ mapSeed: undefined }), "north"), null);
+  assert.equal(manualSaveFor(null, "north"), null);
+  assert.equal(manualSaveFor("{not json", "north"), null);
+});
+
+test("the load button names the manual save's day", () => {
+  assert.equal(loadButtonLabel({ game: { day: 12 } }), "Load game · Day 12");
+  assert.equal(loadButtonLabel({ game: { day: 3.6 } }), "Load game · Day 3");
+  assert.equal(loadButtonLabel(null), "Load game");
+  assert.equal(loadButtonLabel({ game: { day: 0 } }), "Load game");
+  assert.equal(loadButtonLabel({ game: {} }), "Load game");
 });

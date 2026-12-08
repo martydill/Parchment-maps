@@ -1,5 +1,9 @@
 import { PORT_NAMES } from "../names.js";
-import { SCENARIO_LAW_COST, scenarioOf } from "./merchant-scenario.js";
+import {
+  SCENARIO_LAW_COST,
+  scenarioOf,
+  theFaction,
+} from "./merchant-scenario.js";
 import { questObjective } from "./quests.js";
 import { lateDeliveryGraceDays, surveyContractBrief } from "./contracts.js";
 import { crewReadiness } from "./crew-readiness.js";
@@ -177,10 +181,10 @@ export function currentObjective({
       id: "change-law",
       title: ready
         ? `Pass the ${plan.law.title}`
-        : `Build influence with the ${plan.faction}`,
+        : `Build influence with ${theFaction(plan.faction)}`,
       detail: ready
         ? `Dock at ${plan.port} and open Council → Factions & law to spend ${SCENARIO_LAW_COST} influence on the ${plan.law.title}.`
-        : `Complete contracts for the ${plan.faction}, or from ${plan.port}, until your standing reaches ${SCENARIO_LAW_COST}.`,
+        : `Complete contracts for ${theFaction(plan.faction)}, or from ${plan.port}, until your standing reaches ${SCENARIO_LAW_COST}.`,
       action: currentPortName === plan.port && ready ? "politics" : "map",
       destination: plan.port,
       urgency: "normal",

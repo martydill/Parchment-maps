@@ -47,6 +47,15 @@ const SHORTAGE_CAUSES = Object.freeze([
   "A failed harvest of contracts has left the factors empty-handed",
 ]);
 
+// A faction's name in running text after "with", "for" or "of": "the Storm
+// Captains" and "the Ivory Crown", but "House Lethar" takes no article.
+export function theFaction(name) {
+  const text = String(name ?? "");
+  if (/^the\s/i.test(text)) return "the " + text.slice(4);
+  if (/^house\s/i.test(text)) return text;
+  return "the " + text;
+}
+
 export const LEGACY_SCENARIO = Object.freeze({
   id: "legacy-orvessa-iron",
   port: PORT_NAMES.orvessaQuay,

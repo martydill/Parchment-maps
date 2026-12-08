@@ -15,6 +15,7 @@ import {
   scenarioLawPriceMultiplier,
   scenarioOf,
   scenarioShortagePriceMultiplier,
+  theFaction,
 } from "../src/core/merchant-scenario.js";
 import { goods, ports as worldPorts } from "../src/world-data.js";
 import { currentObjective } from "../src/core/guidance.js";
@@ -526,4 +527,12 @@ test("shortage guidance warns when customs restrict the scenario good", () => {
   assert.match(detail("licensed"), /requires a commodity permit/);
   assert.doesNotMatch(detail("legal"), /Warning|permit/);
   assert.doesNotMatch(detail("taxed"), /Warning|permit/);
+});
+
+test("theFaction reads a faction's name with the article it takes", () => {
+  assert.equal(theFaction("Storm Captains"), "the Storm Captains");
+  assert.equal(theFaction("The Ivory Crown"), "the Ivory Crown");
+  assert.equal(theFaction("House Lethar"), "House Lethar");
+  assert.equal(theFaction("Householders"), "the Householders");
+  assert.equal(theFaction(undefined), "the ");
 });
