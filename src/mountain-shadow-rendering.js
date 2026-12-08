@@ -7,6 +7,7 @@ import { nearestWrapped } from "./core/math.js";
 import { MAP_TILT_COS } from "./core/projection.js";
 import { sceneLighting } from "./core/lighting.js";
 import { coastalExposure } from "./core/sunlight.js";
+import { createWorldLayerCache } from "./world-layer-cache.js";
 
 // Shared sun buckets hold penumbras and coastal/mountain glazes together.
 // Local half-resolution plates avoid terrain paths and gradients per frame.
@@ -180,41 +181,66 @@ export function createMountainShadowRendering({
     const bucket = (index) => (buckets[index] ??= paintBucket(index));
     return { left, top, width, height, bucket };
   });
+  // Plates (and the world copy of each) that reach into a view.
+  function visiblePlates(camera, vw, vh) {
+    const halfW = vw / (2 * camera.zoom),
+      halfH = vh / (2 * camera.zoom * MAP_TILT_COS);
+    const visible = [];
+    for (const plate of plates) {
+      if (
+        plate.top + plate.height < camera.y - halfH ||
+        plate.top > camera.y + halfH
+      )
+        continue;
+      const first = Math.ceil(
+        (camera.x - halfW - plate.left - plate.width) / world.w,
+      );
+      const last = Math.floor((camera.x + halfW - plate.left) / world.w);
+      for (let copy = first; copy <= last; copy++)
+        visible.push({ plate, x: plate.left + copy * world.w });
+    }
+    return visible;
+  }
+  // The plates change only with the sun, so their overlapping composites are
+  // kept in one padded image that pans with the chart. The crossfade between
+  // sun buckets steps in 1/128 of the shade, far below a visible change.
+  const cache = createWorldLayerCache({ padding: 128 });
   return {
     draw(c, { camera, vw, vh, lighting }) {
       const blend = mountainShadowBlend(
         lighting.time,
         lighting.daylight,
         lighting.storm,
-      );
-      const halfW = vw / (2 * camera.zoom),
-        halfH = vh / (2 * camera.zoom * MAP_TILT_COS);
-      c.save();
-      const alpha = c.globalAlpha;
-      for (const plate of plates) {
-        if (
-          plate.top + plate.height < camera.y - halfH ||
-          plate.top > camera.y + halfH
-        )
-          continue;
-        const first = Math.ceil(
-          (camera.x - halfW - plate.left - plate.width) / world.w,
-        );
-        const last = Math.floor((camera.x + halfW - plate.left) / world.w);
-        for (let copy = first; copy <= last; copy++)
-          for (const sample of blend) {
-            if (sample.alpha <= 0.001) continue;
-            c.globalAlpha = alpha * sample.alpha;
-            c.drawImage(
-              plate.bucket(sample.bucket),
-              plate.left + copy * world.w,
-              plate.top,
-              plate.width,
-              plate.height,
-            );
-          }
-      }
-      c.restore();
+      )
+        .map(({ bucket, alpha }) => ({
+          bucket,
+          alpha: Math.round(alpha * 128) / 128,
+        }))
+        .filter(({ alpha }) => alpha > 0.001);
+      if (!blend.length || !visiblePlates(camera, vw, vh).length) return;
+      cache.draw(c, {
+        zoom: camera.zoom,
+        vw,
+        vh,
+        // Plates are baked at half world resolution; CSS pixels suffice.
+        resolution: 1,
+        key: blend.map(({ bucket, alpha }) => `${bucket}:${alpha}`).join(":"),
+        paint: (layer, view) => {
+          const alpha = layer.globalAlpha;
+          for (const { plate, x } of visiblePlates(camera, view.vw, view.vh))
+            for (const sample of blend) {
+              layer.globalAlpha = alpha * sample.alpha;
+              layer.drawImage(
+                plate.bucket(sample.bucket),
+                x,
+                plate.top,
+                plate.width,
+                plate.height,
+              );
+            }
+          layer.globalAlpha = alpha;
+        },
+      });
     },
   };
 }

@@ -1,7 +1,8 @@
 import { MAP_TILT_COS, visibleWorldCopies } from "./core/projection.js";
 import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
 import { bioluminescentSeas, ports } from "./world-data.js";
-import { compositorGrade } from "./core/post-grade.js";
+import { compositorGrade, vignetteShape } from "./core/post-grade.js";
+import { createWorldLayerCache } from "./world-layer-cache.js";
 import {
   drawNightAtmosphere,
   drawShipLanterns,
@@ -36,6 +37,7 @@ export function createWorldRendering(deps) {
     drawSceneLightWash,
     drawShip,
     drawTerrainDetails,
+    updateTerrainDetails,
     drawWeatherEffects,
     effectDetail,
     encounters,
@@ -73,11 +75,54 @@ export function createWorldRendering(deps) {
     wakeSystem,
     worldCopiesNear,
   } = deps;
+  // The baked chart and its sculpted relief are static between season bakes,
+  // so they share one padded image instead of a blit plus two plates an island.
+  const chartCache = createWorldLayerCache({ padding: 96 });
+
+  // Blits the baked chart's visible slice of each nearby world copy.
+  function drawChartSlice(c, viewWidth, viewHeight) {
+    const halfW = viewWidth / (2 * camera.zoom);
+    const halfH = viewHeight / (2 * camera.zoom * MAP_TILT_COS);
+    for (const offset of visibleWorldCopies(
+      camera.x,
+      viewWidth,
+      camera.zoom,
+      WORLD.w,
+    )) {
+      const margin = 2;
+      const sx = Math.max(0, Math.floor(camera.x - halfW - offset - margin));
+      const sy = Math.max(0, Math.floor(camera.y - halfH - margin));
+      const right = Math.min(
+        WORLD.w,
+        Math.ceil(camera.x + halfW - offset + margin),
+      );
+      const bottom = Math.min(WORLD.h, Math.ceil(camera.y + halfH + margin));
+      const sw = right - sx;
+      const sh = bottom - sy;
+      if (sw > 0 && sh > 0) {
+        // A phone's sheet is baked below world resolution; read the same
+        // world rectangle out of it and let drawImage scale it back up.
+        c.drawImage(
+          mapLayer,
+          sx * mapLayerScale,
+          sy * mapLayerScale,
+          sw * mapLayerScale,
+          sh * mapLayerScale,
+          offset + sx,
+          sy,
+          sw,
+          sh,
+        );
+      }
+    }
+  }
+
   function render() {
     view.renderTick++;
     ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
     ctx.clearRect(0, 0, view.vw, view.vh);
     if (updateSeason(session.debugSeasonDay ?? game.day)) {
+      chartCache.invalidate();
       if (minimapWrap.style.display === "grid") renderChart();
       else minimapCtx.drawImage(mapLayer, 0, 0, minimap.width, minimap.height);
     }
@@ -119,43 +164,38 @@ export function createWorldRendering(deps) {
     worldTransform();
     const halfW = view.vw / (2 * z);
     const halfH = view.vh / (2 * z * MAP_TILT_COS);
-    for (const offset of worldCopiesNear(camera.x)) {
-      const margin = 2;
-      const sx = Math.max(0, Math.floor(camera.x - halfW - offset - margin));
-      const sy = Math.max(0, Math.floor(camera.y - halfH - margin));
-      const right = Math.min(
-        WORLD.w,
-        Math.ceil(camera.x + halfW - offset + margin),
-      );
-      const bottom = Math.min(WORLD.h, Math.ceil(camera.y + halfH + margin));
-      const sw = right - sx;
-      const sh = bottom - sy;
-      if (sw > 0 && sh > 0) {
-        // A phone's sheet is baked below world resolution; read the same
-        // world rectangle out of it and let drawImage scale it back up.
-        ctx.drawImage(
-          mapLayer,
-          sx * mapLayerScale,
-          sy * mapLayerScale,
-          sw * mapLayerScale,
-          sh * mapLayerScale,
-          offset + sx,
-          sy,
-          sw,
-          sh,
-        );
-      }
-    }
-    drawTerrainDetails(ctx, {
+    const terrainOptions = {
       camera,
       vw: view.vw,
       vh: view.vh,
       detail: effectDetail(),
       time,
       reducedMotion: reducedMotion.matches,
+    };
+    const terrainLevels = updateTerrainDetails(terrainOptions);
+    chartCache.draw(ctx, {
+      zoom: z,
+      vw: view.vw,
+      vh: view.vh,
+      // The fade eases toward its target forever; 1/256 steps settle it.
+      key: [
+        terrainOptions.detail,
+        Math.round(terrainLevels.sculpting * 256),
+        Math.round(terrainLevels.engraving * 256),
+      ].join(":"),
+      paint: (layer, area) => {
+        drawChartSlice(layer, area.vw, area.vh);
+        drawTerrainDetails(
+          layer,
+          { ...terrainOptions, ...area },
+          terrainLevels,
+        );
+      },
     });
     if (view.graphics.ambientEffects)
       seaRendering.drawUnderwater(ctx, {
+        cached: true,
+        tick: view.renderTick,
         camera,
         vw: view.vw,
         vh: view.vh,
@@ -580,6 +620,7 @@ export function createWorldRendering(deps) {
         vw: view.vw,
         vh: view.vh,
         time: visualTime,
+        tick: view.renderTick,
         reducedMotion: reducedMotion.matches,
       });
     }
@@ -606,10 +647,6 @@ export function createWorldRendering(deps) {
 
     drawPortLabels(ctx, z, view.typographyZoom);
 
-    // vignette
-    ctx.fillStyle = view.vignetteGradient;
-    ctx.fillRect(0, 0, view.vw, view.vh);
-
     compositor.present(
       compositorGrade(lighting, {
         flash: lightningFlashLevel(visualTime),
@@ -620,6 +657,7 @@ export function createWorldRendering(deps) {
         pixelRatio: view.DPR,
         cssWidth: view.vw,
         cssHeight: view.vh,
+        vignette: vignetteShape(view.vw, view.vh),
       },
     );
   }

@@ -118,11 +118,27 @@ body {
 #game.composited {
   opacity: 0;
 }
+/* The vignette is painted once per resize over the chart; the compositor
+   applies it itself while it shows the frame. */
+.vignette-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+#game.composited ~ .vignette-overlay {
+  display: none;
+}
 /* A light hand-tinting grade on the finished frame: deeper sea pigment and
    crisper ink without repainting each layer. The compositor overlay takes the
-   same grade so the chart looks alike with GPU effects on or off. */
+   same grade so the chart looks alike with GPU effects on or off. The grade is
+   linear in colour, so grading the vignette canvas on its own matches grading
+   it as part of the frame. */
 #game,
-.compositor-overlay {
+.compositor-overlay,
+.vignette-overlay {
   filter: var(--chart-grade, saturate(1.18) contrast(1.07));
 }
 .resource-icon-sprite {

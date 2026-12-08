@@ -71,7 +71,7 @@ function setup(
     });
     return r;
   };
-  return { draw, canvases, clips };
+  return { renderer, draw, canvases, clips };
 }
 
 test("submerged plates paint all four forms once, clip to water, and restore canvas state", (t) => {
@@ -192,4 +192,58 @@ test("partly offscreen plates only sample strips that can reach the viewport", (
     assert.ok(args[6] + args[8] >= top);
     assert.ok(args[6] <= bottom);
   }
+});
+
+test("cached refraction composites one 30 Hz image and skips empty views", (t) => {
+  const env = setup(t);
+  const view = (changes = {}) => {
+    const r = recorder();
+    const options = {
+      cached: true,
+      camera: { x: 700, y: 600, zoom: 1 },
+      vw: 1500,
+      vh: 1000,
+      time: 1000,
+      ...changes,
+    };
+    const { camera } = options;
+    // The world transform the game applies before drawing the sea.
+    r.c.getTransform = () => ({
+      a: camera.zoom,
+      b: 0,
+      c: 0,
+      d: camera.zoom * MAP_TILT_COS,
+      e: options.vw / 2 - camera.x * camera.zoom,
+      f: options.vh / 2 - camera.y * camera.zoom * MAP_TILT_COS,
+    });
+    env.renderer.draw(r.c, options);
+    return r.calls;
+  };
+  const direct = env.draw().calls.length;
+  const strips = () =>
+    env.canvases
+      .filter(({ width }) => width !== 192)
+      .flatMap(({ calls }) => calls)
+      .filter(({ method }) => method === "drawImage").length;
+  const first = view();
+  assert.deepEqual(
+    first.map(({ method }) => method),
+    ["setTransform", "drawImage"],
+    "the view only composites the cached image",
+  );
+  assert.equal(first[1].alpha, 1);
+  const painted = strips();
+  assert.ok(painted >= direct, "the padded image holds every visible strip");
+  view({ time: 1016 });
+  assert.equal(strips(), painted, "between refreshes the strips are reused");
+  view({ time: 1034 });
+  assert.equal(strips(), painted * 2, "the ripple refreshes at 30 Hz");
+  view({ time: 1040, lighting: { daylight: 0.5 } });
+  assert.equal(strips(), painted * 2, "slow light changes wait for it");
+  assert.equal(view({ lighting: { daylight: 0 } }).length, 0, "dark water");
+  assert.equal(
+    view({ camera: { x: 700, y: 3000, zoom: 1 } }).length,
+    0,
+    "an empty view composites nothing",
+  );
 });

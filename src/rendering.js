@@ -13,6 +13,7 @@ import { unwrapPath } from "./core/routes.js";
 import { portEvolution } from "./core/regional.js";
 import { MAP_TILT_TAN } from "./core/projection.js";
 import { mulberry32 } from "./core/math.js";
+import { createRenderCadence } from "./core/render-quality.js";
 import { coastFaceDepth } from "./core/seascape.js";
 import { LIGHT_DIRECTION } from "./core/lighting.js";
 import {
@@ -224,13 +225,15 @@ function weatherRand(i, salt = 0) {
 
 // At most 28 clouds with four puffs each. Rebuild a puff's stamp only when
 // its pigment changes; motion and thickness use transforms and globalAlpha.
+// Pigment follows the storm in 1/64 steps (about 1.5 levels of grey each),
+// and a step retints a few stamps per frame rather than every puff at once.
 const cloudPuffStyles = Array.from({ length: 28 * 4 }, () => ({
   rgb: "",
-  alpha: 0,
+  tone: -1,
   stamp: null,
 }));
-let cloudStyleCloud = -1;
-let cloudStyleStorm = -1;
+const CLOUD_TONE_STEPS = 64;
+const CLOUD_RETINTS_PER_FRAME = 16;
 let cloudShadowStamp;
 const fogBankStamps = [];
 let stormFrontStamp;
@@ -330,11 +333,12 @@ function drawWeatherClouds(
   const sin = Math.sin(-windAngle);
 
   // Pre-calculate common values to reduce redundant calculations
-  const stormLightBoost = storm * 0.12;
-  const fairLightBoost = (1 - storm) * 0.58;
+  const tone = Math.round(storm * CLOUD_TONE_STEPS) / CLOUD_TONE_STEPS;
+  const stormLightBoost = tone * 0.12;
+  const fairLightBoost = (1 - tone) * 0.58;
   const cloudAlphaFactor = (0.55 + cloud * 0.5) * (0.7 + storm * 0.5);
-  const stormTint = storm > 0.4 ? 8 : 0;
-  const colorsChanged = cloudStyleCloud !== cloud || cloudStyleStorm !== storm;
+  const stormTint = tone > 0.4 ? 8 : 0;
+  let retints = CLOUD_RETINTS_PER_FRAME;
   const baseAlpha = c.globalAlpha;
 
   for (let i = 0; i < count; i++) {
@@ -365,7 +369,9 @@ function drawWeatherClouds(
       const py = y + (j / (puffs - 1) - 0.5) * ry * 0.5;
       const styleIndex = i * 4 + j;
       const style = cloudPuffStyles[styleIndex];
-      if (colorsChanged) {
+      // A puff that has never been tinted must be, whatever the budget.
+      if (style.tone !== tone && (style.tone < 0 || retints-- > 0)) {
+        style.tone = tone;
         const puffLight = clamp01(
           baseLight + (weatherRand(i * 7 + j, 12) - 0.5) * 0.4,
         );
@@ -374,7 +380,6 @@ function drawWeatherClouds(
         const cr = clamp255(val + tint);
         const cg = clamp255(val + tint * 0.5);
         const cb = clamp255(val - tint * 0.3 + stormTint);
-        style.alpha = alpha * (0.6 + weatherRand(i * 4 + j, 15) * 0.5);
         const rgb = `${cr},${cg},${cb}`;
         if (style.rgb !== rgb) {
           // The falloff never changes. Retint its alpha mask instead of
@@ -405,14 +410,13 @@ function drawWeatherClouds(
         continue;
       const unrotX = px * cos - py * sin;
       const unrotY = px * sin + py * cos;
-      c.globalAlpha = baseAlpha * style.alpha;
+      c.globalAlpha =
+        baseAlpha * alpha * (0.6 + weatherRand(i * 4 + j, 15) * 0.5);
       c.drawImage(style.stamp, unrotX - pr, unrotY - pr, pr * 2, pr * 2);
     }
   }
 
   c.restore();
-  cloudStyleCloud = cloud;
-  cloudStyleStorm = storm;
 }
 
 function drawCloudShadows(c, cloud, storm, windAngle, vw, vh, time) {
@@ -778,6 +782,9 @@ const weatherCache = {
 
 let softWeatherCanvas;
 let softWeatherContext;
+// Odd render ticks, beside the fog, sea glitter, and shallow caustics; the
+// even ticks carry the sea surface and the depth wash (createRenderCadence).
+const weatherSoftCadence = createRenderCadence(1000 / 30, 0, 1);
 
 function weatherSoftContext(opts, target) {
   if (!opts.softLayerScale) return target;
@@ -845,47 +852,77 @@ export function drawWeatherEffects(c, opts) {
 
   // Cloud banks, washes, and fog are soft images. Composite them at a lower
   // resolution once; rain, lightning, and clearing rays retain sharp geometry.
-  const soft = weatherSoftContext(opts, c);
-  // The storm arc darkens the sky in distinct grades, so each step reads as
-  // a decision rather than a smear. It sits under everything else.
-  if (ink > 0.005) {
-    soft.save();
-    soft.fillStyle = `rgba(26,35,52,${ink})`;
-    soft.fillRect(0, 0, vw, vh);
-    soft.restore();
-  }
-  // A cool wash unifies the weather while leaving chart ink legible.
-  if (storm > 0.01) {
-    soft.save();
-    soft.fillStyle = `rgba(49,72,98,${storm * 0.18})`;
-    soft.fillRect(0, 0, vw, vh);
-    soft.restore();
-  }
+  // They drift slowly in screen space, so the low-resolution image refreshes
+  // at 30 Hz like the mist and night mask, and is composited every frame.
+  const paintSoft = (soft) => {
+    // The storm arc darkens the sky in distinct grades, so each step reads as
+    // a decision rather than a smear. It sits under everything else.
+    if (ink > 0.005) {
+      soft.save();
+      soft.fillStyle = `rgba(26,35,52,${ink})`;
+      soft.fillRect(0, 0, vw, vh);
+      soft.restore();
+    }
+    // A cool wash unifies the weather while leaving chart ink legible.
+    if (storm > 0.01) {
+      soft.save();
+      soft.fillStyle = `rgba(49,72,98,${storm * 0.18})`;
+      soft.fillRect(0, 0, vw, vh);
+      soft.restore();
+    }
 
-  drawCloudShadows(soft, cloud, storm, windAngle, vw, vh, time);
-  drawStormFront(soft, weather, windAngle, vw, vh, time);
-  drawWeatherClouds(
-    soft,
-    cloud,
-    storm,
-    windAngle,
-    windStrength,
-    vw,
-    vh,
-    time,
-    Boolean(opts.softLayerScale),
-    particleScale,
-  );
-  drawWeatherFog(soft, fog, vw, vh, time, particleScale);
-  drawDirectionalFog(
-    soft,
-    aheadVisibilityKm,
-    asternVisibilityKm,
-    headingAngle,
-    vw,
-    vh,
-  );
-  if (soft !== c) c.drawImage(softWeatherCanvas, 0, 0, vw, vh);
+    drawCloudShadows(soft, cloud, storm, windAngle, vw, vh, time);
+    drawStormFront(soft, weather, windAngle, vw, vh, time);
+    drawWeatherClouds(
+      soft,
+      cloud,
+      storm,
+      windAngle,
+      windStrength,
+      vw,
+      vh,
+      time,
+      Boolean(opts.softLayerScale),
+      particleScale,
+    );
+    drawWeatherFog(soft, fog, vw, vh, time, particleScale);
+    drawDirectionalFog(
+      soft,
+      aheadVisibilityKm,
+      asternVisibilityKm,
+      headingAngle,
+      vw,
+      vh,
+    );
+  };
+  if (!opts.softLayerScale) paintSoft(c);
+  else {
+    const width = Math.ceil(vw * opts.softLayerScale);
+    const height = Math.ceil(vh * opts.softLayerScale);
+    if (
+      weatherSoftCadence.shouldRender(time, {
+        x: 0,
+        y: 0,
+        width,
+        height,
+        key: `${vw}:${vh}:${particleScale}`,
+        drift: [
+          storm,
+          fog,
+          cloud,
+          ink,
+          windAngle,
+          windStrength,
+          headingAngle,
+          aheadVisibilityKm,
+          asternVisibilityKm,
+        ].join(":"),
+        tick: opts.tick,
+      })
+    )
+      paintSoft(weatherSoftContext(opts, c));
+    c.drawImage(softWeatherCanvas, 0, 0, vw, vh);
+  }
   drawWeatherRain(
     c,
     rain,
@@ -2278,7 +2315,9 @@ export async function createMapRendering({
     // Sheet pixels per world unit; map a world rectangle through it before
     // reading a source rectangle out of `mapLayer`.
     chartScale: mapLayer.width / WORLD.w,
-    drawTerrainDetails: (c, options) => terrainDetailRendering.draw(c, options),
+    drawTerrainDetails: (c, options, levels) =>
+      terrainDetailRendering.draw(c, options, levels),
+    updateTerrainDetails: (options) => terrainDetailRendering.update(options),
     riverPaths,
     riverBridges,
     minimapFog,

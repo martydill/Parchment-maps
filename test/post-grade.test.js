@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sceneLighting } from "../src/core/lighting.js";
-import { compositorGrade, NEUTRAL_GRADE } from "../src/core/post-grade.js";
+import {
+  compositorGrade,
+  NEUTRAL_GRADE,
+  vignetteShape,
+} from "../src/core/post-grade.js";
 
 const NOON = sceneLighting(0.5);
 const SUNSET = sceneLighting(0.72);
@@ -76,4 +80,30 @@ test("malformed lighting fields are treated as zero", () => {
   assert.deepEqual(grade.gain, [1, 1, 1]);
   assert.ok(Number.isFinite(grade.bloomThreshold));
   assert.ok(Number.isFinite(grade.shimmer));
+});
+
+test("the vignette clears a quarter of the short side and reaches its tint past the long side", () => {
+  assert.deepEqual(vignetteShape(1280, 800), {
+    x: 640,
+    y: 400,
+    inner: 200,
+    outer: 1280 * 0.72,
+    color: [32, 20, 10],
+    alpha: 0.32,
+  });
+  const portrait = vignetteShape(390, 844);
+  assert.equal(portrait.inner, 97.5);
+  assert.equal(portrait.outer, 844 * 0.72);
+  for (const [width, height] of [
+    [0, 0],
+    [-5, 10],
+    [NaN, undefined],
+  ]) {
+    const shape = vignetteShape(width, height);
+    assert.ok(
+      [shape.x, shape.y, shape.inner, shape.outer].every(
+        (value) => Number.isFinite(value) && value >= 0,
+      ),
+    );
+  }
 });

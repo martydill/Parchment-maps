@@ -6,6 +6,24 @@
 // Any failure — no WebGL2, a shader error, a lost context — hides the overlay
 // and leaves the 2D canvas on screen.
 
+// The chart's darkened edges, applied to every scene sample exactly as the
+// Canvas 2D path paints them over the finished frame (see vignetteShape): a
+// radial gradient from clear to a tint, interpolated unpremultiplied, drawn
+// source-over. Done here, the vignette stays beneath the bloom and grade.
+const VIGNETTE = `
+uniform vec2 uResolution;
+uniform vec4 uVignette;
+uniform vec4 uVignetteTint;
+vec3 vignette(vec3 c, vec2 uv) {
+  float d = distance(uv * uResolution, uVignette.xy);
+  float t = clamp((d - uVignette.z) / max(uVignette.w - uVignette.z, 1e-3), 0.0, 1.0);
+  float a = uVignetteTint.a * t;
+  return c * (1.0 - a) + uVignetteTint.rgb * t * a;
+}
+vec3 scene(vec2 uv) {
+  return vignette(texture(uScene, uv).rgb, uv);
+}`;
+
 const VERTEX = `#version 300 es
 out vec2 vUv;
 void main() {
@@ -20,10 +38,11 @@ const BRIGHT = `#version 300 es
 precision mediump float;
 uniform sampler2D uScene;
 uniform float uThreshold;
+${VIGNETTE}
 in vec2 vUv;
 out vec4 outColor;
 void main() {
-  vec3 c = texture(uScene, vUv).rgb;
+  vec3 c = scene(vUv);
   float peak = max(c.r, max(c.g, c.b));
   float knee = 0.12;
   float soft = clamp(peak - uThreshold + knee, 0.0, 2.0 * knee);
@@ -38,7 +57,6 @@ const COMPOSITE = `#version 300 es
 precision highp float;
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
-uniform vec2 uResolution;
 uniform vec2 uBloomTexel;
 uniform float uPixelRatio;
 uniform float uTime;
@@ -49,6 +67,7 @@ uniform float uSaturation;
 uniform float uContrast;
 uniform vec3 uGain;
 uniform vec3 uLift;
+${VIGNETTE}
 in vec2 vUv;
 out vec4 outColor;
 
@@ -76,7 +95,7 @@ vec3 bloomLevel(float lod) {
                  textureLod(uBloom, vUv + vec2(-t.x, -t.y), lod).rgb);
 }
 void main() {
-  vec3 base = texture(uScene, vUv).rgb;
+  vec3 base = scene(vUv);
   if (uShimmer > 0.0) {
     float sea = seaMask(base);
     if (sea > 0.0) {
@@ -84,7 +103,7 @@ void main() {
       float a = sin(p.y * 0.05 + uTime * 1.7 + sin(p.x * 0.021 + uTime * 0.6) * 1.4);
       float b = sin(p.x * 0.041 - uTime * 1.3 + sin(p.y * 0.017 - uTime * 0.5) * 1.6);
       vec2 offset = vec2(a, b) * uShimmer * uPixelRatio * sea / uResolution;
-      vec3 shifted = texture(uScene, vUv + offset).rgb;
+      vec3 shifted = scene(vUv + offset);
       // Only borrow from water, so coastlines and hulls never smear.
       base = mix(base, shifted, seaMask(shifted));
       base += sea * a * b * 0.012 * uShimmer;
@@ -205,11 +224,15 @@ export function createWebglCompositor(source, { document: doc } = {}) {
         });
       if (!gl) throw new Error("WebGL2 is unavailable");
       const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
-      const bright = link(gl, vertex, BRIGHT, ["uScene", "uThreshold"]);
+      const vignetteUniforms = ["uResolution", "uVignette", "uVignetteTint"];
+      const bright = link(gl, vertex, BRIGHT, [
+        "uScene",
+        "uThreshold",
+        ...vignetteUniforms,
+      ]);
       const composite = link(gl, vertex, COMPOSITE, [
         "uScene",
         "uBloom",
-        "uResolution",
         "uBloomTexel",
         "uPixelRatio",
         "uTime",
@@ -220,6 +243,7 @@ export function createWebglCompositor(source, { document: doc } = {}) {
         "uContrast",
         "uGain",
         "uLift",
+        ...vignetteUniforms,
       ]);
       gl.deleteShader(vertex);
       resources = {
@@ -275,6 +299,26 @@ export function createWebglCompositor(source, { document: doc } = {}) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
+  // Uploads the vignette in device pixels; y runs up in GL, and the scene
+  // texture is flipped to match. Without a shape the edges stay clear.
+  function setVignette(uniforms, shape, pixelRatio, height) {
+    gl.uniform4f(
+      uniforms.uVignette,
+      (shape?.x ?? 0) * pixelRatio,
+      height - (shape?.y ?? 0) * pixelRatio,
+      (shape?.inner ?? 0) * pixelRatio,
+      (shape?.outer ?? 0) * pixelRatio,
+    );
+    const [r, g, b] = shape?.color ?? [0, 0, 0];
+    gl.uniform4f(
+      uniforms.uVignetteTint,
+      r / 255,
+      g / 255,
+      b / 255,
+      shape?.alpha ?? 0,
+    );
+  }
+
   overlay.addEventListener("webglcontextlost", (event) => {
     event.preventDefault();
     lost = true;
@@ -302,7 +346,12 @@ export function createWebglCompositor(source, { document: doc } = {}) {
     },
     // Composites the source canvas's current contents. Returns whether the
     // overlay now shows the frame; on false the 2D canvas is visible instead.
-    present(grade, { time = 0, pixelRatio = 1, cssWidth, cssHeight } = {}) {
+    // `vignette` is a vignetteShape() in CSS pixels, darkening the edges
+    // beneath the grade.
+    present(
+      grade,
+      { time = 0, pixelRatio = 1, cssWidth, cssHeight, vignette } = {},
+    ) {
       if (!enabled || !grade || !init()) {
         setActive(false);
         return false;
@@ -337,6 +386,8 @@ export function createWebglCompositor(source, { document: doc } = {}) {
       gl.useProgram(bright.program);
       gl.uniform1i(bright.uniforms.uScene, 0);
       gl.uniform1f(bright.uniforms.uThreshold, grade.bloomThreshold);
+      gl.uniform2f(bright.uniforms.uResolution, width, height);
+      setVignette(bright.uniforms, vignette, pixelRatio, height);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.activeTexture(gl.TEXTURE1);
@@ -359,6 +410,7 @@ export function createWebglCompositor(source, { document: doc } = {}) {
       gl.uniform1f(u.uContrast, grade.contrast);
       gl.uniform3fv(u.uGain, grade.gain);
       gl.uniform3fv(u.uLift, grade.lift);
+      setVignette(u, vignette, pixelRatio, height);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
       setActive(true);

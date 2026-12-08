@@ -210,7 +210,8 @@ import { createBroadsideHud } from "./ui/broadside-hud.js";
 import { createBroadsideRendering } from "./broadside-rendering.js";
 import { createCombatPanel } from "./ui/combat-panel.js";
 import { createTradeWorldRendering } from "./trade-world-rendering.js";
-import { createFogRendering } from "./fog-rendering.js";
+import { createFogRendering, FOG_PADDING } from "./fog-rendering.js";
+import { vignetteShape } from "./core/post-grade.js";
 import { createHarborLightRendering } from "./harbor-light-rendering.js";
 import { createChartMarkingsRendering } from "./chart-markings-rendering.js";
 import { createPortArtSurfaces } from "./ui/port-art-surfaces.js";
@@ -296,12 +297,22 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 // Optionally post-processes the finished 2D frame on the GPU (WebGL effects).
 const compositor = createWebglCompositor(canvas);
+// The vignette never changes between resizes, so it is painted once onto its
+// own canvas over the chart instead of over every frame. While the WebGL
+// compositor shows the frame it hides this canvas and applies the vignette
+// itself, beneath its grade.
+const vignetteLayer = document.createElement("canvas");
+vignetteLayer.className = "vignette-overlay";
+vignetteLayer.setAttribute("aria-hidden", "true");
+compositor.overlay.after(vignetteLayer);
 view.DPR = 1;
 let renderQuality = createRenderQuality();
 // At 60 FPS the 30 Hz soft layers share out display frames (see
 // createRenderCadence): the sea surface and depth wash refresh on even render
 // ticks; shallow caustics, sea glitter, and the fog on odd ones.
-const fogCadence = createRenderCadence(1000 / 30, 2, 1);
+// Panning only moves the fog's padded image (see renderFog), so the cadence
+// ignores camera motion and a pan past the padding repaints at once.
+const fogCadence = createRenderCadence(1000 / 30, Infinity, 1);
 // Graphics quality: a user setting (auto/low/medium/high) persisted next to
 // the map seed, with "auto" tracking a frame-time detector. The resolved
 // profile scales particles, screen-space masks, grain, and lightning.
@@ -371,7 +382,6 @@ const MAX_ZOOM = 1.5;
 const ZOOM_STEP = 1.12;
 view.vw = 0;
 view.vh = 0;
-view.vignetteGradient = null;
 const camera = { x: 0, y: 0, zoom: 1 };
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const wakeSystem = createWakeSystem(WORLD.w);
@@ -657,6 +667,7 @@ const {
   mapLayer,
   chartScale: mapLayerScale,
   drawTerrainDetails,
+  updateTerrainDetails,
   mountainShadows,
   riverPaths,
   riverBridges,
@@ -1443,24 +1454,41 @@ function resize() {
   ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
   // The exploration haze contains only soft washes and masks. Keep every
   // compositing pass at a fraction of CSS resolution, bounded by the tier.
-  fogCanvas.width = Math.ceil(view.vw * view.graphics.maskScale);
-  fogCanvas.height = Math.ceil(view.vh * view.graphics.maskScale);
+  fogCanvas.width = Math.ceil(
+    (view.vw + FOG_PADDING * 2) * view.graphics.maskScale,
+  );
+  fogCanvas.height = Math.ceil(
+    (view.vh + FOG_PADDING * 2) * view.graphics.maskScale,
+  );
   fogCadence.reset();
   viewportZoom = Math.max(
     0.72,
     Math.min(1.05, Math.min(view.vw / 720, view.vh / 650)),
   );
   camera.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, viewportZoom * userZoom));
-  view.vignetteGradient = ctx.createRadialGradient(
-    view.vw / 2,
-    view.vh / 2,
-    Math.min(view.vw, view.vh) * 0.25,
-    view.vw / 2,
-    view.vh / 2,
-    Math.max(view.vw, view.vh) * 0.72,
+  paintVignette();
+}
+function paintVignette() {
+  vignetteLayer.width = canvas.width;
+  vignetteLayer.height = canvas.height;
+  vignetteLayer.style.width = canvas.style.width;
+  vignetteLayer.style.height = canvas.style.height;
+  const v = vignetteLayer.getContext("2d");
+  const shape = vignetteShape(view.vw, view.vh);
+  v.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
+  const gradient = v.createRadialGradient(
+    shape.x,
+    shape.y,
+    shape.inner,
+    shape.x,
+    shape.y,
+    shape.outer,
   );
-  view.vignetteGradient.addColorStop(0, "rgba(0,0,0,0)");
-  view.vignetteGradient.addColorStop(1, "rgba(32,20,10,.32)");
+  gradient.addColorStop(0, "rgba(0,0,0,0)");
+  gradient.addColorStop(1, `rgba(${shape.color.join(",")},${shape.alpha})`);
+  v.clearRect(0, 0, view.vw, view.vh);
+  v.fillStyle = gradient;
+  v.fillRect(0, 0, view.vw, view.vh);
 }
 addEventListener("resize", resize);
 resize();
@@ -1941,6 +1969,8 @@ const horizonMask = document.createElement("canvas");
 const horizonCtx = horizonMask.getContext("2d");
 const blurredHorizonMask = document.createElement("canvas");
 const blurredHorizonCtx = blurredHorizonMask.getContext("2d");
+const clarityMask = document.createElement("canvas");
+const clarityCtx = clarityMask.getContext("2d");
 const mistStamp = document.createElement("canvas");
 mistStamp.width = mistStamp.height = 192;
 const mistCtx = mistStamp.getContext("2d");
@@ -1970,6 +2000,8 @@ const { punchCurrentVisibility, renderFog } = createFogRendering({
   blurredHorizonCtx,
   blurredHorizonMask,
   buildVisibilityPolygon,
+  clarityCtx,
+  clarityMask,
   camera,
   ctx,
   exploredMask,
@@ -1977,6 +2009,7 @@ const { punchCurrentVisibility, renderFog } = createFogRendering({
   fogCanvas,
   fogCtx,
   fogGrain,
+  fogGrainTile,
   game,
   horizonCtx,
   horizonMask,
@@ -2983,6 +3016,7 @@ const { render } = createWorldRendering({
   drawSceneLightWash,
   drawShip,
   drawTerrainDetails,
+  updateTerrainDetails,
   drawWeatherEffects,
   effectDetail,
   encounters,

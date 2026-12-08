@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createWebglCompositor } from "../src/webgl-compositor.js";
-import { compositorGrade } from "../src/core/post-grade.js";
+import { compositorGrade, vignetteShape } from "../src/core/post-grade.js";
 import { sceneLighting } from "../src/core/lighting.js";
 
 // A minimal WebGL2 stand-in that records calls; every method not listed
@@ -18,6 +18,7 @@ function fakeGl({ compileOk = true, linkOk = true } = {}) {
     getShaderParameter: () => compileOk,
     getProgramParameter: () => linkOk,
     getShaderInfoLog: () => "bad shader",
+    getUniformLocation: (program, name) => ({ uniform: name }),
     getProgramInfoLog: () => "bad link",
     isContextLost: () => lost,
     lose() {
@@ -252,4 +253,42 @@ test("dispose releases GPU resources and removes the overlay", () => {
   assert.equal(overlay.removed, true);
   assert.equal(compositor.active, false);
   assert.equal(compositor.present(GRADE), false);
+});
+
+test("both passes darken the edges with the vignette in device pixels", () => {
+  const gl = fakeGl();
+  const { compositor } = setup(gl);
+  compositor.setEnabled(true);
+  compositor.present(GRADE, {
+    pixelRatio: 2,
+    vignette: vignetteShape(400, 300),
+  });
+  const shapes = gl.calls.filter(
+    (call) =>
+      call.method === "uniform4f" && call.args[0]?.uniform === "uVignette",
+  );
+  const tints = gl.calls.filter(
+    (call) =>
+      call.method === "uniform4f" && call.args[0]?.uniform === "uVignetteTint",
+  );
+  assert.equal(shapes.length, 2, "the bright and composite passes");
+  // GL rows run upward, so the center row is measured from the bottom.
+  for (const call of shapes)
+    assert.deepEqual(call.args.slice(1), [400, 300, 150, 576]);
+  for (const call of tints)
+    assert.deepEqual(call.args.slice(1), [32 / 255, 20 / 255, 10 / 255, 0.32]);
+  const resolutions = gl.calls.filter(
+    (call) =>
+      call.method === "uniform2f" && call.args[0]?.uniform === "uResolution",
+  );
+  assert.equal(resolutions.length, 2);
+  for (const call of resolutions)
+    assert.deepEqual(call.args.slice(1), [800, 600]);
+
+  // Without a shape the edges stay clear.
+  gl.calls.length = 0;
+  compositor.present(GRADE);
+  const clear = gl.calls.filter((call) => call.method === "uniform4f");
+  assert.ok(clear.length >= 4);
+  for (const call of clear) assert.equal(call.args.at(-1), 0);
 });

@@ -83,3 +83,19 @@ export function compositorGrade(
     shimmer,
   };
 }
+
+// The darkened edges of the chart for a width × height CSS view: a radial
+// gradient centered on the view, clear inside `inner` and reaching the
+// `color` (0–255) at `alpha` from `outer` outward.
+export function vignetteShape(width, height) {
+  const w = Math.max(0, Number(width) || 0);
+  const h = Math.max(0, Number(height) || 0);
+  return {
+    x: w / 2,
+    y: h / 2,
+    inner: Math.min(w, h) * 0.25,
+    outer: Math.max(w, h) * 0.72,
+    color: [32, 20, 10],
+    alpha: 0.32,
+  };
+}
