@@ -8278,3 +8278,12 @@ body.broadside-active #debugMenu {
   background: transparent;
   font: 600 12px var(--font-ui);
 }
+#harborOfficers .collection-rows {
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+}
+@media (max-width: 800px), (max-height: 559px) {
+  #harborOfficers .collection-rows {
+    grid-template-rows: none;
+    grid-auto-rows: minmax(52px, auto);
+  }
+}
