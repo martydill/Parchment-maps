@@ -120,10 +120,14 @@ function appendWaterHighlight(
   cos,
   sin,
 ) {
-  if (north < 0.99)
+  // A share too faint for any opacity step paints nothing, so it stays out
+  // of the path (this also drops the far side of a settled regional blend).
+  const warmAlpha = alpha * (1 - north),
+    silverAlpha = alpha * north;
+  if (warmAlpha >= warm.visibleFrom)
     appendWaveMark(
       batches,
-      warm(alpha * (1 - north)),
+      warm(warmAlpha),
       shape,
       x,
       y,
@@ -132,10 +136,10 @@ function appendWaterHighlight(
       cos,
       sin,
     );
-  if (north >= 0.01)
+  if (silverAlpha >= silver.visibleFrom)
     appendWaveMark(
       batches,
-      silver(alpha * north),
+      silver(silverAlpha),
       shape,
       x,
       y,
@@ -1105,14 +1109,15 @@ export function createSeaRendering({
     if (surfaceSeasonKey !== seasonKey) {
       surfaceSeasonKey = seasonKey;
       const ink = regionalWaterInk(day);
+      // Every opacity step is one more stroke of the surface. Steps this
+      // coarse move no pixel of a rendered frame more than 3 of 255 from
+      // near-continuous opacity: the shadows are faint, the highlights thin.
       surfaceInk = {
-        shadow: createAlphaPalette(ink.shadow, 0.035, 0.1),
-        glint: createAlphaPalette(ink.glint, 0, 0.48, 128),
-        groupedGlint: createAlphaPalette(ink.glint, 0, 0.48, 64),
-        groupedCrest: createAlphaPalette(ink.glint, 0, 0.48, 32),
-        silver: createAlphaPalette(ink.silver, 0, 0.48, 128),
-        groupedSilver: createAlphaPalette(ink.silver, 0, 0.48, 64),
-        silverCrest: createAlphaPalette(ink.silver, 0, 0.48, 32),
+        shadow: createAlphaPalette(ink.shadow, 0.035, 0.1, 8),
+        glint: createAlphaPalette(ink.glint, 0, 0.48, 32),
+        groupedGlint: createAlphaPalette(ink.glint, 0, 0.48, 16),
+        silver: createAlphaPalette(ink.silver, 0, 0.48, 32),
+        groupedSilver: createAlphaPalette(ink.silver, 0, 0.48, 16),
       };
       // Old pigment batches must not accumulate over successive sailing years.
       for (const batches of [waveShadows, waveGlints, waveCrests])
@@ -1140,16 +1145,13 @@ export function createSeaRendering({
     // On slower devices keep full motion around the ship, and sample fewer
     // distant decorative waves. Canonical columns keep this stable at the seam.
     const stride = detail >= 0.9 ? 1 : detail >= 0.7 ? 2 : 3;
-    // Each opacity batch repeats the water clip on the GPU. Under load, group
-    // near-identical shades more closely without changing any wave geometry.
+    // Each opacity batch is a separate stroke. Under load, group
+    // near-identical shades more closely; the wave geometry stays the same
+    // apart from the faintest marks, which round to nothing.
     const glintStyle =
       detail >= 0.9 ? surfaceInk.glint : surfaceInk.groupedGlint;
-    const crestStyle =
-      detail >= 0.9 ? surfaceInk.glint : surfaceInk.groupedCrest;
     const silverStyle =
       detail >= 0.9 ? surfaceInk.silver : surfaceInk.groupedSilver;
-    const silverCrestStyle =
-      detail >= 0.9 ? surfaceInk.silver : surfaceInk.silverCrest;
     const focusX = focus?.x ?? camera.x;
     const focusY = focus?.y ?? camera.y;
     const focusRadius = focus?.radius ?? 480;
@@ -1268,8 +1270,8 @@ export function createSeaRendering({
             0.48;
           appendWaterHighlight(
             waveCrests,
-            crestStyle,
-            silverCrestStyle,
+            glintStyle,
+            silverStyle,
             quantizedGlint * (pulse - crestThreshold) * 1.8,
             north,
             crestLine,
@@ -1284,8 +1286,8 @@ export function createSeaRendering({
           if (direction > 0.15)
             appendWaterHighlight(
               waveCrests,
-              crestStyle,
-              silverCrestStyle,
+              glintStyle,
+              silverStyle,
               glintAlpha * direction * 0.3,
               north,
               channelHatch,

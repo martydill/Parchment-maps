@@ -517,8 +517,9 @@ test("surface marks reuse bounded palettes across time, weather, and zoom", () =
       if (style.startsWith("rgba(247,237,197,")) glints.add(style);
     }
   }
-  assert.equal(shadows.size, 20);
-  assert.ok(glints.size > 20 && glints.size <= 128);
+  assert.equal(shadows.size, 8);
+  assert.ok(glints.size > 20 && glints.size <= 32);
+  assert.ok(![...glints].some((style) => style.endsWith(",0)")));
 });
 
 test("reduced motion keeps water geometry and colors identical across frames", () => {
@@ -626,6 +627,8 @@ test("glitter envelopes reuse bounded textures across motion and wrapping", () =
 
 const waveStrokes = ({ strokes }) =>
   strokes.filter(({ style }) => /^rgba\((37,81,78|247,237,197),/.test(style));
+const styleAlpha = (style) =>
+  Number(style.slice(style.lastIndexOf(",") + 1, -1));
 
 test("grouped opacities reduce draw batches while preserving nearby wave geometry", () => {
   const renderer = createSeaRendering({
@@ -648,17 +651,26 @@ test("grouped opacities reduce draw batches while preserving nearby wave geometr
   };
   const full = render(1);
   const grouped = render(0.85);
-  assert.ok(grouped.length < full.length * 0.7);
-  const geometry = (strokes) =>
-    strokes
-      .flatMap(({ width, path }) => {
-        const segments = [];
-        for (let i = 0; i < path.length; i += 2)
-          segments.push(JSON.stringify([width, ...path.slice(i, i + 2)]));
-        return segments;
-      })
-      .sort();
-  assert.deepEqual(geometry(grouped), geometry(full));
+  assert.ok(grouped.length < full.length);
+  const geometry = (strokes) => {
+    const segments = new Map();
+    for (const { width, path } of strokes)
+      for (let i = 0; i < path.length; i += 2) {
+        const key = JSON.stringify([width, ...path.slice(i, i + 2)]);
+        segments.set(key, (segments.get(key) ?? 0) + 1);
+      }
+    return segments;
+  };
+  const within = (inner, outer) =>
+    [...inner].every(([key, count]) => (outer.get(key) ?? 0) >= count);
+  // Coarser steps keep every mark that stays visible at them; only marks
+  // fainter than half a coarse step drop out, never a shape of their own.
+  const fullGeometry = geometry(full);
+  const groupedGeometry = geometry(grouped);
+  assert.ok(within(groupedGeometry, fullGeometry));
+  const bright = full.filter(({ style }) => styleAlpha(style) >= 0.03);
+  assert.ok(within(geometry(bright), groupedGeometry));
+  assert.ok(groupedGeometry.size > fullGeometry.size * 0.9);
 });
 
 test("hundreds of waves share opacity paths and one layer rotation", () => {
@@ -681,9 +693,12 @@ test("hundreds of waves share opacity paths and one layer rotation", () => {
   );
   const marks = shadows.reduce((count, { path }) => count + path.length / 2, 0);
   assert.ok(marks > 500);
-  assert.ok(waves.length <= 20 + 128 + 128);
-  assert.ok(waves.length < marks / 2);
-  assert.equal(shadows.length, 20);
+  // Eight shadow steps, then 32 warm and 32 silver steps each for the glints
+  // and the crests; a mark too faint for any step is left out.
+  assert.ok(waves.length <= 8 + 4 * 32);
+  assert.ok(waves.length < marks / 20);
+  assert.ok(waves.every(({ style }) => styleAlpha(style) > 0));
+  assert.equal(shadows.length, 8);
   assert.equal(new Set(shadows.map(({ style }) => style)).size, shadows.length);
   assert.ok(glints.some(({ path }) => path.length > 2));
   assert.equal(recording.calls.filter(([name]) => name === "rotate").length, 1);
