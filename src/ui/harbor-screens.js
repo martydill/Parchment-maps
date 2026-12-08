@@ -154,17 +154,26 @@ export function createHarborScreens(ctx) {
       };
       root.append(button);
     }
-    const receipt = game.voyageLedger.history[0];
-    if (receipt?.destination === session.currentPort.name) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.id = "arrivalReceipt";
-      const profit = Math.round(voyageProfit(receipt));
-      button.textContent = `Voyage result: ${profit >= 0 ? "+" : ""}${profit} crowns · View receipt →`;
-      button.onclick = openVoyageLedger;
-      root.append(button);
-    }
     root.hidden = !root.children.length;
+    renderArrivalReceipt();
+  }
+
+  // The latest voyage's result sits under the purse it changed, linking to
+  // the full receipt in the ledger.
+  function renderArrivalReceipt() {
+    const button = document.getElementById("arrivalReceipt");
+    const receipt = game.voyageLedger.history[0];
+    button.hidden = receipt?.destination !== session.currentPort.name;
+    if (button.hidden) return;
+    const profit = Math.round(voyageProfit(receipt));
+    const signed = `${profit >= 0 ? "+" : "−"}${Math.abs(profit)}`;
+    button.textContent = `${signed} last voyage ›`;
+    button.classList.toggle("loss", profit < 0);
+    button.setAttribute(
+      "aria-label",
+      `Last voyage ${signed} crowns. View receipt`,
+    );
+    button.onclick = openVoyageLedger;
   }
 
   function renderPortCity() {

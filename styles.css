@@ -5011,6 +5011,27 @@ body.port-open {
   color: var(--ink);
   white-space: nowrap;
 }
+#portPanel .purse-receipt {
+  margin: -3px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #2f5d34;
+  font: 600 11px var(--font-ui);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#portPanel .purse-receipt.loss {
+  color: #7a2118;
+}
+#portPanel .purse-receipt:hover,
+#portPanel .purse-receipt:focus-visible {
+  text-decoration: underline;
+}
+#portPanel .purse-receipt[hidden] {
+  display: none;
+}
 #portPanel .port-tabs {
   gap: 6px;
   padding: 0 24px;
@@ -7072,10 +7093,6 @@ body.port-open {
   }
   .harbor-suggestion span {
     font-size: 10px;
-  }
-  #arrivalReceipt {
-    max-width: 45%;
-    font-size: 11px;
   }
 }
 
