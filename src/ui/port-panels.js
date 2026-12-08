@@ -1083,7 +1083,7 @@ export function renderReadiness() {
   const leavePreview = document.createElement("p");
   leavePreview.id = "shoreLeavePreview";
   leavePreview.className = "shore-leave-preview";
-  leavePreview.textContent = `With a day of shore leave: ${Math.round(preview.moraleAfter)} morale · ${Math.round(preview.fatigueAfter)} fatigue. ${preview.wages ? `${preview.wages} crowns in wages also fall due. ` : ""}${preview.unpaidWages ? `${preview.unpaidWages} crowns of wages would go unpaid. ` : ""}${game.activeContracts.length ? "Uses 1 day of commission time. " : ""}${preview.urgentContracts.length ? `Deadline warning: ${preview.urgentContracts.join(", ")}. ` : ""}${!preview.ok ? "Not enough crowns for shore leave." : ""}`;
+  leavePreview.textContent = `With a day of shore leave: ${Math.round(preview.moraleAfter)} morale · ${Math.round(preview.fatigueAfter)} fatigue. ${preview.wages ? `${preview.wages} crowns in wages also fall due. ` : ""}${preview.unpaidWages ? `${preview.unpaidWages} crowns of wages would go unpaid. ` : ""}${game.activeContracts.length ? "Uses 1 day of contract time. " : ""}${preview.urgentContracts.length ? `Deadline warning: ${preview.urgentContracts.join(", ")}. ` : ""}${!preview.ok ? "Not enough crowns for shore leave." : ""}`;
   const leave = document.createElement("button");
   leave.className = "parchment shore-leave-action";
   // Wages that fall due during the leave are part of what it costs today.

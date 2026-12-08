@@ -125,7 +125,7 @@ export function createContractsFlow(ctx) {
     );
     if (conflict) return showMessage(conflict);
     if (game.activeContracts.length >= 3)
-      return showMessage("You can manage at most three active commissions.");
+      return showMessage("You can manage at most three active contracts.");
     if (cargoCount() + contract.cargoUnits > game.holdMax)
       return showMessage(
         "Not enough hold space for the sealed contract cargo.",
@@ -166,7 +166,7 @@ export function createContractsFlow(ctx) {
         ),
     });
     const deadlineWarning = schedule
-      ? `⚠ Deadlines clash: ${schedule.late.map((late) => `${late.title} (Day ${late.deadline})`).join(", ")} cannot be met alongside your other commissions.`
+      ? `⚠ Deadlines clash: ${schedule.late.map((late) => `${late.title} (Day ${late.deadline})`).join(", ")} cannot be met alongside your other contracts.`
       : "";
     if (deadlineWarning) addNews("Deadline warning", deadlineWarning.slice(2));
     showMessage(
@@ -206,7 +206,7 @@ export function createContractsFlow(ctx) {
       game.completedContracts++;
       playCue("contract");
       addNews(
-        "Survey commission fulfilled",
+        "Survey contract fulfilled",
         `${contract.title} earned ${formatCrowns(rewards.coins)}, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
       );
     }

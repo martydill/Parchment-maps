@@ -106,7 +106,7 @@ function renderDestinations(view, previewPlan) {
     if (destination.plotted)
       name.append(element("small", "passage-plotted", "Plotted course"));
     else if (destination.contract)
-      name.append(element("small", "", "Commission port"));
+      name.append(element("small", "", "Contract port"));
     const stores = figure(
       change.provisionsNeeded,
       (value) => `${value}`,
@@ -302,7 +302,7 @@ function renderLeave(view) {
     leave.unpaidWages
       ? `${leave.unpaidWages} crowns of wages would go unpaid.`
       : "",
-    leave.contractDays ? "Uses 1 day of commission time." : "",
+    leave.contractDays ? "Uses 1 day of contract time." : "",
     leave.urgentContracts.length
       ? `Deadline warning: ${leave.urgentContracts.join(", ")}.`
       : "",

@@ -165,7 +165,7 @@ export function createGameAutomation(options, context) {
           !port ||
           !context.offers(port).some((offer) => offer.id === action.id)
         )
-          return { ok: false, reason: "Commission unavailable." };
+          return { ok: false, reason: "Contract unavailable." };
         context.accept(action.id);
         return { ok: true, id: action.id };
       }

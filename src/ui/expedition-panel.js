@@ -135,7 +135,7 @@ export function openExpeditionPanel({
   );
   launch.hidden = Boolean(progress);
   launch.textContent = available.length
-    ? "Launch Expedition →"
+    ? "Launch expedition →"
     : "More provisions needed";
   launch.onclick = () => {
     // Recheck current supplies and site progress at confirmation, not just at opening.

@@ -41,6 +41,6 @@ export function intelEffectText(report) {
 export function intelActionLabel(report) {
   if (report.type === "forecast") return `Inspect ${report.affectedPort}`;
   if (report.type === "market") return `Inspect ${report.sellPort}`;
-  if (report.type === "shipping") return "Inspect Tracked Vessel";
-  return "Open Ledger";
+  if (report.type === "shipping") return "Inspect tracked vessel";
+  return "Open ledger";
 }

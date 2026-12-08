@@ -383,7 +383,7 @@ test("currentObjective offers early commissions at whichever port the captain is
     currentPortName: PORT_NAMES.mirelune,
   });
   assert.equal(docked.id, "accept-contract");
-  assert.equal(docked.title, "Accept another commission");
+  assert.equal(docked.title, "Accept another contract");
   assert.equal(docked.destination, PORT_NAMES.mirelune);
   assert.match(docked.detail, new RegExp(PORT_NAMES.mirelune));
 

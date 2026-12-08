@@ -2,7 +2,7 @@ export const VOYAGE_ENTRIES = Object.freeze({
   sales: "Cargo sales",
   cargoCost: "Cost of cargo sold",
   cargoLost: "Lost or seized cargo",
-  commissions: "Commission rewards",
+  commissions: "Contract rewards",
   harbor: "Harbor dues",
   customs: "Customs fines & fees",
   supplies: "Provisions",

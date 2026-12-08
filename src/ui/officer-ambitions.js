@@ -90,7 +90,7 @@ export function renderOfficerCards(
         if (commission)
           text(
             "p",
-            `Commission competing for your time: ${commission.destination} by Day ${commission.deadline}, worth ${rewardFor(commission)} crowns.`,
+            `Contract competing for your time: ${commission.destination} by Day ${commission.deadline}, worth ${rewardFor(commission)} crowns.`,
             "small",
           );
       }

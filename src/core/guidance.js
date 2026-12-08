@@ -12,7 +12,7 @@ export function overdueDelivery(contract, day) {
   const lastDay = contract.deadline + lateDeliveryGraceDays(contract);
   return day <= lastDay
     ? `Overdue since Day ${contract.deadline} · a late delivery pays about half through Day ${lastDay}.`
-    : `Overdue since Day ${contract.deadline} · the commission has lapsed and will be cancelled.`;
+    : `Overdue since Day ${contract.deadline} · the contract has lapsed and will be cancelled.`;
 }
 
 // Warns when customs at the shortage port stand in the way of the trade the
@@ -93,7 +93,7 @@ export function currentObjective({
             : `Sail to ${contract.destination}`,
         detail:
           provisions < 4
-            ? `Buy provisions in Dock → Passage before casting off. The commission is due Day ${contract.deadline}.`
+            ? `Buy provisions in Dock → Passage before casting off. The contract is due Day ${contract.deadline}.`
             : `${contract.cargoName} is aboard. Reach ${contract.destination} by Day ${contract.deadline} (${daysLeft} day${daysLeft === 1 ? "" : "s"} left).`,
         action: provisions < 4 ? "vessel" : "map",
         destination: contract.destination,
@@ -121,9 +121,9 @@ export function currentObjective({
       return {
         id: "accept-contract",
         title: game.completedContracts
-          ? "Accept another commission"
-          : "Accept your first commission",
-        detail: `Open Guildhall → Contracts and choose a commission at ${currentPortName}. Delivery cargo loads automatically and its destination appears on the chart.`,
+          ? "Accept another contract"
+          : "Accept your first contract",
+        detail: `Open Guildhall → Contracts and choose a contract at ${currentPortName}. Delivery cargo loads automatically and its destination appears on the chart.`,
         action: "trade",
         destination: currentPortName,
         urgency: "ready",
@@ -134,7 +134,7 @@ export function currentObjective({
         id: "dock-home",
         title: `Dock at ${nearPortName}`,
         detail:
-          "The Guild contract board is waiting. Dock, open Guildhall → Contracts, and accept a commission.",
+          "The Guild contract board is waiting. Dock, open Guildhall → Contracts, and accept a contract.",
         action: "dock",
         destination: nearPortName,
         urgency: "ready",
@@ -144,7 +144,7 @@ export function currentObjective({
       id: "return-home",
       title: `Return to ${homePortName}`,
       detail:
-        "Dock at your home port, or any harbor, and open Guildhall → Contracts to take a Guild commission.",
+        "Dock at your home port, or any harbor, and open Guildhall → Contracts to take a Guild contract.",
       action: "map",
       destination: homePortName,
       urgency: "normal",
@@ -180,7 +180,7 @@ export function currentObjective({
         : `Build influence with the ${plan.faction}`,
       detail: ready
         ? `Dock at ${plan.port} and open Council → Factions & law to spend ${SCENARIO_LAW_COST} influence on the ${plan.law.title}.`
-        : `Complete commissions for the ${plan.faction}, or from ${plan.port}, until your standing reaches ${SCENARIO_LAW_COST}.`,
+        : `Complete contracts for the ${plan.faction}, or from ${plan.port}, until your standing reaches ${SCENARIO_LAW_COST}.`,
       action: currentPortName === plan.port && ready ? "politics" : "map",
       destination: plan.port,
       urgency: "normal",

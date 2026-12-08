@@ -1612,8 +1612,8 @@ function beginGame() {
   });
   session.gameStarted = true;
   addNews(
-    "The first commission",
-    `The ${FACTION_NAMES.syrrelwakeOarwrightPact} has posted three introductory commissions at ${PORT_NAMES.orvessaQuay}. Fulfill them to build influence.`,
+    "The first contract",
+    `The ${FACTION_NAMES.syrrelwakeOarwrightPact} has posted three introductory contracts at ${PORT_NAMES.orvessaQuay}. Fulfill them to build influence.`,
   );
   addNews(
     "A captain’s prospects",

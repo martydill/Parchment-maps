@@ -8287,3 +8287,32 @@ body.broadside-active #debugMenu {
     grid-auto-rows: minmax(52px, auto);
   }
 }
+@media (max-width: 800px), (max-height: 559px) {
+  /* Phones: a destination is two lines, name and status, then its four
+     figures side by side, so the sailing orders come into view sooner. */
+  #portPanel .passage-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px 8px;
+  }
+  #portPanel .passage-destination-name {
+    grid-column: 1 / 4;
+  }
+  #portPanel .passage-verdict {
+    grid-column: 4;
+  }
+  #portPanel .passage-figure[data-label]::before {
+    display: block;
+    font-size: 9px;
+  }
+  #portPanel .passage-destination {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+}
+
+/* Facts that repeat a list row: only needed where the row is truncated. */
+@media (min-width: 801px) and (min-height: 560px) {
+  .phone-only {
+    display: none !important;
+  }
+}

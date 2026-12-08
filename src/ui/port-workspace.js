@@ -760,7 +760,19 @@ export function refreshPortWorkspaces({
 
   const officers = byId("harborOfficers");
   const officerCards = [...officers.querySelectorAll(".specialist-card")];
-  officerCards.forEach((card) => (card.dataset.artKind = "officers"));
+  officerCards.forEach((card) => {
+    card.dataset.artKind = "officers";
+    // On phones the detail replaces the list, so it repeats the row's
+    // role and loyalty; wider screens show both side by side.
+    const role = card.querySelector("header .small")?.textContent;
+    const loyalty = card.querySelector(".officer-loyalty")?.textContent;
+    const facts = detailFacts([
+      ["Role", role],
+      ["Loyalty", loyalty?.replace(/^Loyalty\s*/, "")],
+    ]);
+    facts.classList.add("phone-only");
+    card.querySelector("header")?.after(facts);
+  });
   pagedCollection(officers, officerCards, {
     pageSize: 8,
     metadata: officerCards.map((card) =>
@@ -900,8 +912,9 @@ export function refreshPortWorkspaces({
         ["Privileges", privilege],
       ]),
       ...(lore.backstory.includes(faction.note) ? [] : [faction.note]),
+      // The full history lives in the city's faction notes; the council
+      // keeps to who they are and what they want.
       lore.backstory,
-      lore.history,
       lore.motivations,
     ]);
   }

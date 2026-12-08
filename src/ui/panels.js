@@ -1382,7 +1382,7 @@ export function renderLedger() {
   intel.innerHTML = "";
   if (!game.intelligence.length)
     intel.innerHTML =
-      '<p class="empty-note">Buy reports from a port Whisper Network.</p>';
+      '<p class="empty-note">Buy reports at any port: Guildhall → Rumors.</p>';
   else
     game.intelligence.forEach((report) => {
       const freshness = intelligenceFreshness(report, game.day),
@@ -1469,7 +1469,7 @@ function renderFleet() {
   const ships = Array.isArray(fleet?.ships) ? fleet.ships : [];
   if (!ships.length) {
     root.innerHTML =
-      '<p class="empty-note">Commission a fleet vessel at a port shipyard to begin automated trade.</p>';
+      '<p class="empty-note">Buy a fleet vessel at a port shipyard to begin automated trade.</p>';
     return;
   }
 

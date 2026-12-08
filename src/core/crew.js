@@ -73,7 +73,7 @@ export const CREW_TRAITS = Object.freeze({
       id: "contract-brokers",
       label: "Contract brokers",
       description:
-        "The ship's clerks learn which clauses, seals, and introductions turn arrivals into commissions.",
+        "The ship's clerks learn which clauses, seals, and introductions turn arrivals into contracts.",
     },
   }),
 });

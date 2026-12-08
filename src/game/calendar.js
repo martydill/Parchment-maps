@@ -646,7 +646,7 @@ export function createCalendar(ctx) {
       queueNotice(
         lapsed.length === 1
           ? `COMMISSION LAPSED · ${lapsed[0].title} was cancelled · −3 standing with ${lapsed[0].faction}.`
-          : `COMMISSIONS LAPSED · ${lapsed.length} commissions were cancelled. See Ledger → Reports → News.`,
+          : `CONTRACTS LAPSED · ${lapsed.length} contracts were cancelled. See Ledger → Reports → News.`,
         6,
       );
     maybeStartShortage();
