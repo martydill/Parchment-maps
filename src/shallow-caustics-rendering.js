@@ -2,7 +2,7 @@ import { MAP_TILT_COS } from "./core/projection.js";
 import { nearestWrapped } from "./core/math.js";
 import { shallowLightStrength } from "./core/sea-optics.js";
 import { causticContours } from "./core/caustics.js";
-import { createRenderCadence } from "./core/render-quality.js";
+import { createRenderCadence, RENDER_LANES } from "./core/render-quality.js";
 import { createRadialStamp } from "./radial-stamp.js";
 import { layerCoverage } from "./core/layer-extent.js";
 
@@ -13,8 +13,12 @@ export function createShallowCausticsRendering({
   visibleCoasts,
   clipWater,
 }) {
-  // Odd render ticks, opposite the sea surface (see createRenderCadence).
-  const cadence = createRenderCadence(1000 / 30, 48, 1);
+  // Opposite the sea surface at 60 Hz (see RENDER_LANES).
+  const cadence = createRenderCadence(
+    1000 / 30,
+    48,
+    RENDER_LANES.shallowCaustics,
+  );
   const maskCadence = createRenderCadence(Infinity, 48);
   let layer, composite, depthLayer, mask, feather, anchor;
   // Tiles of the layer the depth mask can light; null when none.

@@ -5,7 +5,7 @@ import {
 } from "./core/underwater.js";
 import { nearestWrapped } from "./core/math.js";
 import { MAP_TILT_COS } from "./core/projection.js";
-import { createRenderCadence } from "./core/render-quality.js";
+import { createRenderCadence, RENDER_LANES } from "./core/render-quality.js";
 import { createWorldLayerCache } from "./world-layer-cache.js";
 
 const PLATE_SIZE = 192;
@@ -229,10 +229,14 @@ export function createUnderwaterRendering({
   const sites = planUnderwaterSites(WORLD, lands, shoals);
   const plates = new Map();
   // The veil ripples slowly, so a cached caller repaints the strips at 30 Hz
-  // into one padded image that pans with the chart. Odd render ticks, beside
-  // shallow caustics and the fog (see createRenderCadence).
+  // into one padded image that pans with the chart, in its own lane,
+  // opposite the sea surface at 60 Hz (see RENDER_LANES).
   const cache = createWorldLayerCache({ padding: 96 });
-  const cadence = createRenderCadence(1000 / 30, Infinity, 1);
+  const cadence = createRenderCadence(
+    1000 / 30,
+    Infinity,
+    RENDER_LANES.underwater,
+  );
   function visibleSites({ camera, vw, vh, time, ...options }) {
     const halfW = vw / (2 * camera.zoom);
     const halfH = vh / (2 * camera.zoom * MAP_TILT_COS);

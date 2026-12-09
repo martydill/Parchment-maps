@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  createEmitterWindow,
   createObstacleFlow,
   createObstacleFoam,
   harborFoamObstacles,
@@ -190,6 +191,175 @@ test("skipping distant waterline entries keeps the exact nearest face", () => {
   assert.ok(near > 100 && far > 100);
 });
 
+test("the nearest-face search stays exact on dense, many-edged coasts", () => {
+  // Short edges crowd each neighborhood with candidates, most of which the
+  // search rules out from their midpoints alone.
+  const poly = Array.from({ length: 160 }, (_, i) => {
+    const angle = (i / 160) * Math.PI * 2;
+    const radius = i % 2 ? 70 : 82 + (i % 7);
+    return [500 + Math.cos(angle) * radius, 400 + Math.sin(angle) * radius];
+  });
+  const flow = createObstacleFlow([{ poly, depth: 6 }], 2000);
+  const closest = (x, y) => {
+    let best = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, ay] = poly[i];
+      const [bx, by] = poly[(i + 1) % poly.length];
+      const length = Math.hypot(bx - ax, by - ay);
+      const tx = (bx - ax) / length,
+        ty = (by - ay) / length;
+      const along = Math.max(
+        0,
+        Math.min(length, (x - ax) * tx + (y - 6 - ay) * ty),
+      );
+      best = Math.min(
+        best,
+        Math.hypot(x - ax - tx * along, y - 6 - ay - ty * along),
+      );
+    }
+    return best;
+  };
+  let near = 0;
+  for (let x = 380; x <= 620; x += 5)
+    for (let y = 280; y <= 530; y += 5) {
+      const expected = closest(x, y);
+      const { nearest } = flow.sample(x, y, 1.1, 0.4);
+      if (expected < 41.999) {
+        near++;
+        assert.ok(nearest);
+        assert.ok(Math.abs(nearest.distance - expected) < 1e-9);
+      } else if (expected > 42.001) assert.equal(nearest, null);
+    }
+  assert.ok(near > 1000);
+});
+
+test("the emitter window lists what a full filter would across pans, seams, and zooms", () => {
+  const width = 4000;
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const emitters = Array.from({ length: 3000 }, () => ({
+    x: random() * width,
+    y: random() * 2400,
+  }));
+  // No view comes near this emitter, so it is read only when the window
+  // scans every emitter in the world.
+  let scans = 0;
+  emitters.push({
+    x: 2000,
+    get y() {
+      scans++;
+      return 2700;
+    },
+  });
+  const window = createEmitterWindow(emitters, width);
+  // The reference skips the far emitter without reading it.
+  const expected = (view) =>
+    emitters.slice(0, -1).filter(({ x, y }) => {
+      const near = nearestWrapped(x, (view.left + view.right) / 2, width);
+      return (
+        near >= view.left - 60 &&
+        near <= view.right + 60 &&
+        y >= view.top - 60 &&
+        y <= view.bottom + 60
+      );
+    });
+  const views = [];
+  let x = 3500,
+    y = 900;
+  for (let frame = 0; frame < 400; frame++) {
+    // Sail across the seam in small steps, with the odd jump and zoom.
+    x += 7 + Math.sin(frame / 9) * 3;
+    y += Math.cos(frame / 13) * 4;
+    const half = frame % 97 > 90 ? 1100 : 600;
+    if (frame % 150 === 149) x -= 2500;
+    views.push({
+      left: x - half,
+      right: x + half,
+      top: y - 400,
+      bottom: y + 400,
+    });
+  }
+  // Wider than half the world, and an empty view.
+  views.push({ left: 0, right: 3000, top: 0, bottom: 2400 });
+  views.push({ left: NaN, right: NaN, top: NaN, bottom: NaN });
+  views.push({ left: 100, right: 700, top: 100, bottom: 500 });
+  for (const view of views) {
+    const before = scans;
+    const listed = window(view);
+    assert.ok(scans - before <= 1);
+    assert.deepEqual(listed, expected(view));
+  }
+  // Most small pans reuse the padded list instead of scanning every emitter.
+  assert.ok(scans < views.length / 4, `${scans} full scans`);
+});
+
+test("the nearest-face search breaks distance ties as a scan in listed order would", () => {
+  // Outside each corner the two faces' end segments are exactly as near. The
+  // segment listed first in the cell wins, even where the other one's
+  // midpoint lies nearer and so is searched first.
+  const flow = make();
+  for (const [x, y, tx, ty] of [
+    [290, 190, 1, 0],
+    [190, 190, 1, 0],
+    [290, 290, 0, 1],
+    [190, 290, -1, 0],
+  ]) {
+    const { nearest } = flow.sample(x, y, 0, 0.5);
+    assert.equal(nearest.distance, Math.SQRT2 * 10);
+    assert.deepEqual([nearest.s.tx, nearest.s.ty], [tx, ty]);
+  }
+});
+
+test("the nearest-face search is exact on quarter-cell edges and corners", () => {
+  // Points on the borders of the squares that narrow each cell's list, and
+  // just either side of them, against every edge of the polygon.
+  const poly = [
+    [205, 190],
+    [262, 211],
+    [251, 265],
+    [214, 249],
+    [196, 228],
+  ];
+  const flow = createObstacleFlow([{ poly, kind: "solid" }], 1000);
+  const closest = (x, y) => {
+    let best = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, ay] = poly[i];
+      const [bx, by] = poly[(i + 1) % poly.length];
+      const length = Math.hypot(bx - ax, by - ay);
+      const tx = (bx - ax) / length,
+        ty = (by - ay) / length;
+      const along = Math.max(
+        0,
+        Math.min(length, (x - ax) * tx + (y - ay) * ty),
+      );
+      best = Math.min(
+        best,
+        Math.hypot(x - ax - tx * along, y - ay - ty * along),
+      );
+    }
+    return best;
+  };
+  const quarter = 62.5 / 4;
+  let checked = 0;
+  for (let i = 8; i <= 24; i++)
+    for (let j = 8; j <= 24; j++)
+      for (const nudge of [-1e-9, 0, 1e-9]) {
+        const x = i * quarter + nudge,
+          y = j * quarter - nudge;
+        const expected = closest(x, y);
+        const { nearest } = flow.sample(x, y, 0.7, 0.5);
+        if (expected < 41.999) {
+          checked++;
+          assert.ok(Math.abs(nearest.distance - expected) < 1e-9);
+        } else if (expected > 42.001) assert.equal(nearest, null);
+      }
+  assert.ok(checked > 200);
+});
+
 test("lee eddies act to the edge of their range and no further", () => {
   // The top-right corner's eddy reaches 2.6 radii past a center offset 1.35
   // radii along its outward diagonal; the square's radius clamps to 24.
@@ -353,6 +523,46 @@ test("detail, offscreen culling, empty water, and hidden sources bound simulatio
     createObstacleFoam(blocked, 1000).update(0, environment),
     [],
   );
+});
+
+test("foam lists nearby emitters only for fixed steps and a panned frozen sea", () => {
+  let reads = 0;
+  const emitters = make().emitters.map((emitter) => {
+    const { y, ...rest } = emitter;
+    return Object.defineProperty(rest, "y", {
+      enumerable: true,
+      get() {
+        reads++;
+        return y;
+      },
+    });
+  });
+  const flow = { ...make(), emitters };
+  const foam = createObstacleFoam(flow, 1000);
+  const listed = () => {
+    const before = reads;
+    return () => reads > before;
+  };
+  let read = listed();
+  foam.update(0, environment);
+  assert.ok(read());
+  // Between fixed steps nothing needs the list.
+  read = listed();
+  foam.update(0.02, environment);
+  foam.update(0.04, environment);
+  assert.equal(read(), false);
+  read = listed();
+  foam.update(0.05, environment);
+  assert.ok(read());
+  // A frozen sea under a still camera keeps its snapshot without a look.
+  read = listed();
+  const still = snapshot(foam.update(0.05, environment));
+  assert.equal(read(), false);
+  // A small pan that keeps the same emitters keeps the same snapshot.
+  read = listed();
+  const nudged = { ...environment, view: { ...view, left: 101, right: 401 } };
+  assert.deepEqual(foam.update(0.05, nudged), still);
+  assert.ok(read());
 });
 
 test("frozen water seeds newly visible coasts when the camera pans", () => {

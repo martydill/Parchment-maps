@@ -12,6 +12,17 @@ import {
   shorelineCliffFaces,
   sampleVisualTide,
   planTidalShoreline,
+  planShoreBreaks,
+  planTidalPatchShapes,
+  SURF_GRAIN,
+  surfRunNearView,
+  TIDAL_HIGHLIGHT,
+  TIDAL_ROCK_OUTLINE,
+  TIDAL_SAND_CURVES,
+  TIDAL_WET_BAND,
+  tidalPatchBounds,
+  tidalPool,
+  tidalPoolFits,
   VISUAL_TIDE_PERIOD,
 } from "../src/core/shoreline.js";
 
@@ -320,6 +331,208 @@ test("sand leaves thin retreating foam, rocks pulse spray, and marshes stay stil
     );
   }
   assert.equal(sampleShoreBreak({ kind: "marsh" }, 100), null);
+});
+
+test("surf runs list every segment that can break, in order, bounded for culling", () => {
+  const segments = [
+    ...planShoreline(cove, 811, "temperate"),
+    ...planShoreline(square, 97, "marsh"),
+  ];
+  const runs = planShoreBreaks(segments, 7, 5);
+  const listed = runs.flatMap(({ breaks }) => breaks);
+  const breaking = segments.filter(
+    (s) => s.kind !== "marsh" && !(s.grain < SURF_GRAIN),
+  );
+  assert.ok(breaking.length > 20 && breaking.length < segments.length);
+  assert.deepEqual(
+    listed.map(({ segment }) => segment),
+    breaking,
+  );
+  for (const run of runs) {
+    assert.ok(run.breaks.length >= 1 && run.breaks.length <= 5);
+    for (const { segment, x, y } of run.breaks) {
+      assert.equal(x, (segment.a.x + segment.b.x) / 2);
+      assert.equal(y, (segment.a.y + segment.b.y) / 2 + 7);
+      assert.ok(x >= run.left && x <= run.right);
+      assert.ok(y >= run.top && y <= run.bottom);
+    }
+  }
+  assert.ok(runs.slice(0, -1).every(({ breaks }) => breaks.length === 5));
+  assert.deepEqual(planShoreBreaks([]), []);
+  assert.deepEqual(planShoreBreaks(planShoreline(cove, 811, "marsh")), []);
+  // The default depth is none and the default run sixteen breaks long.
+  const [first] = planShoreBreaks(segments);
+  assert.equal(first.breaks.length, 16);
+  assert.equal(first.breaks[0].y, listed[0].y - 7);
+});
+
+test("a surf run passes the view test if and only if one of its breaks could", () => {
+  const runs = planShoreBreaks(planShoreline(cove, 811, "temperate"), 4, 6);
+  const inView = (x, y, margin, view) =>
+    x + margin >= view.left &&
+    x - margin <= view.right &&
+    y + margin >= view.top &&
+    y - margin <= view.bottom;
+  let kept = 0,
+    passed = 0;
+  for (let left = -400; left <= 400; left += 37)
+    for (let top = -300; top <= 400; top += 41)
+      for (const offset of [0, -1000, 1000]) {
+        const view = {
+          left: left + offset,
+          right: left + offset + 120,
+          top,
+          bottom: top + 90,
+        };
+        for (const run of runs) {
+          const near = surfRunNearView(run, offset, 36, view);
+          const some = run.breaks.some(({ x, y }) =>
+            inView(x + offset, y, 36, view),
+          );
+          // Never drops a break the per-break test keeps.
+          if (some) assert.ok(near);
+          kept += Number(some);
+          passed += Number(near);
+        }
+      }
+  assert.ok(kept > 50);
+  // Off the view on any side, nothing passes.
+  const [run] = runs;
+  for (const view of [
+    { left: run.right + 37, right: run.right + 99, top: -1e9, bottom: 1e9 },
+    { left: -1e9, right: run.left - 37, top: -1e9, bottom: 1e9 },
+    { left: -1e9, right: 1e9, top: run.bottom + 37, bottom: run.bottom + 90 },
+    { left: -1e9, right: 1e9, top: run.top - 90, bottom: run.top - 37 },
+  ])
+    assert.equal(surfRunNearView(run, 0, 36, view), false);
+  assert.ok(passed >= kept);
+});
+
+// A point of a cubic curve.
+const cubicPoint = ([p0, p1, p2, p3], t) => {
+  const u = 1 - t;
+  return [0, 1].map(
+    (axis) =>
+      u * u * u * p0[axis] +
+      3 * u * u * t * p1[axis] +
+      3 * u * t * t * p2[axis] +
+      t * t * t * p3[axis],
+  );
+};
+// Points along each patch outline, curves included, in the unit frame.
+const outlinePoints = {
+  sand: TIDAL_SAND_CURVES.flatMap((curve) =>
+    Array.from({ length: 401 }, (_, i) => cubicPoint(curve, i / 400)),
+  ),
+  rock: TIDAL_ROCK_OUTLINE.flatMap(([ax, ay], index) => {
+    const [bx, by] =
+      TIDAL_ROCK_OUTLINE[(index + 1) % TIDAL_ROCK_OUTLINE.length];
+    return Array.from({ length: 41 }, (_, i) => [
+      ax + ((bx - ax) * i) / 40,
+      ay + ((by - ay) * i) / 40,
+    ]);
+  }),
+};
+
+test("tidal patch shapes clip the wet band and highlight to each outline once", () => {
+  const shapes = planTidalPatchShapes();
+  for (const kind of ["sand", "rock"]) {
+    const { outline, wetBand, highlight } = shapes[kind];
+    for (const [shape, [left, top, width, height]] of [
+      [wetBand, TIDAL_WET_BAND],
+      [highlight, TIDAL_HIGHLIGHT],
+    ]) {
+      assert.ok(shape.length >= 3, kind);
+      // A sample of the rectangle: inside the clipped shape exactly where it
+      // is inside the outline, away from the edges where rounding decides.
+      let inside = 0;
+      for (let i = 1; i < 40; i++)
+        for (let j = 1; j < 40; j++) {
+          const x = left + (width * i) / 40,
+            y = top + (height * j) / 40;
+          const expected = pointInPolygon(x, y, outline);
+          const near = outline.some(
+            ([px, py]) => Math.hypot(px - x, py - y) < 0.02,
+          );
+          if (near) continue;
+          assert.equal(
+            pointInPolygon(x, y, shape),
+            expected,
+            `${kind} ${x},${y}`,
+          );
+          inside += Number(expected);
+        }
+      assert.ok(inside > 50, kind);
+    }
+    // The flattened curves stay within a hair of the true ones.
+    for (const [x, y] of outlinePoints[kind])
+      assert.ok(
+        outline.some(([px, py], index) => {
+          const [qx, qy] = outline[(index + 1) % outline.length];
+          const length = Math.hypot(qx - px, qy - py) || 1;
+          const t = Math.max(
+            0,
+            Math.min(
+              1,
+              ((x - px) * (qx - px) + (y - py) * (qy - py)) / length ** 2,
+            ),
+          );
+          return (
+            Math.hypot(px + (qx - px) * t - x, py + (qy - py) * t - y) < 1e-3
+          );
+        }),
+        `${kind} ${x},${y}`,
+      );
+  }
+  assert.equal(planTidalPatchShapes(4).sand.outline.length, 8);
+});
+
+test("rock pools fit inside their stone, and a stray pool is caught", () => {
+  const { rock } = planTidalPatchShapes();
+  for (let grain = 0.82; grain <= 1; grain += 0.005)
+    assert.ok(tidalPoolFits({ grain }, rock.outline), grain);
+  const { basin, water, glint } = tidalPool({ grain: 0.9 });
+  assert.deepEqual(basin, [0, 0.02, 0.25 + 0.9 * 0.1, 0.4, -0.15]);
+  assert.deepEqual(water, [-0.02, -0.05, 0.25, 0.24, -0.15]);
+  assert.deepEqual(glint, [-0.17, -0.16, 0.25, 0.06]);
+  assert.equal(tidalPoolFits({ grain: 2 }, rock.outline), false);
+  assert.equal(
+    tidalPoolFits({ grain: 0.9 }, [
+      [0, 0],
+      [1, 1],
+      [1, 0],
+      [0, 1],
+    ]),
+    false,
+  );
+});
+
+test("tidal patch bounds hold the whole patch at any angle and exposure", () => {
+  for (const kind of ["sand", "rock"])
+    for (const angle of [0, 0.4, 1.3, Math.PI / 2, 2.8, -1])
+      for (const exposure of [0, 0.3, 1]) {
+        const patch = { x: 140, y: 60, angle, along: 9, across: 6, kind };
+        const depth = 5;
+        const bounds = tidalPatchBounds(patch, depth, exposure);
+        const scaleY = patch.across * (0.25 + exposure * 0.75);
+        let widest = 0;
+        for (const [u, v] of outlinePoints[kind]) {
+          const x =
+            patch.x +
+            Math.cos(angle) * u * patch.along -
+            Math.sin(angle) * v * scaleY;
+          const y =
+            patch.y +
+            depth +
+            Math.sin(angle) * u * patch.along +
+            Math.cos(angle) * v * scaleY;
+          assert.ok(x >= bounds.left - 1e-9 && x <= bounds.right + 1e-9);
+          assert.ok(y >= bounds.top - 1e-9 && y <= bounds.bottom + 1e-9);
+          widest = Math.max(widest, Math.abs(x - patch.x));
+        }
+        // Tight enough to matter: the outline reaches halfway out or more.
+        assert.ok(widest > (bounds.right - bounds.left) * 0.25);
+      }
 });
 
 test("detail cliffs only project forward-facing rock and basalt, preserving soft shores", () => {

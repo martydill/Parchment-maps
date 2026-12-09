@@ -10,6 +10,18 @@ export function terrainDetailRasterScale(
   return Math.min(maxScale, Math.sqrt(pixelBudget / (area * 2)) * 0.99);
 }
 
+// Plates are baked at one of a few raster scales, a factor of √2 apart (each
+// step halves their pixels). Rounding the budgeted scale down to a step keeps
+// the budget, and the visible working set must roughly double before plates
+// are re-baked smaller, rather than every visible island re-baking whenever
+// one more comes into view.
+export function terrainDetailScaleStep(scale, maxScale = 1.5) {
+  if (!(scale > 0) || !(maxScale > 0)) return 0;
+  if (scale >= maxScale) return maxScale;
+  const steps = Math.ceil(2 * Math.log2(maxScale / scale) - 1e-9);
+  return maxScale * 2 ** (-steps / 2);
+}
+
 export function terrainDetailLevels(zoom, detail = 1) {
   const smooth = (start, end) => {
     const t = Math.max(0, Math.min(1, (zoom - start) / (end - start)));

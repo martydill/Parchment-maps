@@ -24,6 +24,7 @@ import {
   updateSmokeTrail,
 } from "./core/ship-damage.js";
 import { clamp, wrappedDelta } from "./core/math.js";
+import { clipStrokesToConvexPolygon } from "./core/geometry.js";
 import { isHonorPatchCell } from "./core/ship-identity.js";
 import {
   BIOLUMINESCENT_RGB,
@@ -660,14 +661,95 @@ function worldFace(face, heading, order, motion, lighting, spars) {
   };
 }
 
+const GRAIN_INK = "rgba(48,31,19,.2)";
+const GRAIN_WIDTH = 0.35;
+const STITCH_INK = "rgba(104,81,48,.32)";
+const STITCH_DOTS = "rgba(255,243,207,.65)";
+const SPAR_SHADOW = "#594930";
+
+// The strokes a face clips to itself, in painting order: its hem, the spar
+// shadows across it, then its grain or stitches and their dashes. `cap` is
+// the line cap the face starts from.
+function faceDecorations(face, z, cap) {
+  const passes = [];
+  if (face.hem)
+    // The warm, translucent selvedge stays on the cloth. It follows the
+    // bowed silhouette and cannot glow across a torn cell or the hull.
+    passes.push({
+      lines: [face.hem],
+      style: "#ffdda6",
+      alpha: face.edgeLight * 0.4,
+      width: 1.2 + 0.6 / z,
+      cap,
+    });
+  const shaded = face.shadows?.length > 0;
+  if (shaded) {
+    cap = "round";
+    passes.push(
+      {
+        lines: face.shadows,
+        style: SPAR_SHADOW,
+        alpha: face.shadowAlpha * 0.3,
+        width: 1.8 + 0.8 / z,
+        cap,
+      },
+      {
+        lines: face.shadows,
+        style: SPAR_SHADOW,
+        alpha: face.shadowAlpha,
+        width: 0.8 + 0.4 / z,
+        cap,
+      },
+    );
+  }
+  if (face.grain)
+    passes.push({
+      lines: [face.grain],
+      style: GRAIN_INK,
+      alpha: 1,
+      width: GRAIN_WIDTH / z,
+      cap,
+    });
+  else if (face.stitches?.length)
+    passes.push(
+      {
+        lines: face.stitches,
+        style: STITCH_INK,
+        alpha: 1,
+        width: 0.45 / z,
+        cap,
+      },
+      {
+        lines: face.stitches,
+        style: STITCH_DOTS,
+        alpha: 1,
+        width: 0.45 / z,
+        cap,
+        dash: [0.55 / z, 1.25 / z],
+      },
+    );
+  return passes;
+}
+
+// Enough sides for a round cap of this many screen pixels to stay within a
+// small fraction of a pixel of a true circle.
+const capSteps = (width, z) =>
+  Math.max(2, Math.min(8, Math.ceil(width * z * 2)));
+
 // Most faces only fill and outline, so they set their own style instead of
-// saving the context: only a face that clips needs save() and restore(), and
-// the cap and dash it changes end with it. Lines and outlines leave a round
-// join behind, but every other stroke here is a lone segment with no join, so
-// each face paints just as it would from the caller's state.
+// saving the context. Grain, stitches, hems, and spar shadows stay inside
+// their face: on a convex face, the part of each stroke inside it is filled
+// directly, which is what clipping that stroke to the face would leave, so
+// no clip is needed. Only a face that is not convex saves the context and
+// clips; the cap and dash it changes end with it. Lines and outlines leave a
+// round join behind, but every other stroke here is a lone segment with no
+// join, so each face paints just as it would from the caller's state.
 function paintFaces(c, faces, z) {
   faces.sort((a, b) => a.depth - b.depth || a.order - b.order);
   c.save();
+  const cap = c.lineCap;
+  // Strokes the caller dashes cannot be filled as plain outlines.
+  const fillable = !c.getLineDash?.()?.length;
   for (const face of faces) {
     if (face.line) {
       c.beginPath();
@@ -697,53 +779,50 @@ function paintFaces(c, faces, z) {
       c.lineJoin = "round";
       c.stroke();
     }
-    const clips =
-      face.shadows?.length || face.grain || face.stitches?.length || face.hem;
-    if (!clips) continue;
+    const passes = faceDecorations(face, z, cap);
+    if (!passes.length) continue;
+    const filled = fillable
+      ? clipStrokesToConvexPolygon(
+          passes.map(({ lines, width, cap, dash }) => ({
+            lines,
+            width,
+            cap,
+            dash,
+            arcSteps: capSteps(width, z),
+          })),
+          face.projected,
+        )
+      : null;
+    if (filled) {
+      passes.forEach(({ style, alpha }, index) => {
+        if (!filled[index].length) return;
+        c.beginPath();
+        for (const polygon of filled[index])
+          polygon.forEach(([x, y], point) =>
+            point ? c.lineTo(x, y) : c.moveTo(x, y),
+          );
+        c.fillStyle = style;
+        c.globalAlpha = alpha;
+        c.fill();
+      });
+      c.globalAlpha = 1;
+      continue;
+    }
+    // A face twisted out of convex shape clips its strokes instead.
     c.save();
     c.clip();
-    if (face.hem) {
-      // Clip the warm, translucent selvedge to the cloth. It follows the
-      // bowed silhouette and cannot glow across a torn cell or the hull.
+    for (const { lines, style, alpha, width, cap, dash } of passes) {
       c.beginPath();
-      c.moveTo(...face.hem[0]);
-      c.lineTo(...face.hem[1]);
-      c.strokeStyle = "#ffdda6";
-      c.globalAlpha = face.edgeLight * 0.4;
-      c.lineWidth = 1.2 + 0.6 / z;
-      c.stroke();
-      c.globalAlpha = 1;
-    }
-    if (face.shadows?.length) {
-      c.lineCap = "round";
-      c.beginPath();
-      for (const [a, b] of face.shadows) {
+      for (const [a, b] of lines) {
         c.moveTo(...a);
         c.lineTo(...b);
       }
-      c.strokeStyle = "#594930";
-      c.globalAlpha = face.shadowAlpha * 0.3;
-      c.lineWidth = 1.8 + 0.8 / z;
+      c.strokeStyle = style;
+      c.globalAlpha = alpha;
+      c.lineWidth = width;
+      c.lineCap = cap;
+      if (dash) c.setLineDash(dash);
       c.stroke();
-      c.globalAlpha = face.shadowAlpha;
-      c.lineWidth = 0.8 + 0.4 / z;
-      c.stroke();
-      c.globalAlpha = 1;
-    }
-    if (face.grain || face.stitches?.length) {
-      c.strokeStyle = face.grain ? "rgba(48,31,19,.2)" : "rgba(104,81,48,.32)";
-      c.lineWidth = (face.grain ? 0.35 : 0.45) / z;
-      c.beginPath();
-      for (const [a, b] of face.grain ? [face.grain] : face.stitches) {
-        c.moveTo(...a);
-        c.lineTo(...b);
-      }
-      c.stroke();
-      if (face.stitches?.length) {
-        c.setLineDash([0.55 / z, 1.25 / z]);
-        c.strokeStyle = "rgba(255,243,207,.65)";
-        c.stroke();
-      }
     }
     c.restore();
   }

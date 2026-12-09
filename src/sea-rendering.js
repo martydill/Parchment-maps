@@ -1,11 +1,17 @@
 import {
+  planShoreBreaks,
   planShoreline,
   shorelineOutline,
   planTidalShoreline,
   sampleVisualTide,
+  surfRunNearView,
+  tidalPatchBounds,
 } from "./core/shoreline.js";
 import { terrainBiome } from "./core/terrain.js";
-import { drawShoreBreak, drawTidalShore } from "./shoreline-rendering.js";
+import {
+  createShoreBreakBatch,
+  drawTidalShore,
+} from "./shoreline-rendering.js";
 import { clamp, nearestWrapped } from "./core/math.js";
 import {
   BIOLUMINESCENT_RGB,
@@ -13,7 +19,7 @@ import {
   bioluminescentSeaAt,
   bioluminescentTwinkle,
 } from "./core/bioluminescence.js";
-import { polygonContainsBounds } from "./core/geometry.js";
+import { createPolygonBoundsContainment } from "./core/geometry.js";
 import { MAP_TILT_COS, MAP_TILT_TAN } from "./core/projection.js";
 import { createAlphaPalette } from "./style-palette.js";
 import { createRadialStamp } from "./radial-stamp.js";
@@ -29,7 +35,7 @@ import {
   sampleCoastalBird,
   sampleCreatureAppearance,
   sampleSeaLife,
-  sampleShoreAnimal,
+  placeShoreAnimal,
   shoreAnimalProfile,
   sampleWaterReflection,
 } from "./core/seascape.js";
@@ -45,6 +51,7 @@ import { seasonAtDay } from "./core/seasons.js";
 import { wakeDisruption } from "./core/wake-crossings.js";
 import { createWakeCrossingRendering } from "./wake-crossing-rendering.js";
 import { createShoreAnimalRendering } from "./shore-animal-rendering.js";
+import { createWorldLayerCache } from "./world-layer-cache.js";
 
 const wakeStrokeStyle = createAlphaPalette("250,244,211", 0, 0.48, 128);
 const wakeFillStyle = createAlphaPalette("255,249,221", 0, 0.48, 128);
@@ -67,6 +74,13 @@ const currentFoamStyles = Array.from(
   { length: 4 },
   (_, strength) => `rgba(238,236,193,${0.2 + strength * 0.035})`,
 );
+
+// Visible steps of the tidal shelf over one rise or fall of the tide.
+const TIDE_STEPS = 64;
+// A new step of the shelf is painted over at most this many sea redraws,
+// in portions of at least TIDAL_PORTION patches.
+const TIDAL_PORTIONS = 8;
+const TIDAL_PORTION = 64;
 
 const shadowCurve = [-1, 3, -0.3, -2, 0.4, 7, 1, 1];
 const glintCurve = [-0.8, 0, -0.35, -3, 0.25, 3, 0.72, -1];
@@ -113,10 +127,14 @@ function appendWaterHighlight(
   cos,
   sin,
 ) {
-  if (north < 0.99)
+  // A share too faint for any opacity step paints nothing, so it stays out
+  // of the path (this also drops the far side of a settled regional blend).
+  const warmAlpha = alpha * (1 - north),
+    silverAlpha = alpha * north;
+  if (warmAlpha >= warm.visibleFrom)
     appendWaveMark(
       batches,
-      warm(alpha * (1 - north)),
+      warm(warmAlpha),
       shape,
       x,
       y,
@@ -125,10 +143,10 @@ function appendWaterHighlight(
       cos,
       sin,
     );
-  if (north >= 0.01)
+  if (silverAlpha >= silver.visibleFrom)
     appendWaveMark(
       batches,
-      silver(alpha * north),
+      silver(silverAlpha),
       shape,
       x,
       y,
@@ -271,6 +289,7 @@ export function createSeaRendering({
       land,
       surf,
       shoreline,
+      surfRuns: planShoreBreaks(shoreline, depth),
       tidalShore: planTidalShoreline(shoreline),
       depth,
       flocks,
@@ -279,6 +298,11 @@ export function createSeaRendering({
       poly,
     };
   });
+  // Answers whether a rectangle lies wholly on a coast's land. Each index is
+  // built on first use: most coasts are never asked.
+  const grounds = [];
+  const groundOf = ({ index, poly }) =>
+    (grounds[index] ??= createPolygonBoundsContainment(poly));
   const obstacleFoam = createObstacleFoamRendering({ WORLD, coasts, currents });
   const surfaceMarks = [];
   const sampleRegion = createRegionalWaterSampler({
@@ -344,6 +368,86 @@ export function createSeaRendering({
   const waveShadows = new Map();
   const waveGlints = new Map();
   const waveCrests = new Map();
+  const shoreBreaks = createShoreBreakBatch();
+  // The tidal shelf moves only with the visual tide, whose cycle takes
+  // minutes, yet it holds hundreds of patches. They are painted into one
+  // cached, world-anchored image instead, painted again when the tide moves
+  // a visible step (at most about once a second), the view pans past the
+  // image's padding, or the zoom changes. A step's repaint is built behind
+  // the image on show over several redraws, so it never lands in one frame;
+  // a jump of more than one step (after time in port) repaints at once. The
+  // patches line the coasts, so only the tiles of the image they touch are
+  // copied.
+  const tidalCache = createWorldLayerCache({ padding: 128, tile: 64 });
+  const nextTideStep = (shown, exposure) =>
+    Math.abs(shown - exposure) * TIDE_STEPS < 1.5;
+  function drawTidalPatches(c, camera, vw, vh, tide) {
+    const exposure = Math.round(tide.exposure * TIDE_STEPS) / TIDE_STEPS;
+    // drawTidalShore paints nothing this close to high water.
+    if (exposure < 0.001) return;
+    const stepped = { ...tide, exposure };
+    const z = camera.zoom;
+    const { x: cameraX, y: cameraY } = camera;
+    tidalCache.draw(c, {
+      zoom: z,
+      vw,
+      vh,
+      key: exposure,
+      progressive: nextTideStep,
+      *paint(layer, area, cover) {
+        const halfW = area.vw / (2 * z);
+        const halfH = area.vh / (2 * z * MAP_TILT_COS);
+        const bounds = {
+          left: cameraX - halfW,
+          right: cameraX + halfW,
+          top: cameraY - halfH,
+          bottom: cameraY + halfH,
+        };
+        // Cull first, so the patches can be shared out evenly.
+        const groups = [];
+        let count = 0;
+        for (const { tidalShore, depth, offset } of visibleCoasts(
+          camera,
+          area.vw,
+          area.vh,
+        )) {
+          const patches = tidalShore.filter((patch) =>
+            inView(patch.x + offset, patch.y + depth, 36, bounds),
+          );
+          if (!patches.length) continue;
+          groups.push({ patches, depth, offset });
+          count += patches.length;
+        }
+        const portion = Math.max(
+          TIDAL_PORTION,
+          Math.ceil(count / TIDAL_PORTIONS),
+        );
+        let left = portion;
+        for (const { patches, depth, offset } of groups) {
+          layer.save();
+          layer.translate(offset, 0);
+          for (const patch of patches) {
+            drawTidalShore(layer, patch, depth, stepped);
+            const extent = tidalPatchBounds(patch, depth, exposure);
+            cover(
+              extent.left + offset,
+              extent.top,
+              extent.right + offset,
+              extent.bottom,
+            );
+            if (--left > 0) continue;
+            left = portion;
+            // Between portions the layer holds no saved state.
+            layer.restore();
+            yield;
+            layer.save();
+            layer.translate(offset, 0);
+          }
+          layer.restore();
+        }
+      },
+    });
+  }
   function surfaceMark(row, column, columns, spacing, rowOffset) {
     const key = row * columns + column;
     if (surfaceMarks[key]) return surfaceMarks[key];
@@ -352,7 +456,8 @@ export function createSeaRendering({
     const y = row * 48 + Math.sin(phase * 3) * 16;
     // Enclose both strokes and the crest through every phase and wind angle,
     // plus their maximum line widths and antialiasing at the minimum zoom.
-    const hidden = coasts.some(({ bounds, poly }) => {
+    const hidden = coasts.some((coast) => {
+      const { bounds } = coast;
       const center = (bounds.left + bounds.right) / 2;
       const offset = Math.round((x - center) / WORLD.w) * WORLD.w;
       const box = {
@@ -368,7 +473,7 @@ export function createSeaRendering({
         box.bottom > bounds.bottom
       )
         return false;
-      return polygonContainsBounds(poly, box);
+      return groundOf(coast)(box);
     });
     const mark = {
       phase,
@@ -641,20 +746,19 @@ export function createSeaRendering({
     c.restore();
   }
 
+  const riversShown = [];
   function drawRiverFlow(c, visible, time, zoom, view) {
     c.save();
     c.lineCap = "round";
     for (const { land, index, offset } of visible) {
       const rivers = riverPaths[index];
       if (!rivers?.length) continue;
-      c.save();
-      c.translate(offset, 0);
-      c.clip(land);
-      if (riverBridgeMasks[index]) c.clip(riverBridgeMasks[index], "evenodd");
-      c.strokeStyle = "rgba(225,236,199,.65)";
-      c.lineWidth = 1.2 / zoom;
-      c.setLineDash([5, 13]);
-      c.lineDashOffset = -time * 15;
+      // Only rivers in view are drawn, so a coast with none needs no mask.
+      riversShown.length = 0;
+      let left = Infinity,
+        right = -Infinity,
+        top = Infinity,
+        bottom = -Infinity;
       for (const river of rivers) {
         if (
           river.right + offset < view.left ||
@@ -663,59 +767,107 @@ export function createSeaRendering({
           river.top > view.bottom
         )
           continue;
-        c.stroke(river.path);
+        riversShown.push(river);
+        left = Math.min(left, river.left);
+        right = Math.max(right, river.right);
+        top = Math.min(top, river.top);
+        bottom = Math.max(bottom, river.bottom);
       }
+      if (!riversShown.length) continue;
+      c.save();
+      c.translate(offset, 0);
+      // Scissor the coastline mask to the rivers drawn. The margin holds
+      // their stroke and its antialiasing clear of the scissor's own edge,
+      // so it changes no pixel; the mask just rasterizes a smaller area.
+      const margin = 8 / zoom;
+      c.beginPath();
+      c.rect(
+        left - margin,
+        top - margin,
+        right - left + margin * 2,
+        bottom - top + margin * 2,
+      );
+      c.clip();
+      c.clip(land);
+      if (riverBridgeMasks[index]) c.clip(riverBridgeMasks[index], "evenodd");
+      c.strokeStyle = "rgba(225,236,199,.65)";
+      c.lineWidth = 1.2 / zoom;
+      c.setLineDash([5, 13]);
+      c.lineDashOffset = -time * 15;
+      for (const river of riversShown) c.stroke(river.path);
       c.restore();
     }
     c.restore();
   }
 
+  // x, y, size, and wing height of each bird in view, kept between frames.
+  const birdPoses = [];
   function drawCoastalBirds(c, visible, time, zoom, view, presence = 1) {
     // Seabirds shelter ahead of a rising front: flocks thin out first, then
     // the stragglers fade, and the sky reads as abandoned before the squall.
     if (presence <= 0.02) return;
     const fade = Math.min(1, presence * 1.45);
-    c.save();
-    c.lineCap = "round";
-    c.lineJoin = "round";
+    // Every bird shares the frame's three inks, so all shadows, wings, and
+    // wing highlights are each painted as one path: three draws for the
+    // whole sky instead of three per bird.
+    let count = 0;
     for (const { flocks, offset } of visible) {
       for (const flock of flocks) {
         if (!inView(flock.x + offset, flock.y, 160, view)) continue;
         const full = coastalFlockSize(flock.index);
-        const count =
+        const members =
           presence >= 0.99
             ? full
             : Math.max(presence > 0.3 ? 1 : 0, Math.floor(full * presence));
-        for (let bird = 0; bird < count; bird++) {
+        for (let bird = 0; bird < members; bird++) {
           const pose = sampleCoastalBird(time, flock.index, bird);
-          const x = flock.x + offset + pose.x;
-          const y = flock.y + pose.y;
-          const wingHeight = pose.size * (0.55 + pose.wing * 0.4);
-          c.fillStyle = `rgba(34,58,51,${0.12 * fade})`;
-          c.beginPath();
-          c.ellipse(x + 7, y + 15, pose.size * 0.75, 1.9, 0, 0, Math.PI * 2);
-          c.fill();
-          c.strokeStyle = `rgba(35,42,34,${0.72 * fade})`;
-          c.lineWidth = 1.45 / zoom;
-          c.beginPath();
-          c.moveTo(x - pose.size, y);
-          c.quadraticCurveTo(x - pose.size * 0.5, y - wingHeight, x, y);
-          c.quadraticCurveTo(
-            x + pose.size * 0.5,
-            y - wingHeight,
-            x + pose.size,
-            y,
-          );
-          c.stroke();
-          c.strokeStyle = `rgba(248,239,198,${0.43 * fade})`;
-          c.lineWidth = 0.55 / zoom;
-          c.beginPath();
-          c.moveTo(x - pose.size * 0.75, y - 0.6);
-          c.lineTo(x - pose.size * 0.2, y - wingHeight * 0.47);
-          c.stroke();
+          birdPoses[count++] = flock.x + offset + pose.x;
+          birdPoses[count++] = flock.y + pose.y;
+          birdPoses[count++] = pose.size;
+          birdPoses[count++] = pose.size * (0.55 + pose.wing * 0.4);
         }
       }
     }
+    if (!count) return;
+    c.save();
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    c.fillStyle = `rgba(34,58,51,${0.12 * fade})`;
+    c.beginPath();
+    for (let i = 0; i < count; i += 4) {
+      const x = birdPoses[i] + 7,
+        y = birdPoses[i + 1] + 15,
+        radius = birdPoses[i + 2] * 0.75;
+      // Each shadow starts its own subpath, so none is joined to the last.
+      c.moveTo(x + radius, y);
+      c.ellipse(x, y, radius, 1.9, 0, 0, Math.PI * 2);
+    }
+    c.fill();
+    c.strokeStyle = `rgba(35,42,34,${0.72 * fade})`;
+    c.lineWidth = 1.45 / zoom;
+    c.beginPath();
+    for (let i = 0; i < count; i += 4) {
+      const x = birdPoses[i],
+        y = birdPoses[i + 1],
+        size = birdPoses[i + 2],
+        wingHeight = birdPoses[i + 3];
+      c.moveTo(x - size, y);
+      c.quadraticCurveTo(x - size * 0.5, y - wingHeight, x, y);
+      c.quadraticCurveTo(x + size * 0.5, y - wingHeight, x + size, y);
+    }
+    c.stroke();
+    c.strokeStyle = `rgba(248,239,198,${0.43 * fade})`;
+    c.lineWidth = 0.55 / zoom;
+    c.beginPath();
+    for (let i = 0; i < count; i += 4) {
+      const x = birdPoses[i],
+        y = birdPoses[i + 1],
+        size = birdPoses[i + 2],
+        wingHeight = birdPoses[i + 3];
+      c.moveTo(x - size * 0.75, y - 0.6);
+      c.lineTo(x - size * 0.2, y - wingHeight * 0.47);
+    }
+    c.stroke();
     c.restore();
   }
 
@@ -804,28 +956,68 @@ export function createSeaRendering({
     }
   }
 
-  function drawShoreAnimals(c, visible, time, view, zoom) {
-    for (const { animals, land, offset } of visible) {
+  // Figures of one group that the layer can show, and the rectangle they
+  // cover; reused across groups and frames.
+  const herd = [];
+  const herdArea = { left: 0, right: 0, top: 0, bottom: 0 };
+  function drawShoreAnimals(c, visible, time, view, zoom, layer) {
+    // Antialiased edges reach past a figure by up to a pixel of the coarsest
+    // layer. Culling also allows for broadside shake, which moves the chart
+    // by up to 7 pixels when the surface is painted straight onto it.
+    const fringe = 4 / zoom;
+    const margin = fringe + 8 / zoom;
+    for (const coast of visible) {
+      const { animals, land, offset } = coast;
       if (!animals.length) continue;
       c.save();
       c.translate(offset, 0);
-      c.clip(land);
       for (const animal of animals) {
         if (!inView(animal.x + offset, animal.y, 90, view)) continue;
+        let count = 0;
         for (let member = 0; member < animal.pack; member++) {
-          const pose = sampleShoreAnimal(
-            time * animal.pace,
-            animal.index * 3 + member,
-          );
-          const size =
-            (animal.species === "fox" ? 0.62 : 0.82) * (1 - member * 0.1);
+          const figure = placeShoreAnimal(animal, member, time);
+          if (
+            figure.right + offset + margin < layer.left ||
+            figure.left + offset - margin > layer.right ||
+            figure.bottom + margin < layer.top ||
+            figure.top - margin > layer.bottom
+          )
+            continue;
+          if (!count) {
+            herdArea.left = figure.left;
+            herdArea.right = figure.right;
+            herdArea.top = figure.top;
+            herdArea.bottom = figure.bottom;
+          }
+          herdArea.left = Math.min(herdArea.left, figure.left - fringe);
+          herdArea.right = Math.max(herdArea.right, figure.right + fringe);
+          herdArea.top = Math.min(herdArea.top, figure.top - fringe);
+          herdArea.bottom = Math.max(herdArea.bottom, figure.bottom + fringe);
+          herd[count++] = figure;
+        }
+        if (!count) continue;
+        // Most groups graze well inland. Only those that can reach the shore
+        // are clipped to the coast, and only within their own rectangle, so
+        // the clip's mask stays as small as the figures.
+        const clipped = !groundOf(coast)(herdArea);
+        if (clipped) {
           c.save();
-          c.translate(
-            animal.x + pose.x + member * 28,
-            animal.y + pose.y + member * 12,
+          c.beginPath();
+          c.rect(
+            herdArea.left,
+            herdArea.top,
+            herdArea.right - herdArea.left,
+            herdArea.bottom - herdArea.top,
           );
+          c.clip();
+          c.clip(land);
+        }
+        drawShoreAnimal ??= createShoreAnimalRendering();
+        for (let index = 0; index < count; index++) {
+          const { member, pose, size, x, y } = herd[index];
+          c.save();
+          c.translate(x, y);
           c.scale(pose.facing * size, size);
-          drawShoreAnimal ??= createShoreAnimalRendering();
           drawShoreAnimal(c, pose, {
             species: animal.species,
             antlers: animal.species === "deer" && member === 0,
@@ -834,6 +1026,7 @@ export function createSeaRendering({
           });
           c.restore();
         }
+        if (clipped) c.restore();
       }
       c.restore();
     }
@@ -1034,14 +1227,15 @@ export function createSeaRendering({
     if (surfaceSeasonKey !== seasonKey) {
       surfaceSeasonKey = seasonKey;
       const ink = regionalWaterInk(day);
+      // Every opacity step is one more stroke of the surface. Steps this
+      // coarse move no pixel of a rendered frame more than 3 of 255 from
+      // near-continuous opacity: the shadows are faint, the highlights thin.
       surfaceInk = {
-        shadow: createAlphaPalette(ink.shadow, 0.035, 0.1),
-        glint: createAlphaPalette(ink.glint, 0, 0.48, 128),
-        groupedGlint: createAlphaPalette(ink.glint, 0, 0.48, 64),
-        groupedCrest: createAlphaPalette(ink.glint, 0, 0.48, 32),
-        silver: createAlphaPalette(ink.silver, 0, 0.48, 128),
-        groupedSilver: createAlphaPalette(ink.silver, 0, 0.48, 64),
-        silverCrest: createAlphaPalette(ink.silver, 0, 0.48, 32),
+        shadow: createAlphaPalette(ink.shadow, 0.035, 0.1, 8),
+        glint: createAlphaPalette(ink.glint, 0, 0.48, 32),
+        groupedGlint: createAlphaPalette(ink.glint, 0, 0.48, 16),
+        silver: createAlphaPalette(ink.silver, 0, 0.48, 32),
+        groupedSilver: createAlphaPalette(ink.silver, 0, 0.48, 16),
       };
       // Old pigment batches must not accumulate over successive sailing years.
       for (const batches of [waveShadows, waveGlints, waveCrests])
@@ -1069,16 +1263,13 @@ export function createSeaRendering({
     // On slower devices keep full motion around the ship, and sample fewer
     // distant decorative waves. Canonical columns keep this stable at the seam.
     const stride = detail >= 0.9 ? 1 : detail >= 0.7 ? 2 : 3;
-    // Each opacity batch repeats the water clip on the GPU. Under load, group
-    // near-identical shades more closely without changing any wave geometry.
+    // Each opacity batch is a separate stroke. Under load, group
+    // near-identical shades more closely; the wave geometry stays the same
+    // apart from the faintest marks, which round to nothing.
     const glintStyle =
       detail >= 0.9 ? surfaceInk.glint : surfaceInk.groupedGlint;
-    const crestStyle =
-      detail >= 0.9 ? surfaceInk.glint : surfaceInk.groupedCrest;
     const silverStyle =
       detail >= 0.9 ? surfaceInk.silver : surfaceInk.groupedSilver;
-    const silverCrestStyle =
-      detail >= 0.9 ? surfaceInk.silver : surfaceInk.silverCrest;
     const focusX = focus?.x ?? camera.x;
     const focusY = focus?.y ?? camera.y;
     const focusRadius = focus?.radius ?? 480;
@@ -1120,23 +1311,32 @@ export function createSeaRendering({
             mark.directionCos *= -1;
             mark.directionSin *= -1;
           }
+          // Sharper marks follow the local current or channel axis.
+          const direction = mark.region.channel;
+          const dx = 1 - direction + mark.directionCos * direction;
+          const dy = mark.directionSin * direction;
+          const magnitude = Math.hypot(dx, dy) || 1;
+          mark.localCos = dx / magnitude;
+          mark.localSin = dy / magnitude;
         }
         const profile = mark.profile;
         if (mark.grain > profile.density) continue;
-        if (!rhythms.has(mark.speed)) {
+        let rhythm = rhythms.get(mark.speed);
+        if (!rhythm) {
           const clock = t * mark.speed;
           const pulseTime = clock * (0.6 + roughness * 0.4 + swell * 0.45);
-          rhythms.set(mark.speed, {
+          rhythm = {
             pulseSin: Math.sin(pulseTime),
             pulseCos: Math.cos(pulseTime),
             driftCos: Math.cos(clock * 0.28),
             driftSin: Math.sin(clock * 0.28),
             swaySin: Math.sin(clock * 0.48),
             swayCos: Math.cos(clock * 0.48),
-          });
+          };
+          rhythms.set(mark.speed, rhythm);
         }
         const { pulseSin, pulseCos, driftCos, driftSin, swaySin, swayCos } =
-          rhythms.get(mark.speed);
+          rhythm;
         const { sin, cos } = mark;
         // A building arc stretches the wave marks into long rolling swells.
         const length = mark.length * profile.length * (1 + swell * 0.3);
@@ -1151,13 +1351,7 @@ export function createSeaRendering({
         // the original translate(x, y) / rotate(rotation) geometry.
         const centerX = x * rotationCos + y * rotationSin;
         const centerY = y * rotationCos - x * rotationSin;
-        // Sharper marks follow the local current or channel axis.
-        const direction = mark.region.channel;
-        const dx = 1 - direction + mark.directionCos * direction;
-        const dy = mark.directionSin * direction;
-        const magnitude = Math.hypot(dx, dy) || 1;
-        const localCos = dx / magnitude,
-          localSin = dy / magnitude;
+        const { localCos, localSin } = mark;
         appendWaveMark(
           waveShadows,
           surfaceInk.shadow(0.035 + pulse * 0.065 * profile.contrast),
@@ -1197,8 +1391,8 @@ export function createSeaRendering({
             0.48;
           appendWaterHighlight(
             waveCrests,
-            crestStyle,
-            silverCrestStyle,
+            glintStyle,
+            silverStyle,
             quantizedGlint * (pulse - crestThreshold) * 1.8,
             north,
             crestLine,
@@ -1210,11 +1404,12 @@ export function createSeaRendering({
             localSin,
           );
           // Split, directional dry-brush hatching on exposed channel crests.
+          const direction = mark.region.channel;
           if (direction > 0.15)
             appendWaterHighlight(
               waveCrests,
-              crestStyle,
-              silverCrestStyle,
+              glintStyle,
+              silverStyle,
               glintAlpha * direction * 0.3,
               north,
               channelHatch,
@@ -1267,23 +1462,20 @@ export function createSeaRendering({
       reducedMotion,
     });
     const tide = sampleVisualTide(t);
-    for (const { shoreline, tidalShore, depth, offset } of visible) {
-      c.save();
-      c.translate(offset, 0);
-      c.lineCap = "round";
-      for (const patch of tidalShore) {
-        if (!inView(patch.x + offset, patch.y + depth, 36, detailView))
-          continue;
-        drawTidalShore(c, patch, depth, tide);
+    drawTidalPatches(c, camera, vw, vh, tide);
+    // Only segments that can break are listed, in shoreline order, and runs
+    // of them wholly off the view are passed over before their midpoints.
+    for (const { surfRuns, depth, offset } of visible)
+      for (const run of surfRuns) {
+        if (!surfRunNearView(run, offset, 36, detailView)) continue;
+        for (const { segment, x, y } of run.breaks)
+          if (inView(x + offset, y, 36, detailView))
+            shoreBreaks.add(segment, depth, t, roughness, tide, offset);
       }
-      for (const segment of shoreline) {
-        const x = (segment.a.x + segment.b.x) / 2 + offset;
-        const y = (segment.a.y + segment.b.y) / 2 + depth;
-        if (!inView(x, y, 36, detailView)) continue;
-        drawShoreBreak(c, segment, depth, t, roughness, z, tide);
-      }
-      c.restore();
-    }
+    c.save();
+    c.lineCap = "round";
+    shoreBreaks.draw(c, z);
+    c.restore();
     c.restore();
     if (clearLand) {
       c.save();
@@ -1310,7 +1502,12 @@ export function createSeaRendering({
       detailView,
       clamp(arc?.birds ?? 1, 0, 1),
     );
-    drawShoreAnimals(c, visible, t, detailView, z);
+    drawShoreAnimals(c, visible, t, detailView, z, {
+      left: camera.x - vw / (2 * z),
+      right: camera.x + vw / (2 * z),
+      top: camera.y - vh / (2 * z * MAP_TILT_COS),
+      bottom: camera.y + vh / (2 * z * MAP_TILT_COS),
+    });
   }
 
   function drawSurface(c, options) {

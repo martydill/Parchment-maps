@@ -11,7 +11,9 @@ import {
 } from "../src/terrain-rendering.js";
 import { createSeasonalWorldRendering } from "../src/seasonal-world-rendering.js";
 
-function canvasRecorder() {
+// With `keep: false` it only counts fills: a whole sheet's coordinates and
+// colors run to millions of entries, too many to keep for several bakes.
+function canvasRecorder({ keep = true } = {}) {
   const colors = [];
   const coordinates = [];
   const stops = [];
@@ -32,6 +34,7 @@ function canvasRecorder() {
         target[property] ??
         ((...args) => {
           if (
+            keep &&
             [
               "moveTo",
               "lineTo",
@@ -44,7 +47,7 @@ function canvasRecorder() {
             coordinates.push(...args);
         }),
       set(target, property, value) {
-        if (property === "fillStyle" || property === "strokeStyle")
+        if (keep && (property === "fillStyle" || property === "strokeStyle"))
           colors.push(value);
         target[property] = value;
         return true;
@@ -255,10 +258,217 @@ test("the map refreshes only for changed seasonal pigments and retains rivers an
   }
 });
 
+test("a budgeted seasonal bake paints a spare sheet over many frames and swaps it in whole", async () => {
+  const previous = globalThis.document;
+  const canvases = [];
+  globalThis.document = {
+    createElement() {
+      const recorder = canvasRecorder();
+      const canvas = { getContext: () => recorder.context, recorder };
+      canvases.push(canvas);
+      return canvas;
+    },
+  };
+  try {
+    const rendering = await createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game: { day: 1, regionalEconomy: {} },
+      merchantRoutePaths: [],
+    });
+    const live = canvases[0];
+    const copies = [];
+    live.recorder.context.drawImage = (image) => copies.push(image);
+    const liveFills = live.recorder.fillCount();
+    const allocated = canvases.length;
+    // A zero budget paints exactly one step per call.
+    const bakeAutumn = (day) => {
+      let calls = 1;
+      while (!rendering.updateSeason(day, { budgetMs: 0 })) {
+        assert.equal(live.recorder.fillCount(), liveFills, "chart untouched");
+        assert.equal(copies.length, 0);
+        calls++;
+      }
+      return calls;
+    };
+    const calls = bakeAutumn(25);
+    assert.ok(calls > 20, `the bake spans many frames (${calls})`);
+    const spare = canvases[allocated];
+    assert.ok(spare.recorder.fillCount() > 0, "the spare sheet was painted");
+    assert.deepEqual(copies, [spare], "copied over the chart once");
+    assert.equal(spare.width, 0, "the spare sheet's memory is released");
+    assert.equal(rendering.updateSeason(25, { budgetMs: 0 }), false);
+
+    // Winter is asked for mid-bake, then the calendar returns to autumn: the
+    // winter sheet still lands, then autumn is painted again.
+    assert.equal(rendering.updateSeason(37, { budgetMs: 0 }), false);
+    let landed = 0;
+    for (let frame = 0; frame < 1000 && landed < 2; frame++)
+      if (rendering.updateSeason(25, { budgetMs: 0 })) landed++;
+    assert.equal(landed, 2);
+    assert.equal(copies.length, 3);
+    assert.equal(rendering.updateSeason(25, { budgetMs: 0 }), false);
+
+    // An unbudgeted call finishes a bake under way at once.
+    assert.equal(rendering.updateSeason(37, { budgetMs: 0 }), false);
+    assert.equal(rendering.updateSeason(37), true);
+    assert.equal(copies.length, 4);
+    assert.equal(rendering.updateSeason(37), false);
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
+// A season worker stand-in whose bakes settle when the test says.
+function manualSheetBaker() {
+  const requests = [];
+  return {
+    requests,
+    bake(day, regionalEconomy) {
+      return new Promise((resolve, reject) =>
+        requests.push({ day, regionalEconomy, resolve, reject }),
+      );
+    },
+  };
+}
+const workerSheet = () => ({
+  width: 4800,
+  height: 3200,
+  closed: 0,
+  close() {
+    this.closed++;
+  },
+});
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function withRecordingDocument(run) {
+  const previous = globalThis.document;
+  const canvases = [];
+  globalThis.document = {
+    createElement() {
+      const recorder = canvasRecorder({ keep: false });
+      const canvas = { getContext: () => recorder.context, recorder };
+      canvases.push(canvas);
+      return canvas;
+    },
+  };
+  try {
+    await run(canvases);
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+}
+
+test("a budgeted season change waits for the season worker's sheet and copies it over the chart once", async () => {
+  await withRecordingDocument(async (canvases) => {
+    const baker = manualSheetBaker();
+    const regionalEconomy = { Orvessa: { prosperity: 3 } };
+    const rendering = await createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game: { day: 1, regionalEconomy },
+      merchantRoutePaths: [],
+      seasonSheetBaker: baker,
+    });
+    const live = canvases[0];
+    const copies = [];
+    live.recorder.context.drawImage = (...args) => copies.push(args);
+    const liveFills = live.recorder.fillCount();
+    const allocated = canvases.length;
+
+    for (let frame = 0; frame < 5; frame++)
+      assert.equal(rendering.updateSeason(25, { budgetMs: 4 }), false);
+    assert.equal(baker.requests.length, 1, "one bake is asked for");
+    assert.equal(baker.requests[0].day, 25);
+    assert.equal(baker.requests[0].regionalEconomy, regionalEconomy);
+    assert.equal(live.recorder.fillCount(), liveFills, "chart untouched");
+    assert.equal(canvases.length, allocated, "no spare sheet on this thread");
+
+    const sheet = workerSheet();
+    baker.requests[0].resolve(sheet);
+    await settle();
+    assert.equal(rendering.updateSeason(25, { budgetMs: 4 }), true);
+    assert.equal(copies.length, 1);
+    assert.ok(copies[0][0] === sheet, "the worker's sheet is copied");
+    assert.deepEqual(copies[0].slice(1), [0, 0, 4800, 3200]);
+    assert.equal(sheet.closed, 1, "the worker's image is released");
+    assert.equal(rendering.updateSeason(25, { budgetMs: 4 }), false);
+    assert.equal(rendering.updateSeason(30, { budgetMs: 4 }), false);
+    assert.equal(baker.requests.length, 1, "autumn is already shown");
+  });
+});
+
+test("the chart paints a season itself when the season worker fails or cannot be waited for", async () => {
+  await withRecordingDocument(async (canvases) => {
+    const baker = manualSheetBaker();
+    const rendering = await createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game: { day: 1, regionalEconomy: {} },
+      merchantRoutePaths: [],
+      seasonSheetBaker: baker,
+    });
+    const live = canvases[0];
+    const copies = [];
+    live.recorder.context.drawImage = (image) => copies.push(image);
+    const allocated = canvases.length;
+
+    // An unbudgeted call (step automation) paints in place at once, and the
+    // sheet that arrives afterwards is released unused.
+    assert.equal(rendering.updateSeason(25, { budgetMs: 4 }), false);
+    const fills = live.recorder.fillCount();
+    assert.equal(rendering.updateSeason(25), true);
+    assert.ok(live.recorder.fillCount() > fills, "painted in place");
+    const late = workerSheet();
+    baker.requests[0].resolve(late);
+    await settle();
+    assert.equal(late.closed, 1);
+    assert.equal(rendering.updateSeason(25, { budgetMs: 4 }), false);
+    // Painting in place draws stamps onto the sheet, never a whole sheet.
+    assert.ok(!copies.includes(late));
+    copies.length = 0;
+
+    // Once the worker fails, the season is painted here in slices, and later
+    // seasons never ask the worker again.
+    assert.equal(rendering.updateSeason(37, { budgetMs: 0 }), false);
+    baker.requests[1].reject(new Error("worker failed"));
+    await settle();
+    let calls = 0;
+    while (!rendering.updateSeason(37, { budgetMs: 0 })) calls++;
+    assert.ok(calls > 20, `painted over many frames (${calls})`);
+    // Compared by identity: the recording canvases answer every property,
+    // which a deep comparison would follow without end.
+    const spare = canvases[allocated];
+    assert.equal(copies.length, 1);
+    assert.ok(copies[0] === spare, "the spare sheet is copied over the chart");
+    while (!rendering.updateSeason(1, { budgetMs: 0 }));
+    assert.equal(baker.requests.length, 2);
+  });
+});
+
+test("bakeSheet paints the whole sheet for any day in place, as the season worker does", async () => {
+  await withRecordingDocument(async (canvases) => {
+    const game = { day: 1, regionalEconomy: {} };
+    const rendering = await createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game,
+      merchantRoutePaths: [],
+    });
+    const live = canvases[0];
+    const allocated = canvases.length;
+    for (const day of [25, 25, 1]) {
+      const fills = live.recorder.fillCount();
+      rendering.bakeSheet(day);
+      assert.ok(live.recorder.fillCount() > fills, `day ${day} painted`);
+      assert.equal(rendering.updateSeason(day), false, "and shown as current");
+    }
+    assert.equal(canvases.length, allocated);
+  });
+});
+
 test("the map bakes a parchment photograph passed up front into its first sheet", async () => {
   const previous = globalThis.document;
   const canvases = [];
-  const texture = { naturalWidth: 1600, naturalHeight: 1200 };
+  let texture = null;
   let drawn = 0;
   globalThis.document = {
     createElement() {
@@ -277,14 +487,22 @@ test("the map bakes a parchment photograph passed up front into its first sheet"
     },
   };
   try {
-    await createMapRendering({
-      WORLD: { w: 4800, h: 3200 },
-      game: { day: 1, regionalEconomy: {} },
-      merchantRoutePaths: [],
-      parchmentTexture: texture,
-    });
-    // Three mirrored columns of 1600 x 1200 tiles cover the 3200-high sheet.
-    assert.equal(drawn, 9);
+    // An image element, and the ImageBitmap the season worker is sent.
+    for (const photograph of [
+      { naturalWidth: 1600, naturalHeight: 1200 },
+      { width: 1600, height: 1200 },
+    ]) {
+      texture = photograph;
+      drawn = 0;
+      await createMapRendering({
+        WORLD: { w: 4800, h: 3200 },
+        game: { day: 1, regionalEconomy: {} },
+        merchantRoutePaths: [],
+        parchmentTexture: texture,
+      });
+      // Three mirrored columns of 1600 x 1200 tiles cover the 3200-high sheet.
+      assert.equal(drawn, 9);
+    }
   } finally {
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;

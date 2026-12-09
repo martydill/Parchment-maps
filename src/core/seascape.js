@@ -293,6 +293,44 @@ export function sampleShoreAnimal(time = 0, index = 0) {
   };
 }
 
+// How far each painted figure reaches from the point between its hooves, in
+// its own units before it is mirrored to face west and scaled: every pose
+// sampleShoreAnimal produces, with antlers, grazing heads and swinging tails.
+// The renderer test checks every painted point against these.
+export const SHORE_ANIMAL_REACH = Object.freeze({
+  deer: Object.freeze({ left: -16, right: 34, top: -38, bottom: 5 }),
+  horse: Object.freeze({ left: -23, right: 29, top: -34, bottom: 5 }),
+  goat: Object.freeze({ left: -18, right: 31, top: -36, bottom: 5 }),
+  boar: Object.freeze({ left: -21, right: 28, top: -21, bottom: 5 }),
+  fox: Object.freeze({ left: -32, right: 24, top: -21, bottom: 7 }),
+});
+
+// Where one member of a shore group stands at a moment, how large it is
+// painted, and the world rectangle its figure can cover. Later members trail
+// down and to the east of the leader, each a little smaller.
+export function placeShoreAnimal(animal, member, time) {
+  const pose = sampleShoreAnimal(time * animal.pace, animal.index * 3 + member);
+  const size = (animal.species === "fox" ? 0.62 : 0.82) * (1 - member * 0.1);
+  const x = animal.x + pose.x + member * 28;
+  const y = animal.y + pose.y + member * 12;
+  const reach = Object.hasOwn(SHORE_ANIMAL_REACH, animal.species)
+    ? SHORE_ANIMAL_REACH[animal.species]
+    : SHORE_ANIMAL_REACH.deer;
+  const back = reach.left * size;
+  const front = reach.right * size;
+  return {
+    member,
+    pose,
+    size,
+    x,
+    y,
+    left: x + (pose.facing < 0 ? -front : back),
+    right: x + (pose.facing < 0 ? -back : front),
+    top: y + reach.top * size,
+    bottom: y + reach.bottom * size,
+  };
+}
+
 // Presentation-only motion, sampled in seconds. No simulation state or random
 // numbers: a vessel's pose is independent of frame rate and world wrapping.
 export function sampleShipMotion({

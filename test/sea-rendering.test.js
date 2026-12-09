@@ -3,10 +3,12 @@ import test, { after } from "node:test";
 import { createSeaRendering } from "../src/sea-rendering.js";
 import { createSeaSurfaceRendering } from "../src/sea-surface-rendering.js";
 import { regionalWaterInk } from "../src/core/regional-water.js";
-import { sampleShoreAnimal } from "../src/core/seascape.js";
+import { sampleShoreAnimal, SHORE_ANIMAL_REACH } from "../src/core/seascape.js";
 import { createShoreAnimalRendering } from "../src/shore-animal-rendering.js";
 import { MAP_TILT_COS } from "../src/core/projection.js";
 import { planShoreline, shorelineOutline } from "../src/core/shoreline.js";
+import { polygonContainsBounds } from "../src/core/geometry.js";
+import { terrainBiome } from "../src/core/terrain.js";
 
 // Path2D stand-in that keeps its commands, so recorded fills stay comparable.
 function withRecordedPaths(run) {
@@ -21,6 +23,9 @@ function withRecordedPaths(run) {
     }
     lineTo(...args) {
       this.commands.push(["lineTo", ...args]);
+    }
+    bezierCurveTo(...args) {
+      this.commands.push(["bezierCurveTo", ...args]);
     }
     closePath() {
       this.commands.push(["closePath"]);
@@ -42,6 +47,11 @@ function recordingContext() {
   const context = new Proxy(
     {
       globalAlpha: 1,
+      // World-anchored caches read the target's transform; the recording
+      // stays in world units.
+      getTransform() {
+        return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+      },
       beginPath() {
         calls.push(["beginPath"]);
         path = [];
@@ -181,6 +191,263 @@ test("all five wildlife silhouettes render finite geometry and preserve the draw
   }
 });
 
+// Follows a figure's transform and current path the way a canvas would, so a
+// test can see where its paint lands and which shapes share each fill.
+// Path2D stand-ins keep their SVG source, whose commands are all absolute.
+function figureContext() {
+  const fills = [];
+  const gradients = [];
+  const reach = {
+    left: Infinity,
+    right: -Infinity,
+    top: Infinity,
+    bottom: -Infinity,
+  };
+  const stack = [];
+  const numbers = new Map();
+  let matrix = [1, 0, 0, 1, 0, 0];
+  let subpaths = [];
+  const place = (x, y) => [
+    matrix[0] * x + matrix[2] * y + matrix[4],
+    matrix[1] * x + matrix[3] * y + matrix[5],
+  ];
+  const add = (x, y) => {
+    if (!subpaths.length) subpaths.push([]);
+    subpaths.at(-1).push(place(x, y));
+  };
+  const sourcePoints = ({ source }) => {
+    if (!numbers.has(source))
+      numbers.set(source, source.match(/-?\d*\.?\d+/g).map(Number));
+    const values = numbers.get(source);
+    const points = [];
+    for (let i = 0; i < values.length; i += 2)
+      points.push(place(values[i], values[i + 1]));
+    return points;
+  };
+  const cover = (points, pad) => {
+    for (const [x, y] of points) {
+      reach.left = Math.min(reach.left, x - pad);
+      reach.right = Math.max(reach.right, x + pad);
+      reach.top = Math.min(reach.top, y - pad);
+      reach.bottom = Math.max(reach.bottom, y + pad);
+    }
+  };
+  const context = {
+    fillStyle: "#000",
+    strokeStyle: "#000",
+    lineWidth: 1,
+    globalAlpha: 1,
+    save() {
+      const { fillStyle, strokeStyle, lineWidth, globalAlpha } = this;
+      stack.push({ matrix, fillStyle, strokeStyle, lineWidth, globalAlpha });
+    },
+    restore() {
+      const { matrix: saved, ...state } = stack.pop();
+      matrix = saved;
+      Object.assign(this, state);
+    },
+    translate(x, y) {
+      matrix = [...matrix.slice(0, 4), ...place(x, y)];
+    },
+    scale(x, y) {
+      const [a, b, c, d, e, f] = matrix;
+      matrix = [a * x, b * x, c * y, d * y, e, f];
+    },
+    rotate(angle) {
+      const [a, b, c, d, e, f] = matrix;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      matrix = [
+        a * cos + c * sin,
+        b * cos + d * sin,
+        c * cos - a * sin,
+        d * cos - b * sin,
+        e,
+        f,
+      ];
+    },
+    beginPath() {
+      subpaths = [];
+    },
+    moveTo(x, y) {
+      subpaths.push([place(x, y)]);
+    },
+    lineTo: add,
+    closePath() {},
+    quadraticCurveTo(cx, cy, x, y) {
+      add(cx, cy);
+      add(x, y);
+    },
+    bezierCurveTo(ax, ay, bx, by, x, y) {
+      add(ax, ay);
+      add(bx, by);
+      add(x, y);
+    },
+    // The exact bounds of the transformed ellipse, as a box of its own.
+    ellipse(x, y, rx, ry, rotation = 0) {
+      const [a, b, c, d] = matrix;
+      const cos = Math.cos(rotation);
+      const sin = Math.sin(rotation);
+      const halfWidth = Math.hypot(
+        rx * (a * cos + c * sin),
+        ry * (c * cos - a * sin),
+      );
+      const halfHeight = Math.hypot(
+        rx * (b * cos + d * sin),
+        ry * (d * cos - b * sin),
+      );
+      const [cx, cy] = place(x, y);
+      // A lone moveTo only marks where the curve begins.
+      if (subpaths.at(-1)?.length === 1) subpaths.pop();
+      subpaths.push([
+        [cx - halfWidth, cy - halfHeight],
+        [cx + halfWidth, cy - halfHeight],
+        [cx + halfWidth, cy + halfHeight],
+        [cx - halfWidth, cy + halfHeight],
+      ]);
+    },
+    arc(x, y, radius) {
+      this.ellipse(x, y, radius, radius);
+    },
+    fill(path) {
+      fills.push({
+        style: this.fillStyle,
+        alpha: this.globalAlpha,
+        matrix: matrix.join(),
+        subpaths: path ? [] : subpaths.map((points) => [...points]),
+      });
+      cover(path ? sourcePoints(path) : subpaths.flat(), 0);
+    },
+    stroke(path) {
+      const [a, b, c, d] = matrix;
+      const scale = Math.max(Math.hypot(a, b), Math.hypot(c, d));
+      cover(
+        path ? sourcePoints(path) : subpaths.flat(),
+        (this.lineWidth / 2) * scale,
+      );
+    },
+    createLinearGradient(...points) {
+      const gradient = { points, addColorStop() {} };
+      gradients.push(gradient);
+      return gradient;
+    },
+  };
+  return { context, fills, gradients, reach };
+}
+
+function withSourcePaths(run) {
+  const previousPath = globalThis.Path2D;
+  globalThis.Path2D = class {
+    constructor(source) {
+      this.source = source;
+    }
+    rect() {}
+    moveTo() {}
+    lineTo() {}
+    bezierCurveTo() {}
+    closePath() {}
+  };
+  try {
+    return run();
+  } finally {
+    if (previousPath === undefined) delete globalThis.Path2D;
+    else globalThis.Path2D = previousPath;
+  }
+}
+
+const WILDLIFE = ["deer", "horse", "goat", "boar", "fox"];
+
+test("every pose of every species paints within its declared reach", () => {
+  withSourcePaths(() => {
+    const draw = createShoreAnimalRendering();
+    for (const species of WILDLIFE) {
+      const { context, reach } = figureContext();
+      for (let id = 0; id < 6; id++)
+        for (let time = 0; time < 40; time += 0.25)
+          for (const detail of [true, false])
+            draw(context, sampleShoreAnimal(time, id), {
+              species,
+              antlers: true,
+              variant: id,
+              detail,
+            });
+      const declared = SHORE_ANIMAL_REACH[species];
+      assert.ok(reach.left >= declared.left, `${species} reaches back`);
+      assert.ok(reach.right <= declared.right, `${species} reaches forward`);
+      assert.ok(reach.top >= declared.top, `${species} reaches up`);
+      assert.ok(reach.bottom <= declared.bottom, `${species} reaches down`);
+      // Tight enough that culling and coast tests stay close to the figure.
+      for (const side of ["left", "right", "top", "bottom"])
+        assert.ok(
+          Math.abs(declared[side] - reach[side]) < 2,
+          `${species} ${side}: ${reach[side]}`,
+        );
+    }
+  });
+});
+
+test("figure shapes that share a paint fill together and turn one way", () => {
+  withSourcePaths(() => {
+    const draw = createShoreAnimalRendering();
+    const signedArea = (points) =>
+      points.reduce((sum, [x, y], i) => {
+        const [nextX, nextY] = points[(i + 1) % points.length];
+        return sum + x * nextY - nextX * y;
+      }, 0);
+    let legsWithHooves = 0;
+    for (const species of WILDLIFE)
+      for (const time of [2, 5, 8, 13, 21, 27])
+        for (const detail of [true, false])
+          for (const facing of [1, -1]) {
+            const { context, fills } = figureContext();
+            context.scale(facing * 0.82, 0.82);
+            draw(context, sampleShoreAnimal(time, 1), {
+              species,
+              antlers: true,
+              detail,
+            });
+            fills.forEach((fill, index) => {
+              const previous = fills[index - 1];
+              assert.ok(
+                !previous ||
+                  previous.style !== fill.style ||
+                  previous.alpha !== fill.alpha ||
+                  previous.matrix !== fill.matrix,
+                `${species} fill ${index} repeats the paint before it`,
+              );
+              // Shapes of one fill only add up when they all turn one way.
+              const turns = new Set(
+                fill.subpaths.map((points) => Math.sign(signedArea(points))),
+              );
+              assert.ok(
+                turns.size <= 1 && !turns.has(0),
+                `${species} ${index}`,
+              );
+              if (fill.subpaths.length === 4) legsWithHooves++;
+            });
+          }
+    assert.equal(legsWithHooves, WILDLIFE.length * 6 * 2 * 2);
+  });
+});
+
+test("each coat's gradients are made once for every figure on a canvas", () => {
+  withSourcePaths(() => {
+    const draw = createShoreAnimalRendering();
+    const first = figureContext();
+    for (const variant of [0, 3, 0, 1, 3])
+      draw(first.context, sampleShoreAnimal(4, variant), { variant });
+    // Two coats of deer, each with a body and a neck gradient.
+    assert.equal(first.gradients.length, 4);
+    const fills = first.fills.filter(({ style }) =>
+      first.gradients.includes(style),
+    );
+    assert.equal(fills.length, 5 * 3);
+    const other = figureContext();
+    draw(other.context, sampleShoreAnimal(4, 0), { variant: 0 });
+    assert.equal(other.gradients.length, 2);
+  });
+});
+
 test("painted wildlife stays clipped to land, wraps, culls and freezes with reduced motion", () => {
   const previousPath = globalThis.Path2D;
   const shapes = [];
@@ -228,6 +495,8 @@ test("painted wildlife stays clipped to land, wraps, culls and freezes with redu
       );
     const first = render();
     assert.ok(animalFills(first).length > 0);
+    // The ebbing tide's first frame builds the patches' shared shapes.
+    render({ time: 7000 });
     const geometryCount = shapes.length;
     const frozen = render({ reducedMotion: true });
     assert.deepEqual(
@@ -265,6 +534,166 @@ test("painted wildlife stays clipped to land, wraps, culls and freezes with redu
     if (previousPath === undefined) delete globalThis.Path2D;
     else globalThis.Path2D = previousPath;
   }
+});
+
+test("shore groups clip to the coast only where they can reach it, and only figures the layer shows paint", () => {
+  withSourcePaths(() => {
+    // Each species fills a few shapes no other species uses.
+    const owners = new Map();
+    const draw = createShoreAnimalRendering();
+    for (const species of WILDLIFE) {
+      const output = recordingContext();
+      draw(output.context, sampleShoreAnimal(3, 0), { species, antlers: true });
+      for (const [method, path] of output.calls)
+        if (method === "fill" && path?.source)
+          owners.set(
+            path.source,
+            owners.has(path.source) && owners.get(path.source) !== species
+              ? null
+              : species,
+          );
+    }
+    const sizes = new Set(
+      [0.82, 0.62].flatMap((base) =>
+        [0, 1, 2].map((m) => base * (1 - m * 0.1)),
+      ),
+    );
+    // Reads the painted figures back from the recorded calls, with the clip
+    // each was painted under.
+    const paintedFigures = ({ calls }) => {
+      const figures = [];
+      const frames = [{ rect: null, land: false, figure: null }];
+      let rect = null;
+      calls.forEach(([method, ...args], index) => {
+        const frame = frames.at(-1);
+        if (method === "save") frames.push({ ...frame, figure: null });
+        else if (method === "restore") frames.pop();
+        else if (method === "rect") rect = args;
+        else if (method === "clip" && args[0] instanceof globalThis.Path2D)
+          frame.land = true;
+        else if (method === "clip" && !args.length) frame.rect = rect;
+        else if (
+          method === "translate" &&
+          calls[index + 1]?.[0] === "scale" &&
+          sizes.has(calls[index + 1][2])
+        ) {
+          const [, facing, size] = calls[index + 1];
+          frame.figure = { x: args[0], y: args[1], facing, size, frame };
+          figures.push(frame.figure);
+        } else if (method === "fill" && owners.get(args[0]?.source)) {
+          const figure = frames.findLast((f) => f.figure)?.figure;
+          if (figure) figure.species = owners.get(args[0].source);
+        }
+      });
+      return figures.map(({ x, y, facing, size, species, frame }) => {
+        const reach = SHORE_ANIMAL_REACH[species];
+        return {
+          key: `${x},${y}`,
+          clip: frame.land ? frame.rect : null,
+          left: facing > 0 ? x + reach.left * size : x - reach.right * size,
+          right: facing > 0 ? x + reach.right * size : x - reach.left * size,
+          top: y + reach.top * size,
+          bottom: y + reach.bottom * size,
+        };
+      });
+    };
+    const poly = [
+      [250, 200],
+      [750, 200],
+      [750, 600],
+      [250, 600],
+    ];
+    // The second land's coast, seeded as the renderer seeds it.
+    const outline = shorelineOutline(
+      planShoreline(poly, 811 + 59, terrainBiome(undefined)),
+    );
+    const renderer = createSeaRendering({
+      WORLD: { w: 1000, h: 800 },
+      lands: [{ poly, satellite: true }, { poly }],
+    });
+    const render = (overrides) => {
+      const output = recordingContext();
+      renderer.drawSurface(output.context, { ...options, ...overrides });
+      return paintedFigures(output);
+    };
+    const grow = (bounds, by) => ({
+      left: bounds.left - by,
+      right: bounds.right + by,
+      top: bounds.top - by,
+      bottom: bounds.bottom + by,
+    });
+    const meets = (a, b) =>
+      a.left <= b.right &&
+      a.right >= b.left &&
+      a.top <= b.bottom &&
+      a.bottom >= b.top;
+    let clipped = 0;
+    let open = 0;
+    let culled = 0;
+    let kept = 0;
+    for (const time of [0, 4000, 9000, 15000, 23000]) {
+      const camera = { x: 500, y: 400, zoom: 1 };
+      const all = render({ camera, vw: 900, vh: 700, time });
+      assert.ok(all.length > 0);
+      for (const figure of all) {
+        // Antialiased edges reach 4 pixels at most at this zoom.
+        const painted = grow(figure, 4);
+        if (figure.clip) {
+          clipped++;
+          const [x, y, width, height] = figure.clip;
+          const area = {
+            left: x,
+            right: x + width,
+            top: y,
+            bottom: y + height,
+          };
+          assert.ok(
+            area.left <= painted.left + 1e-9 &&
+              area.right >= painted.right - 1e-9 &&
+              area.top <= painted.top + 1e-9 &&
+              area.bottom >= painted.bottom - 1e-9,
+            "the coast clip covers the whole figure",
+          );
+          assert.equal(polygonContainsBounds(outline, area), false);
+        } else {
+          open++;
+          assert.ok(polygonContainsBounds(outline, painted), figure.key);
+        }
+      }
+      // A narrow layer over part of the coast paints exactly the figures it
+      // can show, give or take the culling margin.
+      for (const [x, y] of [
+        [300, 260],
+        [700, 540],
+        [420, 560],
+      ]) {
+        const vw = 200;
+        const vh = 120;
+        const layer = {
+          left: x - vw / 2,
+          right: x + vw / 2,
+          top: y - vh / (2 * MAP_TILT_COS),
+          bottom: y + vh / (2 * MAP_TILT_COS),
+        };
+        const keys = new Set(
+          render({ camera: { x, y, zoom: 1 }, vw, vh, time }).map(
+            ({ key }) => key,
+          ),
+        );
+        for (const figure of all) {
+          if (meets(figure, layer)) assert.ok(keys.has(figure.key));
+          if (keys.has(figure.key)) {
+            kept++;
+            assert.ok(meets(grow(figure, 12), layer));
+          } else culled++;
+          keys.delete(figure.key);
+        }
+        assert.equal(keys.size, 0, "only figures of the full view paint");
+      }
+    }
+    assert.ok(clipped > 0 && open > 0, `${clipped} clipped, ${open} open`);
+    assert.ok(culled > 0 && kept > 0, `${culled} culled, ${kept} kept`);
+  });
 });
 
 test("northern water paints sparse silver while seasonal ink follows the saved day", () => {
@@ -512,8 +941,9 @@ test("surface marks reuse bounded palettes across time, weather, and zoom", () =
       if (style.startsWith("rgba(247,237,197,")) glints.add(style);
     }
   }
-  assert.equal(shadows.size, 20);
-  assert.ok(glints.size > 20 && glints.size <= 128);
+  assert.equal(shadows.size, 8);
+  assert.ok(glints.size > 20 && glints.size <= 32);
+  assert.ok(![...glints].some((style) => style.endsWith(",0)")));
 });
 
 test("reduced motion keeps water geometry and colors identical across frames", () => {
@@ -621,6 +1051,8 @@ test("glitter envelopes reuse bounded textures across motion and wrapping", () =
 
 const waveStrokes = ({ strokes }) =>
   strokes.filter(({ style }) => /^rgba\((37,81,78|247,237,197),/.test(style));
+const styleAlpha = (style) =>
+  Number(style.slice(style.lastIndexOf(",") + 1, -1));
 
 test("grouped opacities reduce draw batches while preserving nearby wave geometry", () => {
   const renderer = createSeaRendering({
@@ -643,17 +1075,26 @@ test("grouped opacities reduce draw batches while preserving nearby wave geometr
   };
   const full = render(1);
   const grouped = render(0.85);
-  assert.ok(grouped.length < full.length * 0.7);
-  const geometry = (strokes) =>
-    strokes
-      .flatMap(({ width, path }) => {
-        const segments = [];
-        for (let i = 0; i < path.length; i += 2)
-          segments.push(JSON.stringify([width, ...path.slice(i, i + 2)]));
-        return segments;
-      })
-      .sort();
-  assert.deepEqual(geometry(grouped), geometry(full));
+  assert.ok(grouped.length < full.length);
+  const geometry = (strokes) => {
+    const segments = new Map();
+    for (const { width, path } of strokes)
+      for (let i = 0; i < path.length; i += 2) {
+        const key = JSON.stringify([width, ...path.slice(i, i + 2)]);
+        segments.set(key, (segments.get(key) ?? 0) + 1);
+      }
+    return segments;
+  };
+  const within = (inner, outer) =>
+    [...inner].every(([key, count]) => (outer.get(key) ?? 0) >= count);
+  // Coarser steps keep every mark that stays visible at them; only marks
+  // fainter than half a coarse step drop out, never a shape of their own.
+  const fullGeometry = geometry(full);
+  const groupedGeometry = geometry(grouped);
+  assert.ok(within(groupedGeometry, fullGeometry));
+  const bright = full.filter(({ style }) => styleAlpha(style) >= 0.03);
+  assert.ok(within(geometry(bright), groupedGeometry));
+  assert.ok(groupedGeometry.size > fullGeometry.size * 0.9);
 });
 
 test("hundreds of waves share opacity paths and one layer rotation", () => {
@@ -676,9 +1117,12 @@ test("hundreds of waves share opacity paths and one layer rotation", () => {
   );
   const marks = shadows.reduce((count, { path }) => count + path.length / 2, 0);
   assert.ok(marks > 500);
-  assert.ok(waves.length <= 20 + 128 + 128);
-  assert.ok(waves.length < marks / 2);
-  assert.equal(shadows.length, 20);
+  // Eight shadow steps, then 32 warm and 32 silver steps each for the glints
+  // and the crests; a mark too faint for any step is left out.
+  assert.ok(waves.length <= 8 + 4 * 32);
+  assert.ok(waves.length < marks / 20);
+  assert.ok(waves.every(({ style }) => styleAlpha(style) > 0));
+  assert.equal(shadows.length, 8);
   assert.equal(new Set(shadows.map(({ style }) => style)).size, shadows.length);
   assert.ok(glints.some(({ path }) => path.length > 2));
   assert.equal(recording.calls.filter(([name]) => name === "rotate").length, 1);
@@ -1503,9 +1947,14 @@ test("storm arc presence thins the coastal flocks and fades the stragglers", () 
         },
       ],
     });
-    const birdStrokes = (recording) =>
+    const wingStrokes = (recording) =>
       recording.strokes.filter(({ style }) =>
         String(style).startsWith("rgba(35,42,34,"),
+      );
+    // All wings share one stroke; each bird is one subpath of it.
+    const birdStrokes = (recording) =>
+      wingStrokes(recording).flatMap(({ style, path }) =>
+        path.filter(([method]) => method === "moveTo").map(() => ({ style })),
       );
     const present = recordingContext();
     renderer.drawSurface(present.context, {
@@ -1513,7 +1962,8 @@ test("storm arc presence thins the coastal flocks and fades the stragglers", () 
       time: 4000,
       arc: { birds: 1, swell: 0 },
     });
-    assert.ok(birdStrokes(present).length > 0, "full presence drew no birds");
+    assert.ok(birdStrokes(present).length > 1, "full presence drew no flock");
+    assert.equal(wingStrokes(present).length, 1);
     const gone = recordingContext();
     renderer.drawSurface(gone.context, {
       ...options,
@@ -1569,6 +2019,151 @@ test("storm arc swell stretches the wave marks and quickens their pulse", () => 
   assert.ok(extent(rolling) > extent(flat), "swell should lengthen wave marks");
 });
 
+// The tidal shelf reaches the target as one cached image: the sand patches
+// in that image's latest paint.
+function tidalImage(recording) {
+  return recording.calls.find(
+    ([method, source]) =>
+      method === "drawImage" &&
+      source?.calls?.some(
+        ([key, value]) => key === "fillStyle" && value === "#c5b780",
+      ),
+  )?.[1];
+}
+function tidalPatches(recording) {
+  const image = tidalImage(recording);
+  if (!image) return [];
+  const start = image.calls.findLastIndex(([key]) => key === "clearRect");
+  return image.calls
+    .slice(start)
+    .filter(([key, value]) => key === "fillStyle" && value === "#c5b780");
+}
+
+test("the tidal shelf is cached and painted again only when the tide moves a step", async () => {
+  const { LAND_NAMES } = await import("../src/names.js");
+  withRecordedPaths(() => {
+    const renderer = createSeaRendering({
+      WORLD: { w: 1000, h: 800 },
+      lands: [
+        {
+          name: LAND_NAMES.eoslynKeys,
+          poly: [
+            [430, 350],
+            [570, 350],
+            [570, 470],
+            [430, 470],
+          ],
+        },
+      ],
+    });
+    const render = (time) => {
+      const recording = recordingContext();
+      renderer.drawSurface(recording.context, { ...options, time });
+      return recording;
+    };
+    const sandFills = (recording) =>
+      recording.calls.filter(
+        ([key, value]) => key === "fillStyle" && value === "#c5b780",
+      );
+    const paints = (image) =>
+      image.calls.filter(([key]) => key === "clearRect").length;
+    // Low water: the patches are painted into the image, not the target,
+    // each from shared unit shapes, without a clip of its own.
+    const low = render(120000);
+    const image = tidalImage(low);
+    assert.ok(image, "low tide drew no tidal image");
+    assert.equal(sandFills(low).length, 0);
+    assert.ok(tidalPatches(low).length > 0);
+    assert.ok(!image.calls.some(([key]) => key === "clip"));
+    const shapes = new Set(
+      image.calls.filter(([key]) => key === "fill").map(([, path]) => path),
+    );
+    assert.ok(shapes.size <= 6, `${shapes.size} distinct patch shapes`);
+    assert.equal(paints(image), 1);
+    // Frames within the same tide step reuse the image.
+    for (const time of [120030, 121000, 119000])
+      assert.equal(tidalImage(render(time)), image);
+    assert.equal(paints(image), 1);
+    // A visible step paints it again, at that step's exposure.
+    const falling = render(61000);
+    assert.equal(tidalImage(falling), image);
+    assert.equal(paints(image), 2);
+    const start = image.calls.findLastIndex(([key]) => key === "clearRect");
+    const alphas = image.calls
+      .slice(start)
+      .filter(([key]) => key === "globalAlpha")
+      .map(([, value]) => value)
+      .filter((value) => value < 1);
+    assert.ok(alphas.length > 0);
+    for (const alpha of alphas)
+      assert.ok(Math.abs(alpha * 64 - Math.round(alpha * 64)) < 1e-9, alpha);
+    // High water and reduced motion (a frozen, full tide) draw no image.
+    assert.equal(tidalImage(render(0)), undefined);
+    assert.equal(tidalImage(render(239990)), undefined);
+  });
+});
+
+test("a step of the tide is built behind the shelf on show, a portion per redraw", async () => {
+  const { LAND_NAMES } = await import("../src/names.js");
+  withRecordedPaths(() => {
+    // A ragged island, so its shelf holds well over one portion of patches.
+    const poly = Array.from({ length: 96 }, (_, i) => {
+      const angle = (i / 96) * Math.PI * 2;
+      const radius = i % 2 ? 150 : 170;
+      return [500 + Math.cos(angle) * radius, 400 + Math.sin(angle) * radius];
+    });
+    const renderer = createSeaRendering({
+      WORLD: { w: 1000, h: 800 },
+      lands: [{ name: LAND_NAMES.eoslynKeys, poly }],
+    });
+    const render = (time) => {
+      const recording = recordingContext();
+      renderer.drawSurface(recording.context, { ...options, time });
+      return recording;
+    };
+    const patchesIn = (image) => {
+      const start = image.calls.findLastIndex(([key]) => key === "clearRect");
+      return image.calls.slice(start).filter(([key]) => key === "rotate")
+        .length;
+    };
+    const paints = (image) =>
+      image.calls.filter(([key]) => key === "clearRect").length;
+    // 61 s: a third of the way out, the shelf is painted in one redraw.
+    const shown = tidalImage(render(61000));
+    const count = patchesIn(shown);
+    assert.ok(count > 128, `${count} patches`);
+    // The next step (from 62 s) is painted into a spare image, at most 64
+    // patches a redraw, while the shelf on show stands in for it.
+    const before = stampCanvases.length;
+    assert.equal(tidalImage(render(62000)), shown);
+    const spare = stampCanvases
+      .slice(before)
+      .find((canvas) =>
+        canvas.calls.some(
+          ([key, value]) => key === "fillStyle" && value === "#c5b780",
+        ),
+      );
+    assert.ok(spare, "the step was not built behind the shelf");
+    assert.equal(patchesIn(spare), 64);
+    assert.equal(tidalImage(render(62030)), shown);
+    assert.equal(patchesIn(spare), 128);
+    assert.equal(tidalImage(render(62060)), spare, "then shown whole");
+    assert.equal(patchesIn(spare), count);
+    assert.equal(paints(shown), 1);
+    assert.equal(paints(spare), 1);
+    const alpha = spare.calls.find(
+      ([key, value]) => key === "globalAlpha" && value < 1,
+    )[1];
+    assert.equal(alpha, 34 / 64);
+    assert.equal(tidalImage(render(62090)), spare);
+    assert.equal(paints(spare), 1);
+    // A jump of several steps (as after time in port) repaints at once.
+    assert.equal(tidalImage(render(70000)), spare);
+    assert.equal(paints(spare), 2);
+    assert.equal(patchesIn(spare), count);
+  });
+});
+
 test("material surf wraps, freezes with reduced motion, and leaves marsh channels quiet", async () => {
   const { LAND_NAMES } = await import("../src/names.js");
   const previousPath = globalThis.Path2D;
@@ -1612,10 +2207,7 @@ test("material surf wraps, freezes with reduced motion, and leaves marsh channel
         String(style).startsWith("rgba(255,245,211,"),
       );
     const first = render(renderer);
-    const tidalPaint = (recording) =>
-      recording.calls.filter(
-        ([method, value]) => method === "fillStyle" && value === "#c5b780",
-      );
+    const tidalPaint = tidalPatches;
     assert.equal(tidalPaint(render(renderer, { time: 0 })).length, 0);
     const lowTide = render(renderer, { time: 120000 });
     assert.ok(tidalPaint(lowTide).length > 0);
@@ -1635,9 +2227,22 @@ test("material surf wraps, freezes with reduced motion, and leaves marsh channel
     );
     assert.ok(foam(first).length > 0);
     assert.notDeepEqual(foam(first), foam(render(renderer, { time: 4000 })));
+    // Batched surf carries each world copy's offset in its coordinates.
+    const atOrigin = (strokes, dx) =>
+      strokes.map((stroke) => ({
+        ...stroke,
+        path: stroke.path.map(([method, x, y]) => [
+          method,
+          Math.round((x + dx) * 1e6) / 1e6,
+          Math.round(y * 1e6) / 1e6,
+        ]),
+      }));
     assert.deepEqual(
-      foam(first),
-      foam(render(renderer, { camera: { ...options.camera, x: 1500 } })),
+      atOrigin(foam(first), 0),
+      atOrigin(
+        foam(render(renderer, { camera: { ...options.camera, x: 1500 } })),
+        -1000,
+      ),
     );
     assert.deepEqual(
       foam(render(renderer, { reducedMotion: true, time: 1000 })),

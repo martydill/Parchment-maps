@@ -1,4 +1,5 @@
-// Globals provided by the browser (src/, plus page callbacks in scripts/) and
+// Globals provided by the browser (src/, plus page callbacks in scripts/), by
+// its workers (src/season-sheet-worker.js), and
 // by Node.js (test/, scripts/). Declaring them lets `no-undef` catch genuinely
 // undeclared identifiers, such as a variable referenced outside its scope.
 const runtimeGlobals = Object.fromEntries(
@@ -6,13 +7,17 @@ const runtimeGlobals = Object.fromEntries(
     "DOMMatrix",
     "Event",
     "Image",
+    "MessageChannel",
+    "OffscreenCanvas",
     "Path2D",
     "ResizeObserver",
     "URL",
     "URLSearchParams",
+    "Worker",
     "addEventListener",
     "clearTimeout",
     "confirm",
+    "createImageBitmap",
     "console",
     "devicePixelRatio",
     "document",
@@ -24,6 +29,7 @@ const runtimeGlobals = Object.fromEntries(
     "matchMedia",
     "navigator",
     "performance",
+    "postMessage",
     "process",
     "requestAnimationFrame",
     "setTimeout",

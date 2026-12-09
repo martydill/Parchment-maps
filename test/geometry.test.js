@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  clipStrokeToConvexPolygon,
+  clipStrokesToConvexPolygon,
+  clipToConvexPolygon,
+  convexWinding,
+  createPolygonBoundsContainment,
   createPolygonContainment,
+  dashIntervals,
+  segmentBand,
   createWrappedPolygonLookup,
   expandPolygon,
   isLandPoint,
@@ -314,6 +321,89 @@ test("polygon containment rejects rows outside the polygon and bad input", () =>
     assert.equal(inside(x, y), pointInPolygon(x, y, square));
 });
 
+test("bucketed bounds containment matches the full coastline test exactly", () => {
+  // The same jagged, concave coast, so cells hold spikes, notches and a
+  // horizontal edge.
+  const coast = Array.from({ length: 90 }, (_, index) => {
+    const angle = (index / 90) * Math.PI * 2;
+    const radius = 60 + (index % 7) * 9 - (index % 3) * 14;
+    return [100 + Math.cos(angle) * radius, 100 + Math.sin(angle) * radius];
+  });
+  coast.splice(10, 0, [190, 112], [150, 112], [150, 96]);
+  const answers = new Set();
+  for (const cellSize of [1, 9, 64, 1000]) {
+    const contains = createPolygonBoundsContainment(coast, cellSize);
+    for (let y = -10; y <= 210; y += 7.5)
+      for (let x = -10; x <= 210; x += 6.5)
+        for (const [width, height] of [
+          [0, 0],
+          [3, 2],
+          [14, 9],
+          [40, 25],
+          [400, 400],
+        ]) {
+          const bounds = {
+            left: x,
+            right: x + width,
+            top: y,
+            bottom: y + height,
+          };
+          const expected = polygonContainsBounds(coast, bounds);
+          answers.add(expected);
+          assert.equal(
+            contains(bounds),
+            expected,
+            `${x},${y} ${width}x${height} in cells of ${cellSize}`,
+          );
+        }
+    // Rectangles that touch a vertex, or whose sides lie on cell boundaries.
+    for (const [x, y] of coast)
+      for (const bounds of [
+        { left: x, right: x + 5, top: y - 2, bottom: y + 2 },
+        { left: x - 5, right: x, top: y, bottom: y + 3 },
+      ])
+        assert.equal(contains(bounds), polygonContainsBounds(coast, bounds));
+    for (const line of [0, cellSize, cellSize * 2])
+      for (const bounds of [
+        { left: 40 + line, right: 40 + line + 4, top: 100, bottom: 104 },
+        { left: 100, right: 104, top: 40 + line, bottom: 40 + line + 4 },
+      ])
+        assert.equal(contains(bounds), polygonContainsBounds(coast, bounds));
+  }
+  assert.deepEqual([...answers].sort(), [false, true]);
+});
+
+test("bucketed bounds containment rejects empty land and broken rectangles", () => {
+  const square = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+  ];
+  const contains = createPolygonBoundsContainment(square, 4);
+  assert.equal(contains({ left: 2, right: 8, top: 2, bottom: 8 }), true);
+  for (const bounds of [
+    { left: 0, right: 8, top: 2, bottom: 8 },
+    { left: 2, right: 8, top: 2, bottom: 10 },
+    { left: -1, right: 11, top: -1, bottom: 11 },
+    { left: 12, right: 14, top: 2, bottom: 8 },
+    { left: Number.NaN, right: 8, top: 2, bottom: 8 },
+    { left: 2, right: 8, top: 2, bottom: Number.NaN },
+    { left: -Infinity, right: Infinity, top: 2, bottom: 8 },
+    { left: -Infinity, right: 8, top: 2, bottom: 8 },
+  ])
+    assert.equal(contains(bounds), polygonContainsBounds(square, bounds));
+  assert.equal(
+    createPolygonBoundsContainment([])({
+      left: 0,
+      right: 1,
+      top: 0,
+      bottom: 1,
+    }),
+    false,
+  );
+});
+
 test("polygon containment treats a flat polygon as empty", () => {
   const line = [
     [0, 4],
@@ -368,4 +458,444 @@ test("map land checks include land polygons crossing the world seam", () => {
   assert.equal(isLandPoint(6, 20, landShapes, 100), true);
   assert.equal(isLandPoint(94, 60, landShapes, 100), true);
   assert.equal(isLandPoint(50, 60, landShapes, 100), false);
+});
+
+const polygonArea = (polygon) =>
+  polygon.reduce((sum, [x, y], index) => {
+    const [nx, ny] = polygon[(index + 1) % polygon.length];
+    return sum + x * ny - nx * y;
+  }, 0) / 2;
+const square = [
+  [0, 0],
+  [10, 0],
+  [10, 10],
+  [0, 10],
+];
+
+test("stroke outlines cover a segment with each cap, wound alike in every direction", () => {
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+  const area = (outline) => Math.abs(polygonArea(outline));
+  close(area(segmentBand([0, 0], [4, 0], 2)), 8);
+  close(area(segmentBand([0, 0], [4, 0], 2, "square")), 12);
+  // Round caps approach the capsule's area from inside as sides are added.
+  const capsule = 8 + Math.PI;
+  const coarse = area(segmentBand([0, 0], [4, 0], 2, "round", 2));
+  const fine = area(segmentBand([0, 0], [4, 0], 2, "round", 64));
+  assert.ok(coarse < fine && fine < capsule && capsule - fine < 0.01);
+  assert.equal(segmentBand([0, 0], [4, 0], 2, "round", 5).length, 12);
+  for (const cap of ["butt", "square", "round"])
+    for (const angle of [0, 1, 2.5, -2])
+      for (const outline of [
+        segmentBand(
+          [1, 2],
+          [1 + Math.cos(angle) * 5, 2 + Math.sin(angle) * 5],
+          1,
+          cap,
+        ),
+      ]) {
+        assert.ok(area(outline) > 0, `${cap} at ${angle}`);
+        assert.equal(
+          convexWinding(outline),
+          convexWinding(segmentBand([0, 0], [1, 0], 1)),
+          `${cap} at ${angle}`,
+        );
+      }
+  assert.deepEqual(segmentBand([3, 3], [3, 3], 2), []);
+  assert.deepEqual(segmentBand([0, 0], [1, 0], 0), []);
+  assert.deepEqual(segmentBand([0, 0], [NaN, 0], 1), []);
+});
+
+test("dash intervals follow canvas patterns and reject unusable ones", () => {
+  assert.deepEqual(dashIntervals(10, [2, 3]), [
+    [0, 2],
+    [5, 7],
+  ]);
+  // A dash cut short by the end of the line.
+  assert.deepEqual(dashIntervals(6, [2, 3]), [
+    [0, 2],
+    [5, 6],
+  ]);
+  // An odd pattern repeats once: on 1, off 2, on 3, off 1, on 2, ...
+  assert.deepEqual(dashIntervals(10, [1, 2, 3]), [
+    [0, 1],
+    [3, 6],
+    [7, 9],
+  ]);
+  // Zero-length dashes paint nothing; zero gaps join dashes end to end.
+  assert.deepEqual(dashIntervals(3, [0, 1]), []);
+  assert.deepEqual(dashIntervals(2, [1, 0]), [
+    [0, 1],
+    [1, 2],
+  ]);
+  for (const pattern of [[], [0, 0], [1, -1], [1, Infinity], [NaN, 1]])
+    assert.deepEqual(dashIntervals(10, pattern), [], String(pattern));
+  assert.deepEqual(dashIntervals(0, [1, 1]), []);
+  assert.deepEqual(dashIntervals(NaN, [1, 1]), []);
+});
+
+test("convex winding tells either orientation from concave, crossed and degenerate shapes", () => {
+  assert.equal(convexWinding(square), 1);
+  assert.equal(convexWinding([...square].reverse()), -1);
+  // Repeated and collinear points do not break convexity.
+  assert.equal(
+    convexWinding([
+      [0, 0],
+      [0, 0],
+      [5, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ]),
+    1,
+  );
+  for (const shape of [
+    [
+      [0, 0],
+      [10, 0],
+      [5, 2],
+      [10, 10],
+      [0, 10],
+    ], // a notch
+    [
+      [0, 0],
+      [10, 10],
+      [10, 0],
+      [0, 10],
+    ], // crossed
+    [
+      [0, 0],
+      [10, 0],
+      [20, 0],
+    ], // flat
+    [
+      [0, 0],
+      [10, 0],
+      [5, 0],
+      [5, 5],
+    ], // a spike back on itself
+    [
+      [0, 0],
+      [1, 1],
+    ],
+    [
+      [0, 0],
+      [NaN, 1],
+      [1, 1],
+    ],
+    // A five-pointed star turns the same way at every corner.
+    Array.from({ length: 5 }, (_, i) => [
+      Math.cos((i * 4 * Math.PI) / 5),
+      Math.sin((i * 4 * Math.PI) / 5),
+    ]),
+  ])
+    assert.equal(convexWinding(shape), 0, JSON.stringify(shape));
+});
+
+test("clipping to a convex polygon keeps what lies inside it, for either winding", () => {
+  const inside = [
+    [2, 2],
+    [4, 2],
+    [4, 4],
+  ];
+  for (const clip of [square, [...square].reverse()]) {
+    assert.deepEqual(clipToConvexPolygon(inside, clip), inside);
+    assert.deepEqual(
+      clipToConvexPolygon(
+        [
+          [20, 20],
+          [30, 20],
+          [30, 30],
+        ],
+        clip,
+      ),
+      [],
+    );
+    // A rectangle half over the edge keeps its inner half.
+    const half = clipToConvexPolygon(
+      [
+        [5, 2],
+        [15, 2],
+        [15, 6],
+        [5, 6],
+      ],
+      clip,
+    );
+    assert.ok(Math.abs(Math.abs(polygonArea(half)) - 20) < 1e-9);
+    assert.ok(half.every(([x]) => x <= 10 + 1e-9));
+  }
+  // A clip polygon with a repeated corner, and one that is not convex.
+  assert.ok(
+    clipToConvexPolygon(inside, [
+      [0, 0],
+      [10, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ]).length,
+  );
+  assert.equal(
+    clipToConvexPolygon(inside, [
+      [0, 0],
+      [10, 0],
+      [5, 2],
+      [10, 10],
+      [0, 10],
+    ]),
+    null,
+  );
+  // A sliver that only touches the edge leaves nothing.
+  assert.deepEqual(
+    clipToConvexPolygon(
+      [
+        [10, 0],
+        [20, 0],
+        [20, 5],
+        [10, 5],
+      ],
+      square,
+    ),
+    [],
+  );
+});
+
+test("clipped stroke outlines cover what a stroke clipped to the polygon would", () => {
+  const face = [
+    [0, 0],
+    [12, 2],
+    [10, 11],
+    [-1, 8],
+  ];
+  const lines = [
+    [
+      [-3, 4],
+      [14, 6],
+    ],
+    [
+      [2, -2],
+      [6, 14],
+    ],
+    [
+      [3, 3],
+      [7, 5],
+    ],
+    [
+      [5, 5],
+      [5, 5],
+    ],
+  ];
+  const width = 1.4;
+  // Inside the stroke of one segment with a cap, outside any rounding margin.
+  const distanceAlong = ([x, y], [a, b]) => {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!length) return null;
+    const tx = (b[0] - a[0]) / length,
+      ty = (b[1] - a[1]) / length;
+    return {
+      along: (x - a[0]) * tx + (y - a[1]) * ty,
+      across: Math.abs((x - a[0]) * -ty + (y - a[1]) * tx),
+      length,
+    };
+  };
+  const covered = (point, line, cap, dash) => {
+    const d = distanceAlong(point, line);
+    if (!d) return 0;
+    const pieces = dash ? dashIntervals(d.length, dash) : [[0, d.length]];
+    let best = -Infinity;
+    for (const [from, to] of pieces) {
+      let reach;
+      if (cap === "round") {
+        const along = Math.max(from - d.along, d.along - to, 0);
+        reach = width / 2 - Math.hypot(along, d.across);
+      } else {
+        const extend = cap === "square" ? width / 2 : 0;
+        reach = Math.min(
+          width / 2 - d.across,
+          d.along - (from - extend),
+          to + extend - d.along,
+        );
+      }
+      best = Math.max(best, reach);
+    }
+    return best;
+  };
+  const insideFace = (point) =>
+    face.every(([ax, ay], index) => {
+      const [bx, by] = face[(index + 1) % face.length];
+      return (bx - ax) * (point[1] - ay) - (by - ay) * (point[0] - ax) > 0.05;
+    });
+  const outsideFace = (point) =>
+    face.some(([ax, ay], index) => {
+      const [bx, by] = face[(index + 1) % face.length];
+      return (bx - ax) * (point[1] - ay) - (by - ay) * (point[0] - ax) < -0.05;
+    });
+  const inPolygon = (point, polygon) =>
+    pointInPolygon(point[0], point[1], polygon);
+  for (const cap of ["butt", "square", "round"])
+    for (const dash of [undefined, [1.5, 1]]) {
+      const polygons = clipStrokeToConvexPolygon(
+        lines,
+        { width, cap, dash, arcSteps: 32 },
+        face,
+      );
+      let hits = 0;
+      for (let x = -4; x <= 15; x += 0.23)
+        for (let y = -4; y <= 15; y += 0.29) {
+          const point = [x, y];
+          const reach = Math.max(
+            ...lines.map((line) => covered(point, line, cap, dash)),
+          );
+          const painted = polygons.some((polygon) => inPolygon(point, polygon));
+          if (reach > 0.02 && insideFace(point)) {
+            hits++;
+            assert.ok(painted, `${cap} ${dash} missed ${point}`);
+          } else if (reach < -0.02 || outsideFace(point))
+            assert.ok(!painted, `${cap} ${dash} spilled at ${point}`);
+        }
+      assert.ok(hits > 100, `${cap} ${dash}: ${hits}`);
+    }
+  // A stretch well inside the polygon keeps its whole outline.
+  const [kept] = clipStrokeToConvexPolygon([lines[2]], { width }, face);
+  assert.deepEqual(kept, segmentBand(...lines[2], width));
+  assert.equal(
+    clipStrokeToConvexPolygon(lines, { width }, [
+      [0, 0],
+      [10, 0],
+      [5, 2],
+      [10, 10],
+      [0, 10],
+    ]),
+    null,
+  );
+  // An edge running exactly along a line leaves nothing of it unclipped.
+  assert.ok(
+    clipStrokeToConvexPolygon(
+      [
+        [
+          [0, 0],
+          [10, 0],
+        ],
+      ],
+      { width: 1 },
+      square,
+    )[0].every(([, y]) => y >= -1e-9),
+  );
+});
+
+test("strokes clipped together give each stroke's polygons, point for point as clipping every piece to every edge", () => {
+  // The reference: every dash or line piece's outline, unless it lies well
+  // inside, clipped against the whole polygon.
+  const reference = (
+    lines,
+    { width, cap = "butt", dash = [], arcSteps = 8 },
+    convex,
+  ) => {
+    const winding = convexWinding(convex);
+    const reach = (width / 2) * (cap === "square" ? Math.SQRT2 : 1) * 1.0001;
+    const inward = ([x, y]) =>
+      Math.min(
+        ...convex.map(([ax, ay], index) => {
+          const [bx, by] = convex[(index + 1) % convex.length];
+          return (
+            (winding * ((bx - ax) * (y - ay) - (by - ay) * (x - ax))) /
+            Math.hypot(bx - ax, by - ay)
+          );
+        }),
+      );
+    const polygons = [];
+    for (const [a, b] of lines) {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (!(length > 0)) continue;
+      const at = (distance) => [
+        a[0] + ((b[0] - a[0]) * distance) / length,
+        a[1] + ((b[1] - a[1]) * distance) / length,
+      ];
+      const pieces = dash.length ? dashIntervals(length, dash) : [[0, length]];
+      for (const [from, to] of pieces) {
+        const outline = segmentBand(at(from), at(to), width, cap, arcSteps);
+        if (!outline.length) continue;
+        const wellInside = Math.min(inward(at(from)), inward(at(to))) >= reach;
+        const inside = wellInside
+          ? outline
+          : clipToConvexPolygon(outline, convex, winding);
+        if (inside.length) polygons.push(inside);
+      }
+    }
+    return polygons;
+  };
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  let clipped = 0;
+  for (let trial = 0; trial < 300; trial++) {
+    // A convex polygon of 3 to 12 corners, of either winding, some long and
+    // thin like a foreshortened sail face.
+    const sides = 3 + Math.floor(random() * 10);
+    const turn = random() * Math.PI * 2,
+      stretch = 0.15 + random() * 2;
+    const convex = Array.from({ length: sides }, (_, index) => {
+      const angle = turn + (index / sides) * Math.PI * 2;
+      return [10 + Math.cos(angle) * 8, 10 + Math.sin(angle) * 8 * stretch];
+    });
+    if (random() < 0.5) convex.reverse();
+    const lines = Array.from({ length: 6 }, () => [
+      [random() * 26 - 3, random() * 26 - 3],
+      [random() * 26 - 3, random() * 26 - 3],
+    ]);
+    const strokes = [
+      { lines, width: 0.2 + random() * 2, cap: "butt" },
+      { lines, width: 0.2 + random() * 2, cap: "round", arcSteps: 5 },
+      { lines, width: 0.4, cap: "square", dash: [0.55, 1.25] },
+      { lines, width: 0.45, dash: [0.3, 0.2, 0.9] },
+    ];
+    const together = clipStrokesToConvexPolygon(strokes, convex);
+    assert.equal(together.length, strokes.length);
+    for (const [index, stroke] of strokes.entries()) {
+      const expected = reference(stroke.lines, stroke, convex);
+      assert.deepEqual(
+        together[index],
+        expected,
+        `trial ${trial}, stroke ${index}`,
+      );
+      assert.deepEqual(
+        clipStrokeToConvexPolygon(stroke.lines, stroke, convex),
+        expected,
+      );
+      clipped += expected.length;
+    }
+  }
+  assert.ok(clipped > 1000, `${clipped} polygons compared`);
+  assert.deepEqual(
+    clipStrokesToConvexPolygon(
+      [],
+      [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+      ],
+    ),
+    [],
+  );
+  assert.equal(
+    clipStrokesToConvexPolygon(
+      [
+        {
+          lines: [
+            [
+              [0, 0],
+              [1, 1],
+            ],
+          ],
+          width: 1,
+        },
+      ],
+      [
+        [0, 0],
+        [1, 1],
+        [2, 2],
+      ],
+    ),
+    null,
+  );
 });

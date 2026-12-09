@@ -1,6 +1,6 @@
 import { MAP_TILT_COS } from "./core/projection.js";
 import { seaLightSources } from "./core/sea-optics.js";
-import { createRenderCadence } from "./core/render-quality.js";
+import { createRenderCadence, RENDER_LANES } from "./core/render-quality.js";
 
 // Sun reflections move slowly, but screen blending every individual stamp
 // through coastline clips is costly. Blend their padded image once instead.
@@ -14,9 +14,13 @@ export function createSeaLightRendering(drawBands) {
   // only uncovers its edge. Let the camera use up half the padding before
   // forcing a redraw; within that, the 30 Hz refresh keeps up while sailing.
   const drift = padding / 2;
-  // The 30 Hz refresh takes odd render ticks, beside shallow caustics and the
-  // fog (see createRenderCadence); any other change still redraws at once.
-  const cadence = createRenderCadence(1000 / 30, Infinity, 1);
+  // The 30 Hz refresh takes its own lane, opposite the sea surface at 60 Hz
+  // (see RENDER_LANES); any other change still redraws at once.
+  const cadence = createRenderCadence(
+    1000 / 30,
+    Infinity,
+    RENDER_LANES.seaLight,
+  );
   return {
     draw(
       c,

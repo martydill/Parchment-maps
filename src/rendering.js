@@ -13,7 +13,7 @@ import { unwrapPath } from "./core/routes.js";
 import { portEvolution } from "./core/regional.js";
 import { MAP_TILT_TAN } from "./core/projection.js";
 import { mulberry32 } from "./core/math.js";
-import { createRenderCadence } from "./core/render-quality.js";
+import { createRenderCadence, RENDER_LANES } from "./core/render-quality.js";
 import { coastFaceDepth } from "./core/seascape.js";
 import { LIGHT_DIRECTION } from "./core/lighting.js";
 import {
@@ -223,10 +223,11 @@ function weatherRand(i, salt = 0) {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-// At most 28 clouds with four puffs each. Rebuild a puff's stamp only when
-// its pigment changes; motion and thickness use transforms and globalAlpha.
-// Pigment follows the storm in 1/64 steps (about 1.5 levels of grey each),
-// and a step retints a few stamps per frame rather than every puff at once.
+// At most 28 clouds with four puffs each. Every puff tints a copy of one
+// soft falloff. Retint a puff only when its pigment changes; motion and
+// thickness use transforms and globalAlpha. Pigment follows the storm in 1/64
+// steps (about 1.5 levels of grey each), and a step retints a few puffs per
+// frame rather than every puff at once.
 const cloudPuffStyles = Array.from({ length: 28 * 4 }, () => ({
   rgb: "",
   tone: -1,
@@ -234,6 +235,38 @@ const cloudPuffStyles = Array.from({ length: 28 * 4 }, () => ({
 }));
 const CLOUD_TONE_STEPS = 64;
 const CLOUD_RETINTS_PER_FRAME = 16;
+// Clouds that need stamps of their own get them a few at a time, so the
+// frame on which a sky clouds over (two dozen clouds at once in a storm)
+// does not create every canvas at once. A cloud waits, unseen, until it has
+// all its stamps. `cloudsLeftWaiting` counts the paints that left one
+// waiting, and keeps the soft weather layer repainting until none is.
+const NEW_CLOUDS_PER_FRAME = 4;
+let cloudPuffMask;
+let cloudsLeftWaiting = 0;
+
+// Gives every puff of cloud `index` a copy of the untinted falloff.
+function createCloudStamps(index, puffs) {
+  cloudPuffMask ||= createRadialStamp({
+    aspectRatio: 0.7,
+    size: 192,
+    stops: [
+      [0, "rgba(255,255,255,1)"],
+      [0.7, "rgba(255,255,255,0.4)"],
+      [1, "rgba(255,255,255,0)"],
+    ],
+  });
+  for (let j = 0; j < puffs; j++) {
+    const stamp = document.createElement("canvas");
+    stamp.width = stamp.height = cloudPuffMask.width;
+    stamp.getContext("2d").drawImage(cloudPuffMask, 0, 0);
+    cloudPuffStyles[index * 4 + j].stamp = stamp;
+  }
+}
+
+// Paper grain marks in the parchment base, painted in batches so a sliced
+// seasonal bake can pause between them.
+const PARCHMENT_GRAIN = 26000;
+const GRAIN_BATCH = 6500;
 let cloudShadowStamp;
 const fogBankStamps = [];
 let stormFrontStamp;
@@ -307,6 +340,59 @@ function drawSunbreak(c, strength, daylight, vw, vh, time) {
   c.restore();
 }
 
+// Gives waiting clouds their stamps, within this frame's allowance, and
+// brings each puff's pigment to the storm's tone.
+function tintCloudPuffs(count, tone) {
+  const stormLightBoost = tone * 0.12;
+  const fairLightBoost = (1 - tone) * 0.58;
+  const stormTint = tone > 0.4 ? 8 : 0;
+  let retints = CLOUD_RETINTS_PER_FRAME;
+  let newClouds = NEW_CLOUDS_PER_FRAME;
+  let waiting = false;
+  for (let i = 0; i < count; i++) {
+    const puffs = i % 3 === 2 ? 4 : 3;
+    if (!cloudPuffStyles[i * 4].stamp) {
+      if (newClouds === 0) {
+        waiting = true;
+        continue;
+      }
+      newClouds--;
+      createCloudStamps(i, puffs);
+    }
+    // Per-cloud lightness: storms skew dark, fair weather skews bright, and
+    // every cloud varies across the full dark-to-light range.
+    const baseLight = clamp01(
+      stormLightBoost + fairLightBoost + (weatherRand(i, 7) - 0.5) * 0.7,
+    );
+    for (let j = 0; j < puffs; j++) {
+      const style = cloudPuffStyles[i * 4 + j];
+      // A puff that has never been tinted must be, whatever the budget.
+      if (style.tone === tone || (style.tone >= 0 && retints-- <= 0)) continue;
+      style.tone = tone;
+      const puffLight = clamp01(
+        baseLight + (weatherRand(i * 7 + j, 12) - 0.5) * 0.4,
+      );
+      const val = 45 + puffLight * 205;
+      const tint = (weatherRand(i * 5 + j, 13) - 0.5) * 18;
+      const cr = clamp255(val + tint);
+      const cg = clamp255(val + tint * 0.5);
+      const cb = clamp255(val - tint * 0.3 + stormTint);
+      const rgb = `${cr},${cg},${cb}`;
+      if (style.rgb === rgb) continue;
+      // The falloff never changes. Retint its alpha mask instead of
+      // allocating a gradient and resizing a texture as the storm evolves.
+      const pigment = style.stamp.getContext("2d");
+      pigment.save();
+      pigment.globalCompositeOperation = "source-in";
+      pigment.fillStyle = `rgb(${rgb})`;
+      pigment.fillRect(0, 0, style.stamp.width, style.stamp.height);
+      pigment.restore();
+      style.rgb = rgb;
+    }
+  }
+  if (waiting) cloudsLeftWaiting++;
+}
+
 function drawWeatherClouds(
   c,
   cloud,
@@ -332,16 +418,16 @@ function drawWeatherClouds(
   const cos = Math.cos(-windAngle);
   const sin = Math.sin(-windAngle);
 
-  // Pre-calculate common values to reduce redundant calculations
-  const tone = Math.round(storm * CLOUD_TONE_STEPS) / CLOUD_TONE_STEPS;
-  const stormLightBoost = tone * 0.12;
-  const fairLightBoost = (1 - tone) * 0.58;
+  tintCloudPuffs(
+    count,
+    Math.round(storm * CLOUD_TONE_STEPS) / CLOUD_TONE_STEPS,
+  );
   const cloudAlphaFactor = (0.55 + cloud * 0.5) * (0.7 + storm * 0.5);
-  const stormTint = tone > 0.4 ? 8 : 0;
-  let retints = CLOUD_RETINTS_PER_FRAME;
   const baseAlpha = c.globalAlpha;
 
   for (let i = 0; i < count; i++) {
+    // A cloud still waiting for its stamps stays out of the sky.
+    if (!cloudPuffStyles[i * 4].stamp) continue;
     const layer = i % 3; // 0 far .. 2 near — nearer banks loom larger
     const speed = rollSpeed * (0.45 + layer * 0.45 + weatherRand(i, 1) * 0.5);
     const span = vw + 900;
@@ -353,11 +439,6 @@ function drawWeatherClouds(
     const size = 150 + weatherRand(i, 4) * (180 + layer * 90);
     const rx = size;
     const ry = size * (0.42 + weatherRand(i, 5) * 0.28);
-    // Per-cloud lightness: storms skew dark, fair weather skews bright, and
-    // every cloud varies across the full dark-to-light range.
-    const baseLight = clamp01(
-      stormLightBoost + fairLightBoost + (weatherRand(i, 7) - 0.5) * 0.7,
-    );
     // Per-cloud thickness: some dense and heavy, some thin and wispy.
     const thick = weatherRand(i, 9);
     const alpha = clamp01((0.06 + thick * 0.24) * cloudAlphaFactor);
@@ -367,41 +448,7 @@ function drawWeatherClouds(
     for (let j = 0; j < puffs; j++) {
       const px = x + (j / (puffs - 1) - 0.5) * rx * 0.7;
       const py = y + (j / (puffs - 1) - 0.5) * ry * 0.5;
-      const styleIndex = i * 4 + j;
-      const style = cloudPuffStyles[styleIndex];
-      // A puff that has never been tinted must be, whatever the budget.
-      if (style.tone !== tone && (style.tone < 0 || retints-- > 0)) {
-        style.tone = tone;
-        const puffLight = clamp01(
-          baseLight + (weatherRand(i * 7 + j, 12) - 0.5) * 0.4,
-        );
-        const val = 45 + puffLight * 205;
-        const tint = (weatherRand(i * 5 + j, 13) - 0.5) * 18;
-        const cr = clamp255(val + tint);
-        const cg = clamp255(val + tint * 0.5);
-        const cb = clamp255(val - tint * 0.3 + stormTint);
-        const rgb = `${cr},${cg},${cb}`;
-        if (style.rgb !== rgb) {
-          // The falloff never changes. Retint its alpha mask instead of
-          // allocating a gradient and resizing a texture as the storm evolves.
-          style.stamp ||= createRadialStamp({
-            aspectRatio: 0.7,
-            size: 192,
-            stops: [
-              [0, "rgba(255,255,255,1)"],
-              [0.7, "rgba(255,255,255,0.4)"],
-              [1, "rgba(255,255,255,0)"],
-            ],
-          });
-          const pigment = style.stamp.getContext("2d");
-          pigment.save();
-          pigment.globalCompositeOperation = "source-in";
-          pigment.fillStyle = `rgb(${rgb})`;
-          pigment.fillRect(0, 0, style.stamp.width, style.stamp.height);
-          pigment.restore();
-          style.rgb = rgb;
-        }
-      }
+      const style = cloudPuffStyles[i * 4 + j];
       const pr = rx * (0.55 + weatherRand(i * 3 + j, 14) * 0.4);
       if (
         cullOffscreen &&
@@ -782,9 +829,12 @@ const weatherCache = {
 
 let softWeatherCanvas;
 let softWeatherContext;
-// Odd render ticks, beside the fog, sea glitter, and shallow caustics; the
-// even ticks carry the sea surface and the depth wash (createRenderCadence).
-const weatherSoftCadence = createRenderCadence(1000 / 30, 0, 1);
+// Opposite the sea surface and the depth wash at 60 Hz (see RENDER_LANES).
+const weatherSoftCadence = createRenderCadence(
+  1000 / 30,
+  0,
+  RENDER_LANES.softWeather,
+);
 
 function weatherSoftContext(opts, target) {
   if (!opts.softLayerScale) return target;
@@ -916,6 +966,9 @@ export function drawWeatherEffects(c, opts) {
           headingAngle,
           aheadVisibilityKm,
           asternVisibilityKm,
+          // On a still clock, only a change here paints the clouds that the
+          // last image left waiting for stamps.
+          cloudsLeftWaiting,
         ].join(":"),
         tick: opts.tick,
       })
@@ -998,6 +1051,11 @@ export async function createMapRendering({
   yieldToBrowser = null,
   // Receives the first bake's completed fraction (0..1) between slices.
   onProgress = null,
+  // Paints whole season sheets off the main thread (see
+  // createSeasonSheetBaker): `bake(day, regionalEconomy)` resolves to an
+  // image of the sheet for that day, or rejects if it cannot. Budgeted
+  // season changes use it, and paint here in slices once it has failed.
+  seasonSheetBaker = null,
 }) {
   // Bounds reject distant islands first; the bake tests thousands of points.
   const onLand = createWrappedPolygonLookup(
@@ -1016,7 +1074,7 @@ export async function createMapRendering({
       : 1;
   mapLayer.width = Math.max(1, Math.round(WORLD.w * bakeScale));
   mapLayer.height = Math.max(1, Math.round(WORLD.h * bakeScale));
-  const m = mapLayer.getContext("2d");
+  const sheetContext = mapLayer.getContext("2d");
   const riverPaths = [];
   const riverBridges = [];
   const terrainPlans = new Map();
@@ -1025,8 +1083,11 @@ export async function createMapRendering({
   );
   const coastOutlines = shorePlans.map(shorelineOutline);
   const terrainIslands = [];
+  // `seasonDay` and `seasonKey` describe the pigments the live sheet shows.
   let seasonDay = game.day;
   let seasonKey = seasonAtDay(seasonDay).key;
+  // A seasonal re-bake under way: its day, key, generator, and target sheet.
+  let seasonBake = null;
   const terrainDetailRendering = createTerrainDetailRendering({
     world: WORLD,
     islands: terrainIslands,
@@ -1529,12 +1590,15 @@ export async function createMapRendering({
     c.closePath();
   }
 
-  function drawParchmentBase(c) {
+  // The sheet's base pigment, paper grain, and fibers. It yields between
+  // sections and grain batches, each outside a balanced save/restore, so a
+  // sliced bake never spends a long stretch here.
+  function* parchmentBaseSteps(c, day) {
     c.clearRect(0, 0, WORLD.w, WORLD.h);
     const base = c.createLinearGradient(0, 0, 0, WORLD.h);
     // Desaturated verdigris pigment, with the same paper grain and engraved
     // marks as the land. The sea reads as a watercolor wash on the atlas.
-    const sea = seasonalSeaPalette(seasonDay);
+    const sea = seasonalSeaPalette(day);
     base.addColorStop(0, sea[0]);
     base.addColorStop(0.5, sea[1]);
     base.addColorStop(1, sea[2]);
@@ -1578,14 +1642,22 @@ export async function createMapRendering({
       c.ellipse(x, y, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
       c.fill();
     }
-    c.globalAlpha = 0.2;
-    for (let i = 0; i < 26000; i++) {
-      const x = rnd() * WORLD.w,
-        y = rnd() * WORLD.h,
-        a = 0.08 + rnd() * 0.34;
-      c.fillStyle = `rgba(70,42,20,${a})`;
-      c.fillRect(x, y, 0.5 + rnd() * 1.7, 0.5 + rnd() * 1.7);
+    c.restore();
+    yield;
+    for (let batch = 0; batch < PARCHMENT_GRAIN; batch += GRAIN_BATCH) {
+      c.save();
+      c.globalAlpha = 0.2;
+      for (let i = batch; i < batch + GRAIN_BATCH; i++) {
+        const x = rnd() * WORLD.w,
+          y = rnd() * WORLD.h,
+          a = 0.08 + rnd() * 0.34;
+        c.fillStyle = `rgba(70,42,20,${a})`;
+        c.fillRect(x, y, 0.5 + rnd() * 1.7, 0.5 + rnd() * 1.7);
+      }
+      c.restore();
+      yield;
     }
+    c.save();
     c.globalAlpha = 0.13;
     c.strokeStyle = "rgba(72,40,17,.55)";
     for (let i = 0; i < 1300; i++) {
@@ -1598,6 +1670,7 @@ export async function createMapRendering({
       c.stroke();
     }
     c.restore();
+    yield;
     // The same weathered-skin photograph the opening scroll multiplies over
     // the chart, so the living map keeps the intro's physical material.
     if (parchmentTexture) {
@@ -1605,9 +1678,11 @@ export async function createMapRendering({
       c.globalCompositeOperation = "multiply";
       c.globalAlpha = 0.36;
       const tileW = WORLD.w / 3;
+      // An image element, or an ImageBitmap on the season worker.
       const tileH =
         tileW *
-        (parchmentTexture.naturalHeight / parchmentTexture.naturalWidth);
+        ((parchmentTexture.naturalHeight ?? parchmentTexture.height) /
+          (parchmentTexture.naturalWidth ?? parchmentTexture.width));
       const rows = Math.ceil(WORLD.h / tileH);
       for (let row = 0; row < rows; row++) {
         for (let col = 0; col < 3; col++) {
@@ -1734,7 +1809,7 @@ export async function createMapRendering({
     for (const step of mapLayerSteps()) void step;
   }
 
-  function* mapLayerSteps() {
+  function* mapLayerSteps(m = sheetContext, day = seasonDay) {
     m.setTransform(
       mapLayer.width / WORLD.w,
       0,
@@ -1743,7 +1818,7 @@ export async function createMapRendering({
       0,
       0,
     );
-    drawParchmentBase(m);
+    yield* parchmentBaseSteps(m, day);
     yield;
     const rnd = mulberry32(91);
 
@@ -2048,14 +2123,14 @@ export async function createMapRendering({
           0,
           terrainPalette(
             terrainBiome(l.name),
-            seasonalAppearance(seasonDay, terrainBiome(l.name)),
+            seasonalAppearance(day, terrainBiome(l.name)),
           ).paper,
         );
         pigment.addColorStop(
           1,
           seasonalLandColor(
             l.color,
-            seasonalAppearance(seasonDay, terrainBiome(l.name)),
+            seasonalAppearance(day, terrainBiome(l.name)),
           ),
         );
         m.fillStyle = pigment;
@@ -2087,7 +2162,7 @@ export async function createMapRendering({
         drawTerrainIllustration(
           m,
           terrain,
-          seasonalAppearance(seasonDay, terrain.biome),
+          seasonalAppearance(day, terrain.biome),
         );
         m.restore();
       }
@@ -2220,7 +2295,8 @@ export async function createMapRendering({
   }
 
   // Steps the generator yields: the fixed sections plus four per island.
-  const MAP_LAYER_FIXED_STEPS = 9;
+  const MAP_LAYER_FIXED_STEPS =
+    9 + 2 + Math.ceil(PARCHMENT_GRAIN / GRAIN_BATCH);
   async function bakeInSlices() {
     const total = MAP_LAYER_FIXED_STEPS + lands.length * 4;
     const budgetMs = 40;
@@ -2304,6 +2380,69 @@ export async function createMapRendering({
       (land, index) => coastFaceDepth(index, land.satellite) * MAP_TILT_TAN,
     ),
   });
+  // A sliced bake paints a spare sheet, so the chart stays whole meanwhile.
+  let bakeProbe = null;
+  function startSeasonBake(day, key, inPlace) {
+    if (!inPlace && seasonSheetBaker) return requestSeasonSheet(day, key);
+    let target = sheetContext;
+    let spare = null;
+    if (!inPlace) {
+      spare = document.createElement("canvas");
+      spare.width = mapLayer.width;
+      spare.height = mapLayer.height;
+      target = spare.getContext("2d");
+    }
+    return {
+      day,
+      key,
+      spare,
+      steps: mapLayerSteps(target, day),
+      // Drawing a 1x1 corner of the spare sheet makes the browser rasterize
+      // the slice queued so far, spreading that work across frames instead
+      // of leaving all of it for the final copy.
+      finishQueuedWork() {
+        if (!spare) return;
+        bakeProbe ||= document.createElement("canvas");
+        bakeProbe.width = bakeProbe.height = 1;
+        bakeProbe.getContext("2d").drawImage(spare, 0, 0, 1, 1, 0, 0, 1, 1);
+      },
+    };
+  }
+  // A bake on the season worker: `sheet` holds its image once it arrives,
+  // and `failed` is set if it cannot come.
+  function requestSeasonSheet(day, key) {
+    const bake = { day, key, sheet: null, failed: false };
+    seasonSheetBaker.bake(day, game.regionalEconomy).then(
+      (sheet) => {
+        // A bake abandoned for one painted here is not needed any more.
+        if (seasonBake === bake) bake.sheet = sheet;
+        else sheet?.close?.();
+      },
+      () => {
+        bake.failed = true;
+      },
+    );
+    return bake;
+  }
+  function finishSeasonBake() {
+    const { day, key, spare, sheet } = seasonBake;
+    seasonBake = null;
+    const source = spare ?? sheet;
+    if (source) {
+      sheetContext.save();
+      sheetContext.setTransform(1, 0, 0, 1, 0, 0);
+      sheetContext.globalCompositeOperation = "copy";
+      sheetContext.drawImage(source, 0, 0, mapLayer.width, mapLayer.height);
+      sheetContext.restore();
+      // Release the spare sheet's memory until the next season.
+      if (spare) spare.width = spare.height = 0;
+      else sheet.close?.();
+    }
+    seasonDay = day;
+    seasonKey = key;
+    terrainDetailRendering.invalidate();
+  }
+
   return {
     mountainShadows,
     exploredCtx,
@@ -2322,16 +2461,59 @@ export async function createMapRendering({
     riverBridges,
     minimapFog,
     minimapFogCtx,
-    // Seasonal pigment steps reuse the canvas and deterministic terrain plans.
-    updateSeason(day = game.day) {
-      if (seasonDay === day) return false;
+    // Seasonal pigment steps reuse the deterministic terrain plans. Returns
+    // true when the live sheet changed. Without a budget the sheet is rebuilt
+    // in place at once. With `budgetMs`, the season worker paints the new
+    // sheet, if there is one, and it is copied over the chart on the first
+    // call after it arrives; otherwise the new season is painted onto a spare
+    // sheet for about that long per call and copied over the chart when
+    // complete, so no single frame pays for the whole bake. A season asked
+    // for during a bake waits for it to finish, so slow devices still make
+    // progress however quickly days pass.
+    updateSeason(day = game.day, { budgetMs = Infinity } = {}) {
+      const started = performance.now();
+      let changed = false;
+      for (;;) {
+        if (!seasonBake) {
+          const key = seasonAtDay(day).key;
+          if (key === seasonKey) {
+            seasonDay = day;
+            return changed;
+          }
+          seasonBake = startSeasonBake(day, key, budgetMs === Infinity);
+        }
+        if (!seasonBake.steps) {
+          // On the season worker. Once it has failed, or when a call cannot
+          // wait for it, the same season is painted here instead.
+          if (!seasonBake.sheet) {
+            if (!seasonBake.failed && budgetMs !== Infinity) return changed;
+            if (seasonBake.failed) seasonSheetBaker = null;
+            const { day: bakeDay, key } = seasonBake;
+            seasonBake = startSeasonBake(bakeDay, key, budgetMs === Infinity);
+            continue;
+          }
+        } else {
+          let done;
+          do done = seasonBake.steps.next().done;
+          while (!done && performance.now() - started < budgetMs);
+          if (!done) {
+            seasonBake.finishQueuedWork();
+            return changed;
+          }
+        }
+        finishSeasonBake();
+        changed = true;
+        if (performance.now() - started >= budgetMs) return changed;
+      }
+    },
+    // Paints the whole sheet for `day` in place at once, whatever season it
+    // shows: the season worker's bake.
+    bakeSheet(day) {
+      seasonBake = null;
+      for (const step of mapLayerSteps(sheetContext, day)) void step;
       seasonDay = day;
-      const key = seasonAtDay(day).key;
-      if (seasonKey === key) return false;
-      seasonKey = key;
+      seasonKey = seasonAtDay(day).key;
       terrainDetailRendering.invalidate();
-      buildMapLayer();
-      return true;
     },
   };
 }

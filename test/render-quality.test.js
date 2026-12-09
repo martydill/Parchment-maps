@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   createRenderCadence,
   createRenderQuality,
+  RENDER_LANES,
   renderPixelRatio,
 } from "../src/core/render-quality.js";
 
@@ -202,9 +203,9 @@ test("phased cadences share 60 Hz frames instead of refreshing together", () => 
   }
 });
 
-test("phased cadences match unphased ones outside the two-frame band", () => {
+test("phased cadences match unphased ones below 48 FPS", () => {
   const frame = { x: 0, y: 0, width: 800, height: 600, key: "view" };
-  for (const fps of [20, 30, 45, 72, 90, 120]) {
+  for (const fps of [20, 30, 45]) {
     for (const phase of [0, 1]) {
       const phased = createRenderCadence(1000 / 30, 2, phase);
       const plain = createRenderCadence();
@@ -228,6 +229,96 @@ test("phased cadences match unphased ones outside the two-frame band", () => {
       plain.shouldRender(time, frame),
     );
   }
+});
+
+test("at high refresh rates the 30 Hz lanes spread over more frames", () => {
+  const frame = { x: 0, y: 0, width: 800, height: 600, key: "view" };
+  const lanes = Object.entries(RENDER_LANES);
+  assert.equal(new Set(Object.values(RENDER_LANES)).size, lanes.length);
+  for (const [hz, slots] of [
+    [72, 2],
+    [90, 3],
+    [120, 4],
+    [144, 5],
+    [180, 6],
+    [240, 8],
+  ]) {
+    const layers = lanes.map(([name, phase]) => ({
+      name,
+      phase,
+      cadence: createRenderCadence(1000 / 30, 2, phase),
+      ticks: [],
+    }));
+    const frames = hz * 10;
+    // Frame counts start once the lanes have settled into their slots.
+    const settled = 4 * slots;
+    const busy = new Map();
+    for (let tick = 0; tick <= frames; tick++) {
+      const time = 900 + (tick * 1000) / hz + Math.sin(tick * 1.3) * 0.4;
+      for (const layer of layers)
+        if (layer.cadence.shouldRender(time, { ...frame, tick })) {
+          layer.ticks.push(tick);
+          if (tick >= settled) busy.set(tick, (busy.get(tick) ?? 0) + 1);
+        }
+    }
+    for (const layer of layers) {
+      // Each lane keeps to its own slot once it has settled into it (a lane
+      // whose slot is far off may first refresh late, at 1.6 intervals)...
+      for (let i = 3; i < layer.ticks.length; i++)
+        assert.equal(
+          layer.ticks[i] - layer.ticks[i - 1],
+          slots,
+          `${hz} Hz ${layer.name}`,
+        );
+      // ...and so refreshes about thirty times a second.
+      assert.ok(
+        Math.abs(layer.ticks.length / 10 - hz / slots) <= 0.3,
+        `${hz} Hz ${layer.name}`,
+      );
+    }
+    // Two slots keep the 60 Hz split (the sea surface and depth wash against
+    // the other five layers). With more, no frame carries over three of the
+    // seven layers, and from five slots up no more than two.
+    if (slots > 2)
+      assert.ok(
+        Math.max(...busy.values()) <= (slots >= 5 ? 2 : 3),
+        `${hz} Hz busiest frame`,
+      );
+    // The heaviest layer, the sea surface, has a frame to itself from
+    // 120 Hz up.
+    if (slots >= 4) {
+      const surface = layers.find((layer) => layer.name === "seaSurface");
+      for (const tick of surface.ticks.filter((tick) => tick >= settled))
+        assert.equal(busy.get(tick), 1, `${hz} Hz surface frame ${tick}`);
+    }
+  }
+});
+
+test("a phased cadence keeps its slot count at a half-way refresh rate", () => {
+  const frame = { x: 0, y: 0, width: 800, height: 600, key: "view" };
+  // 75 Hz is 2.5 frames per 30 Hz interval. However the pace jitters, the
+  // cadence settles on one slot count and keeps to it.
+  const cadence = createRenderCadence(1000 / 30, 2, 1);
+  const ticks = [];
+  for (let tick = 0; tick <= 750; tick++) {
+    const time = (tick * 1000) / 75 + Math.sin(tick * 0.9) * 2;
+    if (cadence.shouldRender(time, { ...frame, tick })) ticks.push(tick);
+  }
+  const gaps = new Set(ticks.slice(2).map((tick, i) => tick - ticks[i + 1]));
+  assert.equal(gaps.size, 1);
+  assert.ok([2, 3].includes([...gaps][0]));
+  // A frame rate that settles somewhere else does change the slot count:
+  // after a slow start, 144 Hz frames still end up in five slots.
+  const late = createRenderCadence(1000 / 30, 2, 0);
+  const seen = [];
+  let time = 0;
+  for (let tick = 0; tick < 400; tick++) {
+    time += tick < 10 ? 1000 / 50 : 1000 / 144;
+    if (late.shouldRender(time, { ...frame, tick }) && tick > 200)
+      seen.push(tick);
+  }
+  for (let i = 1; i < seen.length; i++) assert.equal(seen[i] - seen[i - 1], 5);
+  assert.equal(seen[0] % 5, 0);
 });
 
 test("phased cadences still redraw at once for real changes", () => {
