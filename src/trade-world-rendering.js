@@ -15,6 +15,8 @@ import { fleetRenderObject } from "./core/fleet.js";
 import { seasonalAppearance, seasonalFishingBoats } from "./core/seasons.js";
 import { segmentClear } from "./core/navfield.js";
 import { vesselBioluminescence } from "./core/bioluminescence.js";
+import { placeCaption } from "./core/label-layout.js";
+import { MAP_TILT_COS } from "./core/projection.js";
 
 export function createTradeWorldRendering(ctx) {
   const {
@@ -36,6 +38,7 @@ export function createTradeWorldRendering(ctx) {
     nearestWrappedX,
     offshoreFleetPlans,
     planCourse,
+    placedPortLabels,
     pointCurrentlyVisible,
     portMiniaturePlacements,
     portSeason,
@@ -52,7 +55,59 @@ export function createTradeWorldRendering(ctx) {
   } = ctx;
   let offshoreFleetDay;
 
+  // A caption written at world (x, y) and `dy` screen pixels from it: a
+  // screen box centred on it, `width` wide, for clearing port names.
+  function captionBox(x, y, dy, width, z, height = 16) {
+    return {
+      x: view.vw / 2 + (x - camera.x) * z - width / 2,
+      y: view.vh / 2 + ((y - camera.y) * z + dy) * MAP_TILT_COS - height / 2,
+      width,
+      height,
+    };
+  }
+
+  const CAPTION_MARGIN = 3;
+  // Captions already written this frame, so a later one does not overprint.
+  let frameCaptions = [];
+
+  // The first of `offsets` (screen pixels from the subject, to the text's
+  // middle) at which a caption clears this frame's port names and earlier
+  // captions, or null. Draw it with textBaseline "middle".
+  function captionOffset(c, z, x, y, text, offsets) {
+    const width = c.measureText(text).width + 8;
+    // A little room around each port name keeps descenders and the
+    // label's border apart; the captain's own ship is drawn over captions.
+    const shipHalf = Math.max(14, 24 * z);
+    const avoid = [
+      ...placedPortLabels(c, z).map((label) => ({
+        x: label.x - CAPTION_MARGIN,
+        y: label.y - CAPTION_MARGIN,
+        width: label.width + CAPTION_MARGIN * 2,
+        height: label.height + CAPTION_MARGIN * 2,
+      })),
+      {
+        x:
+          view.vw / 2 +
+          (nearestWrappedX(ship.x, camera.x) - camera.x) * z -
+          shipHalf,
+        y:
+          view.vh / 2 +
+          (ship.y - camera.y) * z * MAP_TILT_COS -
+          shipHalf * 0.75,
+        width: shipHalf * 2,
+        height: shipHalf * 1.5,
+      },
+      ...frameCaptions,
+    ];
+    const boxes = offsets.map((dy) => captionBox(x, y, dy, width, z));
+    const box = placeCaption(boxes, avoid);
+    if (!box) return null;
+    frameCaptions.push(box);
+    return offsets[boxes.indexOf(box)];
+  }
+
   function drawDynamicTradeWorld(c, z, time, lighting) {
+    frameCaptions = [];
     chartPortArt.beginFrame(1);
     c.save();
     const seasonDay = session.debugSeasonDay ?? game.day;
@@ -193,7 +248,11 @@ export function createTradeWorldRendering(ctx) {
       if ((visible || progress) && progress?.status !== "surveyed") {
         c.fillStyle = "rgba(47,29,15,.82)";
         c.font = `${progress ? "700 " : ""}12px Georgia`;
-        c.fillText("shore survey", 0, -30);
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        // Port names win: the note moves below its marker, or is left off.
+        const dy = captionOffset(c, z, x, site.y, "shore survey", [-34, 34]);
+        if (dy !== null) c.fillText("shore survey", 0, dy);
       }
       c.restore();
     }
@@ -311,11 +370,27 @@ export function createTradeWorldRendering(ctx) {
           session.selectedMerchant === merchant
         ) {
           c.fillStyle = "rgba(47,29,15,.9)";
+          // Measure at screen size, then write at world scale. A name that
+          // would run into a port's label moves below the hull, or is
+          // left off while the ship lies in harbor.
+          c.font = "700 11px Georgia";
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          const dy = captionOffset(
+            c,
+            z,
+            x,
+            merchant.y,
+            merchant.name,
+            [-26, 26],
+          );
           c.font = `700 ${11 / z}px Georgia`;
           c.strokeStyle = "rgba(241,225,185,.94)";
           c.lineWidth = 3 / z;
-          c.strokeText(merchant.name, x, merchant.y - 22 / z);
-          c.fillText(merchant.name, x, merchant.y - 22 / z);
+          if (dy !== null) {
+            c.strokeText(merchant.name, x, merchant.y + dy / z);
+            c.fillText(merchant.name, x, merchant.y + dy / z);
+          }
         }
       }
     }

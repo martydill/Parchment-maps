@@ -428,7 +428,7 @@
         ><span class="joy-arrow joy-left">←</span>
         <div id="stick"></div>
       </div>
-      <div id="fpsCounter" title="Frames per second">-- FPS</div>
+      <div id="fpsCounter" title="Frames per second" hidden>-- FPS</div>
       <button
         id="dockButton"
         data-tooltip="Dock and trade"
@@ -1541,6 +1541,10 @@
             <label class="graphics-toggle" for="webglEffects">
               <input id="webglEffects" type="checkbox" />
               WebGL effects
+            </label>
+            <label class="graphics-toggle" for="fpsCounterToggle">
+              <input id="fpsCounterToggle" type="checkbox" />
+              Show frame rate
             </label>
             <p id="graphicsStatus" role="status" aria-live="polite"></p>
           </fieldset>

@@ -38,6 +38,16 @@ export function anchorMapLabels(labels, width, height, avoid = []) {
     .filter((label) => intersects(label, viewport));
 }
 
+// A small caption beside its subject (a passing ship's name, a site's note)
+// gives way to the chart's port names: it takes the first candidate box that
+// clears every box to avoid, or null when none does and it is left unsaid.
+export function placeCaption(candidates, avoid) {
+  return (
+    candidates.find((box) => !avoid.some((other) => intersects(box, other))) ??
+    null
+  );
+}
+
 function overlapArea(a, b) {
   const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
   const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
@@ -66,8 +76,9 @@ function labelPositions(label) {
 // Labels are placed in screen pixels so their type remains crisp at every zoom.
 // A label takes the first position that is clear of the blockers and of the
 // labels placed before it. When every position is taken, it is not dropped:
-// it takes the position inside the view that overlaps the least.
-export function layoutMapLabels(labels, blockers, width, height) {
+// it takes the position inside the view that overlaps the least. The view
+// runs from `left` to `left + width`.
+export function layoutMapLabels(labels, blockers, width, height, left = 0) {
   const occupied = [...blockers];
   const placed = [];
   for (const label of [...labels].sort((a, b) => b.priority - a.priority)) {
@@ -76,9 +87,9 @@ export function layoutMapLabels(labels, blockers, width, height) {
     for (const [x, y] of labelPositions(label)) {
       const box = { x, y, width: label.width, height: label.height };
       if (
-        x < 8 ||
+        x < left + 8 ||
         y < 8 ||
-        x + label.width > width - 8 ||
+        x + label.width > left + width - 8 ||
         y + label.height > height - 8
       )
         continue;
@@ -97,6 +108,59 @@ export function layoutMapLabels(labels, blockers, width, height) {
     placed.push({ ...label, ...best });
   }
   return placed;
+}
+
+// Labels on a sheet that repeats every `sheetWidth` pixels, seen through a
+// window one sheet wide that starts `left` pixels in (a chart turned to centre
+// the ship). Each label is moved to its copy inside the window, so it is kept
+// whole within the window's edges, and blockers count on both sides of the
+// seam. A placed label may then cross the sheet's own seam: draw it at every
+// x in `wrappedLabelCopies`.
+export function layoutWrappedMapLabels(
+  labels,
+  blockers,
+  sheetWidth,
+  height,
+  left = 0,
+) {
+  if (!(sheetWidth > 0)) return [];
+  return layoutMapLabels(
+    labels.map((label) => ({
+      ...label,
+      x: wrapIntoWindow(label.x, left, sheetWidth),
+    })),
+    withSeamCopies(blockers, sheetWidth),
+    sheetWidth,
+    height,
+    left,
+  );
+}
+
+// The copy of sheet x that falls in the window `[left, left + sheetWidth)`.
+export function wrapIntoWindow(x, left, sheetWidth) {
+  if (!(sheetWidth > 0)) return x;
+  return left + ((((x - left) % sheetWidth) + sheetWidth) % sheetWidth);
+}
+
+// Boxes on a repeating sheet, with their copies one sheet to either side, so
+// a box near the seam still blocks what is placed across it.
+export function withSeamCopies(boxes, sheetWidth) {
+  if (!(sheetWidth > 0)) return [...boxes];
+  return boxes.flatMap((box) =>
+    [-sheetWidth, 0, sheetWidth].map((offset) => ({
+      ...box,
+      x: box.x + offset,
+    })),
+  );
+}
+
+// The x positions at which a label laid out on a repeating sheet must be
+// drawn so that every part of it lands on the sheet `[0, sheetWidth)`.
+export function wrappedLabelCopies(label, sheetWidth) {
+  if (!(sheetWidth > 0)) return [label.x];
+  return [-sheetWidth, 0, sheetWidth]
+    .map((offset) => label.x + offset)
+    .filter((x) => x < sheetWidth && x + label.width > 0);
 }
 
 // Whether a box lies wholly within bounds `{ x, y, width, height }` (x and y

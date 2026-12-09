@@ -10,6 +10,7 @@ import { normalizeAudioSettings } from "../core/soundscape.js";
 import {
   ADAPTIVE_RESOLUTION_KEY,
   AUDIO_KEY,
+  FPS_COUNTER_KEY,
   GRAPHICS_KEY,
   WEBGL_EFFECTS_KEY,
 } from "../storage-keys.js";
@@ -27,6 +28,9 @@ export function createPreferences({ storage, automated = false }) {
     ),
     // GPU post-processing is its own toggle, independent of the quality tier.
     webglEffects: normalizeWebglEffects(storage.getItem(WEBGL_EFFECTS_KEY)),
+    // The frame-rate readout is a diagnostic, so it stays hidden unless the
+    // captain turns it on.
+    fpsCounter: storage.getItem(FPS_COUNTER_KEY) === "true",
     audio: normalizeAudioSettings(
       automated ? { enabled: false } : storage.getItem(AUDIO_KEY),
     ),
@@ -42,6 +46,10 @@ export function createPreferences({ storage, automated = false }) {
     setWebglEffects(on) {
       preferences.webglEffects = Boolean(on);
       write(WEBGL_EFFECTS_KEY, String(preferences.webglEffects));
+    },
+    setFpsCounter(on) {
+      preferences.fpsCounter = Boolean(on);
+      write(FPS_COUNTER_KEY, String(preferences.fpsCounter));
     },
     // Takes the mixer's normalized settings.
     setAudio(settings) {

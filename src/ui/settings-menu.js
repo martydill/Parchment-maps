@@ -1,5 +1,5 @@
 // The menu panel and its settings: graphics quality, adaptive resolution,
-// WebGL effects and the audio mixer. Preferences are kept and stored by
+// WebGL effects, the frame-rate readout and the audio mixer. Preferences are kept and stored by
 // game/preferences.js; this keeps the controls in step with them.
 import { graphicsStatusText } from "../core/graphics-quality.js";
 import { TIER_LABELS } from "../data/labels.js";
@@ -24,6 +24,8 @@ export function createSettingsMenu({
   const graphicsQualitySelect = byId("graphicsQuality");
   const adaptiveResolutionToggle = byId("adaptiveResolution");
   const webglEffectsToggle = byId("webglEffects");
+  const fpsCounterToggle = byId("fpsCounterToggle");
+  const fpsCounter = byId("fpsCounter");
   const graphicsStatus = byId("graphicsStatus");
   const audioEnabledToggle = byId("audioEnabled");
   const audioSliders = AUDIO_CHANNELS.map((channel) => [
@@ -75,6 +77,11 @@ export function createSettingsMenu({
         reducedMotion: reducedMotion.matches,
       }),
     );
+  }
+
+  function renderFpsCounter() {
+    updateElementProperty(fpsCounterToggle, "checked", preferences.fpsCounter);
+    updateElementProperty(fpsCounter, "hidden", !preferences.fpsCounter);
   }
 
   function renderAudioSettings() {
@@ -132,6 +139,11 @@ export function createSettingsMenu({
       compositor.setEnabled(preferences.webglEffects);
       updateGraphicsStatus();
     });
+    fpsCounterToggle.addEventListener("change", () => {
+      preferences.setFpsCounter(fpsCounterToggle.checked);
+      renderFpsCounter();
+    });
+    renderFpsCounter();
     updateGraphicsStatus();
     audioEnabledToggle.addEventListener("change", () =>
       setAudioSettings({ enabled: audioEnabledToggle.checked }),

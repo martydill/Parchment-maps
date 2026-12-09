@@ -9,7 +9,10 @@ import {
 import {
   CALLOUT_OFFSETS,
   boxInside,
-  layoutMapLabels,
+  layoutWrappedMapLabels,
+  withSeamCopies,
+  wrapIntoWindow,
+  wrappedLabelCopies,
   placeCallout,
 } from "../core/label-layout.js";
 
@@ -156,10 +159,15 @@ export function renderChartPanel({
   const h = minimap.clientHeight;
   if (!viewWidth || !h || !chartSheet) return;
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-  const layout = chartViewport({ viewWidth, viewHeight: h, world });
-  if (chartPan === null)
-    chartPan = layout.pannable ? centeredPan(wrapX(ship.x), layout) : 0;
   chartCenter = wrapX(ship.x);
+  const layout = chartViewport({
+    viewWidth,
+    viewHeight: h,
+    world,
+    center: chartCenter,
+  });
+  if (chartPan === null)
+    chartPan = layout.pannable ? centeredPan(chartCenter, layout) : 0;
   // One uniform scale for both axes keeps coastlines in proportion.
   const w = layout.sheetWidth;
   const sx = layout.scale,
@@ -259,6 +267,10 @@ export function renderChartPanel({
     portMarkerBoxes,
     visibleBounds(playerX),
   );
+  // A framed chart is turned to centre the ship, so its edges fall inside
+  // the sheet: names and callouts are kept whole within the frame, not the
+  // sheet, and drawn on both sides of the sheet's seam.
+  const frameLeft = layout.pannable ? 0 : layout.frameX - layout.originX;
   // Port names sit above passing merchant markers so they stay legible.
   const portLabelBoxes = drawChartPortLabels(
     c,
@@ -269,12 +281,24 @@ export function renderChartPanel({
     w,
     h,
     [playerBox, playerTag, ...portMarkerBoxes],
+    frameLeft,
   );
   drawRivalCallouts(
     c,
-    sightingAnchors,
-    [...portMarkerBoxes, ...portLabelBoxes, playerBox, playerTag],
-    visibleBounds,
+    layout.pannable
+      ? sightingAnchors
+      : sightingAnchors.map((anchor) => ({
+          ...anchor,
+          x: wrapIntoWindow(anchor.x, frameLeft, w),
+        })),
+    withSeamCopies(
+      [...portMarkerBoxes, ...portLabelBoxes, playerBox, playerTag],
+      w,
+    ),
+    layout.pannable
+      ? visibleBounds
+      : () => ({ x: frameLeft, width: w, height: h }),
+    w,
   );
   renderRivalSightingList(rivalSightingList, rivalSightings);
   drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }, playerTag);
@@ -345,6 +369,7 @@ function drawChartPortLabels(
   w,
   h,
   blockers = [],
+  left = 0,
 ) {
   c.save();
   c.font = "700 15px Georgia";
@@ -360,7 +385,9 @@ function drawChartPortLabels(
     }));
   c.textAlign = "center";
   c.textBaseline = "middle";
-  const placed = layoutMapLabels(labels, blockers, w, h);
+  const placed = layoutWrappedMapLabels(labels, blockers, w, h, left).flatMap(
+    (label) => wrappedLabelCopies(label, w).map((x) => ({ ...label, x })),
+  );
   for (const label of placed) {
     c.fillStyle = "rgba(250,236,201,.96)";
     c.strokeStyle = "rgba(88,61,34,.7)";
@@ -587,7 +614,7 @@ function drawRivalPennants(c, anchors) {
   c.restore();
 }
 
-function drawRivalCallouts(c, anchors, blockers, boundsFor) {
+function drawRivalCallouts(c, anchors, blockers, boundsFor, sheetWidth) {
   c.save();
   c.font = "italic 700 11px Georgia";
   c.textBaseline = "middle";
@@ -617,12 +644,14 @@ function drawRivalCallouts(c, anchors, blockers, boundsFor) {
     occupied.push(box);
     // Older sightings fade in their ink only: a translucent card would let
     // the chart's lines show through and read as a ghost.
-    c.globalAlpha = 1;
-    c.fillStyle = "rgb(250,236,201)";
-    c.fillRect(box.x, box.y, width, 15);
-    c.globalAlpha = age;
-    c.fillStyle = "#5b1d14";
-    c.fillText(label, box.x + 4, box.y + 7.5);
+    for (const x of wrappedLabelCopies(box, sheetWidth)) {
+      c.globalAlpha = 1;
+      c.fillStyle = "rgb(250,236,201)";
+      c.fillRect(x, box.y, width, 15);
+      c.globalAlpha = age;
+      c.fillStyle = "#5b1d14";
+      c.fillText(label, x + 4, box.y + 7.5);
+    }
   }
   c.restore();
 }
