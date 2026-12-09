@@ -24,7 +24,7 @@ import {
   updateSmokeTrail,
 } from "./core/ship-damage.js";
 import { clamp, wrappedDelta } from "./core/math.js";
-import { clipStrokeToConvexPolygon } from "./core/geometry.js";
+import { clipStrokesToConvexPolygon } from "./core/geometry.js";
 import { isHonorPatchCell } from "./core/ship-identity.js";
 import {
   BIOLUMINESCENT_RGB,
@@ -782,15 +782,18 @@ function paintFaces(c, faces, z) {
     const passes = faceDecorations(face, z, cap);
     if (!passes.length) continue;
     const filled = fillable
-      ? passes.map(({ lines, width, cap, dash }) =>
-          clipStrokeToConvexPolygon(
+      ? clipStrokesToConvexPolygon(
+          passes.map(({ lines, width, cap, dash }) => ({
             lines,
-            { width, cap, dash, arcSteps: capSteps(width, z) },
-            face.projected,
-          ),
+            width,
+            cap,
+            dash,
+            arcSteps: capSteps(width, z),
+          })),
+          face.projected,
         )
-      : [null];
-    if (filled[0]) {
+      : null;
+    if (filled) {
       passes.forEach(({ style, alpha }, index) => {
         if (!filled[index].length) return;
         c.beginPath();

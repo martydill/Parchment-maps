@@ -39,6 +39,7 @@ import {
   encounterFrame,
 } from "./core/encounters.js";
 import { createAlphaPalette } from "./style-palette.js";
+import { createSeasonSheetBaker } from "./season-sheet-baker.js";
 import {
   createRenderCadence,
   createRenderQuality,
@@ -659,6 +660,50 @@ const titleCartouche = placeTitleCartouche(
   WORLD.w,
   WORLD.h,
 );
+// Wait for the weathered-skin photograph so the chart is baked once. Baking
+// the full sheet takes seconds on a phone; re-baking it when the photograph
+// arrived used to double the startup time. A missing or slow photograph
+// falls back to the procedural parchment after the loader's timeout.
+const parchmentTexture = await loadParchmentTexture(
+  "./assets/map-opening/parchment-weathered.jpg",
+);
+const chartScale = chartBakeScale(preferences.graphics, startupProfile);
+// Season changes repaint the whole chart sheet. Where the browser can draw
+// in a worker, the worker rebuilds this seeded world from the same inputs and
+// paints them there; a single-file copy of the game, which has no worker
+// script beside it, paints them on this thread instead.
+function createSeasonWorker() {
+  if (
+    typeof Worker !== "function" ||
+    typeof OffscreenCanvas !== "function" ||
+    typeof OffscreenCanvas.prototype.transferToImageBitmap !== "function"
+  )
+    return null;
+  return createSeasonSheetBaker({
+    createWorker: () =>
+      new Worker(new URL("./season-sheet-worker.js", import.meta.url), {
+        type: "module",
+      }),
+    init: async () => {
+      const texture = parchmentTexture
+        ? await createImageBitmap(parchmentTexture)
+        : null;
+      return {
+        message: {
+          seed: mapSeed,
+          merchantRoutePaths,
+          portMiniaturePlacements: [...portMiniaturePlacements],
+          titleCartouche,
+          chartScale,
+          parchmentTexture: texture,
+        },
+        transfer: texture ? [texture] : [],
+      };
+    },
+    onFailure: (error) =>
+      console.warn(`Painting seasons on the page: ${error.message}`),
+  });
+}
 const {
   exploredCtx,
   exploredMask,
@@ -681,16 +726,11 @@ const {
   titleCartouche,
   merchantRoutePaths,
   portMiniaturePlacements,
-  // Wait for the weathered-skin photograph so the chart is baked once. Baking
-  // the full sheet takes seconds on a phone; re-baking it when the photograph
-  // arrived used to double the startup time. A missing or slow photograph
-  // falls back to the procedural parchment after the loader's timeout.
-  parchmentTexture: await loadParchmentTexture(
-    "./assets/map-opening/parchment-weathered.jpg",
-  ),
-  chartScale: chartBakeScale(preferences.graphics, startupProfile),
+  parchmentTexture,
+  chartScale,
   yieldToBrowser,
   onProgress: showChartProgress,
+  seasonSheetBaker: createSeasonWorker(),
 });
 
 const mapTypography = createCartographicRendering({
@@ -2372,9 +2412,17 @@ function worldCovered() {
   }
   return covered;
 }
+// The first world drawn in a session allocates and paints its caches, a
+// frame of several hundred milliseconds. A session that opens in port draws
+// that frame once behind the screen, where it cannot be seen, instead of on
+// the first frame at sea.
+let worldDrawn = false;
 function renderWorld() {
-  if (worldCovered()) advanceHidden();
-  else render();
+  if (worldCovered() && worldDrawn) advanceHidden();
+  else {
+    render();
+    worldDrawn = true;
+  }
 }
 
 function loop(now) {

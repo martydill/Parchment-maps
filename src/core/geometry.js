@@ -308,11 +308,26 @@ export function dashIntervals(length, pattern) {
 // the segments with this width, lineCap, and dash pattern leaves inside a
 // clip to the polygon. Stretches of a line far enough inside every edge are
 // kept whole without clipping. Returns null when the polygon is not convex.
-export function clipStrokeToConvexPolygon(
-  segments,
-  { width, cap = "butt", dash = [], arcSteps = 8 },
-  convex,
-) {
+export function clipStrokeToConvexPolygon(segments, options, convex) {
+  return (
+    clipStrokesToConvexPolygon(
+      [{ ...options, lines: segments }],
+      convex,
+    )?.[0] ?? null
+  );
+}
+
+const starts = [];
+const slopes = [];
+
+// clipStrokeToConvexPolygon for several strokes inside one polygon, each
+// `{ lines, width, cap, dash, arcSteps }`: their polygons in the same order,
+// or null when the polygon is not convex. The polygon's winding and edges are
+// worked out once for all of them. A dash or line piece is clipped only
+// against the edges it comes within a stroke's reach of: the edges it stays
+// clear of would leave it as it is, so the result is the same as clipping it
+// against every edge, and a piece wholly beyond one edge is dropped unclipped.
+export function clipStrokesToConvexPolygon(strokes, convex) {
   const winding = convexWinding(convex);
   if (!winding) return null;
   const edges = [];
@@ -322,45 +337,108 @@ export function clipStrokeToConvexPolygon(
     const length = Math.hypot(bx - ax, by - ay);
     if (length > 0) edges.push([ax, ay, bx - ax, by - ay, length]);
   }
-  // How far a stroke's outline reaches from the points of its segment.
-  const reach = (width / 2) * (cap === "square" ? Math.SQRT2 : 1) * 1.0001;
-  const polygons = [];
-  for (const [a, b] of segments) {
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (!(length > 0)) continue;
-    // The stretch [low, high] of the line whose points are all at least
-    // `reach` inside every edge: an outline along it needs no clipping.
-    let low = 0,
-      high = length;
-    for (const [ax, ay, ex, ey, edgeLength] of edges) {
-      const start =
-        (winding * cross(ex, ey, a[0] - ax, a[1] - ay)) / edgeLength;
-      const end = (winding * cross(ex, ey, b[0] - ax, b[1] - ay)) / edgeLength;
-      const slope = (end - start) / length;
-      if (slope === 0) {
-        if (start < reach) high = -1;
-      } else {
-        const crossing = (reach - start) / slope;
-        if (slope > 0) low = Math.max(low, crossing);
-        else high = Math.min(high, crossing);
+  // Each edge's inward distance at the segment's start (`starts`, shared
+  // between calls), and its change per unit along the segment.
+  const near = [];
+  return strokes.map(
+    ({ lines, width, cap = "butt", dash = [], arcSteps = 8 }) => {
+      // How far a stroke's outline reaches from the points of its segment.
+      const reach = (width / 2) * (cap === "square" ? Math.SQRT2 : 1) * 1.0001;
+      const polygons = [];
+      for (const [a, b] of lines) {
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (!(length > 0)) continue;
+        // The stretch [low, high] of the line whose points are all at least
+        // `reach` inside every edge: an outline along it needs no clipping.
+        let low = 0,
+          high = length;
+        for (const [index, [ax, ay, ex, ey, edgeLength]] of edges.entries()) {
+          const start =
+            (winding * cross(ex, ey, a[0] - ax, a[1] - ay)) / edgeLength;
+          const end =
+            (winding * cross(ex, ey, b[0] - ax, b[1] - ay)) / edgeLength;
+          const slope = (end - start) / length;
+          starts[index] = start;
+          slopes[index] = slope;
+          if (slope === 0) {
+            if (start < reach) high = -1;
+          } else {
+            const crossing = (reach - start) / slope;
+            if (slope > 0) low = Math.max(low, crossing);
+            else high = Math.min(high, crossing);
+          }
+        }
+        const at = (distance) => [
+          a[0] + ((b[0] - a[0]) * distance) / length,
+          a[1] + ((b[1] - a[1]) * distance) / length,
+        ];
+        const pieces = dash.length
+          ? dashIntervals(length, dash)
+          : [[0, length]];
+        pieces: for (const [from, to] of pieces) {
+          if (from >= low && to <= high) {
+            const outline = segmentBand(at(from), at(to), width, cap, arcSteps);
+            if (outline.length) polygons.push(outline);
+            continue;
+          }
+          // A distance is linear along the line, so its ends bound it.
+          near.length = 0;
+          for (let index = 0; index < edges.length; index++) {
+            const first = starts[index] + slopes[index] * from;
+            const last = starts[index] + slopes[index] * to;
+            if (Math.max(first, last) <= -reach) continue pieces;
+            if (Math.min(first, last) < reach) near.push(edges[index]);
+          }
+          const outline = segmentBand(at(from), at(to), width, cap, arcSteps);
+          if (!outline.length) continue;
+          const inside = clipToEdges(outline, near, winding);
+          if (inside.length) polygons.push(inside);
+        }
       }
-    }
-    const at = (distance) => [
-      a[0] + ((b[0] - a[0]) * distance) / length,
-      a[1] + ((b[1] - a[1]) * distance) / length,
-    ];
-    const pieces = dash.length ? dashIntervals(length, dash) : [[0, length]];
-    for (const [from, to] of pieces) {
-      const outline = segmentBand(at(from), at(to), width, cap, arcSteps);
-      if (!outline.length) continue;
-      if (from >= low && to <= high) polygons.push(outline);
-      else {
-        const inside = clipToConvexPolygon(outline, convex, winding);
-        if (inside.length) polygons.push(inside);
+      return polygons;
+    },
+  );
+}
+
+// Sutherland-Hodgman clipping of a polygon against the given edges
+// ([x, y, dx, dy] each) of a convex polygon wound `winding`, point for point
+// as clipToConvexPolygon clips it against those edges; [] when what is left
+// has no area.
+function clipToEdges(subject, edges, winding) {
+  let output = subject;
+  for (let index = 0; index < edges.length && output.length; index++) {
+    const [ax, ay, ex, ey] = edges[index];
+    const input = output;
+    const sides = input.map(
+      ([x, y]) => winding * cross(ex, ey, x - ax, y - ay),
+    );
+    output = [];
+    for (let point = 0; point < input.length; point++) {
+      const next = (point + 1) % input.length;
+      const p = input[point],
+        q = input[next];
+      const sp = sides[point],
+        sq = sides[next];
+      if (sp >= 0) output.push(p);
+      if (sp >= 0 !== sq >= 0) {
+        const t = sp / (sp - sq);
+        output.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
       }
     }
   }
-  return polygons;
+  return hasArea(output) ? output : [];
+}
+
+// Whether a polygon has three or more points and encloses some area.
+function hasArea(polygon) {
+  if (polygon.length < 3) return false;
+  let area = 0;
+  for (let index = 0; index < polygon.length; index++) {
+    const [ax, ay] = polygon[index];
+    const [bx, by] = polygon[(index + 1) % polygon.length];
+    area += ax * by - bx * ay;
+  }
+  return area !== 0;
 }
 
 // +1 or -1 for a convex polygon wound counterclockwise or clockwise (in
@@ -420,11 +498,5 @@ export function clipToConvexPolygon(
     }
   }
   // What only touches the polygon's edge has no area to fill.
-  let area = 0;
-  for (let index = 0; index < output.length; index++) {
-    const [ax, ay] = output[index];
-    const [bx, by] = output[(index + 1) % output.length];
-    area += ax * by - bx * ay;
-  }
-  return output.length >= 3 && area !== 0 ? output : [];
+  return hasArea(output) ? output : [];
 }

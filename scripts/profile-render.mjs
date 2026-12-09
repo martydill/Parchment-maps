@@ -26,6 +26,7 @@ const { values } = parseArgs({
     height: { type: "string", default: "900" },
     seed: { type: "string", default: "baseline" },
     season: { type: "boolean", default: false },
+    tasks: { type: "boolean", default: false },
     output: { type: "string", default: ".context/profile-render.json" },
     headed: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
@@ -33,9 +34,12 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    "npm run profile:render -- [--hz 60] [--frames 300] [--warmup 190] [--graphics low|medium|high] [--width 1600] [--height 900] [--seed NAME] [--season] [--output FILE] [--headed]\n" +
+    "npm run profile:render -- [--hz 60] [--frames 300] [--warmup 190] [--graphics low|medium|high] [--width 1600] [--height 900] [--seed NAME] [--season] [--tasks] [--output FILE] [--headed]\n" +
       "--warmup sails that many simulation seconds before recording. --season instead\n" +
       "sails to just before the next seasonal pigment change and records through it.\n" +
+      "--tasks runs each frame as its own task, so drawing finishes and worker replies\n" +
+      "arrive between frames as in the browser; --season always does. Without it every\n" +
+      "frame runs in one task, which measures drawing calls more steadily.\n" +
       "The report names the scene (at sea, or docked) and counts frames behind the harbor screen.",
   );
   process.exit(0);
@@ -47,6 +51,8 @@ if (!(hz >= 10 && hz <= 360)) throw new RangeError("hz must be 10 to 360");
 if (!Number.isInteger(frameCount) || frameCount < 10)
   throw new RangeError("frames must be an integer of at least 10");
 if (!(warmup >= 0)) throw new RangeError("warmup must be zero or more");
+// The season worker's sheet arrives as a message, which needs a task boundary.
+const tasks = values.tasks || values.season;
 
 // Runs in the page before any game script.
 function instrument(graphics) {
@@ -131,9 +137,18 @@ function instrument(graphics) {
       virtual = true;
       now = realNow();
     },
-    run(count, interval) {
+    // With `tasks`, each frame ends its task: the browser then finishes the
+    // drawing queued on every canvas and delivers messages (the season
+    // worker's sheet) before the next frame, and a frame's time includes that.
+    async run(count, interval, tasks) {
       const game = document.getElementById("game");
       const records = [];
+      const channel = tasks ? new MessageChannel() : null;
+      const nextTask = () =>
+        new Promise((resolve) => {
+          channel.port1.onmessage = () => resolve();
+          channel.port2.postMessage(0);
+        });
       for (let index = 0; index < count; index++) {
         now += interval;
         const callbacks = queue;
@@ -147,6 +162,7 @@ function instrument(graphics) {
         // Reading the frame as an image source makes the browser finish the
         // canvas work queued so far, without copying pixels back to the CPU.
         drawImage.call(probeContext, game, 0, 0, 1, 1);
+        if (tasks) await nextTask();
         records.push({
           ms: realNow() - started,
           ...frame,
@@ -186,6 +202,11 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
+  const warnings = [];
+  page.on("console", (message) => {
+    if (message.type() === "warning" || message.type() === "error")
+      warnings.push(message.text());
+  });
   await page.goto(
     `${server.url}/?automation=demo&speed=1&seed=${encodeURIComponent(values.seed)}`,
   );
@@ -228,8 +249,8 @@ try {
   }
   // Half a second of display frames lets frame pacing and caches settle.
   await page.evaluate(
-    ([count, step]) => window.__renderProfiler.run(count, step),
-    [Math.ceil(hz / 2), interval],
+    ([count, step, tasks]) => window.__renderProfiler.run(count, step, tasks),
+    [Math.ceil(hz / 2), interval, tasks],
   );
   // Where the ship is decides what is drawn: open water, or a harbor whose
   // screen hides the world.
@@ -240,8 +261,8 @@ try {
     });
   const sceneStart = await scene();
   const records = await page.evaluate(
-    ([count, step]) => window.__renderProfiler.run(count, step),
-    [frameCount, interval],
+    ([count, step, tasks]) => window.__renderProfiler.run(count, step, tasks),
+    [frameCount, interval, tasks],
   );
   const sceneEnd = await scene();
   const calls = stats(records.map((record) => record.calls));
@@ -252,6 +273,7 @@ try {
     frames: frameCount,
     graphics: values.graphics,
     viewport: `${values.width}x${values.height}`,
+    taskPerFrame: tasks,
     seasonChangeDay: changeDay,
     scene: {
       start: sceneStart,
@@ -269,6 +291,7 @@ try {
       .sort((a, b) => b.ms - a.ms)
       .slice(0, 5),
     errors,
+    warnings,
   };
   const output = resolve(values.output);
   await mkdir(dirname(output), { recursive: true });
@@ -278,6 +301,7 @@ try {
     `${label.padEnd(22)} mean ${round(s.mean)}  p50 ${round(s.p50)}  p95 ${round(s.p95)}  p99 ${round(s.p99)}  max ${round(s.max)}`;
   console.log(
     `${hz} Hz, ${frameCount} frames, ${values.graphics} graphics, ${summary.viewport}` +
+      (tasks ? ", one task per frame" : "") +
       (changeDay ? `, through the pigment change on day ${changeDay}` : ""),
   );
   const place = ({ port, seconds }) =>
@@ -305,6 +329,7 @@ try {
         .join(", "),
   );
   console.log(`per-frame records: ${output}`);
+  if (warnings.length) console.log(`page warnings:\n${warnings.join("\n")}`);
   if (errors.length) {
     console.error(errors.join("\n"));
     process.exitCode = 1;

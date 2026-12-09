@@ -1005,6 +1005,11 @@ export async function createMapRendering({
   yieldToBrowser = null,
   // Receives the first bake's completed fraction (0..1) between slices.
   onProgress = null,
+  // Paints whole season sheets off the main thread (see
+  // createSeasonSheetBaker): `bake(day, regionalEconomy)` resolves to an
+  // image of the sheet for that day, or rejects if it cannot. Budgeted
+  // season changes use it, and paint here in slices once it has failed.
+  seasonSheetBaker = null,
 }) {
   // Bounds reject distant islands first; the bake tests thousands of points.
   const onLand = createWrappedPolygonLookup(
@@ -1627,9 +1632,11 @@ export async function createMapRendering({
       c.globalCompositeOperation = "multiply";
       c.globalAlpha = 0.36;
       const tileW = WORLD.w / 3;
+      // An image element, or an ImageBitmap on the season worker.
       const tileH =
         tileW *
-        (parchmentTexture.naturalHeight / parchmentTexture.naturalWidth);
+        ((parchmentTexture.naturalHeight ?? parchmentTexture.height) /
+          (parchmentTexture.naturalWidth ?? parchmentTexture.width));
       const rows = Math.ceil(WORLD.h / tileH);
       for (let row = 0; row < rows; row++) {
         for (let col = 0; col < 3; col++) {
@@ -2330,6 +2337,7 @@ export async function createMapRendering({
   // A sliced bake paints a spare sheet, so the chart stays whole meanwhile.
   let bakeProbe = null;
   function startSeasonBake(day, key, inPlace) {
+    if (!inPlace && seasonSheetBaker) return requestSeasonSheet(day, key);
     let target = sheetContext;
     let spare = null;
     if (!inPlace) {
@@ -2354,17 +2362,35 @@ export async function createMapRendering({
       },
     };
   }
+  // A bake on the season worker: `sheet` holds its image once it arrives,
+  // and `failed` is set if it cannot come.
+  function requestSeasonSheet(day, key) {
+    const bake = { day, key, sheet: null, failed: false };
+    seasonSheetBaker.bake(day, game.regionalEconomy).then(
+      (sheet) => {
+        // A bake abandoned for one painted here is not needed any more.
+        if (seasonBake === bake) bake.sheet = sheet;
+        else sheet?.close?.();
+      },
+      () => {
+        bake.failed = true;
+      },
+    );
+    return bake;
+  }
   function finishSeasonBake() {
-    const { day, key, spare } = seasonBake;
+    const { day, key, spare, sheet } = seasonBake;
     seasonBake = null;
-    if (spare) {
+    const source = spare ?? sheet;
+    if (source) {
       sheetContext.save();
       sheetContext.setTransform(1, 0, 0, 1, 0, 0);
       sheetContext.globalCompositeOperation = "copy";
-      sheetContext.drawImage(spare, 0, 0);
+      sheetContext.drawImage(source, 0, 0, mapLayer.width, mapLayer.height);
       sheetContext.restore();
       // Release the spare sheet's memory until the next season.
-      spare.width = spare.height = 0;
+      if (spare) spare.width = spare.height = 0;
+      else sheet.close?.();
     }
     seasonDay = day;
     seasonKey = key;
@@ -2391,11 +2417,13 @@ export async function createMapRendering({
     minimapFogCtx,
     // Seasonal pigment steps reuse the deterministic terrain plans. Returns
     // true when the live sheet changed. Without a budget the sheet is rebuilt
-    // in place at once. With `budgetMs`, the new season is painted onto a
-    // spare sheet for about that long per call and copied over the chart
-    // when complete, so no single frame pays for the whole bake. A season
-    // asked for during a bake waits for it to finish, so slow devices still
-    // make progress however quickly days pass.
+    // in place at once. With `budgetMs`, the season worker paints the new
+    // sheet, if there is one, and it is copied over the chart on the first
+    // call after it arrives; otherwise the new season is painted onto a spare
+    // sheet for about that long per call and copied over the chart when
+    // complete, so no single frame pays for the whole bake. A season asked
+    // for during a bake waits for it to finish, so slow devices still make
+    // progress however quickly days pass.
     updateSeason(day = game.day, { budgetMs = Infinity } = {}) {
       const started = performance.now();
       let changed = false;
@@ -2408,17 +2436,38 @@ export async function createMapRendering({
           }
           seasonBake = startSeasonBake(day, key, budgetMs === Infinity);
         }
-        let done;
-        do done = seasonBake.steps.next().done;
-        while (!done && performance.now() - started < budgetMs);
-        if (!done) {
-          seasonBake.finishQueuedWork();
-          return changed;
+        if (!seasonBake.steps) {
+          // On the season worker. Once it has failed, or when a call cannot
+          // wait for it, the same season is painted here instead.
+          if (!seasonBake.sheet) {
+            if (!seasonBake.failed && budgetMs !== Infinity) return changed;
+            if (seasonBake.failed) seasonSheetBaker = null;
+            const { day: bakeDay, key } = seasonBake;
+            seasonBake = startSeasonBake(bakeDay, key, budgetMs === Infinity);
+            continue;
+          }
+        } else {
+          let done;
+          do done = seasonBake.steps.next().done;
+          while (!done && performance.now() - started < budgetMs);
+          if (!done) {
+            seasonBake.finishQueuedWork();
+            return changed;
+          }
         }
         finishSeasonBake();
         changed = true;
         if (performance.now() - started >= budgetMs) return changed;
       }
+    },
+    // Paints the whole sheet for `day` in place at once, whatever season it
+    // shows: the season worker's bake.
+    bakeSheet(day) {
+      seasonBake = null;
+      for (const step of mapLayerSteps(sheetContext, day)) void step;
+      seasonDay = day;
+      seasonKey = seasonAtDay(day).key;
+      terrainDetailRendering.invalidate();
     },
   };
 }

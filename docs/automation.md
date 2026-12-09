@@ -179,6 +179,7 @@ receipt updates after trading and resting. Artifacts go to `.context/gameplay-te
 npm run profile:render
 npm run profile:render -- --hz 144 --frames 300
 npm run profile:render -- --season --frames 600
+npm run profile:render -- --tasks
 npm run profile:render -- --warmup 66 --frames 50 # docked at Orvessa Quay
 ```
 
@@ -190,6 +191,17 @@ the same frames whatever the machine's speed, and the game animates on the
 interpolated simulation clock (`elapsed()` on the demo session) rather than on
 whole 30 Hz ticks. `--season` sails instead to just before the next
 seasonal pigment change and records through the change.
+
+By default every frame runs in one browser task, which measures drawing calls
+steadily. Chromium then finishes the drawing queued on off-screen canvases
+only when they are next read, and delivers no messages until the run ends.
+`--tasks` ends a task after each frame, as the browser does between animation
+frames: drawing queued on every canvas finishes, and messages arrive, before
+the next frame, and each frame's time includes that. `--season` always runs
+this way, because the season worker (`src/season-sheet-worker.js`) paints the
+new season's chart sheet on its own thread and sends it as a message; the
+report's frames show the main thread's share, a single copy of the finished
+sheet, while the worker's painting runs alongside.
 
 The report first names the scene at the start and end of recording (at sea,
 or docked at a named harbor) and counts the frames recorded behind the harbor

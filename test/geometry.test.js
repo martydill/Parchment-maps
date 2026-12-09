@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   clipStrokeToConvexPolygon,
+  clipStrokesToConvexPolygon,
   clipToConvexPolygon,
   convexWinding,
   createPolygonBoundsContainment,
@@ -777,5 +778,124 @@ test("clipped stroke outlines cover what a stroke clipped to the polygon would",
       { width: 1 },
       square,
     )[0].every(([, y]) => y >= -1e-9),
+  );
+});
+
+test("strokes clipped together give each stroke's polygons, point for point as clipping every piece to every edge", () => {
+  // The reference: every dash or line piece's outline, unless it lies well
+  // inside, clipped against the whole polygon.
+  const reference = (
+    lines,
+    { width, cap = "butt", dash = [], arcSteps = 8 },
+    convex,
+  ) => {
+    const winding = convexWinding(convex);
+    const reach = (width / 2) * (cap === "square" ? Math.SQRT2 : 1) * 1.0001;
+    const inward = ([x, y]) =>
+      Math.min(
+        ...convex.map(([ax, ay], index) => {
+          const [bx, by] = convex[(index + 1) % convex.length];
+          return (
+            (winding * ((bx - ax) * (y - ay) - (by - ay) * (x - ax))) /
+            Math.hypot(bx - ax, by - ay)
+          );
+        }),
+      );
+    const polygons = [];
+    for (const [a, b] of lines) {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (!(length > 0)) continue;
+      const at = (distance) => [
+        a[0] + ((b[0] - a[0]) * distance) / length,
+        a[1] + ((b[1] - a[1]) * distance) / length,
+      ];
+      const pieces = dash.length ? dashIntervals(length, dash) : [[0, length]];
+      for (const [from, to] of pieces) {
+        const outline = segmentBand(at(from), at(to), width, cap, arcSteps);
+        if (!outline.length) continue;
+        const wellInside = Math.min(inward(at(from)), inward(at(to))) >= reach;
+        const inside = wellInside
+          ? outline
+          : clipToConvexPolygon(outline, convex, winding);
+        if (inside.length) polygons.push(inside);
+      }
+    }
+    return polygons;
+  };
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  let clipped = 0;
+  for (let trial = 0; trial < 300; trial++) {
+    // A convex polygon of 3 to 12 corners, of either winding, some long and
+    // thin like a foreshortened sail face.
+    const sides = 3 + Math.floor(random() * 10);
+    const turn = random() * Math.PI * 2,
+      stretch = 0.15 + random() * 2;
+    const convex = Array.from({ length: sides }, (_, index) => {
+      const angle = turn + (index / sides) * Math.PI * 2;
+      return [10 + Math.cos(angle) * 8, 10 + Math.sin(angle) * 8 * stretch];
+    });
+    if (random() < 0.5) convex.reverse();
+    const lines = Array.from({ length: 6 }, () => [
+      [random() * 26 - 3, random() * 26 - 3],
+      [random() * 26 - 3, random() * 26 - 3],
+    ]);
+    const strokes = [
+      { lines, width: 0.2 + random() * 2, cap: "butt" },
+      { lines, width: 0.2 + random() * 2, cap: "round", arcSteps: 5 },
+      { lines, width: 0.4, cap: "square", dash: [0.55, 1.25] },
+      { lines, width: 0.45, dash: [0.3, 0.2, 0.9] },
+    ];
+    const together = clipStrokesToConvexPolygon(strokes, convex);
+    assert.equal(together.length, strokes.length);
+    for (const [index, stroke] of strokes.entries()) {
+      const expected = reference(stroke.lines, stroke, convex);
+      assert.deepEqual(
+        together[index],
+        expected,
+        `trial ${trial}, stroke ${index}`,
+      );
+      assert.deepEqual(
+        clipStrokeToConvexPolygon(stroke.lines, stroke, convex),
+        expected,
+      );
+      clipped += expected.length;
+    }
+  }
+  assert.ok(clipped > 1000, `${clipped} polygons compared`);
+  assert.deepEqual(
+    clipStrokesToConvexPolygon(
+      [],
+      [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+      ],
+    ),
+    [],
+  );
+  assert.equal(
+    clipStrokesToConvexPolygon(
+      [
+        {
+          lines: [
+            [
+              [0, 0],
+              [1, 1],
+            ],
+          ],
+          width: 1,
+        },
+      ],
+      [
+        [0, 0],
+        [1, 1],
+        [2, 2],
+      ],
+    ),
+    null,
   );
 });
