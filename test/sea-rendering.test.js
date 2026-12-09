@@ -2103,6 +2103,67 @@ test("the tidal shelf is cached and painted again only when the tide moves a ste
   });
 });
 
+test("a step of the tide is built behind the shelf on show, a portion per redraw", async () => {
+  const { LAND_NAMES } = await import("../src/names.js");
+  withRecordedPaths(() => {
+    // A ragged island, so its shelf holds well over one portion of patches.
+    const poly = Array.from({ length: 96 }, (_, i) => {
+      const angle = (i / 96) * Math.PI * 2;
+      const radius = i % 2 ? 150 : 170;
+      return [500 + Math.cos(angle) * radius, 400 + Math.sin(angle) * radius];
+    });
+    const renderer = createSeaRendering({
+      WORLD: { w: 1000, h: 800 },
+      lands: [{ name: LAND_NAMES.eoslynKeys, poly }],
+    });
+    const render = (time) => {
+      const recording = recordingContext();
+      renderer.drawSurface(recording.context, { ...options, time });
+      return recording;
+    };
+    const patchesIn = (image) => {
+      const start = image.calls.findLastIndex(([key]) => key === "clearRect");
+      return image.calls.slice(start).filter(([key]) => key === "rotate")
+        .length;
+    };
+    const paints = (image) =>
+      image.calls.filter(([key]) => key === "clearRect").length;
+    // 61 s: a third of the way out, the shelf is painted in one redraw.
+    const shown = tidalImage(render(61000));
+    const count = patchesIn(shown);
+    assert.ok(count > 128, `${count} patches`);
+    // The next step (from 62 s) is painted into a spare image, at most 64
+    // patches a redraw, while the shelf on show stands in for it.
+    const before = stampCanvases.length;
+    assert.equal(tidalImage(render(62000)), shown);
+    const spare = stampCanvases
+      .slice(before)
+      .find((canvas) =>
+        canvas.calls.some(
+          ([key, value]) => key === "fillStyle" && value === "#c5b780",
+        ),
+      );
+    assert.ok(spare, "the step was not built behind the shelf");
+    assert.equal(patchesIn(spare), 64);
+    assert.equal(tidalImage(render(62030)), shown);
+    assert.equal(patchesIn(spare), 128);
+    assert.equal(tidalImage(render(62060)), spare, "then shown whole");
+    assert.equal(patchesIn(spare), count);
+    assert.equal(paints(shown), 1);
+    assert.equal(paints(spare), 1);
+    const alpha = spare.calls.find(
+      ([key, value]) => key === "globalAlpha" && value < 1,
+    )[1];
+    assert.equal(alpha, 34 / 64);
+    assert.equal(tidalImage(render(62090)), spare);
+    assert.equal(paints(spare), 1);
+    // A jump of several steps (as after time in port) repaints at once.
+    assert.equal(tidalImage(render(70000)), spare);
+    assert.equal(paints(spare), 2);
+    assert.equal(patchesIn(spare), count);
+  });
+});
+
 test("material surf wraps, freezes with reduced motion, and leaves marsh channels quiet", async () => {
   const { LAND_NAMES } = await import("../src/names.js");
   const previousPath = globalThis.Path2D;

@@ -77,6 +77,10 @@ const currentFoamStyles = Array.from(
 
 // Visible steps of the tidal shelf over one rise or fall of the tide.
 const TIDE_STEPS = 64;
+// A new step of the shelf is painted over at most this many sea redraws,
+// in portions of at least TIDAL_PORTION patches.
+const TIDAL_PORTIONS = 8;
+const TIDAL_PORTION = 64;
 
 const shadowCurve = [-1, 3, -0.3, -2, 0.4, 7, 1, 1];
 const glintCurve = [-0.8, 0, -0.35, -3, 0.25, 3, 0.72, -1];
@@ -366,50 +370,79 @@ export function createSeaRendering({
   const waveCrests = new Map();
   const shoreBreaks = createShoreBreakBatch();
   // The tidal shelf moves only with the visual tide, whose cycle takes
-  // minutes, yet each of its hundreds of patches needs its own clip. They
-  // are painted into one cached, world-anchored image instead, painted again
-  // when the tide moves a visible step (at most about once a second), the
-  // view pans past the image's padding, or the zoom changes. The patches
-  // line the coasts, so only the tiles of the image they touch are copied.
+  // minutes, yet it holds hundreds of patches. They are painted into one
+  // cached, world-anchored image instead, painted again when the tide moves
+  // a visible step (at most about once a second), the view pans past the
+  // image's padding, or the zoom changes. A step's repaint is built behind
+  // the image on show over several redraws, so it never lands in one frame;
+  // a jump of more than one step (after time in port) repaints at once. The
+  // patches line the coasts, so only the tiles of the image they touch are
+  // copied.
   const tidalCache = createWorldLayerCache({ padding: 128, tile: 64 });
+  const nextTideStep = (shown, exposure) =>
+    Math.abs(shown - exposure) * TIDE_STEPS < 1.5;
   function drawTidalPatches(c, camera, vw, vh, tide) {
     const exposure = Math.round(tide.exposure * TIDE_STEPS) / TIDE_STEPS;
     // drawTidalShore paints nothing this close to high water.
     if (exposure < 0.001) return;
     const stepped = { ...tide, exposure };
     const z = camera.zoom;
+    const { x: cameraX, y: cameraY } = camera;
     tidalCache.draw(c, {
       zoom: z,
       vw,
       vh,
       key: exposure,
-      paint(layer, area, cover) {
+      progressive: nextTideStep,
+      *paint(layer, area, cover) {
         const halfW = area.vw / (2 * z);
         const halfH = area.vh / (2 * z * MAP_TILT_COS);
         const bounds = {
-          left: camera.x - halfW,
-          right: camera.x + halfW,
-          top: camera.y - halfH,
-          bottom: camera.y + halfH,
+          left: cameraX - halfW,
+          right: cameraX + halfW,
+          top: cameraY - halfH,
+          bottom: cameraY + halfH,
         };
+        // Cull first, so the patches can be shared out evenly.
+        const groups = [];
+        let count = 0;
         for (const { tidalShore, depth, offset } of visibleCoasts(
           camera,
           area.vw,
           area.vh,
         )) {
+          const patches = tidalShore.filter((patch) =>
+            inView(patch.x + offset, patch.y + depth, 36, bounds),
+          );
+          if (!patches.length) continue;
+          groups.push({ patches, depth, offset });
+          count += patches.length;
+        }
+        const portion = Math.max(
+          TIDAL_PORTION,
+          Math.ceil(count / TIDAL_PORTIONS),
+        );
+        let left = portion;
+        for (const { patches, depth, offset } of groups) {
           layer.save();
           layer.translate(offset, 0);
-          for (const patch of tidalShore)
-            if (inView(patch.x + offset, patch.y + depth, 36, bounds)) {
-              drawTidalShore(layer, patch, depth, stepped);
-              const extent = tidalPatchBounds(patch, depth, exposure);
-              cover(
-                extent.left + offset,
-                extent.top,
-                extent.right + offset,
-                extent.bottom,
-              );
-            }
+          for (const patch of patches) {
+            drawTidalShore(layer, patch, depth, stepped);
+            const extent = tidalPatchBounds(patch, depth, exposure);
+            cover(
+              extent.left + offset,
+              extent.top,
+              extent.right + offset,
+              extent.bottom,
+            );
+            if (--left > 0) continue;
+            left = portion;
+            // Between portions the layer holds no saved state.
+            layer.restore();
+            yield;
+            layer.save();
+            layer.translate(offset, 0);
+          }
           layer.restore();
         }
       },

@@ -260,3 +260,210 @@ test("sparse layers copy only the tiles their paint covers, in whole-pixel recta
     [448, 384, 128, 64, 358, 284, 128, 64],
   );
 });
+
+// A generator paint that draws `count` portions, logging each one.
+function portions(log, label, count = 3, value = undefined) {
+  return function* (layer) {
+    for (let i = 0; i < count; i++) {
+      layer.drawImage(`${label}${i}`, 0, 0);
+      log.push(`${label}${i}`);
+      if (i < count - 1) yield;
+    }
+    return value;
+  };
+}
+
+test("a progressive paint builds a new key behind the image on show, a portion per draw", (t) => {
+  const env = setup(t);
+  const log = [];
+  const draw = (key, label) =>
+    env.draw({ key, progressive: true, paint: portions(log, label) });
+  const first = draw(1, "a");
+  assert.equal(first.repainted, true);
+  assert.deepEqual(log, ["a0", "a1", "a2"], "with nothing shown, at once");
+  const [front] = env.canvases;
+  assert.equal(first.blit[1], front);
+
+  log.length = 0;
+  let frame = draw(2, "b");
+  assert.equal(frame.repainted, false);
+  assert.deepEqual(log, ["b0"]);
+  assert.equal(frame.blit[1], front, "the old image stands in");
+  const back = env.canvases[1];
+  assert.deepEqual(
+    back.context.calls.slice(0, 3),
+    [
+      ["setTransform", 1, 0, 0, 1, 0, 0],
+      ["clearRect", 0, 0, 1800, 1400],
+      ["setTransform", 2, 0, 0, 1.5, 500, 400],
+    ],
+    "the spare is painted through the same transform",
+  );
+  frame = draw(2, "ignored");
+  assert.equal(frame.repainted, false);
+  assert.deepEqual(log, ["b0", "b1"], "the build resumes, not restarts");
+  frame = draw(2, "ignored");
+  assert.equal(frame.repainted, true, "the finished build is shown");
+  assert.deepEqual(log, ["b0", "b1", "b2"]);
+  assert.equal(frame.blit[1], back);
+  assert.deepEqual(frame.blit.slice(2, 6), [-100, -100, 1800, 1400]);
+  assert.equal(draw(2, "c").repainted, false);
+  assert.deepEqual(log, ["b0", "b1", "b2"], "a current image keeps");
+
+  // The next key is built in the image that was on show before.
+  draw(3, "d");
+  assert.deepEqual(front.context.calls.at(-1), ["drawImage", "d0", 0, 0, 1]);
+  assert.equal(env.canvases.length, 2);
+});
+
+test("a progressive paint repaints at once for a key the shown image may not stand in for", (t) => {
+  const env = setup(t);
+  const log = [];
+  const near = (shown, key) => Math.abs(shown - key) <= 1;
+  const draw = (key, label) =>
+    env.draw({ key, progressive: near, paint: portions(log, label) });
+  draw(1, "a");
+  log.length = 0;
+  assert.equal(draw(5, "b").repainted, true);
+  assert.deepEqual(log, ["b0", "b1", "b2"], "a jump paints in one draw");
+  assert.equal(env.canvases.length, 1);
+
+  // A build for a key that is passed by is dropped, never resumed.
+  log.length = 0;
+  assert.equal(draw(6, "c").repainted, false);
+  assert.equal(draw(7, "d").repainted, true, "two steps on, at once");
+  assert.deepEqual(log, ["c0", "d0", "d1", "d2"]);
+  log.length = 0;
+  draw(8, "e");
+  assert.equal(draw(7, "f").repainted, false, "back to the shown key");
+  assert.equal(draw(7, "g").repainted, false);
+  assert.deepEqual(log, ["e0"]);
+  assert.equal(draw(8, "h").repainted, false, "a fresh build starts");
+  assert.deepEqual(log, ["e0", "h0"]);
+});
+
+test("a progressive paint builds ahead of a pan, sooner the faster it pans, and finishes when the pan needs it", (t) => {
+  const env = setup(t);
+  const log = [];
+  const base = env.target.transform;
+  const draw = (e, label = "x") => {
+    env.target.transform = { ...base, e };
+    return env.draw({ key: 1, progressive: true, paint: portions(log, label) });
+  };
+  draw(400, "a");
+  log.length = 0;
+  // The margin is 100 device pixels. A slow pan, a pixel a draw, starts a
+  // build once three quarters of it is used.
+  for (let e = 401; e <= 475; e++) draw(e);
+  assert.deepEqual(log, []);
+  const [front] = env.canvases;
+  let frame = draw(476, "b");
+  assert.equal(frame.repainted, false);
+  assert.deepEqual(log, ["b0"]);
+  assert.equal(frame.blit[1], front);
+  const back = env.canvases[1];
+  assert.deepEqual(back.context.calls[2], [
+    "setTransform",
+    2,
+    0,
+    0,
+    1.5,
+    576,
+    400,
+  ]);
+  draw(477);
+  frame = draw(478);
+  assert.equal(frame.repainted, true, "three portions, three draws");
+  assert.deepEqual(log, ["b0", "b1", "b2"]);
+  assert.equal(frame.blit[1], back);
+  assert.deepEqual(frame.blit.slice(2, 4), [-98, -100]);
+
+  // At 20 pixels a draw, one and a half builds of three draws need 90 of
+  // the margin's pixels, so the next build starts after only 22.
+  log.length = 0;
+  frame = draw(498, "c");
+  assert.deepEqual(log, ["c0"]);
+  draw(518);
+  assert.equal(draw(538).repainted, true);
+  assert.deepEqual(log, ["c0", "c1", "c2"]);
+
+  // Past the shown image's margin a build is finished, not started over.
+  log.length = 0;
+  draw(560, "d");
+  assert.deepEqual(log, ["d0"]);
+  frame = draw(640);
+  assert.equal(frame.repainted, true);
+  assert.deepEqual(log, ["d0", "d1", "d2"]);
+  assert.equal(frame.blit[1], back);
+  assert.deepEqual(frame.blit.slice(2, 4), [-20, -100]);
+});
+
+test("a progressive build is dropped for projection changes, cadences and invalidation", (t) => {
+  const env = setup(t);
+  const log = [];
+  const draw = (key, label, options = {}) =>
+    env.draw({
+      key,
+      progressive: true,
+      paint: portions(log, label),
+      ...options,
+    });
+  const base = env.target.transform;
+  draw(1, "a");
+  log.length = 0;
+  draw(2, "b");
+  env.target.transform = { ...base, a: 2.2 };
+  const zoomed = draw(2, "c");
+  assert.equal(zoomed.repainted, true);
+  assert.deepEqual(log, ["b0", "c0", "c1", "c2"]);
+  assert.equal(zoomed.blit[1], env.canvases[0]);
+
+  log.length = 0;
+  draw(3, "d");
+  env.cache.invalidate();
+  assert.equal(draw(3, "e").repainted, true);
+  assert.deepEqual(log, ["d0", "e0", "e1", "e2"]);
+
+  // A cadence refreshes moving artwork, so it never lets an image stand in.
+  log.length = 0;
+  const cadence = createRenderCadence(1000 / 30, Infinity);
+  draw(4, "f");
+  assert.equal(draw(4, "g", { cadence, time: 1000 }).repainted, true);
+  assert.equal(draw(5, "h", { cadence, time: 1010 }).repainted, true);
+  assert.deepEqual(log, ["f0", "g0", "g1", "g2", "h0", "h1", "h2"]);
+});
+
+test("unfinished generator paints are painted again, and plain draws run them whole", (t) => {
+  const env = setup(t);
+  const log = [];
+  env.draw({ key: 1, paint: portions(log, "a") });
+  assert.deepEqual(log, ["a0", "a1", "a2"], "without progressive, at once");
+  assert.equal(
+    env.draw({ key: 1, paint: portions(log, "b", 2, false) }).repainted,
+    false,
+  );
+  assert.equal(
+    env.draw({ key: 2, paint: portions(log, "b", 2, false) }).repainted,
+    true,
+  );
+  assert.equal(
+    env.draw({ key: 2, paint: portions(log, "c") }).repainted,
+    true,
+    "an unfinished paint is painted again",
+  );
+  assert.deepEqual(log, ["a0", "a1", "a2", "b0", "b1", "c0", "c1", "c2"]);
+
+  // An unfinished build is shown, then painted again at once.
+  log.length = 0;
+  const draw = (key, label, value) =>
+    env.draw({
+      key,
+      progressive: true,
+      paint: portions(log, label, 2, value),
+    });
+  draw(3, "d", false);
+  assert.equal(draw(3, "x").repainted, true);
+  assert.equal(draw(3, "e").repainted, true);
+  assert.deepEqual(log, ["d0", "d1", "e0", "e1"]);
+  assert.equal(draw(3, "f").repainted, false);
+});
