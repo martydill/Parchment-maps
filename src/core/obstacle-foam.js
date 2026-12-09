@@ -212,6 +212,61 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
     return entries;
   }
 
+  // A cell's neighborhood, narrowed again to the quarter-cell square a point
+  // lies in. Corner swirls keep their order: their pushes add up in sequence.
+  // Edges are sorted nearest first from the square's center, so the search
+  // for the nearest edge can stop once no remaining edge could beat the one
+  // it holds. Ties go to the edge earlier in the neighborhood, as in a scan
+  // of the whole list, so the result is the same.
+  const quarter = cell / 4;
+  // The east-west distance from x to an entry, across the seam if shorter.
+  const reachAcross = (x, s) => {
+    let reachX = Math.abs(x - s.x);
+    if (reachX > halfWidth) {
+      reachX %= worldWidth;
+      if (reachX > halfWidth) reachX = worldWidth - reachX;
+    }
+    return reachX;
+  };
+  // Half the square's diagonal, and a margin that outlasts rounding.
+  const quarterReach = (Math.SQRT2 * quarter) / 2 + 0.01;
+  const locals = new Map();
+  function local(column, row, x, y) {
+    const qx = clamp(Math.floor((x - column * cell) / quarter), 0, 3);
+    const qy = clamp(Math.floor((y - row * cell) / quarter), 0, 3);
+    const id = key(column, row) * 16 + qy * 4 + qx;
+    let found = locals.get(id);
+    if (found) return found;
+    const centerX = column * cell + (qx + 0.5) * quarter,
+      centerY = row * cell + (qy + 0.5) * quarter;
+    const vortices = [];
+    const edges = [];
+    let halfLength = 0;
+    neighborhood(column, row).forEach((entry, order) => {
+      let offsetX = Math.abs(entry.x - centerX) % worldWidth;
+      if (offsetX > halfWidth) offsetX = worldWidth - offsetX;
+      const offsetY = Math.abs(entry.y - centerY);
+      // Out of reach of every point of the square: the box test in sample()
+      // would skip it everywhere.
+      if (
+        offsetX - quarter / 2 > entry.reach + 0.01 ||
+        offsetY - quarter / 2 > entry.reach + 0.01
+      )
+        return;
+      if (entry.vortex) vortices.push(entry);
+      else {
+        edges.push({ entry, order, from: Math.hypot(offsetX, offsetY) });
+        halfLength = Math.max(halfLength, entry.length / 2);
+      }
+    });
+    edges.sort((a, b) => a.from - b.from || a.order - b.order);
+    found = { vortices, edges, halfLength };
+    // Keep the cache bounded as voyages move through new coastlines.
+    if (locals.size >= 4096) locals.delete(locals.keys().next().value);
+    locals.set(id, found);
+    return found;
+  }
+
   function sample(x, y, windAngle, roughness) {
     const current = currentAtPosition({ x, y }, currents, worldWidth);
     const speed = 4 + clamp(roughness, 0, 1) * 4;
@@ -221,41 +276,45 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
       flowY = vy;
     const magnitude = Math.hypot(vx, vy) || 1;
     let nearest = null;
+    let nearestOrder = Infinity;
     const column = Math.floor(x / cell),
       row = Math.floor(y / cell);
-    for (const s of neighborhood(column, row)) {
-      // Most of the nine cells' entries are out of reach. A conservative box
-      // test skips them before the exact wrapped geometry below; an entry it
-      // keeps contributes exactly as before.
-      let reachX = Math.abs(x - s.x);
-      if (reachX > halfWidth) {
-        reachX %= worldWidth;
-        if (reachX > halfWidth) reachX = worldWidth - reachX;
-      }
+    const { vortices, edges, halfLength } = local(column, row, x, y);
+    // Most entries are out of reach. A conservative box test skips them
+    // before the exact wrapped geometry; an entry it keeps contributes
+    // exactly as before.
+    for (const s of vortices) {
+      if (reachAcross(x, s) > s.reach || Math.abs(y - s.y) > s.reach) continue;
+      const px = nearestWrapped(s.x, x, worldWidth);
+      const downstream = (flowX * s.nx + flowY * s.ny) / magnitude;
+      if (downstream <= 0.12) continue;
+      const dx = x - px - s.nx * s.radius * 1.35,
+        dy = y - s.y - s.ny * s.radius * 1.35;
+      const r = Math.hypot(dx, dy) / s.radius;
+      if (r >= 2.6) continue;
+      const spin = Math.sign(flowX * s.ny - flowY * s.nx) || 1;
+      const strength = Math.exp(-r * r * 0.65) * downstream;
+      vx += ((-dy / s.radius) * spin * 19 - flowX * 0.7) * strength;
+      vy += ((dx / s.radius) * spin * 19 - flowY * 0.7) * strength;
+    }
+    for (const { entry: s, order, from } of edges) {
+      // Every later edge's midpoint is at least this far from the square's
+      // center, so farther from the point than the test below allows.
+      if (
+        from - quarterReach >
+        (nearest ? nearest.distance : 42) + halfLength + 0.001
+      )
+        break;
+      const reachX = reachAcross(x, s);
       const reachY = y - s.y;
       if (reachX > s.reach || Math.abs(reachY) > s.reach) continue;
-      if (!s.vortex) {
-        // Every point of a segment lies within half its length of its
-        // midpoint (s.x, s.y). One whose midpoint is farther than the nearest
-        // edge so far, or the 42-unit reach, plus that half length cannot be
-        // nearer, so skip its exact distance; the margin outlasts rounding.
-        const limit = (nearest ? nearest.distance : 42) + s.length / 2 + 0.001;
-        if (reachX * reachX + reachY * reachY > limit * limit) continue;
-      }
+      // Every point of a segment lies within half its length of its
+      // midpoint (s.x, s.y). One whose midpoint is farther than the nearest
+      // edge so far, or the 42-unit reach, plus that half length cannot be
+      // nearer, so skip its exact distance; the margin outlasts rounding.
+      const limit = (nearest ? nearest.distance : 42) + s.length / 2 + 0.001;
+      if (reachX * reachX + reachY * reachY > limit * limit) continue;
       const px = nearestWrapped(s.x, x, worldWidth);
-      if (s.vortex) {
-        const downstream = (flowX * s.nx + flowY * s.ny) / magnitude;
-        if (downstream <= 0.12) continue;
-        const dx = x - px - s.nx * s.radius * 1.35,
-          dy = y - s.y - s.ny * s.radius * 1.35;
-        const r = Math.hypot(dx, dy) / s.radius;
-        if (r >= 2.6) continue;
-        const spin = Math.sign(flowX * s.ny - flowY * s.nx) || 1;
-        const strength = Math.exp(-r * r * 0.65) * downstream;
-        vx += ((-dy / s.radius) * spin * 19 - flowX * 0.7) * strength;
-        vy += ((dx / s.radius) * spin * 19 - flowY * 0.7) * strength;
-        continue;
-      }
       const ax = px - (s.tx * s.length) / 2;
       const ay = s.ay;
       const along = clamp((x - ax) * s.tx + (y - ay) * s.ty, 0, s.length);
@@ -264,8 +323,15 @@ export function createObstacleFlow(obstacles, worldWidth, currents = []) {
       const dx = x - qx,
         dy = y - qy,
         distance = Math.hypot(dx, dy);
-      if (distance < 42 && (!nearest || distance < nearest.distance))
+      if (
+        distance < 42 &&
+        (!nearest ||
+          distance < nearest.distance ||
+          (distance === nearest.distance && order < nearestOrder))
+      ) {
         nearest = { s, distance, qx, qy, side: dx * s.nx + dy * s.ny };
+        nearestOrder = order;
+      }
     }
     if (nearest) {
       const { s, distance } = nearest;
@@ -293,6 +359,32 @@ function nearView(p, view, margin, worldWidth) {
   );
 }
 
+// The entries of list that nearView keeps, in order. Each entry's wrapped
+// longitude is passed in, worked out once, so the test is nearView's own
+// arithmetic without wrapping every entry again for every view.
+function filterNearView(list, wrapped, view, margin, worldWidth) {
+  const center = (view.left + view.right) / 2;
+  const origin = wrap(center, worldWidth);
+  const half = worldWidth / 2;
+  const left = view.left - margin,
+    right = view.right + margin,
+    top = view.top - margin,
+    bottom = view.bottom + margin;
+  const kept = [];
+  for (let i = 0; i < list.length; i++) {
+    let delta = wrapped[i] - origin;
+    if (delta > half) delta -= worldWidth;
+    if (delta < -half) delta += worldWidth;
+    const x = center + delta;
+    const { y } = list[i];
+    if (x >= left && x <= right && y >= top && y <= bottom) kept.push(list[i]);
+  }
+  return kept;
+}
+
+const wrappedLongitudes = (list, worldWidth) =>
+  Float64Array.from(list, (s) => wrap(s.x, worldWidth));
+
 // Returns, for each view, the emitters within the margin of it in their
 // original order, as filtering every emitter in the world would. It keeps
 // those near a padded copy of the view while later views stay inside it, so
@@ -300,7 +392,9 @@ function nearView(p, view, margin, worldWidth) {
 // span (with the margin) is under half the world wide, an emitter has one
 // copy in it, so the padded test keeps every emitter the view's test would.
 export function createEmitterWindow(emitters, worldWidth, margin = 60) {
+  const everyLongitude = wrappedLongitudes(emitters, worldWidth);
   let candidates = [];
+  let longitudes = everyLongitude;
   let padded = null;
   return (view) => {
     if (
@@ -320,13 +414,24 @@ export function createEmitterWindow(emitters, worldWidth, margin = 60) {
       };
       if (!((padded.right - padded.left) / 2 + margin < worldWidth / 2 - 1)) {
         padded = null;
-        return emitters.filter((s) => nearView(s, view, margin, worldWidth));
+        return filterNearView(
+          emitters,
+          everyLongitude,
+          view,
+          margin,
+          worldWidth,
+        );
       }
-      candidates = emitters.filter((s) =>
-        nearView(s, padded, margin, worldWidth),
+      candidates = filterNearView(
+        emitters,
+        everyLongitude,
+        padded,
+        margin,
+        worldWidth,
       );
+      longitudes = wrappedLongitudes(candidates, worldWidth);
     }
-    return candidates.filter((s) => nearView(s, view, margin, worldWidth));
+    return filterNearView(candidates, longitudes, view, margin, worldWidth);
   };
 }
 
@@ -335,13 +440,31 @@ export function createEmitterWindow(emitters, worldWidth, margin = 60) {
 export function createObstacleFoam(flow, worldWidth) {
   let particles = [];
   let previous;
-  let previousEmitters = [];
+  let previousView = null;
   let clock = 0;
   let serial = 0;
   let carry = 0;
   const nearby = (p, view, margin = 100) =>
     nearView(p, view, margin, worldWidth);
   const nearbyEmitters = createEmitterWindow(flow.emitters, worldWidth);
+  // Whether the emitters near view differ from those near the previous
+  // update's view, in which emitters or their order.
+  function emittersChanged(view, emitters) {
+    if (!previousView) return emitters().length > 0;
+    if (
+      view.left === previousView.left &&
+      view.right === previousView.right &&
+      view.top === previousView.top &&
+      view.bottom === previousView.bottom
+    )
+      return false;
+    const before = nearbyEmitters(previousView);
+    const now = emitters();
+    return (
+      before.length !== now.length ||
+      now.some((emitter, index) => emitter !== before[index])
+    );
+  }
   function step(dt, emitters, options, limit) {
     clock += dt;
     carry +=
@@ -401,33 +524,38 @@ export function createObstacleFoam(flow, worldWidth) {
   return {
     update(time, options) {
       const limit = Math.round(280 + clamp(options.detail ?? 1, 0, 1) * 440);
-      const emitters = nearbyEmitters(options.view);
-      const changedEmitters =
-        previousEmitters.length !== emitters.length ||
-        emitters.some((emitter, index) => emitter !== previousEmitters[index]);
+      const { view } = options;
+      // The emitters near a view depend on the view alone, so they are
+      // listed only when a step or a frozen sea needs them: most frames at
+      // high refresh rates fall between fixed steps.
+      let listed = null;
+      const emitters = () => (listed ??= nearbyEmitters(view));
       // A frozen sea still needs an established foam pattern when panning to
       // new shores; unchanged emitters retain exactly the same snapshot.
       if (
         previous === undefined ||
         time < previous ||
-        (time === previous && changedEmitters)
+        (time === previous && emittersChanged(view, emitters))
       ) {
         particles = [];
         carry = 0;
         serial = 0;
         clock = 0;
         for (let warm = 0; warm < 80; warm++)
-          step(STEP, emitters, options, limit);
+          step(STEP, emitters(), options, limit);
         previous = time;
       }
       const elapsed = Math.min(0.25, Math.max(0, time - previous));
       const steps = Math.floor((elapsed + 1e-8) / STEP);
-      for (let i = 0; i < steps; i++) step(STEP, emitters, options, limit);
+      for (let i = 0; i < steps; i++) step(STEP, emitters(), options, limit);
       previous = time - (elapsed - steps * STEP);
-      particles = particles
-        .filter((p) => nearby(p, options.view))
-        .slice(0, limit);
-      previousEmitters = emitters;
+      particles = particles.filter((p) => nearby(p, view)).slice(0, limit);
+      previousView = {
+        left: view.left,
+        right: view.right,
+        top: view.top,
+        bottom: view.bottom,
+      };
       return particles;
     },
   };

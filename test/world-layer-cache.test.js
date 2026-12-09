@@ -36,7 +36,7 @@ function recordingContext(transform) {
   return context;
 }
 
-function setup(t) {
+function setup(t, cacheOptions = { padding: 50 }) {
   const previous = globalThis.document;
   const canvases = [];
   globalThis.document = {
@@ -52,7 +52,7 @@ function setup(t) {
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;
   });
-  const cache = createWorldLayerCache({ padding: 50 });
+  const cache = createWorldLayerCache(cacheOptions);
   const target = recordingContext({ a: 2, b: 0, c: 0, d: 1.5, e: 400, f: 300 });
   const views = [];
   const draw = (options = {}) => {
@@ -195,4 +195,68 @@ test("a cached layer whose paint is unfinished paints again until it completes",
   assert.equal(env.draw({ paint }).repainted, true, "finished now");
   assert.equal(env.draw({ paint }).repainted, false, "complete images keep");
   assert.equal(env.canvases.length, 1);
+});
+
+test("sparse layers copy only the tiles their paint covers, in whole-pixel rectangles", (t) => {
+  const env = setup(t, { padding: 50, tile: 64 });
+  const copies = (paint, options = {}) => {
+    const before = env.target.calls.length;
+    env.cache.invalidate();
+    env.draw({ paint, ...options });
+    return env.target.calls
+      .slice(before)
+      .filter(([method]) => method === "drawImage")
+      .map(([, , ...args]) => args.slice(0, -1));
+  };
+  // World (0, 0)-(10, 10) lands on image pixels (500, 400)-(520, 415): the
+  // target maps x by 2 and y by 1.5, plus its offset and the 100-pixel
+  // margin. With two pixels for antialiasing that is tiles 7-8 of row 6.
+  assert.deepEqual(
+    copies((layer, view, cover) => cover(0, 0, 10, 10)),
+    [[448, 384, 128, 64, 348, 284, 128, 64]],
+  );
+  // Rows that repeat a run stack into one rectangle; other runs stand alone.
+  assert.deepEqual(
+    copies((layer, view, cover) => {
+      cover(0, 0, 10, 60);
+      cover(200, 0, 210, 10);
+    }),
+    [
+      [896, 384, 64, 64, 796, 284, 64, 64],
+      [448, 384, 128, 128, 348, 284, 128, 128],
+    ],
+  );
+  // The last column is only as wide as the image.
+  const [edge] = copies((layer, view, cover) => cover(640, 0, 700, 10));
+  assert.equal(edge[0] + edge[2], 1800);
+  // Off the image, nothing; nothing reported, nothing copied at all.
+  assert.deepEqual(
+    copies((layer, view, cover) => cover(5000, 5000, 5010, 5010)),
+    [],
+  );
+  assert.deepEqual(
+    copies(() => {}),
+    [],
+  );
+  // An unbounded rectangle, or an image that is not at device scale, copies
+  // the whole image as before.
+  assert.deepEqual(
+    copies((layer, view, cover) => cover(0, NaN, 10, 10)),
+    [[-100, -100, 1800, 1400]],
+  );
+  assert.deepEqual(
+    copies((layer, view, cover) => cover(0, 0, 10, 10), { resolution: 1 }),
+    [[-100, -100, 1800, 1400]],
+  );
+  // A pan reuses the covered tiles, moved with the image.
+  env.cache.invalidate();
+  env.draw({ paint: (layer, view, cover) => cover(0, 0, 10, 10) });
+  env.target.transform = { ...env.target.transform, e: 410 };
+  env.draw({ paint: (layer, view, cover) => cover(0, 0, 10, 10) });
+  assert.deepEqual(
+    env.target.calls
+      .findLast(([method]) => method === "drawImage")
+      .slice(2, 10),
+    [448, 384, 128, 64, 358, 284, 128, 64],
+  );
 });

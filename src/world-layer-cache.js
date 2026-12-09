@@ -7,10 +7,86 @@
 // by the change in the transform's translation until the pan uses up the
 // padding, the projection or key changes, or an optional cadence asks for a
 // fresh paint of moving artwork.
-export function createWorldLayerCache({ padding = 96 } = {}) {
+//
+// Sparse artwork can name a `tile` size in device pixels. Its paint then
+// reports the world rectangles it draws in through `cover`, and at device
+// resolution only the tiles those touch are copied: whole-pixel copies of the
+// same pixels, so the result matches copying the whole, mostly empty image.
+// Nothing reported, nothing is copied.
+const COVER_FRINGE = 2;
+export function createWorldLayerCache({ padding = 96, tile = 0 } = {}) {
   let canvas;
   let context;
   let painted = null;
+  // One flag per tile of the image, or null when every pixel is copied.
+  let covered = null;
+  let tileColumns = 0;
+  let tileRows = 0;
+  // The world-to-image transform of the latest paint, for `cover`.
+  let toImage = null;
+  // Marks the tiles under a world rectangle, widened for antialiasing.
+  function cover(left, top, right, bottom) {
+    if (!covered) return;
+    const { a, b, c, d, e, f } = toImage;
+    const xs = [
+      a * left + c * top,
+      a * right + c * top,
+      a * left + c * bottom,
+      a * right + c * bottom,
+    ];
+    const ys = [
+      b * left + d * top,
+      b * right + d * top,
+      b * left + d * bottom,
+      b * right + d * bottom,
+    ];
+    const minX = Math.min(...xs) + e - COVER_FRINGE,
+      maxX = Math.max(...xs) + e + COVER_FRINGE,
+      minY = Math.min(...ys) + f - COVER_FRINGE,
+      maxY = Math.max(...ys) + f + COVER_FRINGE;
+    if (![minX, maxX, minY, maxY].every(Number.isFinite)) {
+      // An unbounded rectangle may cover anything: copy the whole image.
+      covered = null;
+      return;
+    }
+    const first = Math.max(0, Math.floor(minX / tile)),
+      last = Math.min(tileColumns - 1, Math.floor(maxX / tile)),
+      firstRow = Math.max(0, Math.floor(minY / tile)),
+      lastRow = Math.min(tileRows - 1, Math.floor(maxY / tile));
+    for (let row = firstRow; row <= lastRow; row++)
+      covered.fill(1, row * tileColumns + first, row * tileColumns + last + 1);
+  }
+  // Copies the covered tiles: runs along each row, stacked into one
+  // rectangle while the rows below repeat them.
+  function copyCovered(c, x, y, width, height) {
+    let open = new Map();
+    const flush = (runs) => {
+      for (const run of runs.values()) {
+        const sx = run.first * tile,
+          sy = run.top * tile;
+        const sw = Math.min(width, (run.last + 1) * tile) - sx,
+          sh = Math.min(height, run.bottom * tile) - sy;
+        c.drawImage(canvas, sx, sy, sw, sh, x + sx, y + sy, sw, sh);
+      }
+    };
+    for (let row = 0; row <= tileRows; row++) {
+      const next = new Map();
+      for (let column = 0; row < tileRows && column < tileColumns; column++) {
+        if (!covered[row * tileColumns + column]) continue;
+        let last = column;
+        while (last + 1 < tileColumns && covered[row * tileColumns + last + 1])
+          last++;
+        const id = column * tileColumns + last;
+        const run = open.get(id) ?? { first: column, last, top: row };
+        open.delete(id);
+        run.bottom = row + 1;
+        next.set(id, run);
+        column = last;
+      }
+      flush(open);
+      open = next;
+    }
+  }
   return {
     // Forgets the image; the next draw paints again.
     invalidate() {
@@ -87,19 +163,38 @@ export function createWorldLayerCache({ padding = 96 } = {}) {
         context.globalCompositeOperation = "source-over";
         context.imageSmoothingEnabled = c.imageSmoothingEnabled;
         context.imageSmoothingQuality = c.imageSmoothingQuality;
+        toImage = {
+          a: m.a * scale,
+          b: m.b * scale,
+          c: m.c * scale,
+          d: m.d * scale,
+          e: (m.e + margin) * scale,
+          f: (m.f + margin) * scale,
+        };
         context.setTransform(
-          m.a * scale,
-          m.b * scale,
-          m.c * scale,
-          m.d * scale,
-          (m.e + margin) * scale,
-          (m.f + margin) * scale,
+          toImage.a,
+          toImage.b,
+          toImage.c,
+          toImage.d,
+          toImage.e,
+          toImage.f,
         );
+        // Tiles copy whole pixels only while the image is at device scale.
+        covered = null;
+        if (tile > 0 && scale === 1) {
+          tileColumns = Math.ceil(width / tile);
+          tileRows = Math.ceil(height / tile);
+          covered = new Uint8Array(tileColumns * tileRows);
+        }
         const complete =
-          paint(context, {
-            vw: vw + (margin * 2) / pixelRatio,
-            vh: vh + (margin * 2) / pixelRatio,
-          }) !== false;
+          paint(
+            context,
+            {
+              vw: vw + (margin * 2) / pixelRatio,
+              vh: vh + (margin * 2) / pixelRatio,
+            },
+            cover,
+          ) !== false;
         painted = {
           complete,
           key,
@@ -122,10 +217,12 @@ export function createWorldLayerCache({ padding = 96 } = {}) {
         x = Math.round(x);
         y = Math.round(y);
       }
+      if (covered && !covered.includes(1)) return refresh;
       c.save();
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalAlpha = 1;
-      c.drawImage(canvas, x, y, width / scale, height / scale);
+      if (covered) copyCovered(c, x, y, width, height);
+      else c.drawImage(canvas, x, y, width / scale, height / scale);
       c.restore();
       return refresh;
     },

@@ -60,7 +60,22 @@ const poly = [
   [10, 180],
 ];
 
-test("low tide reveals sand, wet stone and pools with balanced canvas state", () => {
+// Keeps each path's SVG data, so fills of shared paths can be read.
+function installPath2D(t) {
+  const previous = globalThis.Path2D;
+  globalThis.Path2D = class {
+    constructor(source) {
+      this.source = source;
+    }
+  };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.Path2D;
+    else globalThis.Path2D = previous;
+  });
+}
+
+test("low tide reveals sand, wet stone and pools with balanced canvas state", (t) => {
+  installPath2D(t);
   const patches = ["tropical", "volcanic", "alpine"].flatMap((biome) =>
     planTidalShoreline(planShoreline(poly, 811, biome)),
   );
@@ -78,7 +93,22 @@ test("low tide reveals sand, wet stone and pools with balanced canvas state", ()
       low.calls.some(([key, value]) => key === "fillStyle" && value === color),
       color,
     );
-  assert.ok(low.calls.some(([key]) => key === "clip"));
+  // Every pool lies inside its stone, so no patch clips: the wet band and
+  // highlight are filled as shared shapes already clipped to the outline.
+  assert.ok(patches.some((p) => p.pool));
+  assert.ok(!low.calls.some(([key]) => key === "clip"));
+  const fills = low.calls.filter(([key]) => key === "fill");
+  assert.ok(fills.length >= patches.length * 3);
+  const shapes = new Set(fills.map(([, path]) => path).filter(Boolean));
+  assert.ok(shapes.size >= 4 && shapes.size <= 6);
+  // Every shape stays within the outline's unit frame.
+  for (const { source } of shapes) {
+    const numbers = source.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
+    assert.ok(numbers.length >= 8 && numbers.length % 2 === 0, source);
+    numbers.forEach((value, index) =>
+      assert.ok(Math.abs(value) <= (index % 2 ? 0.9 : 1), source),
+    );
+  }
   assert.ok(
     low.calls
       .flat()
@@ -87,6 +117,23 @@ test("low tide reveals sand, wet stone and pools with balanced canvas state", ()
   );
   assert.equal(low.context.globalAlpha, 0.4);
   assert.equal(low.states.length, 0);
+  // A pool that could cross its outline is clipped to it instead.
+  const stray = recordingContext();
+  const [stone] = patches.filter((p) => p.kind !== "sand");
+  drawTidalShore(
+    stray.context,
+    { ...stone, pool: true, grain: 2 },
+    12,
+    sampleVisualTide(120),
+  );
+  const clip = stray.calls.find(([key]) => key === "clip");
+  assert.ok(clip);
+  assert.equal(
+    clip[1],
+    stray.calls.find(([key]) => key === "fill")[1],
+    "the clip is the outline just filled",
+  );
+  assert.equal(stray.states.length, 0);
   const segment = {
     ...planShoreline(poly, 1)[0],
     grain: 0.8,

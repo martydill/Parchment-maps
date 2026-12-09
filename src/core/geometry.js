@@ -232,3 +232,199 @@ export function expandPolygon(polygon, amount) {
     return [x + (dx / distance) * amount, y + (dy / distance) * amount];
   });
 }
+
+// The area a stroke of the given width and canvas lineCap covers along one
+// segment, as a convex polygon: a rectangle for "butt", lengthened by half
+// the width at each end for "square", and with half-discs of `arcSteps`
+// sides for "round". Every outline winds the same way relative to its
+// segment's direction, so overlapping outlines filled together with the
+// nonzero rule join as overlapping strokes do. A segment too short to have a
+// direction covers nothing.
+export function segmentBand(a, b, width, cap = "butt", arcSteps = 8) {
+  const [ax, ay] = a,
+    [bx, by] = b;
+  const length = Math.hypot(bx - ax, by - ay);
+  if (!(length > 0) || !(width > 0)) return [];
+  const half = width / 2;
+  const dx = (bx - ax) / length,
+    dy = (by - ay) / length;
+  const nx = -dy * half,
+    ny = dx * half;
+  if (cap === "round") {
+    // Half-discs swept from one side of each end round to the other.
+    const outline = [];
+    for (const [x, y, sign] of [
+      [bx, by, 1],
+      [ax, ay, -1],
+    ])
+      for (let step = 0; step <= arcSteps; step++) {
+        const angle = (step / arcSteps) * Math.PI;
+        const along = Math.sin(angle) * half * sign,
+          across = Math.cos(angle) * sign;
+        outline.push([
+          x + dx * along + nx * across,
+          y + dy * along + ny * across,
+        ]);
+      }
+    return outline;
+  }
+  const extend = cap === "square" ? half : 0;
+  const ex = dx * extend,
+    ey = dy * extend;
+  return [
+    [ax - ex + nx, ay - ey + ny],
+    [bx + ex + nx, by + ey + ny],
+    [bx + ex - nx, by + ey - ny],
+    [ax - ex - nx, ay - ey - ny],
+  ];
+}
+
+// The "on" stretches of a canvas dash pattern along a line of the given
+// length, as [start, end] distances, restarted at the line's start as canvas
+// restarts it on every subpath. An odd pattern repeats once to make it even,
+// as in canvas; a pattern with no positive length, or a negative or
+// non-finite entry, dashes nothing.
+export function dashIntervals(length, pattern) {
+  const dashes = pattern.length % 2 ? [...pattern, ...pattern] : pattern;
+  const period = dashes.reduce((sum, value) => sum + value, 0);
+  if (
+    !(length > 0) ||
+    !(period > 0) ||
+    !dashes.every((value) => value >= 0 && Number.isFinite(value))
+  )
+    return [];
+  const intervals = [];
+  let distance = 0;
+  for (let index = 0; distance < length; index = (index + 1) % dashes.length) {
+    const end = Math.min(length, distance + dashes[index]);
+    if (index % 2 === 0 && end > distance) intervals.push([distance, end]);
+    distance = end;
+  }
+  return intervals;
+}
+
+// The area that stroking each segment covers inside a convex polygon, as
+// convex polygons to fill together with the nonzero rule: what a stroke of
+// the segments with this width, lineCap, and dash pattern leaves inside a
+// clip to the polygon. Stretches of a line far enough inside every edge are
+// kept whole without clipping. Returns null when the polygon is not convex.
+export function clipStrokeToConvexPolygon(
+  segments,
+  { width, cap = "butt", dash = [], arcSteps = 8 },
+  convex,
+) {
+  const winding = convexWinding(convex);
+  if (!winding) return null;
+  const edges = [];
+  for (let index = 0; index < convex.length; index++) {
+    const [ax, ay] = convex[index];
+    const [bx, by] = convex[(index + 1) % convex.length];
+    const length = Math.hypot(bx - ax, by - ay);
+    if (length > 0) edges.push([ax, ay, bx - ax, by - ay, length]);
+  }
+  // How far a stroke's outline reaches from the points of its segment.
+  const reach = (width / 2) * (cap === "square" ? Math.SQRT2 : 1) * 1.0001;
+  const polygons = [];
+  for (const [a, b] of segments) {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!(length > 0)) continue;
+    // The stretch [low, high] of the line whose points are all at least
+    // `reach` inside every edge: an outline along it needs no clipping.
+    let low = 0,
+      high = length;
+    for (const [ax, ay, ex, ey, edgeLength] of edges) {
+      const start =
+        (winding * cross(ex, ey, a[0] - ax, a[1] - ay)) / edgeLength;
+      const end = (winding * cross(ex, ey, b[0] - ax, b[1] - ay)) / edgeLength;
+      const slope = (end - start) / length;
+      if (slope === 0) {
+        if (start < reach) high = -1;
+      } else {
+        const crossing = (reach - start) / slope;
+        if (slope > 0) low = Math.max(low, crossing);
+        else high = Math.min(high, crossing);
+      }
+    }
+    const at = (distance) => [
+      a[0] + ((b[0] - a[0]) * distance) / length,
+      a[1] + ((b[1] - a[1]) * distance) / length,
+    ];
+    const pieces = dash.length ? dashIntervals(length, dash) : [[0, length]];
+    for (const [from, to] of pieces) {
+      const outline = segmentBand(at(from), at(to), width, cap, arcSteps);
+      if (!outline.length) continue;
+      if (from >= low && to <= high) polygons.push(outline);
+      else {
+        const inside = clipToConvexPolygon(outline, convex, winding);
+        if (inside.length) polygons.push(inside);
+      }
+    }
+  }
+  return polygons;
+}
+
+// +1 or -1 for a convex polygon wound counterclockwise or clockwise (in
+// y-down screen terms, the sign of its cross products), 0 for one that is not
+// convex, not simple, or has no area. Repeated points are allowed.
+export function convexWinding(polygon) {
+  let sign = 0;
+  let turning = 0;
+  const points = polygon.filter(([x, y], index) => {
+    const [px, py] = polygon[(index + polygon.length - 1) % polygon.length];
+    return x !== px || y !== py;
+  });
+  if (points.length < 3) return 0;
+  for (let index = 0; index < points.length; index++) {
+    const [ax, ay] = points[index];
+    const [bx, by] = points[(index + 1) % points.length];
+    const [cx, cy] = points[(index + 2) % points.length];
+    const turn = cross(bx - ax, by - ay, cx - bx, cy - by);
+    if (!Number.isFinite(turn)) return 0;
+    if (turn) {
+      if (sign && Math.sign(turn) !== sign) return 0;
+      sign = Math.sign(turn);
+    }
+    turning += Math.atan2(turn, (bx - ax) * (cx - bx) + (by - ay) * (cy - by));
+  }
+  // A star turns the same way at every corner but circles more than once.
+  return sign && Math.abs(Math.abs(turning) - Math.PI * 2) < 1e-6 ? sign : 0;
+}
+
+// The part of a polygon inside a convex polygon of either winding, by
+// clipping it against each edge in turn (Sutherland-Hodgman). Returns null
+// when the clip polygon is not convex, and [] when nothing is inside.
+export function clipToConvexPolygon(
+  subject,
+  convex,
+  winding = convexWinding(convex),
+) {
+  if (!winding) return null;
+  let output = subject;
+  for (let index = 0; index < convex.length && output.length; index++) {
+    const [ax, ay] = convex[index];
+    const [bx, by] = convex[(index + 1) % convex.length];
+    if (ax === bx && ay === by) continue;
+    const side = ([x, y]) => winding * cross(bx - ax, by - ay, x - ax, y - ay);
+    const input = output;
+    output = [];
+    for (let point = 0; point < input.length; point++) {
+      const p = input[point];
+      const q = input[(point + 1) % input.length];
+      const sp = side(p),
+        sq = side(q);
+      if (sp >= 0) output.push(p);
+      if (sp >= 0 !== sq >= 0) {
+        const t = sp / (sp - sq);
+        output.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+      }
+    }
+  }
+  // What only touches the polygon's edge has no area to fill.
+  let area = 0;
+  for (let index = 0; index < output.length; index++) {
+    const [ax, ay] = output[index];
+    const [bx, by] = output[(index + 1) % output.length];
+    area += ax * by - bx * ay;
+  }
+  return output.length >= 3 && area !== 0 ? output : [];
+}

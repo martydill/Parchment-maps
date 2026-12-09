@@ -1,4 +1,8 @@
-import { pointInPolygon } from "./geometry.js";
+import {
+  clipToConvexPolygon,
+  convexWinding,
+  pointInPolygon,
+} from "./geometry.js";
 import { lcgRandom } from "./math.js";
 
 // Seconds on the presentation clock, independent of voyage time and saves.
@@ -27,6 +31,132 @@ export function planTidalShoreline(segments) {
       grain: s.grain,
       pool: s.kind !== "sand" && s.grain > 0.82,
     }));
+}
+
+// A tidal patch in its own unit frame: x runs along the shore over [-1, 1],
+// y across it, before the patch's length and exposed width stretch it into
+// place. Sand is a lens of two cubic curves, rock a broken hexagon.
+export const TIDAL_SAND_CURVES = Object.freeze([
+  [
+    [-1, 0],
+    [-0.7, -0.75],
+    [0.45, -0.85],
+    [1, -0.12],
+  ],
+  [
+    [1, -0.12],
+    [0.6, 0.75],
+    [-0.45, 0.9],
+    [-1, 0],
+  ],
+]);
+export const TIDAL_ROCK_OUTLINE = Object.freeze([
+  [-1, 0],
+  [-0.65, -0.7],
+  [0.2, -0.9],
+  [0.95, -0.2],
+  [0.65, 0.65],
+  [-0.4, 0.8],
+]);
+// The dark wet band along the lower edge and the small reflected sky plane,
+// as unit-frame rectangles [left, top, width, height] that the outline clips.
+export const TIDAL_WET_BAND = Object.freeze([-1, 0.2, 2, 0.8]);
+export const TIDAL_HIGHLIGHT = Object.freeze([-0.6, -0.5, 1.05, 0.12]);
+
+// A cubic curve as `steps` straight pieces, without its first point.
+function flattenCubic([p0, p1, p2, p3], steps) {
+  const points = [];
+  for (let step = 1; step <= steps; step++) {
+    const t = step / steps,
+      u = 1 - t;
+    const a = u * u * u,
+      b = 3 * u * u * t,
+      c = 3 * u * t * t,
+      d = t * t * t;
+    points.push([
+      a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0],
+      a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1],
+    ]);
+  }
+  return points;
+}
+
+const rectangle = ([left, top, width, height]) => [
+  [left, top],
+  [left + width, top],
+  [left + width, top + height],
+  [left, top + height],
+];
+
+// The unit outline of each kind of patch as a polygon (sand's curves in
+// `steps` pieces each, far finer than a pixel at any patch size), and the
+// wet band and highlight clipped to it: the shapes a clip to the outline
+// would leave of those rectangles, the same for every patch of that kind.
+export function planTidalPatchShapes(steps = 64) {
+  const shapes = {};
+  for (const [kind, outline] of [
+    ["sand", TIDAL_SAND_CURVES.flatMap((curve) => flattenCubic(curve, steps))],
+    ["rock", TIDAL_ROCK_OUTLINE.map((point) => [...point])],
+  ])
+    shapes[kind] = {
+      outline,
+      wetBand: clipToConvexPolygon(rectangle(TIDAL_WET_BAND), outline),
+      highlight: clipToConvexPolygon(rectangle(TIDAL_HIGHLIGHT), outline),
+    };
+  return shapes;
+}
+
+// The rock pool of a patch, in its unit frame: two ellipses
+// [x, y, radiusX, radiusY, rotation] and a glint [left, top, width, height].
+export function tidalPool(patch) {
+  const center = (patch.grain - 0.9) * 3;
+  return {
+    basin: [center, 0.02, 0.25 + patch.grain * 0.1, 0.4, -0.15],
+    water: [center - 0.02, -0.05, 0.25, 0.24, -0.15],
+    glint: [center - 0.17, -0.16, 0.25, 0.06],
+  };
+}
+
+// Whether a patch's whole pool lies inside a convex outline, so a clip to
+// the outline would leave it whole. Each ellipse is tested by the corners of
+// the box around it, which hold it.
+export function tidalPoolFits(patch, outline) {
+  const { basin, water, glint } = tidalPool(patch);
+  const corners = [...rectangle(glint)];
+  for (const [x, y, radiusX, radiusY, rotation] of [basin, water]) {
+    const cos = Math.cos(rotation),
+      sin = Math.sin(rotation);
+    const halfX = Math.hypot(radiusX * cos, radiusY * sin),
+      halfY = Math.hypot(radiusX * sin, radiusY * cos);
+    corners.push(...rectangle([x - halfX, y - halfY, halfX * 2, halfY * 2]));
+  }
+  const winding = convexWinding(outline);
+  if (!winding) return false;
+  return corners.every(([x, y]) =>
+    outline.every(([ax, ay], index) => {
+      const [bx, by] = outline[(index + 1) % outline.length];
+      return winding * ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) > 0;
+    }),
+  );
+}
+
+// World bounds of everything a tidal patch paints at a given exposure. The
+// patch outline spans [-1, 1] along the shore and [-0.9, 0.9] across it in
+// the patch's own frame (scaled by along and the exposed width), and every
+// other fill of the patch is clipped to that outline.
+export function tidalPatchBounds(patch, depth, exposure) {
+  const across = patch.across * (0.25 + exposure * 0.75) * 0.9;
+  const cos = Math.abs(Math.cos(patch.angle)),
+    sin = Math.abs(Math.sin(patch.angle));
+  const halfX = cos * patch.along + sin * across;
+  const halfY = sin * patch.along + cos * across;
+  const y = patch.y + depth;
+  return {
+    left: patch.x - halfX,
+    right: patch.x + halfX,
+    top: y - halfY,
+    bottom: y + halfY,
+  };
 }
 
 // A visual skin on the existing, unwrapped coastline. Authored navigation
@@ -214,6 +344,45 @@ export function grainTileCell(tile, variant) {
   const value = Number.isFinite(variant) ? variant : 0;
   const index = Math.min(total - 1, Math.max(0, Math.floor(value * total)));
   return tile.cells[index];
+}
+
+// Segments with finer grain than this never break into surf.
+export const SURF_GRAIN = 0.38;
+
+// The segments that can break into surf, in shoreline order, gathered into
+// runs of at most `size` for culling. Marsh never breaks, nor does fine grain.
+// Each break keeps its midpoint, lowered by depth, and each run the bounds of
+// its breaks' midpoints, so a run wholly off the view can be passed over.
+export function planShoreBreaks(segments, depth = 0, size = 16) {
+  const runs = [];
+  let run = null;
+  for (const segment of segments) {
+    if (segment.kind === "marsh" || segment.grain < SURF_GRAIN) continue;
+    const x = (segment.a.x + segment.b.x) / 2;
+    const y = (segment.a.y + segment.b.y) / 2 + depth;
+    if (!run || run.breaks.length >= size) {
+      run = { left: x, right: x, top: y, bottom: y, breaks: [] };
+      runs.push(run);
+    }
+    run.breaks.push({ segment, x, y });
+    run.left = Math.min(run.left, x);
+    run.right = Math.max(run.right, x);
+    run.top = Math.min(run.top, y);
+    run.bottom = Math.max(run.bottom, y);
+  }
+  return runs;
+}
+
+// Whether any break of a run, shifted east by offset, could lie within margin
+// of the view. Floating-point sums keep their order, so a run this rejects
+// holds no break whose own shifted midpoint would pass the same test.
+export function surfRunNearView(run, offset, margin, view) {
+  return (
+    run.right + offset + margin >= view.left &&
+    run.left + offset - margin <= view.right &&
+    run.bottom + margin >= view.top &&
+    run.top - margin <= view.bottom
+  );
 }
 
 export function sampleShoreBreak(segment, time, roughness = 0) {

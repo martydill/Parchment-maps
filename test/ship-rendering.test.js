@@ -36,6 +36,53 @@ function traced(calls) {
   );
 }
 
+// Every fill painted in `style`, as the polygon traced for it, with the face
+// filled before it: a closed path is a face, an open one a decoration.
+function decorations(calls, style) {
+  const found = [];
+  let path = [],
+    closed = false,
+    face = null,
+    fillStyle = null;
+  for (const [method, ...args] of calls) {
+    if (method === "beginPath") {
+      path = [];
+      closed = false;
+    } else if (method === "moveTo" || method === "lineTo") {
+      path.push(args);
+      if (method === "moveTo") path.pieces = (path.pieces ?? 0) + 1;
+    } else if (method === "closePath") closed = true;
+    else if (method === "fillStyle") fillStyle = args[0];
+    else if (method === "fill" && !args.length) {
+      if (closed) face = path;
+      else if (fillStyle === style) found.push({ polygon: path, face });
+    }
+  }
+  return found;
+}
+
+// Whether a point lies in a convex polygon of either winding, or within
+// rounding of its edge.
+function insideConvex([x, y], polygon) {
+  const sides = polygon.map(([ax, ay], index) => {
+    const [bx, by] = polygon[(index + 1) % polygon.length];
+    return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  });
+  return (
+    sides.every((side) => side >= -1e-9) || sides.every((side) => side <= 1e-9)
+  );
+}
+
+function assertDecorationsInFaces(calls, style, label) {
+  const found = decorations(calls, style);
+  for (const { polygon, face } of found) {
+    assert.ok(face, label);
+    for (const point of polygon)
+      assert.ok(insideConvex(point, face), `${label}: ${point} off its face`);
+  }
+  return found;
+}
+
 function canvasContext() {
   const calls = [];
   const context = new Proxy(
@@ -195,7 +242,8 @@ test("warm sail edges follow surviving cloth and respond to daylight and storms"
     };
     const edgeOpacities = (calls) =>
       calls.flatMap(([property, value], index) =>
-        property === "strokeStyle" && value === "#ffdda6"
+        (property === "fillStyle" || property === "strokeStyle") &&
+        value === "#ffdda6"
           ? [calls[index + 1][1]]
           : [],
       );
@@ -211,8 +259,13 @@ test("warm sail edges follow surviving cloth and respond to daylight and storms"
         Math.max(...edgeOpacities(draw(sceneLighting(0.5, 1)))),
       vesselClass,
     );
-    // Each warm edge is inside its surviving triangle's clip. Damage holes
-    // cannot receive a continuous rim drawn over the entire original sail.
+    // Each warm edge stays on its surviving cell: filled within it, or
+    // stroked inside its clip. Damage holes cannot receive a continuous rim
+    // drawn over the entire original sail.
+    assert.ok(
+      assertDecorationsInFaces(day, "#ffdda6", vesselClass).length > 0,
+      vesselClass,
+    );
     for (const [index, [property, value]] of day.entries()) {
       if (property !== "strokeStyle" || value !== "#ffdda6") continue;
       const save = day
@@ -331,17 +384,27 @@ test("cloth is lightly translucent with stitched seams and opaque timber", () =>
     .map(([, alpha]) => alpha);
   assert.ok(opacities.some((alpha) => alpha > 0.9 && alpha < 0.98));
   assert.ok(opacities.includes(1));
-  assert.ok(
-    context.calls.some(
-      ([method, dash]) => method === "setLineDash" && dash.length === 2,
-    ),
-  );
-  assert.ok(
-    context.calls.some(
-      ([property, style]) =>
-        property === "strokeStyle" && style === "rgba(48,31,19,.2)",
-    ),
-  );
+  // Stitches, their pale dots, and plank grain each stay on their own cloth
+  // cell or plank.
+  for (const style of [
+    "rgba(104,81,48,.32)",
+    "rgba(255,243,207,.65)",
+    "rgba(48,31,19,.2)",
+  ])
+    assert.ok(
+      assertDecorationsInFaces(context.calls, style, style).length > 0,
+      style,
+    );
+  // Close up, the dots are several short dashes along each stitch.
+  const close = canvasContext();
+  drawMerchantShip(close, { x: 0, y: 0, vesselClass: "brig", idNum: 1 }, 4);
+  const pieces = (style) =>
+    decorations(close.calls, style).reduce(
+      (sum, { polygon }) => sum + polygon.pieces,
+      0,
+    );
+  assert.ok(pieces("rgba(255,243,207,.65)") > pieces("rgba(104,81,48,.32)"));
+  assertDecorationsInFaces(close.calls, "rgba(255,243,207,.65)", "close");
 });
 
 test("all five deck planks face upward at every ship heading", () => {
@@ -958,10 +1021,14 @@ test("sunlight casts clipped mast shadows, while night and thick storms mute the
   };
   const shadows = (calls) =>
     calls.filter(
-      ([property, value]) => property === "strokeStyle" && value === "#594930",
+      ([property, value]) =>
+        (property === "fillStyle" || property === "strokeStyle") &&
+        value === "#594930",
     );
   const day = draw(sceneLighting(0.5));
   assert.ok(shadows(day).length > 0);
+  // Each shadow is cut to the cloth cell that receives it.
+  assert.ok(assertDecorationsInFaces(day, "#594930", "shadow").length > 0);
   assert.equal(shadows(draw(sceneLighting(0))).length, 0);
   assert.equal(shadows(draw(sceneLighting(0.5, 1))).length, 0);
   assert.ok(
@@ -999,12 +1066,8 @@ test("chart zoom uses fewer cloth cells while retaining stitching and shadows", 
   const wide = draw(0.4),
     close = draw(1);
   assert.ok(callCount(wide, "fill") < callCount(close, "fill"));
-  assert.ok(wide.calls.some(([method]) => method === "setLineDash"));
-  assert.ok(
-    wide.calls.some(
-      ([property, value]) => property === "strokeStyle" && value === "#594930",
-    ),
-  );
+  assert.ok(decorations(wide.calls, "rgba(255,243,207,.65)").length > 0);
+  assert.ok(decorations(wide.calls, "#594930").length > 0);
 });
 
 test("the player's livery and battle honors repaint the drawn vessel", async () => {

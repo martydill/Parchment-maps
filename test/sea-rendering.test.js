@@ -24,6 +24,9 @@ function withRecordedPaths(run) {
     lineTo(...args) {
       this.commands.push(["lineTo", ...args]);
     }
+    bezierCurveTo(...args) {
+      this.commands.push(["bezierCurveTo", ...args]);
+    }
     closePath() {
       this.commands.push(["closePath"]);
     }
@@ -341,6 +344,7 @@ function withSourcePaths(run) {
     rect() {}
     moveTo() {}
     lineTo() {}
+    bezierCurveTo() {}
     closePath() {}
   };
   try {
@@ -491,6 +495,8 @@ test("painted wildlife stays clipped to land, wraps, culls and freezes with redu
       );
     const first = render();
     assert.ok(animalFills(first).length > 0);
+    // The ebbing tide's first frame builds the patches' shared shapes.
+    render({ time: 7000 });
     const geometryCount = shapes.length;
     const frozen = render({ reducedMotion: true });
     assert.deepEqual(
@@ -2062,13 +2068,17 @@ test("the tidal shelf is cached and painted again only when the tide moves a ste
     const paints = (image) =>
       image.calls.filter(([key]) => key === "clearRect").length;
     // Low water: the patches are painted into the image, not the target,
-    // and none of their clips reach the target.
+    // each from shared unit shapes, without a clip of its own.
     const low = render(120000);
     const image = tidalImage(low);
     assert.ok(image, "low tide drew no tidal image");
     assert.equal(sandFills(low).length, 0);
     assert.ok(tidalPatches(low).length > 0);
-    assert.ok(image.calls.some(([key]) => key === "clip"));
+    assert.ok(!image.calls.some(([key]) => key === "clip"));
+    const shapes = new Set(
+      image.calls.filter(([key]) => key === "fill").map(([, path]) => path),
+    );
+    assert.ok(shapes.size <= 6, `${shapes.size} distinct patch shapes`);
     assert.equal(paints(image), 1);
     // Frames within the same tide step reuse the image.
     for (const time of [120030, 121000, 119000])
