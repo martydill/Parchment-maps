@@ -223,10 +223,11 @@ function weatherRand(i, salt = 0) {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-// At most 28 clouds with four puffs each. Rebuild a puff's stamp only when
-// its pigment changes; motion and thickness use transforms and globalAlpha.
-// Pigment follows the storm in 1/64 steps (about 1.5 levels of grey each),
-// and a step retints a few stamps per frame rather than every puff at once.
+// At most 28 clouds with four puffs each. Every puff tints a copy of one
+// soft falloff. Retint a puff only when its pigment changes; motion and
+// thickness use transforms and globalAlpha. Pigment follows the storm in 1/64
+// steps (about 1.5 levels of grey each), and a step retints a few puffs per
+// frame rather than every puff at once.
 const cloudPuffStyles = Array.from({ length: 28 * 4 }, () => ({
   rgb: "",
   tone: -1,
@@ -234,6 +235,34 @@ const cloudPuffStyles = Array.from({ length: 28 * 4 }, () => ({
 }));
 const CLOUD_TONE_STEPS = 64;
 const CLOUD_RETINTS_PER_FRAME = 16;
+// Clouds that need stamps of their own get them a few at a time, so the
+// frame on which a sky clouds over (two dozen clouds at once in a storm)
+// does not create every canvas at once. A cloud waits, unseen, until it has
+// all its stamps. `cloudsLeftWaiting` counts the paints that left one
+// waiting, and keeps the soft weather layer repainting until none is.
+const NEW_CLOUDS_PER_FRAME = 4;
+let cloudPuffMask;
+let cloudsLeftWaiting = 0;
+
+// Gives every puff of cloud `index` a copy of the untinted falloff.
+function createCloudStamps(index, puffs) {
+  cloudPuffMask ||= createRadialStamp({
+    aspectRatio: 0.7,
+    size: 192,
+    stops: [
+      [0, "rgba(255,255,255,1)"],
+      [0.7, "rgba(255,255,255,0.4)"],
+      [1, "rgba(255,255,255,0)"],
+    ],
+  });
+  for (let j = 0; j < puffs; j++) {
+    const stamp = document.createElement("canvas");
+    stamp.width = stamp.height = cloudPuffMask.width;
+    stamp.getContext("2d").drawImage(cloudPuffMask, 0, 0);
+    cloudPuffStyles[index * 4 + j].stamp = stamp;
+  }
+}
+
 // Paper grain marks in the parchment base, painted in batches so a sliced
 // seasonal bake can pause between them.
 const PARCHMENT_GRAIN = 26000;
@@ -311,6 +340,59 @@ function drawSunbreak(c, strength, daylight, vw, vh, time) {
   c.restore();
 }
 
+// Gives waiting clouds their stamps, within this frame's allowance, and
+// brings each puff's pigment to the storm's tone.
+function tintCloudPuffs(count, tone) {
+  const stormLightBoost = tone * 0.12;
+  const fairLightBoost = (1 - tone) * 0.58;
+  const stormTint = tone > 0.4 ? 8 : 0;
+  let retints = CLOUD_RETINTS_PER_FRAME;
+  let newClouds = NEW_CLOUDS_PER_FRAME;
+  let waiting = false;
+  for (let i = 0; i < count; i++) {
+    const puffs = i % 3 === 2 ? 4 : 3;
+    if (!cloudPuffStyles[i * 4].stamp) {
+      if (newClouds === 0) {
+        waiting = true;
+        continue;
+      }
+      newClouds--;
+      createCloudStamps(i, puffs);
+    }
+    // Per-cloud lightness: storms skew dark, fair weather skews bright, and
+    // every cloud varies across the full dark-to-light range.
+    const baseLight = clamp01(
+      stormLightBoost + fairLightBoost + (weatherRand(i, 7) - 0.5) * 0.7,
+    );
+    for (let j = 0; j < puffs; j++) {
+      const style = cloudPuffStyles[i * 4 + j];
+      // A puff that has never been tinted must be, whatever the budget.
+      if (style.tone === tone || (style.tone >= 0 && retints-- <= 0)) continue;
+      style.tone = tone;
+      const puffLight = clamp01(
+        baseLight + (weatherRand(i * 7 + j, 12) - 0.5) * 0.4,
+      );
+      const val = 45 + puffLight * 205;
+      const tint = (weatherRand(i * 5 + j, 13) - 0.5) * 18;
+      const cr = clamp255(val + tint);
+      const cg = clamp255(val + tint * 0.5);
+      const cb = clamp255(val - tint * 0.3 + stormTint);
+      const rgb = `${cr},${cg},${cb}`;
+      if (style.rgb === rgb) continue;
+      // The falloff never changes. Retint its alpha mask instead of
+      // allocating a gradient and resizing a texture as the storm evolves.
+      const pigment = style.stamp.getContext("2d");
+      pigment.save();
+      pigment.globalCompositeOperation = "source-in";
+      pigment.fillStyle = `rgb(${rgb})`;
+      pigment.fillRect(0, 0, style.stamp.width, style.stamp.height);
+      pigment.restore();
+      style.rgb = rgb;
+    }
+  }
+  if (waiting) cloudsLeftWaiting++;
+}
+
 function drawWeatherClouds(
   c,
   cloud,
@@ -336,16 +418,16 @@ function drawWeatherClouds(
   const cos = Math.cos(-windAngle);
   const sin = Math.sin(-windAngle);
 
-  // Pre-calculate common values to reduce redundant calculations
-  const tone = Math.round(storm * CLOUD_TONE_STEPS) / CLOUD_TONE_STEPS;
-  const stormLightBoost = tone * 0.12;
-  const fairLightBoost = (1 - tone) * 0.58;
+  tintCloudPuffs(
+    count,
+    Math.round(storm * CLOUD_TONE_STEPS) / CLOUD_TONE_STEPS,
+  );
   const cloudAlphaFactor = (0.55 + cloud * 0.5) * (0.7 + storm * 0.5);
-  const stormTint = tone > 0.4 ? 8 : 0;
-  let retints = CLOUD_RETINTS_PER_FRAME;
   const baseAlpha = c.globalAlpha;
 
   for (let i = 0; i < count; i++) {
+    // A cloud still waiting for its stamps stays out of the sky.
+    if (!cloudPuffStyles[i * 4].stamp) continue;
     const layer = i % 3; // 0 far .. 2 near — nearer banks loom larger
     const speed = rollSpeed * (0.45 + layer * 0.45 + weatherRand(i, 1) * 0.5);
     const span = vw + 900;
@@ -357,11 +439,6 @@ function drawWeatherClouds(
     const size = 150 + weatherRand(i, 4) * (180 + layer * 90);
     const rx = size;
     const ry = size * (0.42 + weatherRand(i, 5) * 0.28);
-    // Per-cloud lightness: storms skew dark, fair weather skews bright, and
-    // every cloud varies across the full dark-to-light range.
-    const baseLight = clamp01(
-      stormLightBoost + fairLightBoost + (weatherRand(i, 7) - 0.5) * 0.7,
-    );
     // Per-cloud thickness: some dense and heavy, some thin and wispy.
     const thick = weatherRand(i, 9);
     const alpha = clamp01((0.06 + thick * 0.24) * cloudAlphaFactor);
@@ -371,41 +448,7 @@ function drawWeatherClouds(
     for (let j = 0; j < puffs; j++) {
       const px = x + (j / (puffs - 1) - 0.5) * rx * 0.7;
       const py = y + (j / (puffs - 1) - 0.5) * ry * 0.5;
-      const styleIndex = i * 4 + j;
-      const style = cloudPuffStyles[styleIndex];
-      // A puff that has never been tinted must be, whatever the budget.
-      if (style.tone !== tone && (style.tone < 0 || retints-- > 0)) {
-        style.tone = tone;
-        const puffLight = clamp01(
-          baseLight + (weatherRand(i * 7 + j, 12) - 0.5) * 0.4,
-        );
-        const val = 45 + puffLight * 205;
-        const tint = (weatherRand(i * 5 + j, 13) - 0.5) * 18;
-        const cr = clamp255(val + tint);
-        const cg = clamp255(val + tint * 0.5);
-        const cb = clamp255(val - tint * 0.3 + stormTint);
-        const rgb = `${cr},${cg},${cb}`;
-        if (style.rgb !== rgb) {
-          // The falloff never changes. Retint its alpha mask instead of
-          // allocating a gradient and resizing a texture as the storm evolves.
-          style.stamp ||= createRadialStamp({
-            aspectRatio: 0.7,
-            size: 192,
-            stops: [
-              [0, "rgba(255,255,255,1)"],
-              [0.7, "rgba(255,255,255,0.4)"],
-              [1, "rgba(255,255,255,0)"],
-            ],
-          });
-          const pigment = style.stamp.getContext("2d");
-          pigment.save();
-          pigment.globalCompositeOperation = "source-in";
-          pigment.fillStyle = `rgb(${rgb})`;
-          pigment.fillRect(0, 0, style.stamp.width, style.stamp.height);
-          pigment.restore();
-          style.rgb = rgb;
-        }
-      }
+      const style = cloudPuffStyles[i * 4 + j];
       const pr = rx * (0.55 + weatherRand(i * 3 + j, 14) * 0.4);
       if (
         cullOffscreen &&
@@ -923,6 +966,9 @@ export function drawWeatherEffects(c, opts) {
           headingAngle,
           aheadVisibilityKm,
           asternVisibilityKm,
+          // On a still clock, only a change here paints the clouds that the
+          // last image left waiting for stamps.
+          cloudsLeftWaiting,
         ].join(":"),
         tick: opts.tick,
       })
