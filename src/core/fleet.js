@@ -480,7 +480,9 @@ export function assignRoute(game, shipId, routeSpec, ctx) {
   if (!built.ok) return built;
   // Elsewhere, she first sails empty-handed from her berth to join it.
   if (berth && !ports.includes(berth)) {
-    const approach = buildLeg(berth, ports[0], ctx);
+    // Off the merchant lanes, she follows the charted passage instead.
+    const approach =
+      buildLeg(berth, ports[0], ctx) ?? buildPassageLeg(berth, ports[0], ctx);
     if (!approach)
       return {
         ok: false,
@@ -636,6 +638,17 @@ function buildLeg(origin, destination, ctx) {
     pathLength(points) > pathLength(passage) * FLEET_LANE_DETOUR_LIMIT
   )
     points = passage;
+  return {
+    a: origin,
+    b: destination,
+    points,
+    routeLength: pathLength(points),
+  };
+}
+
+function buildPassageLeg(origin, destination, ctx) {
+  const points = ctx?.planPassage?.(origin, destination);
+  if (!Array.isArray(points) || points.length < 2) return null;
   return {
     a: origin,
     b: destination,

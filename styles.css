@@ -2060,6 +2060,19 @@ button.parchment {
   pointer-events: auto;
   transform: translate(-50%, -50%);
 }
+.charted-city-name {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.charted-city-name:hover {
+  outline: 2px solid rgba(120, 56, 42, 0.75);
+  outline-offset: 1px;
+}
 .charted-city:hover,
 .charted-city:focus-visible {
   z-index: 3;
@@ -8412,6 +8425,16 @@ body.broadside-active #debugMenu {
     position: sticky;
     bottom: 0;
     z-index: 2;
+  }
+  /* The stacked harbor scrolls as a whole, so a detail card grows to its
+     full text instead of paging it into a fixed height, where a table taller
+     than one page (a vessel's comparison) spilled under the pager. */
+  #portPanel .collection-detail {
+    height: auto;
+  }
+  #portPanel .collection-detail .reading-pages,
+  #portPanel .collection-detail .reading-body {
+    flex: 1 0 auto;
   }
   #portPanel .collection-detail > .workspace-actions {
     margin: 0 -18px -18px;

@@ -268,6 +268,68 @@ test("createSurveyContractOffer builds zero-hold exploration commissions", () =>
   assert.deepEqual(result.offer.survey.completed, []);
 });
 
+test("survey boards skip themes with no site left to count", () => {
+  const origin = { name: "Harbor", factions: [] };
+  const rotation = createSurveyContractOffer({
+    origin,
+    index: 2,
+    day: 13,
+    serial: 20,
+  }).offer;
+  const asked = [];
+  const skipped = createSurveyContractOffer({
+    origin,
+    index: 2,
+    day: 13,
+    serial: 20,
+    hasSites: (theme) => {
+      asked.push(theme);
+      return theme.key !== rotation.survey.key;
+    },
+  }).offer;
+  assert.notEqual(skipped.survey.key, rotation.survey.key);
+  assert.equal(asked[0].key, rotation.survey.key);
+  assert.ok(asked.every((theme) => theme.required >= 1 && theme.target));
+  // With every theme spent the board still posts the rotation's theme.
+  const spent = createSurveyContractOffer({
+    origin,
+    index: 2,
+    day: 13,
+    serial: 20,
+    hasSites: () => false,
+  }).offer;
+  assert.equal(spent.survey.key, rotation.survey.key);
+});
+
+test("surveyMatchingSites leaves out sites that can no longer count", () => {
+  const contract = createSurveyContractOffer({
+    origin: { name: "Harbor", factions: [] },
+    index: 2,
+    day: 13,
+    serial: 20,
+  }).offer;
+  const sites = [
+    { id: "a", faction: "Free Keel Brotherhood" },
+    { id: "b", faction: "Free Keel Brotherhood" },
+  ];
+  assert.equal(surveyMatchingSites(contract, { discovery: sites }).length, 2);
+  const handled = [];
+  assert.deepEqual(
+    surveyMatchingSites(
+      contract,
+      { discovery: sites },
+      {
+        handled: (site, target) => {
+          handled.push(target);
+          return site.id === "a";
+        },
+      },
+    ).map((site) => site.id),
+    ["b"],
+  );
+  assert.deepEqual(handled, ["discovery", "discovery"]);
+});
+
 test("surveyContractProgress completes matching discovery commissions once", () => {
   const contract = createSurveyContractOffer({
     origin: { name: "Harbor", factions: [] },

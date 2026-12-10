@@ -365,7 +365,29 @@ test("voyageWarnings flags commissions the passage may reach too late", () => {
       { destination: "Orvessa", provisionsNeeded: 2, arrivalDay: 7 },
       contracts,
     ),
-    ["Cargo commission is due Day 5; this passage arrives after it."],
+    [
+      "Cargo commission is due Day 5; this passage arrives too late to be paid.",
+    ],
+  );
+  assert.deepEqual(
+    voyageWarnings(
+      ready,
+      { destination: "Orvessa", provisionsNeeded: 2, arrivalDay: 6 },
+      contracts,
+    ),
+    [
+      "Cargo commission is due Day 5; this passage arrives after it, for about half the pay.",
+    ],
+  );
+  assert.deepEqual(
+    voyageWarnings(
+      ready,
+      { destination: "Orvessa", provisionsNeeded: 2, arrivalDay: 6 },
+      [{ ...contracts[0], urgent: true }],
+    ),
+    [
+      "Cargo commission is due Day 5; this passage arrives too late to be paid.",
+    ],
   );
   assert.deepEqual(
     voyageWarnings(

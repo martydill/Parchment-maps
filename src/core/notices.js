@@ -11,7 +11,11 @@ export const NOTICE_PRIORITY = Object.freeze({
 export function noticeKind(text) {
   const value = String(text ?? "");
   if (/\b(storm|squall)\b|^COMMISSIONS? LAPSED/i.test(value)) return "danger";
-  if (/\bcontracts? delivered\b|\bdelivered\. Earned\b/i.test(value))
+  if (
+    /\bcontracts? delivered\b|\bdelivered(?: late)?\. (?:Earned|Paid)\b|\brefused without payment\b/i.test(
+      value,
+    )
+  )
     return "delivery";
   if (/^(DISCOVERY|EXPEDITION|STORY ARC RESOLVED|Course complete)/i.test(value))
     return "discovery";

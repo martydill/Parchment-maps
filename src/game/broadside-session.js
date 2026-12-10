@@ -79,6 +79,8 @@ export function createBroadsideSession(ctx) {
         : { x: ship.x + 220, y: ship.y, angle: Math.PI },
       worldWidth: WORLD.w,
       isOpen: raiderOpenWater,
+      clearPath: (from, to) =>
+        segmentClear(seaField, from.x, from.y, to.x, to.y),
     });
     const weather = currentWeather();
     session.broadside = createBroadsideState({

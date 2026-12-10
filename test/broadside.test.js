@@ -766,6 +766,26 @@ test("openingEnemyStation sweeps other bearings in a narrow channel", () => {
   assert.ok(station.y > 0 && Math.abs(station.x) < 40);
 });
 
+test("openingEnemyStation skips open water hidden behind a headland", () => {
+  // Open water lies east beyond a headland (x > 100) and south in plain
+  // sight; only the southern station has a clear line to the player.
+  const behindHeadland = (to) => to.x > 100;
+  const station = openingEnemyStation({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: 10, y: 0, angle: 0 },
+    clearPath: (from, to) => !behindHeadland(to),
+  });
+  assert.ok(!behindHeadland(station));
+  assert.ok(Math.hypot(station.x, station.y) >= 200);
+  // With no water in sight at all, any open water still beats the rail.
+  const hemmed = openingEnemyStation({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: 10, y: 0, angle: 0 },
+    clearPath: () => false,
+  });
+  assert.ok(Math.abs(hemmed.x - 240) < 1e-9);
+});
+
 test("openingEnemyStation uses the player's heading when hulls overlap and wraps the world", () => {
   const overlap = openingEnemyStation({
     player: { x: 0, y: 0, angle: 0 },

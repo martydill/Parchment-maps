@@ -310,6 +310,7 @@ export function renderChartPanel({
     minimapWrap,
     onOpenTown,
     pixelRatio,
+    portLabels: portLabelBoxes,
     ports,
     world,
   };
@@ -763,10 +764,43 @@ function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }, tag) {
 }
 
 function renderChartedCities(
-  { chartedCities, isWorldPointExplored, onOpenTown, ports },
+  { chartedCities, isWorldPointExplored, onOpenTown, portLabels = [], ports },
   view,
 ) {
   chartedCities.replaceChildren();
+  // A harbor's printed name opens it too, not only its small marker. The
+  // name buttons repeat the markers' action, so they stay out of the tab
+  // order and the accessibility tree.
+  const portsByName = new Map(ports.map((port) => [port.name, port]));
+  const placed = new Set();
+  for (const label of portLabels) {
+    const city = portsByName.get(label.id);
+    if (!city) continue;
+    for (const copy of [-1, 0, 1]) {
+      const left = view.originX + label.x + copy * view.sheetWidth;
+      const visible = view.pannable
+        ? left + label.width > 0 && left < view.width
+        : left >= view.frameX &&
+          left + label.width <= view.frameX + view.frameWidth;
+      const key = `${label.id}:${Math.round(left)}`;
+      if (!visible || placed.has(key)) continue;
+      placed.add(key);
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "charted-city-name";
+      name.tabIndex = -1;
+      name.setAttribute("aria-hidden", "true");
+      name.title = `Open ${city.name}`;
+      Object.assign(name.style, {
+        left: `${left}px`,
+        top: `${label.y}px`,
+        width: `${label.width}px`,
+        height: `${label.height}px`,
+      });
+      name.addEventListener("click", () => onOpenTown(city, true));
+      chartedCities.append(name);
+    }
+  }
   for (const city of ports) {
     if (!isWorldPointExplored(city.x, city.y)) continue;
     // A harbor near the wrap seam of a panned chart can show on both edges.

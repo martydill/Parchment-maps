@@ -290,7 +290,7 @@ export function createExplorationFlow(ctx) {
     if (result.record.success)
       completeSurveyContracts({ type: "exploration", site });
     const hazardSummary = result.record.hazard?.notes?.length
-      ? ` Hazard: ${result.record.hazard.notes.join(" ")}`
+      ? ` ${result.record.hazard.label ?? "Hazard"}: ${result.record.hazard.notes.join(" ")}`
       : "";
     const damageSummary = Object.entries(damageResult.applied)
       .filter(([, amount]) => amount > 0)

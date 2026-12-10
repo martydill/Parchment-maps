@@ -174,6 +174,10 @@ export function openingEnemyStation({
   enemy,
   worldWidth = Infinity,
   isOpen = () => true,
+  // Whether open water joins the two ships in a straight line. A station
+  // across a headland is open water too, but the duel would open with the
+  // raider out of reach behind the land.
+  clearPath = () => true,
   minDistance = 200,
   reaches = [240, 200, 160, 120],
   bearingSteps = 12,
@@ -186,16 +190,28 @@ export function openingEnemyStation({
   if (distance >= minDistance) return { ...enemy };
   const base = distance > 1 ? Math.atan2(dy, dx) : player.angle + 1;
   const step = (Math.PI * 2) / Math.max(1, bearingSteps);
-  for (const reach of reaches) {
-    for (let index = 0; index < bearingSteps; index++) {
-      // 0, +1, -1, +2, -2, ... steps away from the original bearing.
-      const offset = Math.ceil(index / 2) * (index % 2 ? 1 : -1) * step;
-      const bearing = base + offset;
-      const x = player.x + Math.cos(bearing) * reach;
-      const y = player.y + Math.sin(bearing) * reach;
-      if (isOpen(x, y)) return { x, y, angle: bearing + Math.PI / 2 };
-    }
-  }
+  const station = (reach, index) => {
+    // 0, +1, -1, +2, -2, ... steps away from the original bearing.
+    const offset = Math.ceil(index / 2) * (index % 2 ? 1 : -1) * step;
+    const bearing = base + offset;
+    return {
+      x: player.x + Math.cos(bearing) * reach,
+      y: player.y + Math.sin(bearing) * reach,
+      angle: bearing + Math.PI / 2,
+    };
+  };
+  // Prefer water in plain sight; only a coast hemmed in on every side falls
+  // back to any open water at all.
+  for (const reachable of [true, false])
+    for (const reach of reaches)
+      for (let index = 0; index < bearingSteps; index++) {
+        const candidate = station(reach, index);
+        if (
+          isOpen(candidate.x, candidate.y) &&
+          (!reachable || clearPath(player, candidate))
+        )
+          return candidate;
+      }
   return { ...enemy };
 }
 
