@@ -5,6 +5,7 @@ import { createPreferences } from "../src/game/preferences.js";
 import {
   ADAPTIVE_RESOLUTION_KEY,
   AUDIO_KEY,
+  FPS_COUNTER_KEY,
   GRAPHICS_KEY,
   WEBGL_EFFECTS_KEY,
 } from "../src/storage-keys.js";
@@ -15,7 +16,33 @@ test("a fresh install starts on Auto, full resolution, plain canvas", () => {
   assert.equal(preferences.graphics, "auto");
   assert.equal(preferences.adaptiveResolution, false);
   assert.equal(preferences.webglEffects, false);
+  assert.equal(preferences.fpsCounter, false);
   assert.equal(typeof preferences.audio.enabled, "boolean");
+});
+
+test("the frame-rate readout is shown only when stored as on", () => {
+  for (const [stored, expected] of [
+    ["true", true],
+    ["false", false],
+    ["yes", false],
+    [null, false],
+  ]) {
+    const storage = createMemoryStorage();
+    if (stored !== null) storage.setItem(FPS_COUNTER_KEY, stored);
+    assert.equal(createPreferences({ storage }).fpsCounter, expected);
+  }
+  const storage = createMemoryStorage();
+  const preferences = createPreferences({ storage });
+  preferences.setFpsCounter(true);
+  assert.equal(preferences.fpsCounter, true);
+  assert.equal(storage.getItem(FPS_COUNTER_KEY), "true");
+  preferences.setFpsCounter(0);
+  assert.equal(storage.getItem(FPS_COUNTER_KEY), "false");
+  const automated = createMemoryStorage();
+  createPreferences({ storage: automated, automated: true }).setFpsCounter(
+    true,
+  );
+  assert.equal(automated.getItem(FPS_COUNTER_KEY), null);
 });
 
 test("stored preferences are read back, and bad ones fall back", () => {

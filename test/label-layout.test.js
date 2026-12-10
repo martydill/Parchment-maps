@@ -4,6 +4,11 @@ import {
   CALLOUT_OFFSETS,
   boxInside,
   layoutMapLabels,
+  layoutWrappedMapLabels,
+  placeCaption,
+  withSeamCopies,
+  wrapIntoWindow,
+  wrappedLabelCopies,
   placeCallout,
 } from "../src/core/label-layout.js";
 
@@ -197,4 +202,94 @@ test("a callout prefers the spot inside offset bounds", () => {
   );
   // The default right-hand spot would run past x = 150, so it sits left.
   assert.deepEqual(box, { x: 27, y: 85, width: 60, height: 15 });
+});
+
+test("a view that starts inside the sheet bounds labels by its own edges", () => {
+  const label = { id: "port", x: 195, y: 100, width: 40, height: 20 };
+  // From 0 to 200 the label below its port would cross the right edge, so
+  // it moves beside the port; a view from 100 to 300 has room beneath it.
+  assert.equal(layoutMapLabels([label], [], 200, 200)[0].x, 136);
+  assert.equal(layoutMapLabels([label], [], 200, 200, 100)[0].x, 175);
+  // From 190 the spot beneath crosses the left edge, so it moves right.
+  assert.deepEqual(
+    layoutMapLabels([label], [], 200, 200, 190).map(({ x, y }) => [x, y]),
+    [[214, 90]],
+  );
+});
+
+test("labels on a turned chart stay whole inside the frame, across the seam", () => {
+  // A 400-wide sheet seen from x 300: the frame shows 300..400 then 0..300.
+  // A port at x 395 sits mid-frame; its name may run past the sheet's seam.
+  const port = {
+    id: "seam",
+    x: 395,
+    y: 100,
+    width: 60,
+    height: 20,
+    priority: 1,
+  };
+  const [placed] = layoutWrappedMapLabels([port], [], 400, 200, 300);
+  assert.deepEqual([placed.x, placed.y], [365, 118]);
+  assert.deepEqual(wrappedLabelCopies(placed, 400), [-35, 365]);
+  // A port at x 5 is moved to its copy at 405, inside the frame.
+  const [early] = layoutWrappedMapLabels(
+    [{ ...port, id: "early", x: 5 }],
+    [],
+    400,
+    200,
+    300,
+  );
+  assert.equal(early.x, 375);
+  // The frame's own edge, at sheet x 300, is never crossed.
+  const edge = { ...port, id: "edge", x: 300 };
+  const [kept] = layoutWrappedMapLabels([edge], [], 400, 200, 300);
+  assert.ok(kept.x >= 308 && kept.x + kept.width <= 692);
+});
+
+test("blockers count from either side of the sheet's seam", () => {
+  const port = {
+    id: "port",
+    x: 395,
+    y: 100,
+    width: 60,
+    height: 20,
+    priority: 1,
+  };
+  // A marker drawn at sheet x 0..20 stands just past the seam, under the
+  // label's preferred spot at 365..425 (that is, -35..25 on the sheet).
+  const marker = { x: 0, y: 110, width: 20, height: 40 };
+  const [placed] = layoutWrappedMapLabels([port], [marker], 400, 200, 300);
+  assert.notDeepEqual([placed.x, placed.y], [365, 118]);
+});
+
+test("a wrapped layout without a sheet places nothing", () => {
+  const port = { id: "port", x: 5, y: 5, width: 10, height: 10, priority: 1 };
+  assert.deepEqual(layoutWrappedMapLabels([port], [], 0, 100), []);
+  assert.deepEqual(wrappedLabelCopies(port, 0), [5]);
+  assert.deepEqual(wrappedLabelCopies({ ...port, x: 50 }, 400), [50]);
+});
+
+test("a caption takes the first spot clear of port names, or none", () => {
+  const above = { x: 0, y: 0, width: 50, height: 10 };
+  const below = { x: 0, y: 40, width: 50, height: 10 };
+  const label = { x: 10, y: 5, width: 60, height: 20 };
+  assert.equal(placeCaption([above, below], []), above);
+  assert.equal(placeCaption([above, below], [label]), below);
+  assert.equal(
+    placeCaption([above, below], [label, { ...label, y: 45 }]),
+    null,
+  );
+});
+
+test("points and boxes are carried across a repeating sheet's seam", () => {
+  assert.equal(wrapIntoWindow(5, 300, 400), 405);
+  assert.equal(wrapIntoWindow(350, 300, 400), 350);
+  assert.equal(wrapIntoWindow(-10, 0, 400), 390);
+  assert.equal(wrapIntoWindow(7, 0, 0), 7);
+  const box = { x: 10, y: 2, width: 5, height: 5 };
+  assert.deepEqual(
+    withSeamCopies([box], 100).map(({ x }) => x),
+    [-90, 10, 110],
+  );
+  assert.deepEqual(withSeamCopies([box], 0), [box]);
 });

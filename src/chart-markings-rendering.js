@@ -134,7 +134,14 @@ export function createChartMarkingsRendering(ctx) {
     c.restore();
   }
 
-  function drawPortLabels(c, z, labelZoom) {
+  // Where this frame's port names sit on screen. Captions drawn earlier in
+  // the frame (ship names, site notes) read it to keep out of their way.
+  let portLabelLayout = null;
+  function placedPortLabels(c, z) {
+    // Worked out once per rendered frame; outside the frame loop, each time.
+    const key = Number.isFinite(view.renderTick) ? view.renderTick : null;
+    if (key !== null && portLabelLayout?.key === key)
+      return portLabelLayout.placed;
     c.save();
     c.font = "700 14px Georgia";
     const labels = ports
@@ -168,6 +175,15 @@ export function createChartMarkingsRendering(ctx) {
       height: shipHalf * 1.5,
     };
     const placed = anchorMapLabels(labels, view.vw, view.vh, [shipBox]);
+    c.restore();
+    portLabelLayout = { key, placed };
+    return placed;
+  }
+
+  function drawPortLabels(c, z, labelZoom) {
+    const placed = placedPortLabels(c, z);
+    c.save();
+    c.font = "700 14px Georgia";
     c.textAlign = "center";
     c.textBaseline = "middle";
     for (const label of placed) {
@@ -209,5 +225,6 @@ export function createChartMarkingsRendering(ctx) {
     drawNavigationalHazards,
     drawPortLabels,
     drawTradingPostFlag,
+    placedPortLabels,
   };
 }

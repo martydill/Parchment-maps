@@ -5,6 +5,7 @@
 export const GRAPHICS_KEY = "parchment-maps-graphics";
 export const ADAPTIVE_RESOLUTION_KEY = "parchment-maps-adaptive-resolution";
 export const WEBGL_EFFECTS_KEY = "parchment-maps-webgl-effects";
+export const FPS_COUNTER_KEY = "parchment-maps-fps-counter";
 export const AUDIO_KEY = "parchment-maps-audio";
 export const DEBUG_SETTINGS_KEY = "parchment-maps-debug-settings";
 

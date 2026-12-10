@@ -1399,6 +1399,7 @@ const {
   drawNavigationalHazards,
   drawPortLabels,
   drawTradingPostFlag,
+  placedPortLabels,
 } = createChartMarkingsRendering({
   camera,
   game,
@@ -2053,6 +2054,7 @@ const activeLighthouses = [];
 const siteMarkerRendering = createSiteMarkerRendering();
 const { drawDynamicTradeWorld } = createTradeWorldRendering({
   WORLD,
+  placedPortLabels,
   camera,
   chartPortArt,
   currentWeather,
@@ -2362,7 +2364,8 @@ function loop(now) {
   fpsFrameCount++;
   const fpsElapsed = now - fpsSampleStart;
   if (fpsElapsed >= 750) {
-    fpsCounter.textContent = `${Math.round((fpsFrameCount * 1000) / fpsElapsed)} FPS`;
+    if (!fpsCounter.hidden)
+      fpsCounter.textContent = `${Math.round((fpsFrameCount * 1000) / fpsElapsed)} FPS`;
     fpsSampleStart = now;
     fpsFrameCount = 0;
   }
@@ -2888,6 +2891,8 @@ function refreshLoadButton() {
   const button = document.getElementById("loadGameButton");
   const save = readManualSave();
   button.textContent = loadButtonLabel(save);
+  // With no saved voyage there is nothing to return to.
+  button.disabled = !save;
   button.title = save
     ? "Return to the voyage as you last saved it"
     : "Save a voyage first to load it later";
@@ -2895,6 +2900,7 @@ function refreshLoadButton() {
 document
   .getElementById("menuButton")
   .addEventListener("click", refreshLoadButton);
+refreshLoadButton();
 document.getElementById("saveGameButton").addEventListener("click", () => {
   if (saveGameState({ manual: true }))
     showMessage(`Voyage saved · Day ${game.day}.`);
