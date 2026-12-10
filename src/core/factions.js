@@ -230,6 +230,36 @@ export function contractConflict(contract, activeContracts, charter = null) {
     : null;
 }
 
+export const MAX_ACTIVE_CONTRACTS = 3;
+
+// Why a contract cannot be accepted now, with a short label for the board's
+// button, or null when it can. Shared by the board and the accept action so
+// the button is never offered for a contract the action would refuse.
+export function contractAcceptBlocker(
+  contract,
+  {
+    activeContracts = [],
+    charter = null,
+    holdUsed = 0,
+    holdMax = Infinity,
+  } = {},
+) {
+  const conflict = contractConflict(contract, activeContracts, charter);
+  if (conflict) return { label: "Conflicting allegiance", reason: conflict };
+  if (activeContracts.length >= MAX_ACTIVE_CONTRACTS)
+    return {
+      label: "Contract limit reached",
+      reason: `You can manage at most ${MAX_ACTIVE_CONTRACTS} active contracts.`,
+    };
+  const units = Number(contract.cargoUnits) || 0;
+  if (units > 0 && holdUsed + units > holdMax)
+    return {
+      label: "Not enough hold space",
+      reason: `Not enough hold space for the sealed contract cargo (needs ${units}, ${Math.max(0, holdMax - holdUsed)} free).`,
+    };
+  return null;
+}
+
 export function chooseFactionCharter(game, faction) {
   if (game.factionCharter)
     return {

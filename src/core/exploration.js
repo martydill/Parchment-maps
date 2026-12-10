@@ -481,3 +481,25 @@ export function resolveExpedition({
     discoveryId: success ? site.discoveryId : null,
   };
 }
+
+// What a shore expedition spent, as one short list for notices and news:
+// "3 days, 12 provisions, 40 crowns in wages and dues, 2 crew injured".
+// Parts that cost nothing are left out.
+export function expeditionCostSummary(
+  days,
+  provisions,
+  crowns = 0,
+  injured = 0,
+) {
+  const whole = (value) => Math.max(0, Math.round(Number(value) || 0));
+  const plural = (count, one, many = `${one}s`) =>
+    `${count} ${count === 1 ? one : many}`;
+  const parts = [
+    plural(whole(days), "day"),
+    plural(whole(provisions), "provision"),
+  ];
+  if (whole(crowns) > 0)
+    parts.push(`${plural(whole(crowns), "crown")} in wages and dues`);
+  if (whole(injured) > 0) parts.push(`${whole(injured)} crew injured`);
+  return parts.join(", ");
+}

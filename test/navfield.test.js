@@ -345,6 +345,18 @@ test("routeLaneAroundLand re-routes a crossing leg and keeps clear legs straight
   assert.equal(everySegmentClear(field, baked), true);
 });
 
+test("routeLaneAroundLand widens the search when a long detour runs out of budget", () => {
+  const field = fieldFrom([rectangle(580, 300, 620, 500)]);
+  const lane = [
+    [450, 400],
+    [750, 400],
+  ];
+  // A budget of one node can never reach the goal; the whole-field retry can.
+  const baked = routeLaneAroundLand(field, lane, { maxNodes: 1 });
+  assert.ok(baked.length > 2, "the leg was routed around the land");
+  assert.equal(everySegmentClear(field, baked), true);
+});
+
 test("routeLaneAroundLand falls back to the straight leg when A* fails", () => {
   const ringed = fieldFrom([
     rectangle(400, 300, 600, 340),

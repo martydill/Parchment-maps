@@ -94,7 +94,11 @@ import { availableMarketGoods, portEvolution } from "./core/regional.js";
 import { factionLore, contractConflict } from "./core/factions.js";
 import { currentObjective } from "./core/guidance.js";
 import { recordQuestPort, updateQuestProgress } from "./core/quests.js";
-import { createVoyageId, findLeaderboardRank } from "./core/leaderboard.js";
+import {
+  createVoyageId,
+  findLeaderboardRank,
+  LEADERBOARD_LIMIT,
+} from "./core/leaderboard.js";
 import { renderLeaderboard } from "./ui/leaderboard-panel.js";
 import { clearCourse, plotCourse } from "./core/navigation.js";
 import {
@@ -534,9 +538,12 @@ function showShipwreck() {
   const entry = board[rank - 1];
   document.getElementById("shipwreckRank").textContent = entry
     ? `Your voyage ranks #${rank} of ${board.length} with ${entry.renown.toLocaleString()} renown.`
-    : "Your voyage did not place among the best recorded.";
+    : board.length >= LEADERBOARD_LIMIT
+      ? "Your voyage did not place among the best recorded."
+      : "This voyage was not entered in the hall of fame.";
   renderLeaderboard(document.getElementById("shipwreckLeaderboard"), board, {
     highlightId: game.voyageId,
+    emptyText: "No voyages are entered in the hall of fame yet.",
   });
   document.getElementById("seaWarning").hidden = true;
   document.getElementById("shipwreckTitle").textContent =
@@ -2381,7 +2388,7 @@ function loop(now) {
       console.error("Automation stopped:", error);
     }
     render();
-    animatePortPanels(view.automationTime * 1000);
+    animatePortPanels(now, view.automationTime * 1000);
     requestAnimationFrame(loop);
     return;
   }
@@ -3273,7 +3280,7 @@ if (automationConfig) {
     },
     render() {
       render();
-      animatePortPanels(view.automationTime * 1000);
+      animatePortPanels(performance.now(), view.automationTime * 1000);
     },
   });
   window.parchmentAutomation = session.automation;

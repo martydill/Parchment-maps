@@ -4,7 +4,10 @@ import {
   expeditionOdds,
   recommendExpeditionApproach,
 } from "../core/exploration.js";
-import { specialistExplorationBonus } from "../core/specialists.js";
+import {
+  specialistExplorationBonus,
+  specialistsAboard,
+} from "../core/specialists.js";
 
 const CARD_ART = {
   recon: { label: "Scout", image: "./assets/expeditions/scout.webp" },
@@ -78,7 +81,7 @@ export function openExpeditionPanel({
       site,
       approach,
       morale: game.operations.morale,
-      specialistBonus: specialistExplorationBonus(game.specialists),
+      specialistBonus: specialistExplorationBonus(specialistsAboard(game)),
     });
     return odds
       ? `~${Math.round(odds.success * 100)}% success · ~${Math.round(odds.injury * 100)}% injury risk · hazards may add days and stores`

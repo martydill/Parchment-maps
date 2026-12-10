@@ -121,7 +121,16 @@ test("every expedition ends in a report of what it cost and earned", () => {
         assert.ok(world.game.operations.provisions <= 100);
         assert.equal(newsTitles(world).at(0), `Shore expedition: ${site.name}`);
         assert.ok(uiNames(world).includes("closeExpeditionPanel"));
-        seen.add(report.title.startsWith("Expedition failed") ? "fail" : "win");
+        const failed = report.title.startsWith("Expedition failed");
+        seen.add(failed ? "fail" : "win");
+        if (failed)
+          assert.match(
+            report.description,
+            /It cost \d+ days?, \d+ provisions?/,
+            "a failure says what it spent",
+          );
+        if (report.losses.some((line) => line.label === "Crowns paid out"))
+          seen.add("paid");
         if (/In the aftermath/.test(report.description)) seen.add("aftermath");
         if (/Ship damage/.test(report.description)) seen.add("damage");
         if (report.losses.some((line) => line.label === "Crew injured"))
@@ -129,7 +138,14 @@ test("every expedition ends in a report of what it cost and earned", () => {
         if (report.gains.some((line) => line.label === "Crew morale"))
           seen.add("morale up");
       }
-  for (const outcome of ["fail", "win", "aftermath", "damage", "injured"])
+  for (const outcome of [
+    "fail",
+    "win",
+    "aftermath",
+    "damage",
+    "injured",
+    "paid",
+  ])
     assert.ok(seen.has(outcome), `some expedition shows ${outcome}`);
 });
 
@@ -140,6 +156,31 @@ test("an automated voyage gets a notice instead of a report", () => {
   world.undertakeExpedition(explorationSites[0], "recon");
   assert.match(world.effects.log.messages.at(-1).text, /^EXPEDITION /);
   assert.equal(uiCall(world, "openCombatReport"), undefined);
+});
+
+test("an automated failure's notice says what the landing cost", () => {
+  let notice = null;
+  search: for (const site of explorationSites.slice(0, 8))
+    for (const approach of Object.keys(EXPLORATION_APPROACHES))
+      for (const day of [1, 7, 13]) {
+        const world = getTestWorld();
+        world.session.automation = {};
+        world.game.day = day;
+        world.game.operations.provisions = 100;
+        world.undertakeExpedition(site, approach);
+        const text = world.effects.log.messages.at(-1).text;
+        if (text.startsWith("EXPEDITION FAILED")) {
+          notice = { site, text };
+          break search;
+        }
+      }
+  assert.ok(notice, "some expedition fails");
+  assert.match(
+    notice.text,
+    new RegExp(
+      `^EXPEDITION FAILED · ${notice.site.name} · \\d+ days?, \\d+ provisions?`,
+    ),
+  );
 });
 
 test("an expedition that cannot set out explains why", () => {

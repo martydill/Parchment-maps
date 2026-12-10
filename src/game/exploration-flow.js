@@ -6,6 +6,7 @@ import {
 } from "../core/discoveries.js";
 import {
   EXPLORATION_APPROACHES,
+  expeditionCostSummary,
   resolveExpedition,
 } from "../core/exploration.js";
 import { RIVAL_CAPTAINS } from "../core/rivals.js";
@@ -22,6 +23,7 @@ import { recordDiscoveryLog } from "../core/ship-identity.js";
 import {
   specialistExplorationBonus,
   specialistPower,
+  specialistsAboard,
 } from "../core/specialists.js";
 
 export function createExplorationFlow(ctx) {
@@ -137,7 +139,8 @@ export function createExplorationFlow(ctx) {
     const weather = currentWeather();
     const stats = operationalShipStats();
     const equipped = game.shipUpgrades.equipped || {};
-    const naturalist = specialistPower(game.specialists, "naturalist") * 10;
+    const naturalist =
+      specialistPower(specialistsAboard(game), "naturalist") * 10;
     return {
       hasSoundingGear:
         equipped.navigation === "brass-sextant" ||
@@ -147,8 +150,10 @@ export function createExplorationFlow(ctx) {
       hullCondition: game.operations.components.hull,
       visibilityKm: currentVisibilityKm(),
       weatherRoughness: weatherRoughness(weather, stats.stormResistance),
-      hasClimberOrGuide: specialistPower(game.specialists, "navigator") >= 0.85,
-      hasScholar: specialistPower(game.specialists, "naturalist") >= 0.85,
+      hasClimberOrGuide:
+        specialistPower(specialistsAboard(game), "navigator") >= 0.85,
+      hasScholar:
+        specialistPower(specialistsAboard(game), "naturalist") >= 0.85,
       hazardSpecialistBonus: naturalist,
     };
   }
@@ -222,7 +227,7 @@ export function createExplorationFlow(ctx) {
       day: game.day,
       provisions: game.operations.provisions,
       morale: game.operations.morale,
-      specialistBonus: specialistExplorationBonus(game.specialists),
+      specialistBonus: specialistExplorationBonus(specialistsAboard(game)),
       hazardContext: explorationHazardContext(),
     });
     if (!result.ok) {
@@ -242,6 +247,8 @@ export function createExplorationFlow(ctx) {
     )
       return;
     advanceDays(result.days);
+    // Wages and other dues fall due while the party is ashore.
+    const paidAshore = Math.max(0, Math.round(before.coins - game.coins));
     game.operations.morale = clamp(
       game.operations.morale + result.moraleChange,
       0,
@@ -300,19 +307,33 @@ export function createExplorationFlow(ctx) {
       : "";
     const outcome = result.record.success
       ? `${site.name} was surveyed${result.record.exceptional ? " with exceptional results" : ""}. The landmass is now inked on your chart, and ${result.record.reward} crowns of specimens and salvage were recovered${recovery}.${hazardSummary}${damageText}${aftermathText}`
-      : `The expedition returned without completing its objective, but the landing area was added to your chart. ${result.record.injuries} crew members were injured.${hazardSummary}${damageText}${aftermathText}`;
+      : `The expedition returned without completing its objective, but the landing area was added to your chart. ${failureCostText(before, result, paidAshore)}${hazardSummary}${damageText}${aftermathText}`;
     addNews("Shore expedition: " + site.name, outcome);
     closeExpeditionPanel();
     updateHud();
     saveGameState();
-    const report = expeditionReport(site, approach, result, before, outcome);
+    const report = expeditionReport(
+      site,
+      approach,
+      result,
+      before,
+      outcome,
+      paidAshore,
+    );
     if (session.automation) showMessage(report.notice, 4.5);
     else openCombatReport(report);
   }
 
   // What a shore expedition actually cost, against what its card promised,
   // for the report the captain reads on returning to the ship.
-  function expeditionReport(site, approach, result, before, description) {
+  function expeditionReport(
+    site,
+    approach,
+    result,
+    before,
+    description,
+    paidAshore = 0,
+  ) {
     const plan = EXPLORATION_APPROACHES[approach];
     const losses = [];
     const gains = [];
@@ -331,6 +352,12 @@ export function createExplorationFlow(ctx) {
       value: `−${stores}`,
       detail: `planned ${plan.provisions} · ${game.operations.provisions} left`,
     });
+    if (paidAshore > 0)
+      losses.push({
+        label: "Crowns paid out",
+        value: `−${paidAshore}`,
+        detail: "wages and dues that fell due ashore",
+      });
     if (result.record.injuries > 0)
       losses.push({
         label: "Crew injured",
@@ -372,8 +399,23 @@ export function createExplorationFlow(ctx) {
       gains,
       notice: result.record.success
         ? `EXPEDITION SUCCESS · ${site.name} charted · +${result.record.reward} crowns`
-        : "EXPEDITION FAILED · landing area charted",
+        : `EXPEDITION FAILED · ${site.name} · ${expeditionCostSummary(
+            Math.max(0, game.day - before.day),
+            stores,
+            paidAshore,
+            result.record.injuries,
+          )}`,
     };
+  }
+
+  // The plain sentence a failed expedition's news entry closes with.
+  function failureCostText(before, result, paidAshore) {
+    return `It cost ${expeditionCostSummary(
+      Math.max(0, game.day - before.day),
+      Math.max(0, before.provisions - game.operations.provisions),
+      paidAshore,
+      result.record.injuries,
+    )}.`;
   }
 
   return { claimDiscovery, handleDiscoveryDisposition, undertakeExpedition };

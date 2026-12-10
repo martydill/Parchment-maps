@@ -88,7 +88,7 @@ import { EXPLORATION_APPROACHES } from "../core/exploration.js";
 import {
   chooseFactionCharter,
   factionRivals,
-  contractConflict,
+  contractAcceptBlocker,
 } from "../core/factions.js";
 import { SPECIALIST_ROSTER } from "../core/specialists.js";
 import {
@@ -701,18 +701,17 @@ function renderContractList(root, contracts, active = false) {
     }
     card.append(meta);
     if (!active) {
-      const conflict = contractConflict(
-        contract,
-        game.activeContracts,
-        game.factionCharter,
-      );
+      const blocker = contractAcceptBlocker(contract, {
+        activeContracts: game.activeContracts,
+        charter: game.factionCharter,
+        holdUsed: cargoCount(),
+        holdMax: game.holdMax,
+      });
       const button = document.createElement("button");
       button.className = "parchment";
-      button.textContent = conflict
-        ? "Conflicting allegiance"
-        : "Accept contract";
-      button.disabled = Boolean(conflict);
-      if (conflict) button.title = conflict;
+      button.textContent = blocker ? blocker.label : "Accept contract";
+      button.disabled = Boolean(blocker);
+      if (blocker) button.title = blocker.reason;
       button.onclick = () => acceptContract(contract.id);
       card.append(button);
     }

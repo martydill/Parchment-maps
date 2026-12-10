@@ -15,13 +15,19 @@ const COLUMNS = [
 ];
 
 // Draw the hall of fame as a table, marking the given voyage's row.
-export function renderLeaderboard(root, board, { highlightId = null } = {}) {
+export function renderLeaderboard(
+  root,
+  board,
+  {
+    highlightId = null,
+    emptyText = "No voyage has ended yet. Finished voyages are entered here.",
+  } = {},
+) {
   root.replaceChildren();
   if (!board.length) {
     const empty = document.createElement("p");
     empty.className = "empty-note";
-    empty.textContent =
-      "No voyage has ended yet. Finished voyages are entered here.";
+    empty.textContent = emptyText;
     root.append(empty);
     return;
   }
