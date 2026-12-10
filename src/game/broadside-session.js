@@ -16,7 +16,11 @@ import {
 import { clamp, wrappedDelta } from "../core/math.js";
 import { combatEnemyProfile } from "../core/operations.js";
 import { segmentClear } from "../core/navfield.js";
-import { specialistCombatBonus, specialistPower } from "../core/specialists.js";
+import {
+  specialistCombatBonus,
+  specialistPower,
+  specialistsAboard,
+} from "../core/specialists.js";
 
 // Effects older than this many are dropped, oldest first.
 export const MAX_BROADSIDE_EFFECTS = 160;
@@ -86,11 +90,11 @@ export function createBroadsideSession(ctx) {
       profile,
       playerStats: {
         ...stats,
-        defense: stats.defense + specialistCombatBonus(game.specialists),
+        defense: stats.defense + specialistCombatBonus(specialistsAboard(game)),
       },
       morale: game.operations.morale,
       components: game.operations.components,
-      gunnery: specialistPower(game.specialists, "gunner"),
+      gunnery: specialistPower(specialistsAboard(game), "gunner"),
       player: { x: ship.x, y: ship.y, angle: ship.angle },
       enemy,
     });

@@ -234,7 +234,10 @@ export function createPortArtSurfaces(ctx) {
 
   let lastPortPanelFrame = 0;
 
-  function animatePortPanels(now) {
+  // `now` is the real frame clock, which paces redraws; `sceneTime` drives
+  // the plates' animation. An automated voyage passes its own simulated
+  // clock, which stands still between steps, so it cannot pace the redraws.
+  function animatePortPanels(now, sceneTime = now) {
     if (now - lastPortPanelFrame < (reducedMotion.matches ? 250 : 33)) return;
     const elapsed = Math.min(100, now - lastPortPanelFrame);
     lastPortPanelFrame = now;
@@ -250,14 +253,14 @@ export function createPortArtSurfaces(ctx) {
       )
         continue;
       if (id === "portCityIllustration") {
-        drawPortCityPlan(surface, port, now);
+        drawPortCityPlan(surface, port, sceneTime);
         continue;
       }
       const pointer = portScenePointers.get(surface);
       const mix = 1 - Math.exp(-elapsed / 110);
       pointer.x += (pointer.targetX - pointer.x) * mix;
       pointer.y += (pointer.targetY - pointer.y) * mix;
-      drawMenuPort(surface, port, now);
+      drawMenuPort(surface, port, sceneTime);
     }
   }
 

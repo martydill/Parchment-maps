@@ -7,7 +7,10 @@ import {
 import { localWeatherAtBearing, sampleWeatherFront } from "../core/weather.js";
 import { nightSightLimit, sceneLighting } from "../core/lighting.js";
 import { roughSeas, weatherPatterns, worldCurrents } from "../world-data.js";
-import { specialistExplorationBonus } from "../core/specialists.js";
+import {
+  specialistExplorationBonus,
+  specialistsAboard,
+} from "../core/specialists.js";
 import { stormArc } from "../core/storm-arc.js";
 
 // Weather, sight and sea conditions around the ship, read from the campaign
@@ -109,7 +112,7 @@ export function createConditions(ctx) {
   }
 
   function seamanshipBonus() {
-    return specialistExplorationBonus(game.specialists) / 4;
+    return specialistExplorationBonus(specialistsAboard(game)) / 4;
   }
 
   function localCurrent(position = ship) {

@@ -15,7 +15,7 @@ import {
   surveyMatchingSites,
 } from "../core/contracts.js";
 import { contractCargoNames, contractRoutes } from "../data/contract-routes.js";
-import { contractConflict } from "../core/factions.js";
+import { contractAcceptBlocker } from "../core/factions.js";
 import {
   contractOutcome,
   maybeCreateObligation,
@@ -26,7 +26,10 @@ import { formatCrowns } from "../core/economy.js";
 import { inEarlyVoyageGrace } from "../core/early-voyage.js";
 import { leaguesText } from "../core/sailing.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
-import { specialistRewardMultiplier } from "../core/specialists.js";
+import {
+  specialistRewardMultiplier,
+  specialistsAboard,
+} from "../core/specialists.js";
 
 export function createContractsFlow(ctx) {
   const {
@@ -118,18 +121,13 @@ export function createContractsFlow(ctx) {
       index = offers.findIndex((c) => c.id === id);
     if (index < 0) return;
     const contract = offers[index];
-    const conflict = contractConflict(
-      contract,
-      game.activeContracts,
-      game.factionCharter,
-    );
-    if (conflict) return showMessage(conflict);
-    if (game.activeContracts.length >= 3)
-      return showMessage("You can manage at most three active contracts.");
-    if (cargoCount() + contract.cargoUnits > game.holdMax)
-      return showMessage(
-        "Not enough hold space for the sealed contract cargo.",
-      );
+    const blocker = contractAcceptBlocker(contract, {
+      activeContracts: game.activeContracts,
+      charter: game.factionCharter,
+      holdUsed: cargoCount(),
+      holdMax: game.holdMax,
+    });
+    if (blocker) return showMessage(blocker.reason);
     contract.acceptedDay = game.day;
     contract.deadline = contractDeadline(contract, game.day, {
       newCaptain: inEarlyVoyageGrace(game),
@@ -247,7 +245,7 @@ export function createContractsFlow(ctx) {
     return promisedContractReward(
       contract,
       game.factionStanding[contract.faction] || 0,
-      specialistRewardMultiplier(game.specialists),
+      specialistRewardMultiplier(specialistsAboard(game)),
     );
   }
 
@@ -271,7 +269,7 @@ export function createContractsFlow(ctx) {
       const standing = game.factionStanding[contract.faction] || 0;
       const outcome = contractOutcome(contract, arrivalDay, standing);
       outcome.reward = Math.round(
-        outcome.reward * specialistRewardMultiplier(game.specialists),
+        outcome.reward * specialistRewardMultiplier(specialistsAboard(game)),
       );
       game.coins += outcome.reward;
       recordVoyageEntry(

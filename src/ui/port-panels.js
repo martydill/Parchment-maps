@@ -956,14 +956,20 @@ function renderPassage(preview) {
         ops.wagesDueDay <= (bound?.arrivalDay ?? game.day + 2) ||
         game.coins < wages,
     },
+    // Condition shows as a whole percent, so wear that still reads 100% needs
+    // no repair button, and a repair always shows at least a point gained
+    // rather than "100% → 100%".
     repair: {
-      sound: ops.condition >= 100,
+      sound: Math.round(ops.condition) >= 100,
       ok: repairPreview.repaired > 0,
       cost: repairCost,
       conditionBefore: Math.round(ops.condition),
-      conditionAfter: Math.round(repairPreview.operations.condition),
+      conditionAfter: Math.max(
+        Math.round(ops.condition) + 1,
+        Math.round(repairPreview.operations.condition),
+      ),
       reason:
-        ops.condition >= 100
+        Math.round(ops.condition) >= 100
           ? "Ship in full repair"
           : "Not enough crowns to repair",
     },

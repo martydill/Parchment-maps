@@ -562,7 +562,11 @@ export function findCoursePath(
 // a pair with no route falls back to its straight segment (never worse than
 // authored). Output stays in [0,width) with consecutive points within width/2,
 // so orientRoute/unwrapPath reconstruct it downstream.
-export function routeLaneAroundLand(field, waypoints, { snapRing = 24 } = {}) {
+export function routeLaneAroundLand(
+  field,
+  waypoints,
+  { snapRing = 24, maxNodes } = {},
+) {
   if (!Array.isArray(waypoints) || waypoints.length < 2) {
     return (waypoints || []).map((point) => [point[0], point[1]]);
   }
@@ -580,7 +584,14 @@ export function routeLaneAroundLand(field, waypoints, { snapRing = 24 } = {}) {
     if (segmentClear(field, a[0], a[1], b[0], b[1])) {
       leg = [a, b];
     } else {
-      const path = findSeaPath(field, a[0], a[1], b[0], b[1]);
+      // Lanes are baked once, so a long detour that exhausts the ordinary
+      // search budget is retried across the whole field rather than left
+      // running straight through land.
+      const path =
+        findSeaPath(field, a[0], a[1], b[0], b[1], { maxNodes }) ??
+        findSeaPath(field, a[0], a[1], b[0], b[1], {
+          maxNodes: field.cols * field.rows,
+        });
       // Smooth the whole leg, endpoints included. The path starts at the
       // centre of the waypoint's own cell; a centre within half a unit of the
       // waypoint is dropped first, so every shortcut that survives smoothing

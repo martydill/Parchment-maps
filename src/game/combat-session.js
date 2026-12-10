@@ -10,6 +10,7 @@ import {
   adjustSpecialistLoyalty,
   specialistCombatBonus,
   specialistPower,
+  specialistsAboard,
 } from "../core/specialists.js";
 import { broadsideGunCount } from "../core/broadside.js";
 import { combatAftermath } from "../core/combat-aftermath.js";
@@ -74,26 +75,35 @@ export function createCombatSession(ctx) {
 
   function combatOfficerBonus(action) {
     if (action === "fight")
-      return specialistPower(game.specialists, "gunner") * 0.42;
+      return specialistPower(specialistsAboard(game), "gunner") * 0.42;
     if (action === "flee")
-      return specialistPower(game.specialists, "navigator") * 0.28;
+      return specialistPower(specialistsAboard(game), "navigator") * 0.28;
     if (action === "parley")
-      return specialistPower(game.specialists, "factor") * 0.32;
+      return specialistPower(specialistsAboard(game), "factor") * 0.32;
     if (action === "surrender")
-      return specialistPower(game.specialists, "purser") * 0.18;
+      return specialistPower(specialistsAboard(game), "purser") * 0.18;
     return 0;
   }
 
   function combatOfficerNote(action) {
-    if (action === "fight" && specialistPower(game.specialists, "gunner") > 0)
+    if (
+      action === "fight" &&
+      specialistPower(specialistsAboard(game), "gunner") > 0
+    )
       return "Gunner steadies the batteries";
-    if (action === "flee" && specialistPower(game.specialists, "navigator") > 0)
+    if (
+      action === "flee" &&
+      specialistPower(specialistsAboard(game), "navigator") > 0
+    )
       return "Navigator finds broken water";
-    if (action === "parley" && specialistPower(game.specialists, "factor") > 0)
+    if (
+      action === "parley" &&
+      specialistPower(specialistsAboard(game), "factor") > 0
+    )
       return "Factor bargains down the ransom";
     if (
       action === "surrender" &&
-      specialistPower(game.specialists, "purser") > 0
+      specialistPower(specialistsAboard(game), "purser") > 0
     )
       return "Purser hides the strongbox";
     return "";
@@ -126,7 +136,7 @@ export function createCombatSession(ctx) {
       attackStrength: session.pendingCombat.encounter.attackStrength,
       defense:
         session.pendingCombat.stats.defense +
-        specialistCombatBonus(game.specialists),
+        specialistCombatBonus(specialistsAboard(game)),
       maxSpeed: session.pendingCombat.stats.maxSpeed,
       morale: game.operations.morale,
       coins: game.coins,
@@ -165,7 +175,7 @@ export function createCombatSession(ctx) {
   function broadsidePreviewGuns() {
     return broadsideGunCount(
       session.pendingCombat.stats.defense +
-        specialistCombatBonus(game.specialists),
+        specialistCombatBonus(specialistsAboard(game)),
       game.operations.components?.weapons,
     );
   }

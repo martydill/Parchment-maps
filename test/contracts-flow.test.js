@@ -103,7 +103,10 @@ test("commissions are refused at sea, for unknown ids, or past the limits", () =
 
   world.game.activeContracts = [{ id: 1 }, { id: 2 }, { id: 3 }];
   world.acceptContract(deliveryOffer(world).id);
-  assert.match(world.effects.log.messages.at(-1).text, /at most three/);
+  assert.match(
+    world.effects.log.messages.at(-1).text,
+    /at most 3 active contracts/,
+  );
 
   world.game.activeContracts = [];
   world.game.holdMax = 0;

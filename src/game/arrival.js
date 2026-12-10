@@ -2,6 +2,7 @@ import { clamp } from "../core/math.js";
 import {
   OFFICER_AMBITIONS,
   specialistCustomsRelief,
+  specialistsAboard,
 } from "../core/specialists.js";
 import { WATCHES_PER_DAY } from "../core/voyage-time.js";
 import {
@@ -139,7 +140,7 @@ export function createArrival(ctx) {
               0,
             laws,
             seed: `${game.departedFromPort}:${distance}`,
-            scrutinyRelief: specialistCustomsRelief(game.specialists),
+            scrutinyRelief: specialistCustomsRelief(specialistsAboard(game)),
           });
       if (!customs.admitted) {
         addNews("Entry refused at " + session.currentPort.name, customs.reason);

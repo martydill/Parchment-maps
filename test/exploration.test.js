@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  expeditionCostSummary,
   createExplorationState,
   explorationHazardProfile,
   expeditionRequirements,
@@ -748,4 +749,26 @@ test("with no safe approach the cheapest affordable one is chosen", () => {
     "deep",
   );
   assert.equal(recommendExpeditionApproach(EXPLORATION_APPROACHES, 3), "recon");
+});
+
+test("expeditionCostSummary lists what a shore party spent", () => {
+  assert.equal(
+    expeditionCostSummary(3, 12, 40, 2),
+    "3 days, 12 provisions, 40 crowns in wages and dues, 2 crew injured",
+  );
+  assert.equal(
+    expeditionCostSummary(1, 1, 1, 1),
+    "1 day, 1 provision, 1 crown in wages and dues, 1 crew injured",
+  );
+  assert.equal(
+    expeditionCostSummary(0, 0),
+    "0 days, 0 provisions",
+    "free parts are left out, days and stores always shown",
+  );
+  assert.equal(
+    expeditionCostSummary(-2, Number.NaN, -5, undefined),
+    "0 days, 0 provisions",
+    "nonsense never goes negative",
+  );
+  assert.equal(expeditionCostSummary(2.6, 7.4), "3 days, 7 provisions");
 });

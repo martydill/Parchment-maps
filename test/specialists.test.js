@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { FACTION_NAMES, PORT_NAMES } from "../src/names.js";
 
 import {
+  officerAbilityUnlocked,
   adjustSpecialistLoyalty,
   createSpecialistState,
   OFFICER_AMBITIONS,
@@ -14,6 +16,7 @@ import {
   specialistPower,
   specialistRewardMultiplier,
   specialistVoyageModifiers,
+  specialistsAboard,
 } from "../src/core/specialists.js";
 
 test("specialist roster supplies a named character for every officer role", () => {
@@ -120,5 +123,49 @@ test("officer request flags the captain only when action is possible", () => {
     first.ambition.status = status;
     second.ambition.status = status;
     assert.equal(officerRequestNeedingAction(state, destination), null);
+  }
+});
+
+test("officers commanding fleet vessels lend the flagship nothing", () => {
+  const specialists = normalizeSpecialistState({
+    officers: [
+      { id: "gunner", loyalty: 100, ambition: { status: "completed" } },
+      { id: "navigator", loyalty: 100 },
+    ],
+  });
+  const game = {
+    specialists,
+    fleet: { captainAssignments: { gunner: "ship-1" } },
+  };
+  const aboard = specialistsAboard(game);
+  assert.deepEqual(aboard.away, ["gunner"]);
+  assert.equal(specialistPower(aboard, "gunner"), 0);
+  assert.equal(officerAbilityUnlocked(aboard, "gunner"), false);
+  assert.equal(specialistCombatBonus(aboard), 0);
+  assert.equal(specialistPower(aboard, "navigator"), 1, "still aboard");
+  assert.ok(specialistCombatBonus(specialists) > 0, "full roster unchanged");
+  assert.equal(specialistsAboard({ specialists }).away, undefined);
+  assert.equal(
+    specialistsAboard({ specialists, fleet: { captainAssignments: null } })
+      .away,
+    undefined,
+  );
+  assert.deepEqual(
+    normalizeSpecialistState({ away: ["nobody", "gunner", "gunner"] }).away,
+    ["gunner"],
+    "unknown and repeated ids are dropped",
+  );
+  assert.equal(normalizeSpecialistState({ away: "gunner" }).away, undefined);
+});
+
+test("every officer hails from a real port and serves a real faction", () => {
+  const ports = new Set(Object.values(PORT_NAMES));
+  const factions = new Set(Object.values(FACTION_NAMES));
+  for (const officer of SPECIALIST_ROSTER) {
+    assert.ok(ports.has(officer.origin), `${officer.id}: ${officer.origin}`);
+    assert.ok(
+      factions.has(officer.relationship),
+      `${officer.id}: ${officer.relationship}`,
+    );
   }
 });
