@@ -2728,20 +2728,26 @@ broadsideHud.addEventListener("click", (event) => {
   if (fire || ammo) broadsideHud.focus({ preventScroll: true });
 });
 
-addEventListener("keydown", (event) => {
-  if (!session.broadside || event.defaultPrevented || event.repeat) return;
-  if (event.target.closest?.("input, textarea, select")) return;
-  const key = event.key.toLowerCase();
-  const onButton = event.target.closest?.("button");
-  if (key === "q") queueBroadsideFire("port");
-  else if (key === "e") queueBroadsideFire("starboard");
-  else if (key === " " && !onButton) queueBroadsideFire("bearing");
-  else if (key === "1") selectBroadsideAmmo("round");
-  else if (key === "2") selectBroadsideAmmo("chain");
-  else if (key === "3") selectBroadsideAmmo("grape");
-  else return;
-  event.preventDefault();
-});
+// Captured ahead of the helm's own handler, which claims Space (to stop the
+// page scrolling) and would otherwise leave the duel's main fire key dead.
+addEventListener(
+  "keydown",
+  (event) => {
+    if (!session.broadside || event.defaultPrevented || event.repeat) return;
+    if (event.target.closest?.("input, textarea, select")) return;
+    const key = event.key.toLowerCase();
+    const onButton = event.target.closest?.("button");
+    if (key === "q") queueBroadsideFire("port");
+    else if (key === "e") queueBroadsideFire("starboard");
+    else if (key === " " && !onButton) queueBroadsideFire("bearing");
+    else if (key === "1") selectBroadsideAmmo("round");
+    else if (key === "2") selectBroadsideAmmo("chain");
+    else if (key === "3") selectBroadsideAmmo("grape");
+    else return;
+    event.preventDefault();
+  },
+  { capture: true },
+);
 
 const { claimDiscovery, handleDiscoveryDisposition, undertakeExpedition } =
   createExplorationFlow({

@@ -209,8 +209,46 @@ test("late, spoiled and defaulted deliveries pay less or nothing", () => {
   assert.match(bodies, /arrived late\. You received \d+ crowns/);
   assert.match(bodies, /spoiled in the hold/);
   assert.match(bodies, /refused without payment/);
-  assert.match(effects.log.messages[0].text, /3 contracts delivered/);
+  assert.match(
+    effects.log.messages[0].text,
+    /3 contracts delivered \(1 late, 2 refused\)/,
+  );
   assert.match(effects.log.messages[0].text, /-\d+ /);
+});
+
+test("a single late or refused delivery says so in its notice", () => {
+  const world = getTestWorld();
+  const { game, effects } = world;
+  const destination = ports[2];
+  const contract = (title, deadline, perishable = false) => ({
+    id: title,
+    title,
+    destination: destination.name,
+    faction: destination.factions[0].name,
+    reward: 100,
+    influence: 3,
+    deadline,
+    perishable,
+  });
+  game.day = 100;
+  game.activeContracts = [contract("Sailcloth", 99)];
+  world.resolveContractsAtPort(destination);
+  assert.match(
+    effects.log.messages.at(-1).text,
+    /^Sailcloth delivered late\. Paid \d+ crowns, a reduced fee\./,
+  );
+  game.activeContracts = [contract("Fish", 10, true)];
+  world.resolveContractsAtPort(destination);
+  assert.match(
+    effects.log.messages.at(-1).text,
+    /^Fish spoiled in the hold and was refused without payment\./,
+  );
+  game.activeContracts = [contract("Pouch", 10)];
+  world.resolveContractsAtPort(destination);
+  assert.match(
+    effects.log.messages.at(-1).text,
+    /^Pouch arrived too late and was refused without payment\./,
+  );
 });
 
 test("arriving with nothing due changes nothing", () => {
@@ -271,6 +309,59 @@ test("a survey lead points to the nearest matching site and harbor", () => {
   assert.equal(world.surveyLeadFor(exhausted), null);
   assert.equal(world.surveyLeadFor({ kind: "delivery" }), null);
   assert.ok(discoverySites.length > 0);
+});
+
+test("a survey lead skips sites already surveyed or already handled", () => {
+  const world = getTestWorld();
+  const { game } = world;
+  const exploring = surveyContract("northern-chain");
+  const northern = surveyMatchingSites(exploring, {
+    exploration: explorationSites,
+  });
+  for (const site of northern)
+    game.exploration.sites[site.id] = { status: "surveyed" };
+  assert.equal(world.surveyLeadFor(exploring), null);
+  // A failed landing may be tried again, so it still counts.
+  game.exploration.sites[northern[0].id] = { status: "failed" };
+  assert.match(world.surveyLeadFor(exploring), /^Nearest matching site/);
+
+  const sharing = surveyContract("rare-ecosystems");
+  sharing.survey.target = "discovery";
+  const gardens = surveyMatchingSites(sharing, { discovery: discoverySites });
+  assert.ok(gardens.length > 0);
+  for (const site of gardens)
+    game.discoveries.found[site.id] = { day: 1, disposition: "sell" };
+  assert.equal(world.surveyLeadFor(sharing), null);
+  // A discovery logged but not yet shared can still be shared.
+  game.discoveries.found[gardens[0].id].disposition = null;
+  assert.match(world.surveyLeadFor(sharing), /^Nearest matching site/);
+});
+
+test("a guild board does not post a survey the captain has exhausted", () => {
+  const world = getTestWorld();
+  const { game } = world;
+  for (const site of explorationSites)
+    game.exploration.sites[site.id] = { status: "surveyed" };
+  for (const site of discoverySites)
+    game.discoveries.found[site.id] = { day: 1, disposition: "sell" };
+  // With everything spent, offers still appear (the rotation's own theme).
+  const port = ports[0];
+  game.contractOffers = {};
+  assert.ok(
+    world.ensureContractOffers(port).some((offer) => offer.kind === "survey"),
+  );
+  // Reopen one rare-ecosystem garden: every fresh board now posts the one
+  // theme that still has a site, whatever the day's rotation.
+  const garden = discoverySites.find((site) => site.type === "Rare ecosystem");
+  game.discoveries.found[garden.id].disposition = null;
+  for (let day = 1; day <= 25; day++) {
+    game.day = day;
+    game.contractOffers = {};
+    const offer = world
+      .ensureContractOffers(port)
+      .find((item) => item.kind === "survey");
+    assert.equal(offer?.survey.key, "rare-ecosystems", `Day ${day}`);
+  }
 });
 
 test("the promised reward grows with standing", () => {

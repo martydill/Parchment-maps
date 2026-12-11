@@ -218,9 +218,24 @@ function renderStores(view) {
       () => view.onBuy(plan.units, key),
       { disabled: !plan.ok, title: plan.reason || undefined },
     );
-  actions.append(order("buy-step", "Buy", step));
-  if (passage) actions.append(order("buy-passage", "Enough", passage));
-  actions.append(order("buy-fill", "Fill", fill));
+  // Two buttons that would load the same amount are one choice. "Enough"
+  // says the most, so it wins over an identical "Buy", then "Buy" over
+  // "Fill"; the rest keep their order.
+  const plans = [
+    ["buy-step", "Buy", step],
+    ["buy-passage", "Enough", passage],
+    ["buy-fill", "Fill", fill],
+  ].filter(([, , plan]) => plan);
+  const kept = new Set();
+  const units = new Set();
+  for (const key of ["buy-passage", "buy-step", "buy-fill"]) {
+    const plan = plans.find(([candidate]) => candidate === key)?.[2];
+    if (!plan || (plan.ok && units.has(plan.units))) continue;
+    if (plan.ok) units.add(plan.units);
+    kept.add(key);
+  }
+  for (const [key, label, plan] of plans)
+    if (kept.has(key)) actions.append(order(key, label, plan));
   block.append(head, bar, note, actions);
   return block;
 }

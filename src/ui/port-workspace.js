@@ -788,7 +788,7 @@ export function refreshPortWorkspaces({
       [
         card.querySelector("header .small")?.textContent,
         card.querySelector(".officer-loyalty")?.textContent,
-        card.classList.contains("officer-has-request") && "Request waiting",
+        card.dataset.requestSummary,
       ]
         .filter(Boolean)
         .join(" · "),

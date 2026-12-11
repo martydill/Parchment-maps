@@ -481,9 +481,27 @@ export function surveyContractThemeCount() {
   return SURVEY_THEMES.length;
 }
 
-export function createSurveyContractOffer({ origin, index, day, serial }) {
+// `hasSites(theme)` says whether a theme still has enough sites that could
+// count. The board skips themes the captain has already exhausted, and falls
+// back to the rotation's own theme only when every theme is spent.
+export function createSurveyContractOffer({
+  origin,
+  index,
+  day,
+  serial,
+  hasSites = () => true,
+}) {
+  const start = (day + index + origin.name.length) % SURVEY_THEMES.length;
   const theme =
-    SURVEY_THEMES[(day + index + origin.name.length) % SURVEY_THEMES.length];
+    SURVEY_THEMES.map(
+      (_, step) => SURVEY_THEMES[(start + step) % SURVEY_THEMES.length],
+    ).find((candidate) =>
+      hasSites({
+        key: candidate.key,
+        target: candidate.target,
+        required: candidate.required,
+      }),
+    ) ?? SURVEY_THEMES[start];
   const sponsor =
     origin.factions?.[index % Math.max(1, origin.factions.length)]?.name ||
     theme.sponsor ||
@@ -523,18 +541,25 @@ export function createSurveyContractOffer({ origin, index, day, serial }) {
 // The sites that would still count toward a survey commission, from the
 // discovery and exploration sites a world holds, for pointing the captain
 // toward them.
+// `handled(site, target)` marks sites that can no longer count: a discovery
+// whose fate was already decided, or an expedition site already surveyed.
 export function surveyMatchingSites(
   contract,
   { discovery = [], exploration = [] } = {},
+  { handled = () => false } = {},
 ) {
   if (contract?.kind !== "survey" || !contract.survey) return [];
   const theme = SURVEY_THEMES.find((item) => item.key === contract.survey.key);
   if (!theme) return [];
   const completed = contract.survey.completed || [];
-  const sites =
-    contract.survey.target === "exploration" ? exploration : discovery;
+  const target = contract.survey.target;
+  const sites = target === "exploration" ? exploration : discovery;
   return sites.filter(
-    (site) => site && !completed.includes(site.id) && theme.match({ site }),
+    (site) =>
+      site &&
+      !completed.includes(site.id) &&
+      theme.match({ site }) &&
+      !handled(site, target),
   );
 }
 

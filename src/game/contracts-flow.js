@@ -76,12 +76,33 @@ export function createContractsFlow(ctx) {
     return result.offer;
   }
 
+  // A site counts toward a survey only once: a discovery whose fate is
+  // decided, or a landing already surveyed, is spent.
+  function surveySiteHandled(site, target) {
+    return target === "exploration"
+      ? game.exploration?.sites?.[site.id]?.status === "surveyed"
+      : Boolean(game.discoveries?.found?.[site.id]?.disposition);
+  }
+
+  function openSurveySites(contract) {
+    return surveyMatchingSites(
+      contract,
+      { discovery: discoverySites, exploration: explorationSites },
+      { handled: surveySiteHandled },
+    );
+  }
+
   function makeSurveyContractOffer(origin, index) {
     const result = createSurveyContractOffer({
       origin,
       index,
       day: game.day,
       serial: game.contractSerial,
+      hasSites: (survey) =>
+        openSurveySites({
+          kind: "survey",
+          survey: { ...survey, completed: [] },
+        }).length >= survey.required,
     });
     game.contractSerial = result.nextSerial;
     return result.offer;
@@ -214,10 +235,7 @@ export function createContractsFlow(ctx) {
   // A pointer to the nearest site that would count toward a survey commission:
   // its distance and direction from the ship and the harbor it lies nearest.
   function surveyLeadFor(contract) {
-    const sites = surveyMatchingSites(contract, {
-      discovery: discoverySites,
-      exploration: explorationSites,
-    });
+    const sites = openSurveySites(contract);
     let nearest = null;
     let best = Infinity;
     for (const site of sites) {
@@ -264,6 +282,7 @@ export function createContractsFlow(ctx) {
 
     let rewardTotal = 0;
     const influenceGains = {};
+    const outcomes = [];
 
     for (const contract of resolved) {
       const standing = game.factionStanding[contract.faction] || 0;
@@ -271,6 +290,7 @@ export function createContractsFlow(ctx) {
       outcome.reward = Math.round(
         outcome.reward * specialistRewardMultiplier(specialistsAboard(game)),
       );
+      outcomes.push(outcome);
       game.coins += outcome.reward;
       recordVoyageEntry(
         game.voyageLedger,
@@ -346,14 +366,29 @@ export function createContractsFlow(ctx) {
           .join(", ");
     }
 
+    // A late or refused delivery must not read like a success.
+    const late = outcomes.filter((outcome) => outcome.grade === "Late").length;
+    const refused = outcomes.filter((outcome) => outcome.reward === 0).length;
     if (resolved.length === 1) {
+      const [contract] = resolved;
+      const [outcome] = outcomes;
       showMessage(
-        `${resolved[0].title} delivered. Earned ${rewardTotal} crowns.${influenceText}`,
+        outcome.completed
+          ? `${contract.title} delivered. Earned ${rewardTotal} crowns.${influenceText}`
+          : outcome.reward > 0
+            ? `${contract.title} delivered late. Paid ${rewardTotal} crowns, a reduced fee.${influenceText}`
+            : `${contract.title} ${contract.perishable ? "spoiled in the hold" : "arrived too late"} and was refused without payment.${influenceText}`,
         4.5,
       );
     } else {
+      const shortfall = [
+        late ? `${late} late` : "",
+        refused ? `${refused} refused` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
       showMessage(
-        `${resolved.length} contracts delivered. Earned ${rewardTotal} crowns.${influenceText}`,
+        `${resolved.length} contracts delivered${shortfall ? ` (${shortfall})` : ""}. Earned ${rewardTotal} crowns.${influenceText}`,
         5,
       );
     }

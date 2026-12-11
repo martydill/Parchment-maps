@@ -1487,6 +1487,33 @@ test("assignRoute sails a vessel from her berth to join a distant route", () => 
   });
   assert.equal(stranded.route, null);
   assert.equal(currentFleetLeg(null), null);
+
+  // A harbor off the merchant lanes still joins along the charted passage.
+  const passageCtx = {
+    ...ctx,
+    planPassage: (from, to) =>
+      from === "D" && to === "A"
+        ? [
+            [700, 0],
+            [100, 0],
+          ]
+        : null,
+  };
+  assert.equal(assignRoute(game, stranded.id, ["A", "B"], passageCtx).ok, true);
+  assert.equal(stranded.route.approach.a, "D");
+  assert.equal(stranded.route.approach.b, "A");
+  assert.equal(stranded.x, 700);
+  // A passage too short to sail is no approach.
+  const short = commissionFleetShip(game, "cutter", "Skua", {
+    homePort: "D",
+  }).ship;
+  assert.equal(
+    assignRoute(game, short.id, ["A", "B"], {
+      ...ctx,
+      planPassage: () => [[700, 0]],
+    }).ok,
+    false,
+  );
 });
 
 test("a vessel already under way changes route without a teleport leg", () => {

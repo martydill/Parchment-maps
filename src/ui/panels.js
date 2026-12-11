@@ -1595,7 +1595,9 @@ function renderFleetRouteSection(ship, suggestions) {
         ["Route", routeLine],
         [
           "Leg",
-          `${leg} · ${ship.route.legIndex + 1} of ${ship.route.legs.length}`,
+          ship.route.approach
+            ? `${leg} · joining the route`
+            : `${leg} · ${ship.route.legIndex + 1} of ${ship.route.legs.length}`,
         ],
       ]),
     );

@@ -64,6 +64,15 @@ export function renderOfficerCards(
     };
     const pending = ["offered", "accepted"].includes(request.status);
     if (pending) card.classList.add("officer-has-request");
+    // The list row names what the request needs now: an answer, or the
+    // promised voyage and its deadline.
+    if (request.status === "offered")
+      card.dataset.requestSummary = "Request waiting";
+    else if (request.status === "accepted")
+      card.dataset.requestSummary =
+        portName === ambition.destination
+          ? "Promise can be kept here"
+          : `Promised · ${ambition.destination} by Day ${request.deadline}`;
     const labels = {
       unoffered: "",
       offered: "A personal request",
@@ -138,9 +147,11 @@ export function renderOfficerCards(
           "Dock at the destination, then open Dock → Officers in the harbor to fulfill your promise. Missing the deadline costs 12 loyalty.",
           "small",
         );
-      button(`Plot course · ${ambition.destination}`, () =>
-        onPlotCourse(officer.id),
-      );
+      // Docked at the destination there is no course left to plot.
+      if (portName !== ambition.destination)
+        button(`Plot course · ${ambition.destination}`, () =>
+          onPlotCourse(officer.id),
+        );
     }
     section.append(actions);
     // An officer with no request yet shows nothing about requests.
