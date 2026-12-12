@@ -1,7 +1,8 @@
+import { litPigment, sceneLighting } from "./core/lighting.js";
 import {
+  planCliffFace,
   planPigmentGrains,
   sampleShoreBreak,
-  shorelineEdge,
   shorelineMaterialRibbons,
 } from "./core/shoreline.js";
 import { createAlphaPalette } from "./style-palette.js";
@@ -66,24 +67,28 @@ export function drawTidalShore(c, patch, depth, tide) {
 
 const materials = {
   sand: {
+    contact: "#5f5539",
     pool: "107,91,53",
     water: "116,181,155",
     edge: "#e4cf98",
     face: "#bea574",
   },
   rock: {
+    contact: "#1f2b28",
     pool: "59,65,55",
     water: "56,116,113",
     edge: "#b3b196",
     face: "#636f64",
   },
   basalt: {
+    contact: "#141d1d",
     pool: "44,53,52",
     water: "41,96,104",
     edge: "#656d60",
     face: "#3b4b49",
   },
   marsh: {
+    contact: "#2c3d31",
     pool: "49,79,61",
     water: "42,77,65",
     edge: "#7f9670",
@@ -182,22 +187,33 @@ export function drawCoastalWater(c, poly, segments, depth) {
   c.restore();
 }
 
-export function drawCoastalFaces(c, segments, depth) {
+function strokeLine(c, points) {
+  c.beginPath();
+  points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+  c.stroke();
+}
+
+// Raised coast faces are lit by which way they face the sun, darken into a
+// contact shadow at the waterline, and stone walls carry fine strata and a
+// thin line of breaking foam at their foot. Everything stays inside the face
+// so the animated sea, which is masked out of it, never paints over it.
+export function drawCoastalFaces(
+  c,
+  segments,
+  depth,
+  lighting = sceneLighting(),
+) {
   if (depth <= 0) return;
   c.save();
+  c.lineCap = "round";
+  c.lineJoin = "round";
   for (const s of segments) {
     if (s.ny <= 0) continue;
     const material = materials[s.kind];
-    const stone = s.kind === "rock" || s.kind === "basalt";
-    const edge = shorelineEdge(s);
+    const plan = planCliffFace(s, depth);
+    const { stone } = plan;
     c.save();
-    polygonPath(c, [
-      ...edge,
-      ...edge
-        .slice()
-        .reverse()
-        .map(([x, y]) => [x, y + depth]),
-    ]);
+    polygonPath(c, plan.outline);
     c.clip();
     // Shade perpendicular to the edge so adjacent subdivisions agree along
     // the entire sloping coast, rather than revealing separate rectangular tiles.
@@ -207,53 +223,69 @@ export function drawCoastalFaces(c, segments, depth) {
       s.a.x + s.nx * s.ny * depth,
       s.a.y + s.ny * s.ny * depth,
     );
-    face.addColorStop(0, material.edge);
+    const lip = litPigment(material.edge, plan.lipNormal, lighting);
+    const body = litPigment(material.face, plan.normal, lighting);
+    face.addColorStop(0, lip);
     // Soft shores read as a continuous slope; only stone has a shaded undercut.
-    face.addColorStop(stone ? 0.18 : 0.72, material.edge);
-    face.addColorStop(1, material.face);
+    face.addColorStop(stone ? 0.16 : 0.62, lip);
+    face.addColorStop(stone ? 0.7 : 0.82, body);
+    // Wet, shadowed rock darkens into a contact band at the waterline.
+    face.addColorStop(0.93, material.contact);
+    face.addColorStop(1, material.contact);
     c.fillStyle = face;
     c.fill();
-    if (stone && s.grain > 0.58) {
-      polygonPath(c, [
-        [s.a.x, s.a.y + depth * 0.2],
-        [s.b.x, s.b.y + depth * (0.25 + s.grain * 0.3)],
-        [s.b.x - s.tx * s.length * 0.3, s.b.y + depth],
-        [s.a.x, s.a.y + depth],
-      ]);
-      c.fillStyle = "rgba(28,46,40,.18)";
-      c.fill();
-      // Short, wandering strata and diagonal faults leave generous gaps.
-      // Their spacing follows the rock grain rather than repeating contour bands.
-      c.lineCap = "round";
-      for (let layer = 0; layer < 2; layer++) {
-        const along = s.length * (0.12 + layer * 0.23);
-        const drop = depth * (0.28 + layer * 0.31 + s.grain * 0.12);
-        const x = s.a.x + s.tx * along;
-        const y = s.a.y + s.ty * along + drop;
+    if (stone) {
+      if (s.grain > 0.58) {
+        polygonPath(c, [
+          [s.a.x, s.a.y + depth * 0.2],
+          [s.b.x, s.b.y + depth * (0.25 + s.grain * 0.3)],
+          [s.b.x - s.tx * s.length * 0.3, s.b.y + depth],
+          [s.a.x, s.a.y + depth],
+        ]);
+        c.fillStyle = "rgba(28,46,40,.18)";
+        c.fill();
+        // A diagonal fault breaks the bedding on the roughest stretches.
         c.beginPath();
-        c.moveTo(x, y);
-        c.lineTo(x + s.tx * s.length * 0.19, y + s.ty * s.length * 0.19 - 0.7);
-        c.lineTo(x + s.tx * s.length * 0.47, y + s.ty * s.length * 0.47 + 0.4);
-        c.strokeStyle = layer ? "rgba(32,49,43,.38)" : "rgba(237,225,180,.5)";
-        c.lineWidth = 0.45 + s.grain * 0.22;
+        c.moveTo(
+          s.a.x + s.tx * s.length * 0.32,
+          s.a.y + s.ty * s.length * 0.32 + 1,
+        );
+        c.lineTo(
+          s.a.x + s.tx * s.length * 0.48,
+          s.a.y + s.ty * s.length * 0.48 + depth * 0.43,
+        );
+        c.lineTo(
+          s.a.x + s.tx * s.length * 0.4,
+          s.a.y + s.ty * s.length * 0.4 + depth * 0.8,
+        );
+        c.strokeStyle = "rgba(29,43,36,.42)";
+        c.lineWidth = 0.6;
         c.stroke();
       }
-      c.beginPath();
-      c.moveTo(
-        s.a.x + s.tx * s.length * 0.32,
-        s.a.y + s.ty * s.length * 0.32 + 1,
-      );
-      c.lineTo(
-        s.a.x + s.tx * s.length * 0.48,
-        s.a.y + s.ty * s.length * 0.48 + depth * 0.43,
-      );
-      c.lineTo(
-        s.a.x + s.tx * s.length * 0.4,
-        s.a.y + s.ty * s.length * 0.4 + depth * 0.8,
-      );
-      c.strokeStyle = "rgba(29,43,36,.42)";
-      c.lineWidth = 0.6;
-      c.stroke();
+      // Each bedding plane is a shadowed groove under a sunlit ledge.
+      for (const [layer, stratum] of plan.strata.entries()) {
+        c.lineWidth = 0.5 - layer * 0.08;
+        c.strokeStyle = "rgba(24,34,30,.4)";
+        strokeLine(c, stratum);
+        c.strokeStyle = "rgba(240,230,196,.3)";
+        strokeLine(
+          c,
+          stratum.map(([x, y]) => [x, y - 0.6]),
+        );
+      }
+      // Breaking foam hugs the foot of the wall: a soft spray band over a
+      // bright core line, just above the waterline.
+      c.lineWidth = 0.7;
+      for (const [lift, alpha] of [
+        [1.1, 0.42],
+        [0.35, 0.72 + s.grain * 0.26],
+      ]) {
+        c.strokeStyle = `rgba(250,252,246,${alpha})`;
+        strokeLine(
+          c,
+          plan.base.map(([x, y]) => [x, y - lift]),
+        );
+      }
     }
     c.restore();
   }
