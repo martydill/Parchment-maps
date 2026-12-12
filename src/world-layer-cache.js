@@ -7,10 +7,21 @@
 // by the change in the transform's translation until the pan uses up the
 // padding, the projection or key changes, or an optional cadence asks for a
 // fresh paint of moving artwork.
-export function createWorldLayerCache({ padding = 96 } = {}) {
+//
+// With a `scaleTolerance`, a gentle zoom (such as the camera breathing with
+// the ship's speed) scales the image instead of repainting it every step, as
+// long as it still covers the view. Once the zoom has held still for
+// `settleDraws` draws, one fresh paint restores full sharpness.
+export function createWorldLayerCache({
+  padding = 96,
+  scaleTolerance = 0,
+  settleDraws = 20,
+} = {}) {
   let canvas;
   let context;
   let painted = null;
+  let lastScale = null;
+  let steadyDraws = 0;
   return {
     // Forgets the image; the next draw paints again.
     invalidate() {
@@ -44,20 +55,47 @@ export function createWorldLayerCache({ padding = 96 } = {}) {
       const width = Math.ceil((vw * pixelRatio + margin * 2) * scale);
       const height = Math.ceil((vh * pixelRatio + margin * 2) * scale);
       const alpha = c.globalAlpha;
-      const shiftX = painted ? m.e - painted.e : 0;
-      const shiftY = painted ? m.f - painted.f : 0;
+      if (lastScale && lastScale.a === m.a && lastScale.d === m.d)
+        steadyDraws++;
+      else steadyDraws = 0;
+      lastScale = { a: m.a, d: m.d };
+      const same =
+        painted &&
+        painted.key === key &&
+        painted.width === width &&
+        painted.height === height &&
+        painted.alpha === alpha &&
+        painted.b === m.b &&
+        painted.c === m.c;
+      const exact = same && painted.a === m.a && painted.d === m.d;
+      const sx = painted ? m.a / painted.a : 1;
+      const sy = painted ? m.d / painted.d : 1;
+      // Scaling only applies to an axis-aligned transform whose zoom moved
+      // a little, and only until it settles.
+      const scaled =
+        same &&
+        !exact &&
+        scaleTolerance > 0 &&
+        m.b === 0 &&
+        m.c === 0 &&
+        Math.abs(sx - 1) <= scaleTolerance &&
+        Math.abs(sy - 1) <= scaleTolerance &&
+        steadyDraws < settleDraws;
+      // Where the painted image lands in device pixels under the current
+      // transform: scaled about the world origin, then moved by the pan.
+      const left = painted ? m.e - (painted.e + margin) * sx : 0;
+      const top = painted ? m.f - (painted.f + margin) * sy : 0;
+      const covers =
+        scaled &&
+        left <= 0 &&
+        top <= 0 &&
+        left + (width / scale) * sx >= vw * pixelRatio &&
+        top + (height / scale) * sy >= vh * pixelRatio;
       const stale =
-        !painted ||
-        painted.key !== key ||
-        painted.width !== width ||
-        painted.height !== height ||
-        painted.alpha !== alpha ||
-        painted.a !== m.a ||
-        painted.b !== m.b ||
-        painted.c !== m.c ||
-        painted.d !== m.d ||
-        Math.abs(shiftX) > margin ||
-        Math.abs(shiftY) > margin;
+        !(exact || covers) ||
+        (exact &&
+          (Math.abs(m.e - painted.e) > margin ||
+            Math.abs(m.f - painted.f) > margin));
       let refresh = stale;
       if (cadence) {
         if (stale) cadence.reset();
@@ -109,18 +147,28 @@ export function createWorldLayerCache({ padding = 96 } = {}) {
           f: m.f,
         };
       }
-      let x = m.e - painted.e - margin;
-      let y = m.f - painted.f - margin;
-      // A device-resolution image lands on whole pixels, so a still image is
-      // copied rather than resampled; a pan moves it in whole-pixel steps.
-      if (scale === 1) {
-        x = Math.round(x);
-        y = Math.round(y);
-      }
       c.save();
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalAlpha = 1;
-      c.drawImage(canvas, x, y, width / scale, height / scale);
+      if (!refresh && covers) {
+        c.drawImage(
+          canvas,
+          left,
+          top,
+          (width / scale) * sx,
+          (height / scale) * sy,
+        );
+      } else {
+        let x = m.e - painted.e - margin;
+        let y = m.f - painted.f - margin;
+        // A device-resolution image lands on whole pixels, so a still image
+        // is copied rather than resampled; a pan moves it in whole steps.
+        if (scale === 1) {
+          x = Math.round(x);
+          y = Math.round(y);
+        }
+        c.drawImage(canvas, x, y, width / scale, height / scale);
+      }
       c.restore();
       return refresh;
     },

@@ -375,12 +375,21 @@ export function buildWakeRibbon(trail, time, worldWidth) {
     const strength = Number.isFinite(point.strength)
       ? clamp(point.strength, 0, 1)
       : 1;
+    const spread = Number.isFinite(point.spread)
+      ? clamp(point.spread, 0.5, 3)
+      : 1;
+    const brightness = Number.isFinite(point.brightness)
+      ? clamp(point.brightness, 0.25, 2)
+      : 1;
     sections.push({
       x,
       y: point.y,
       seed: point.time * 0.001,
-      width: (2 + age * 5.5) * (0.45 + strength * 0.55),
-      alpha: (1 - age / lifetime) ** 2 * 0.48 * strength,
+      width: (2 + age * 5.5 * spread) * (0.45 + strength * 0.55),
+      alpha: Math.min(
+        0.9,
+        (1 - age / lifetime) ** 2 * 0.48 * strength * brightness,
+      ),
       ...(point.breakBefore ? { breakBefore: true } : {}),
     });
   }

@@ -574,3 +574,25 @@ test("deck crew appear one by one as the scramble intensifies", () => {
   }
   assert.equal(sampleDeckCrew(NaN, -3, NaN).alpha, 0);
 });
+
+test("wake spread scales how fast the ribbon widens and stays bounded", () => {
+  const at = (spread) =>
+    buildWakeRibbon([{ x: 0, y: 0, time: 0, spread }], 1000, 1000)[0].width;
+  assert.equal(at(undefined), 2 + 5.5);
+  assert.equal(at(2), 2 + 11);
+  assert.equal(at(99), 2 + 16.5);
+  assert.equal(at(0.1), 2 + 2.75);
+  assert.equal(at(Number.NaN), 2 + 5.5);
+});
+
+test("wake brightness lifts the foam's opacity within a bounded range", () => {
+  const at = (brightness, time = 0) =>
+    buildWakeRibbon([{ x: 0, y: 0, time: 0, brightness }], time, 1000)[0].alpha;
+  assert.equal(at(undefined), 0.48);
+  assert.equal(at(1.5), 0.72);
+  // Clamped to 2× and capped well short of opaque foam.
+  assert.equal(at(9), 0.9);
+  assert.equal(at(0.01), 0.12);
+  assert.ok(at(1.5, 2500) > at(undefined, 2500));
+  assert.ok(at(1.5, 2500) < at(1.5));
+});

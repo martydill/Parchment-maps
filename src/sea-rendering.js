@@ -46,9 +46,10 @@ import { wakeDisruption } from "./core/wake-crossings.js";
 import { createWakeCrossingRendering } from "./wake-crossing-rendering.js";
 import { createShoreAnimalRendering } from "./shore-animal-rendering.js";
 
-const wakeStrokeStyle = createAlphaPalette("250,244,211", 0, 0.48, 128);
-const wakeFillStyle = createAlphaPalette("255,249,221", 0, 0.48, 128);
-const wakeBodyStyle = createAlphaPalette("26,87,86", 0, 0.14, 128);
+// Ranges leave headroom for the player's brighter wake (up to 1.5× alpha).
+const wakeStrokeStyle = createAlphaPalette("250,244,211", 0, 0.72, 192);
+const wakeFillStyle = createAlphaPalette("255,249,221", 0, 0.72, 192);
+const wakeBodyStyle = createAlphaPalette("26,87,86", 0, 0.21, 192);
 const wakeGlowEnvelopeStyle = createAlphaPalette(
   BIOLUMINESCENT_RGB,
   0,

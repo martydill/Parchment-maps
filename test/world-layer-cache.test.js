@@ -36,7 +36,7 @@ function recordingContext(transform) {
   return context;
 }
 
-function setup(t) {
+function setup(t, cacheOptions = {}) {
   const previous = globalThis.document;
   const canvases = [];
   globalThis.document = {
@@ -52,7 +52,7 @@ function setup(t) {
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;
   });
-  const cache = createWorldLayerCache({ padding: 50 });
+  const cache = createWorldLayerCache({ padding: 50, ...cacheOptions });
   const target = recordingContext({ a: 2, b: 0, c: 0, d: 1.5, e: 400, f: 300 });
   const views = [];
   const draw = (options = {}) => {
@@ -181,4 +181,56 @@ test("a cadence refreshes moving artwork, and changes reset it at once", (t) => 
   assert.equal(frame(0, { key: "dusk" }), true);
   assert.equal(frame(0, { key: "dusk" }), false);
   assert.equal(frame(0, { key: "dusk", drift: "squall" }), true);
+});
+
+test("a scale-tolerant layer stretches through a gentle zoom, then repaints once settled", (t) => {
+  const env = setup(t, { scaleTolerance: 0.1, settleDraws: 3 });
+  const zoomTo = (factor) => {
+    env.target.transform = {
+      a: 2 * factor,
+      b: 0,
+      c: 0,
+      d: 1.5 * factor,
+      e: 400,
+      f: 300,
+    };
+    return env.draw({ zoom: factor });
+  };
+  assert.equal(zoomTo(1).repainted, true);
+  const [canvas] = env.canvases;
+  // Zooming in 5% scales the image about the world origin; no repaint.
+  const closer = zoomTo(1.05);
+  assert.equal(closer.repainted, false);
+  assert.equal(closer.blit[1], canvas);
+  for (const [actual, expected] of closer.blit
+    .slice(2, 6)
+    .map((value, index) => [value, [-125, -120, 1890, 1470][index]]))
+    assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≈ ${expected}`);
+  // Zooming out a little still covers the view.
+  assert.equal(zoomTo(0.95).repainted, false);
+  // Held still, the zoom settles and repaints sharp, then copies again.
+  assert.equal(zoomTo(0.95).repainted, false);
+  assert.equal(zoomTo(0.95).repainted, false);
+  const settled = zoomTo(0.95);
+  assert.equal(settled.repainted, true);
+  assert.deepEqual(settled.blit.slice(2, 6), [-100, -100, 1800, 1400]);
+  assert.equal(zoomTo(0.95).repainted, false);
+  // Past the tolerance, or once the stretched image would leave a gap at the
+  // edge of the view, the layer repaints at once.
+  assert.equal(zoomTo(1.2).repainted, true);
+  assert.equal(zoomTo(1.2 * 0.92).repainted, true);
+  assert.equal(env.canvases.length, 1);
+});
+
+test("a scale-tolerant layer still repaints for rotation, keys and resizes", (t) => {
+  const env = setup(t, { scaleTolerance: 0.1 });
+  env.draw();
+  env.target.transform = { ...env.target.transform, a: 2.1, b: 0.1 };
+  assert.equal(env.draw({ zoom: 1.05 }).repainted, true);
+  env.target.transform = { a: 2.1, b: 0, c: 0, d: 1.575, e: 400, f: 300 };
+  assert.equal(env.draw({ zoom: 1.05 }).repainted, true, "unchanged b now");
+  env.target.transform = { a: 2, b: 0, c: 0, d: 1.5, e: 400, f: 300 };
+  assert.equal(env.draw({ key: "dusk" }).repainted, true);
+  env.target.transform = { a: 2.1, b: 0, c: 0, d: 1.575, e: 400, f: 300 };
+  assert.equal(env.draw({ zoom: 1.05, vw: 820 }).repainted, true);
 });

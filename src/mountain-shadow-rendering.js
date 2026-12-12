@@ -204,7 +204,7 @@ export function createMountainShadowRendering({
   // The plates change only with the sun, so their overlapping composites are
   // kept in one padded image that pans with the chart. The crossfade between
   // sun buckets steps in 1/128 of the shade, far below a visible change.
-  const cache = createWorldLayerCache({ padding: 128 });
+  const cache = createWorldLayerCache({ padding: 128, scaleTolerance: 0.1 });
   return {
     draw(c, { camera, vw, vh, lighting }) {
       const blend = mountainShadowBlend(
