@@ -1,8 +1,35 @@
 import { clamp } from "./math.js";
-import { LIGHT_DIRECTION } from "./lighting.js";
+
+// Square yards brace up to this far from square; fore-and-aft booms and
+// lateen yards swing out up to this far from the keel.
+export const SQUARE_BRACE_LIMIT = 0.85;
+export const FORE_AFT_SWING_LIMIT = 0.7;
+// Near the turn where both braces show the canvas about as well, keep the
+// current side rather than swinging the yards across and back.
+const BRACE_HYSTERESIS = 0.12;
+
+// The miniature's painter turns each sail about its mast so its face, not
+// its edge, meets the eye. `normalAngle` is the sail plane's normal in ship
+// space (pi/2 for square sails across the beam, 0 for sails along the keel);
+// the result rotates the plane within +-limit to show the most canvas.
+export function sailFacingBrace(heading, normalAngle, limit, previous) {
+  const visible = (brace) => Math.abs(Math.sin(normalAngle + brace + heading));
+  const raw = Math.PI / 2 - normalAngle - heading;
+  const wrapped =
+    ((((raw + Math.PI / 2) % Math.PI) + Math.PI) % Math.PI) - Math.PI / 2;
+  const best = clamp(wrapped, -limit, limit);
+  if (
+    Number.isFinite(previous) &&
+    previous * best < 0 &&
+    visible(best) - visible(Math.sign(previous) * limit) < BRACE_HYSTERESIS
+  )
+    return Math.sign(previous) * limit;
+  return best;
+}
 
 // An exact critically damped spring in ship space. Presentation state only:
 // neither frame rate, map wrapping, nor saving a voyage changes the response.
+// The yards' brace and the booms' swing ease through the same spring.
 export function updateSailResponse(
   previous,
   {
@@ -15,23 +42,46 @@ export function updateSailResponse(
 ) {
   const pressure = 0.25 + clamp(windStrength / 0.22, 0, 1) * 1.75;
   const relative = windAngle - angle;
+  const heading = angle + Math.PI / 2;
   const target = {
     x: Math.sin(relative) * pressure,
     y: -Math.cos(relative) * pressure,
+    brace: sailFacingBrace(
+      heading,
+      Math.PI / 2,
+      SQUARE_BRACE_LIMIT,
+      previous?.braceTarget,
+    ),
+    swing: sailFacingBrace(
+      heading,
+      0,
+      FORE_AFT_SWING_LIMIT,
+      previous?.swingTarget,
+    ),
   };
+  const targets = { braceTarget: target.brace, swingTarget: target.swing };
   const dt = previous ? time - previous.time : 0;
   if (!previous || reducedMotion || dt < 0 || dt > 1)
-    return { ...target, vx: 0, vy: 0, time };
+    return {
+      ...target,
+      vx: 0,
+      vy: 0,
+      vbrace: 0,
+      vswing: 0,
+      ...targets,
+      time,
+    };
   if (dt === 0) return previous;
-  const result = { time };
+  const result = { time, ...targets };
   const frequency = 4.8;
   const decay = Math.exp(-frequency * dt);
-  for (const axis of ["x", "y"]) {
+  for (const axis of ["x", "y", "brace", "swing"]) {
     const velocity = `v${axis}`;
-    const offset = previous[axis] - target[axis];
-    const impulse = previous[velocity] + frequency * offset;
+    const offset = (previous[axis] ?? target[axis]) - target[axis];
+    const impulse = (previous[velocity] ?? 0) + frequency * offset;
     result[axis] = target[axis] + (offset + impulse * dt) * decay;
-    result[velocity] = (previous[velocity] - frequency * impulse * dt) * decay;
+    result[velocity] =
+      ((previous[velocity] ?? 0) - frequency * impulse * dt) * decay;
   }
   return result;
 }
@@ -78,53 +128,4 @@ export function sampleSailPoint(
     point[1] + y * (bow * 1.35 + foot * 0.35) + x * ripple + flutter,
     point[2] - foot * (0.45 + pressure * 0.45) + flutter * 0.65,
   ];
-}
-
-// Two-sided cloth responds to the normal facing the viewer. Sun behind that
-// side scatters warmly through the weave; storms and night mute transmission.
-export function sailBacklight(normal, facing, lighting) {
-  const side = facing < 0 ? -1 : 1;
-  const incidence =
-    side *
-    (normal[0] * LIGHT_DIRECTION.x +
-      normal[1] * LIGHT_DIRECTION.y +
-      normal[2] * LIGHT_DIRECTION.z);
-  const transmission =
-    clamp(-incidence, 0, 1) * lighting.daylight * (1 - lighting.storm * 0.85);
-  return { transmission, opacity: 0.965 - transmission * 0.14 };
-}
-
-// Project a spar's shadow onto the receiving cloth plane along the shared
-// sunlight direction. Parallel rays and cloth on the sunward side receive none.
-export function sailShadowSegment(vertices, normal, a, b) {
-  const light = [LIGHT_DIRECTION.x, LIGHT_DIRECTION.y, LIGHT_DIRECTION.z];
-  const denominator = normal.reduce(
-    (sum, value, axis) => sum + value * light[axis],
-    0,
-  );
-  if (Math.abs(denominator) < 0.08) return null;
-  const project = (point) => {
-    const distance =
-      normal.reduce(
-        (sum, value, axis) => sum + value * (point[axis] - vertices[0][axis]),
-        0,
-      ) / denominator;
-    return {
-      distance,
-      point: point.map(
-        (value, axis) => value - light[axis] * Math.max(0, distance),
-      ),
-    };
-  };
-  const start = project(a);
-  const end = project(b);
-  if (start.distance <= 0 && end.distance <= 0) return null;
-  // Clip the segment at the receiver before Canvas clips to its triangle.
-  if (start.distance < 0 || end.distance < 0) {
-    const t = start.distance / (start.distance - end.distance);
-    const crossing = a.map((value, axis) => value + (b[axis] - value) * t);
-    if (start.distance < 0) start.point = crossing;
-    else end.point = crossing;
-  }
-  return [start.point, end.point];
 }

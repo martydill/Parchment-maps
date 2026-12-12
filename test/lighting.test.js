@@ -154,7 +154,7 @@ function shipFaceFills(lighting) {
     30,
     { lighting, reducedMotion: true },
   );
-  return fills.filter((fill) => String(fill).startsWith("rgb("));
+  return fills.filter((fill) => /^rgba?\(/.test(String(fill)));
 }
 
 test("ship faces change with sunset, night, and storm lighting", () => {

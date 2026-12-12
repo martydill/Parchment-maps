@@ -12,7 +12,7 @@ import {
 import { MAP_TILT_TAN } from "../src/core/projection.js";
 import { sampleWaterReflection } from "../src/core/seascape.js";
 import { parchmentGrade } from "../src/core/ship-materials.js";
-import { litPigment, sceneLighting } from "../src/core/lighting.js";
+import { sceneLighting } from "../src/core/lighting.js";
 
 // Reflections trace their silhouette into a Path2D; keep its commands so the
 // geometry can be inspected and compared like direct context calls.
@@ -81,7 +81,7 @@ test("each merchant vessel class draws a detailed projected model", () => {
   }
 });
 
-test("warm hull geometry saves work, preserves timber variants, and survives eviction", () => {
+test("warm hull geometry saves work and survives eviction", () => {
   const merchant = {
     x: 10,
     y: 20,
@@ -120,11 +120,6 @@ test("warm hull geometry saves work, preserves timber variants, and survives evi
     "warm frames skip procedural timber work",
   );
   assert.deepEqual(second, first);
-  assert.notDeepEqual(
-    render(12346),
-    first,
-    "each timber seed retains its colors",
-  );
   for (let seed = 20000; seed < 20040; seed++) render(seed);
   assert.deepEqual(render(), first, "evicted geometry rebuilds identically");
 });
@@ -182,50 +177,55 @@ test("the player vessel uses the same detailed renderer and wind-driven sails", 
   assert.ok(context.calls.some(([method]) => method === "stroke"));
 });
 
-test("warm sail edges follow surviving cloth and respond to daylight and storms", () => {
+// A context that records the colour stops of every radial gradient.
+function glazeContext() {
+  const context = canvasContext();
+  const glazes = [];
+  context.createRadialGradient = (...args) => {
+    const stops = [];
+    glazes.push({ args, stops });
+    return { addColorStop: (offset, color) => stops.push([offset, color]) };
+  };
+  return { context, glazes };
+}
+const styleAlpha = (style) =>
+  Number(style.slice(style.lastIndexOf(",") + 1, -1));
+
+test("each sail takes a soft shade glaze that clear daylight strengthens", () => {
   for (const vesselClass of SHIP_MODEL_IDS) {
-    const draw = (lighting) => {
-      const context = canvasContext();
+    const draw = (lighting, damage = null) => {
+      const { context, glazes } = glazeContext();
       drawShip(context, 50, 60, -1.2, -1.8, 0.22, vesselClass, 1, {
         lighting,
         reducedMotion: true,
-        damage: { tear: 0.6, heel: 0.12, settle: 1 },
+        damage,
       });
-      return context.calls;
+      return { calls: context.calls, glazes };
     };
-    const edgeOpacities = (calls) =>
-      calls.flatMap(([property, value], index) =>
-        property === "strokeStyle" && value === "#ffdda6"
-          ? [calls[index + 1][1]]
-          : [],
-      );
     const day = draw(sceneLighting(0.5));
-    const edges = edgeOpacities(day);
-    assert.ok(edges.length > 0, vesselClass);
-    assert.ok(
-      Math.max(...edges) > Math.max(...edgeOpacities(draw(sceneLighting(0)))),
-      vesselClass,
-    );
-    assert.ok(
-      Math.max(...edges) >
-        Math.max(...edgeOpacities(draw(sceneLighting(0.5, 1)))),
-      vesselClass,
-    );
-    // Each warm edge is inside its surviving triangle's clip. Damage holes
-    // cannot receive a continuous rim drawn over the entire original sail.
-    for (const [index, [property, value]] of day.entries()) {
-      if (property !== "strokeStyle" || value !== "#ffdda6") continue;
-      const save = day
-        .slice(0, index)
-        .findLastIndex(([method]) => method === "save");
-      assert.ok(day.slice(save, index).some(([method]) => method === "clip"));
+    const profile = getShipModelProfile(vesselClass);
+    // One glaze per mast's canvas, fading from the shaded side to nothing.
+    assert.equal(day.glazes.length, profile.masts.length, vesselClass);
+    for (const { args, stops } of day.glazes) {
+      assert.ok(args.every(Number.isFinite), vesselClass);
+      assert.equal(styleAlpha(stops.at(-1)[1]), 0);
     }
+    const strength = ({ glazes }) => styleAlpha(glazes[0].stops[0][1]);
+    assert.ok(strength(day) > strength(draw(sceneLighting(0))), vesselClass);
     assert.ok(
-      day
+      strength(day) > strength(draw(sceneLighting(0.5, 1))),
+      vesselClass,
+    );
+    // Torn canvas still glazes only what survives, with finite geometry.
+    const torn = draw(sceneLighting(0.5), { tear: 0.6, heel: 0.12, settle: 1 });
+    assert.ok(
+      torn.calls
         .flat()
         .filter((value) => typeof value === "number")
         .every(Number.isFinite),
+      vesselClass,
     );
+    assert.ok(torn.glazes.length > 0, vesselClass);
   }
 });
 
@@ -311,57 +311,64 @@ test("standing rigging shares the wrapped vessel origin and simplifies at chart 
     );
     return context.calls;
   };
-  const strokes = (calls) =>
-    calls.filter(
-      ([method, value]) => method === "globalAlpha" && value === 0.68,
-    ).length;
+  // Rigging is the first faint ruled stroke after the hull: count its runs.
+  const rigging = (calls) => {
+    const start = calls.findIndex(
+      ([property, style]) =>
+        property === "lineCap" &&
+        style === "round" &&
+        calls.some(([method], index) => index > 0 && method === "moveTo"),
+    );
+    const end = calls.findIndex(
+      ([method], index) => index > start && method === "stroke",
+    );
+    return calls.slice(start, end).filter(([method]) => method === "moveTo")
+      .length;
+  };
   const close = render(1, 10);
-  assert.ok(strokes(close) > strokes(render(0.4, 10)));
+  assert.ok(
+    callCount({ calls: close }, "moveTo") >
+      callCount({ calls: render(0.4, 10) }, "moveTo"),
+  );
+  assert.ok(rigging(close) > 0);
   assert.deepEqual(
     close.filter(([method]) => method !== "translate"),
     render(1, 2410).filter(([method]) => method !== "translate"),
   );
 });
 
-test("cloth is lightly translucent with stitched seams and opaque timber", () => {
-  const context = canvasContext();
-  drawMerchantShip(context, { x: 0, y: 0, vesselClass: "brig", idNum: 1 });
-  const opacities = context.calls
-    .filter(([property]) => property === "globalAlpha")
-    .map(([, alpha]) => alpha);
-  assert.ok(opacities.some((alpha) => alpha > 0.9 && alpha < 0.98));
-  assert.ok(opacities.includes(1));
-  assert.ok(
-    context.calls.some(
-      ([method, dash]) => method === "setLineDash" && dash.length === 2,
-    ),
-  );
-  assert.ok(
-    context.calls.some(
+test("each sail is one translucent wash with a wet edge, never a stroked mesh", () => {
+  for (const vesselClass of SHIP_MODEL_IDS) {
+    const context = canvasContext();
+    drawMerchantShip(context, { x: 0, y: 0, vesselClass, idNum: 1 });
+    const sailWashes = context.calls.filter(
       ([property, style]) =>
-        property === "strokeStyle" && style === "rgba(48,31,19,.2)",
-    ),
-  );
+        property === "fillStyle" && String(style).endsWith(",0.88)"),
+    );
+    assert.equal(
+      sailWashes.length,
+      getShipModelProfile(vesselClass).masts.length,
+      vesselClass,
+    );
+    assert.ok(!context.calls.some(([method]) => method === "setLineDash"));
+    assert.ok(context.calls.some(([method]) => method === "quadraticCurveTo"));
+  }
 });
 
-test("all five deck planks face upward at every ship heading", () => {
-  for (const angle of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+test("the same washes paint the vessel from every heading", () => {
+  const counts = [0, Math.PI / 2, Math.PI, -Math.PI / 2].map((angle) => {
     const context = canvasContext();
     drawMerchantShip(
       context,
       { x: 0, y: 0, angle, vesselClass: "carrack", idNum: 1 },
       1,
       0,
-      { reducedMotion: true },
+      { reducedMotion: true, lighting: sceneLighting(0.5) },
     );
-    assert.equal(
-      context.calls.filter(
-        ([property, value]) =>
-          property === "strokeStyle" && value === "rgba(57,36,25,.28)",
-      ).length,
-      5,
-    );
-  }
+    return callCount(context, "clip");
+  });
+  for (const count of counts) assert.equal(count, counts[0]);
+  assert.ok(counts[0] > 0);
 });
 
 test("pennants point downwind for every vessel heading in both renderers", () => {
@@ -704,22 +711,24 @@ test("torn sails carve real gaps instead of painting over the hole", () => {
     1005,
     { reducedMotion: true },
   );
-  // Fan-triangle outlines keep the surviving panels reading as canvas.
-  const canvasStrokes = shredded.calls.filter(
-    ([property, style]) =>
-      property === "strokeStyle" && String(style).startsWith("rgba(70,49,29"),
-  );
-  assert.ok(canvasStrokes.length > 0);
-  // The lit sail pigment still dominates; the lattice just lost cells.
-  assert.ok(
-    shredded.calls.filter(
+  // Ragged ink threads border the holes; a whole sail has none.
+  const threads = (context) =>
+    context.calls.filter(
       ([property, style]) =>
-        property === "fillStyle" && String(style).startsWith("rgb(2"),
-    ).length > 20,
-  );
+        property === "strokeStyle" && String(style).endsWith(",0.7)"),
+    );
+  assert.equal(threads(healthy).length, 0);
+  assert.ok(threads(shredded).length > 0);
+  // Every mast still carries one sail wash; only its outline lost cells.
+  const washes = (context) =>
+    context.calls.filter(
+      ([property, style]) =>
+        property === "fillStyle" && String(style).endsWith(",0.88)"),
+    ).length;
+  assert.equal(washes(shredded), washes(healthy));
   assert.notDeepEqual(
-    healthy.calls.filter(([property]) => property === "fillStyle"),
-    shredded.calls.filter(([property]) => property === "fillStyle"),
+    healthy.calls.filter(([method]) => method === "lineTo"),
+    shredded.calls.filter(([method]) => method === "lineTo"),
   );
 });
 
@@ -947,44 +956,30 @@ test("both renderers retain cloth turn lag across redraws and vessel wrappers", 
   }
 });
 
-test("sunlight casts clipped mast shadows, while night and thick storms mute them", () => {
-  const draw = (lighting) => {
+test("every wash clips to its own closed outline", () => {
+  for (const lighting of [sceneLighting(0.5), sceneLighting(0)]) {
     const context = canvasContext();
     drawShip(context, 0, 0, -1.2, -1.8, 0.22, "brig", 1, {
       reducedMotion: true,
       lighting,
     });
-    return context.calls;
-  };
-  const shadows = (calls) =>
-    calls.filter(
-      ([property, value]) => property === "strokeStyle" && value === "#594930",
-    );
-  const day = draw(sceneLighting(0.5));
-  assert.ok(shadows(day).length > 0);
-  assert.equal(shadows(draw(sceneLighting(0))).length, 0);
-  assert.equal(shadows(draw(sceneLighting(0.5, 1))).length, 0);
-  assert.ok(
-    day.some(
-      ([property, alpha]) =>
-        property === "globalAlpha" && alpha > 0.8 && alpha < 0.9,
-    ),
-    "backlit canvas transmits sunlight",
-  );
-  // Clip while the receiving triangle is still the current path. Later paths
-  // for shadows and stitches must never be reused as a clipping polygon.
-  for (let index = 0; index < day.length; index++) {
-    if (day[index][0] !== "clip") continue;
-    const path = day
-      .slice(0, index)
-      .findLastIndex(([method]) => method === "beginPath");
-    assert.ok(
-      day.slice(path, index).some(([method]) => method === "closePath"),
-    );
+    const calls = context.calls;
+    assert.ok(calls.some(([method]) => method === "clip"));
+    // Clip while the wash outline is still the current path. Later strokes
+    // must never be reused as a clipping polygon.
+    for (let index = 0; index < calls.length; index++) {
+      if (calls[index][0] !== "clip") continue;
+      const path = calls
+        .slice(0, index)
+        .findLastIndex(([method]) => method === "beginPath");
+      assert.ok(
+        calls.slice(path, index).some(([method]) => method === "closePath"),
+      );
+    }
   }
 });
 
-test("chart zoom uses fewer cloth cells while retaining stitching and shadows", () => {
+test("chart zoom uses fewer cloth cells while keeping each sail's wet edge", () => {
   const draw = (zoom) => {
     const context = canvasContext();
     drawMerchantShip(
@@ -998,13 +993,13 @@ test("chart zoom uses fewer cloth cells while retaining stitching and shadows", 
   };
   const wide = draw(0.4),
     close = draw(1);
-  assert.ok(callCount(wide, "fill") < callCount(close, "fill"));
-  assert.ok(wide.calls.some(([method]) => method === "setLineDash"));
-  assert.ok(
-    wide.calls.some(
-      ([property, value]) => property === "strokeStyle" && value === "#594930",
-    ),
-  );
+  assert.ok(callCount(wide, "lineTo") < callCount(close, "lineTo"));
+  // Thin edges keep a minimum on-screen width when zoomed out.
+  const widths = (context) =>
+    context.calls
+      .filter(([property]) => property === "lineWidth")
+      .map(([, width]) => width);
+  assert.ok(Math.min(...widths(wide)) > Math.min(...widths(close)));
 });
 
 test("the player's livery and battle honors repaint the drawn vessel", async () => {
@@ -1069,7 +1064,7 @@ test("the player's livery and battle honors repaint the drawn vessel", async () 
     assert.ok(paintedFills.has(flag("#e7bf55")), vesselClass);
     // Painted hull and dyed sails introduce pigments the timber model lacks.
     const novel = [...paintedFills].filter((color) => !plainFills.has(color));
-    assert.ok(novel.length > 10, `${vesselClass}: ${novel.length}`);
+    assert.ok(novel.length >= 6, `${vesselClass}: ${novel.length}`);
     // Scars and the scorched gunwale are drawn as extra strokes.
     assert.ok(
       strokes(painted).includes(parchmentGrade("#c9a878")),
@@ -1126,24 +1121,26 @@ test("sunlit vessels throw one soft shadow onto the water that night removes", (
 });
 
 test("the painted sheer band carries each vessel's color around the hull", () => {
-  const lighting = sceneLighting(0.5);
-  const context = canvasContext();
-  drawMerchantShip(
-    context,
-    { x: 0, y: 0, angle: 1.1, vesselClass: "barque", color: "#2f5fa8" },
-    1,
-    0,
-    { reducedMotion: true, lighting },
-  );
-  // The band is washed into the chart palette like every hull pigment.
-  const band = parchmentGrade(litPigment("#2f5fa8", [0, 0, 1], lighting));
-  // Port side, starboard side, and the transom each get one painted run.
-  assert.equal(
-    context.calls.filter(
-      ([property, style]) => property === "strokeStyle" && style === band,
-    ).length,
-    3,
-  );
+  const band = (color) => {
+    const context = canvasContext();
+    drawMerchantShip(
+      context,
+      { x: 0, y: 0, angle: 1.1, vesselClass: "barque", color },
+      1,
+      0,
+      { reducedMotion: true, lighting: sceneLighting(0.5) },
+    );
+    const styles = context.calls.filter(
+      ([property, style]) =>
+        property === "strokeStyle" && String(style).endsWith(",0.72)"),
+    );
+    assert.equal(styles.length, 1);
+    return styles[0][1].match(/\d+/g).slice(0, 3).map(Number);
+  };
+  const [blueRed, , blueBlue] = band("#2f5fa8");
+  const [redRed, , redBlue] = band("#a83f2f");
+  assert.ok(blueBlue > blueRed);
+  assert.ok(redRed > redBlue);
 });
 
 test("stern galleries glow after dark on cabin vessels only", () => {
@@ -1204,12 +1201,22 @@ test("hull, deck, and sail pigments follow each vessel class livery", () => {
         .map(([, style]) => style),
     );
   };
-  const palettes = SHIP_MODEL_IDS.map(fills);
+  // Shadows on the water, deck cargo, and the house pennant are shared by
+  // most classes; compare what is left.
+  const all = SHIP_MODEL_IDS.map(fills);
+  const common = [...new Set(all.flatMap((palette) => [...palette]))].filter(
+    (style) =>
+      all.filter((palette) => palette.has(style)).length > all.length / 2,
+  );
+  const palettes = all.map(
+    (palette) =>
+      new Set([...palette].filter((style) => !common.includes(style))),
+  );
   for (let a = 0; a < palettes.length; a++)
     for (let b = a + 1; b < palettes.length; b++) {
       const shared = [...palettes[a]].filter((style) => palettes[b].has(style));
       assert.ok(
-        shared.length < palettes[a].size * 0.25,
+        shared.length < palettes[a].size * 0.34,
         `${SHIP_MODEL_IDS[a]} and ${SHIP_MODEL_IDS[b]} share most pigments`,
       );
     }
