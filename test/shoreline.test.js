@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BIOME_IDS, biomeTraits } from "../src/core/biomes.js";
 import { pointInPolygon } from "../src/core/geometry.js";
 import {
   planShoreline,
@@ -206,23 +207,17 @@ test("coast normals point into water for either polygon winding", () => {
 });
 
 test("biomes and coves produce coherent, geographically distinct materials", () => {
-  for (const biome of [
-    "temperate",
-    "alpine",
-    "volcanic",
-    "marsh",
-    "tropical",
-    "arid",
-  ]) {
+  for (const biome of BIOME_IDS) {
     const kinds = new Set(
       Array.from({ length: 16 }, (_, seed) => planShoreline(cove, seed, biome))
         .flat()
         .map((s) => s.kind),
     );
+    const { shore } = biomeTraits(biome);
     const expected =
-      biome === "marsh"
+      shore === "marsh"
         ? ["marsh"]
-        : biome === "volcanic"
+        : shore === "volcanic"
           ? ["basalt", "rock"]
           : ["sand", "rock"];
     assert.deepEqual([...kinds].sort(), expected.sort());

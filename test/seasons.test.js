@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BIOME_IDS, biomeTraits } from "../src/core/biomes.js";
 import {
   SEASON_LENGTH,
   YEAR_LENGTH,
@@ -116,15 +117,7 @@ test("temperate scenery blooms, turns copper, and accumulates snow with seasonal
 });
 
 test("regional climates retain their identity and every transition has finite bounded effects", () => {
-  for (const biome of [
-    "temperate",
-    "marsh",
-    "alpine",
-    "tropical",
-    "arid",
-    "volcanic",
-    "unknown",
-  ]) {
+  for (const biome of [...BIOME_IDS, "unknown"]) {
     for (let day = 1; day <= YEAR_LENGTH; day++) {
       const appearance = seasonalAppearance(day, biome);
       for (const field of ["snow", "blossoms", "autumn"])
@@ -136,7 +129,7 @@ test("regional climates retain their identity and every transition has finite bo
       assert.ok(appearance.fishing >= 0.35 && appearance.fishing <= 1.8);
       for (const field of ["leaf", "leafLight", "ground", "sail"])
         assert.match(appearance[field], /^#[0-9a-f]{6}$/);
-      if (["tropical", "arid", "volcanic"].includes(biome)) {
+      if (biomeTraits(biome).climate === "warm") {
         assert.equal(appearance.snow, 0);
         assert.equal(appearance.blossoms, 0);
         assert.equal(appearance.autumn, 0);

@@ -1021,7 +1021,7 @@ export async function createMapRendering({
   const riverBridges = [];
   const terrainPlans = new Map();
   const shorePlans = lands.map((land, index) =>
-    planShoreline(land.poly, 811 + index * 59, terrainBiome(land.name)),
+    planShoreline(land.poly, 811 + index * 59, terrainBiome(land)),
   );
   const coastOutlines = shorePlans.map(shorelineOutline);
   const terrainIslands = [];
@@ -1973,7 +1973,7 @@ export async function createMapRendering({
         terrainPlans.get(li) ??
         planTerrainIllustration(l.poly, 1349 + li * 97, {
           mountainous: mountainLands.has(l.name),
-          biome: terrainBiome(l.name),
+          biome: terrainBiome(l),
           clearings,
         });
       terrainPlans.set(li, terrain);
@@ -2047,15 +2047,15 @@ export async function createMapRendering({
         pigment.addColorStop(
           0,
           terrainPalette(
-            terrainBiome(l.name),
-            seasonalAppearance(seasonDay, terrainBiome(l.name)),
+            terrainBiome(l),
+            seasonalAppearance(seasonDay, terrainBiome(l)),
           ).paper,
         );
         pigment.addColorStop(
           1,
           seasonalLandColor(
             l.color,
-            seasonalAppearance(seasonDay, terrainBiome(l.name)),
+            seasonalAppearance(seasonDay, terrainBiome(l)),
           ),
         );
         m.fillStyle = pigment;

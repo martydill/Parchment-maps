@@ -1030,7 +1030,15 @@ lands.push(
   },
 );
 
-function coastalIsland(cx, cy, rx, ry, seed, color = "#82784e") {
+function coastalIsland(
+  cx,
+  cy,
+  rx,
+  ry,
+  seed,
+  color = "#82784e",
+  biome = "temperate",
+) {
   const poly = [];
   for (let i = 0; i < 11; i++) {
     const a = (i / 11) * Math.PI * 2;
@@ -1043,6 +1051,7 @@ function coastalIsland(cx, cy, rx, ry, seed, color = "#82784e") {
     color,
     poly: ruggedCoast(poly, seed, 0.42),
     satellite: true,
+    biome,
   };
 }
 
@@ -1055,27 +1064,27 @@ lands.forEach((land, index) => {
   land.poly = ruggedCoast(broadOutline, seed, land.satellite ? 0.45 : 1);
 });
 lands.push(
-  coastalIsland(790, 250, 55, 26, 701, "#80784c"),
-  coastalIsland(1320, 250, 42, 21, 702, "#77704a"),
-  coastalIsland(1410, 570, 68, 25, 703, "#7c7950"),
-  coastalIsland(1890, 590, 37, 19, 704, "#8b8157"),
-  coastalIsland(2260, 900, 64, 29, 705, "#8b8157"),
-  coastalIsland(1220, 1010, 48, 25, 706, "#766d45"),
-  coastalIsland(950, 700, 35, 18, 707, "#80754b"),
-  coastalIsland(2250, 475, 72, 26, 708, "#7d7549"),
-  coastalIsland(3300, 430, 46, 24, 709, "#85804f"),
-  coastalIsland(4540, 470, 58, 22, 710, "#918258"),
-  coastalIsland(5700, 510, 40, 20, 711, "#82784c"),
-  coastalIsland(515, 1480, 67, 28, 712, "#8b8054"),
-  coastalIsland(5850, 1630, 54, 24, 713, "#7c7147"),
-  coastalIsland(2320, 2070, 44, 22, 714, "#806f43"),
-  coastalIsland(3600, 2070, 64, 27, 715, "#788052"),
-  coastalIsland(4850, 1840, 42, 20, 716, "#726c48"),
-  coastalIsland(5480, 2130, 58, 25, 717, "#82764c"),
-  coastalIsland(3370, 1120, 37, 18, 718, "#91855d"),
-  coastalIsland(4380, 1160, 45, 20, 719, "#897f56"),
-  coastalIsland(5100, 1190, 35, 17, 720, "#90875e"),
-  coastalIsland(5820, 1090, 43, 19, 721, "#8c8256"),
+  coastalIsland(790, 250, 55, 26, 701, "#80784c", "temperate"),
+  coastalIsland(1320, 250, 42, 21, 702, "#77704a", "volcanic"),
+  coastalIsland(1410, 570, 68, 25, 703, "#7c7950", "woodland"),
+  coastalIsland(1890, 590, 37, 19, 704, "#8b8157", "woodland"),
+  coastalIsland(2260, 900, 64, 29, 705, "#8b8157", "mediterranean"),
+  coastalIsland(1220, 1010, 48, 25, 706, "#766d45", "moorland"),
+  coastalIsland(950, 700, 35, 18, 707, "#80754b", "volcanic"),
+  coastalIsland(2250, 475, 72, 26, 708, "#7d7549", "moorland"),
+  coastalIsland(3300, 430, 46, 24, 709, "#85804f", "tundra"),
+  coastalIsland(4540, 470, 58, 22, 710, "#918258", "mediterranean"),
+  coastalIsland(5700, 510, 40, 20, 711, "#82784c", "boreal"),
+  coastalIsland(515, 1480, 67, 28, 712, "#8b8054", "marsh"),
+  coastalIsland(5850, 1630, 54, 24, 713, "#7c7147", "tropical"),
+  coastalIsland(2320, 2070, 44, 22, 714, "#806f43", "tundra"),
+  coastalIsland(3600, 2070, 64, 27, 715, "#788052", "boreal"),
+  coastalIsland(4850, 1840, 42, 20, 716, "#726c48", "tropical"),
+  coastalIsland(5480, 2130, 58, 25, 717, "#82764c", "tundra"),
+  coastalIsland(3370, 1120, 37, 18, 718, "#91855d", "temperate"),
+  coastalIsland(4380, 1160, 45, 20, 719, "#897f56", "tropical"),
+  coastalIsland(5100, 1190, 35, 17, 720, "#90875e", "tropical"),
+  coastalIsland(5820, 1090, 43, 19, 721, "#8c8256", "mediterranean"),
 );
 
 const explorationObjectives = [

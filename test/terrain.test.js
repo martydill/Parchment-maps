@@ -182,7 +182,64 @@ test("regional biome choices give distinct landmasses distinct terrain", () => {
   assert.equal(terrainBiome(LAND_NAMES.lunemire), "marsh");
   assert.equal(terrainBiome(LAND_NAMES.orynthSteppe), "arid");
   assert.equal(terrainBiome(LAND_NAMES.orravelle), "temperate");
+  assert.equal(terrainBiome(LAND_NAMES.elderwythe), "woodland");
+  assert.equal(terrainBiome(LAND_NAMES.thornvayle), "moorland");
+  assert.equal(terrainBiome(LAND_NAMES.aurelmarch), "boreal");
+  assert.equal(terrainBiome(LAND_NAMES.solvyrMarch), "savanna");
+  assert.equal(terrainBiome(LAND_NAMES.sythrenCoast), "mediterranean");
+  assert.equal(terrainBiome(LAND_NAMES.ossuwhale), "tundra");
   assert.equal(terrainBiome(undefined), "temperate");
+  // A land object may carry its own biome; otherwise its name decides.
+  assert.equal(terrainBiome({ name: "", biome: "boreal" }), "boreal");
+  assert.equal(
+    terrainBiome({ name: LAND_NAMES.lunemire, biome: "unknown" }),
+    "marsh",
+  );
+  assert.equal(terrainBiome({ name: LAND_NAMES.lunemire }), "marsh");
+  assert.equal(terrainBiome(null), "temperate");
+});
+
+test("forest biomes plant more groves, savanna scatters lone trees, tundra none", () => {
+  const plan = (biome) =>
+    planTerrainIllustration(broadLand, 42, { mountainous: true, biome });
+  const trees = (terrain) =>
+    terrain.groves.reduce((sum, grove) => sum + grove.trees.length, 0);
+  const temperate = plan("temperate");
+  assert.ok(plan("woodland").groves.length > temperate.groves.length);
+  assert.ok(trees(plan("boreal")) > trees(temperate));
+  assert.ok(plan("moorland").groves.length < temperate.groves.length);
+  const savanna = plan("savanna");
+  assert.ok(savanna.groves.length > 0);
+  assert.ok(savanna.groves.every((grove) => grove.trees.length <= 7));
+  assert.equal(plan("tundra").groves.length, 0);
+});
+
+test("illustrations carry land cover that avoids harbors and stays inland", () => {
+  const clearing = { x: 300, y: 250, rx: 80, ry: 50 };
+  const terrain = planTerrainIllustration(broadLand, 42, {
+    mountainous: true,
+    biome: "mediterranean",
+    clearings: [clearing],
+  });
+  assert.ok(terrain.cover.length > 0);
+  for (const patch of terrain.cover)
+    for (const mark of patch.marks) {
+      assert.ok(pointInPolygon(mark.x, mark.y, broadLand));
+      assert.ok(
+        ((mark.x - clearing.x) / clearing.rx) ** 2 +
+          ((mark.y - clearing.y) / clearing.ry) ** 2 >
+          1,
+      );
+    }
+  const narrow = planTerrainIllustration(
+    [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+    ],
+    1,
+  );
+  assert.deepEqual(narrow.cover, []);
 });
 
 test("illustrated ridges connect inland summits and groves keep trees together", () => {

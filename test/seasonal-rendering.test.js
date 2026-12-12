@@ -1,6 +1,7 @@
 // Season days follow the 48-day year: summer 13, autumn 25, winter 37.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BIOME_IDS } from "../src/core/biomes.js";
 import { createMapRendering } from "../src/rendering.js";
 import { seasonalAppearance } from "../src/core/seasons.js";
 import { planTerrainIllustration } from "../src/core/terrain.js";
@@ -94,14 +95,7 @@ test("forests blossom and gather snow without altering their terrain plan", () =
 });
 
 test("seasonal ground cover changes entire islands, bare hills, plains, and river valleys", () => {
-  for (const biome of [
-    "temperate",
-    "alpine",
-    "tropical",
-    "arid",
-    "volcanic",
-    "marsh",
-  ]) {
+  for (const biome of BIOME_IDS) {
     const spring = terrainPalette(biome, seasonalAppearance(1, biome));
     const summer = terrainPalette(biome, seasonalAppearance(13, biome));
     assert.notEqual(spring.paper, summer.paper, biome);

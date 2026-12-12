@@ -1,3 +1,4 @@
+import { biomeTraits } from "./biomes.js";
 import { wrap, wrappedDistance } from "./math.js";
 
 // A short sailing year makes return visits change within a campaign. Derive
@@ -57,9 +58,10 @@ export function mixSeasonColor(base, tint, amount) {
 export function seasonalAppearance(day = 1, biome = "temperate") {
   const calendar = seasonAtDay(day);
   const [spring, summer, autumn, winter] = calendar.weights;
-  const mild = biome === "tropical" || biome === "arid" || biome === "volcanic";
-  const deciduous = !mild && biome !== "alpine";
-  const snow = mild ? 0 : winter * (biome === "marsh" ? 0.65 : 1);
+  const traits = biomeTraits(biome);
+  const mild = traits.climate === "warm";
+  const deciduous = !mild && traits.deciduous;
+  const snow = mild ? 0 : winter * traits.snow;
   return {
     key: `${biome}:${calendar.key}`,
     snow,

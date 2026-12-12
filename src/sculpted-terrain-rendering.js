@@ -7,6 +7,7 @@ import {
 import { MAP_TILT_COS } from "./core/projection.js";
 import { shorelineCliffFaces } from "./core/shoreline.js";
 import { terrainSilhouettes } from "./core/terrain.js";
+import { treeStyle } from "./core/biomes.js";
 import { drawPigmentGranulation } from "./shoreline-rendering.js";
 
 function path(c, points, close = false) {
@@ -17,6 +18,7 @@ function path(c, points, close = false) {
 }
 
 function clearTerrainSilhouette(c, { x, y, size: s, variant, kind }, biome) {
+  const style = treeStyle(biome, variant);
   c.save();
   c.translate(x, y);
   c.globalCompositeOperation = "destination-out";
@@ -31,7 +33,7 @@ function clearTerrainSilhouette(c, { x, y, size: s, variant, kind }, biome) {
     c.lineTo(s * 0.52, -s * 0.33);
     c.lineTo(s, s * 0.58);
     c.closePath();
-  } else if (biome === "tropical") {
+  } else if (style === "palm") {
     const top = -s * (0.85 + variant * 0.2);
     for (let side = -2; side <= 2; side++) {
       c.moveTo(s * 0.1, top);
@@ -44,7 +46,46 @@ function clearTerrainSilhouette(c, { x, y, size: s, variant, kind }, biome) {
       c.quadraticCurveTo(side * s * 0.25, top - s * 0.06, s * 0.1, top);
       c.closePath();
     }
-  } else if (biome === "alpine" || variant < 0.22) {
+  } else if (style === "acacia") {
+    c.moveTo(-s * 0.8, -s * 0.8);
+    c.bezierCurveTo(
+      -s * 0.62,
+      -s * 1.12,
+      s * 0.62,
+      -s * 1.14,
+      s * 0.85,
+      -s * 0.82,
+    );
+    c.bezierCurveTo(
+      s * 0.42,
+      -s * 0.7,
+      -s * 0.42,
+      -s * 0.68,
+      -s * 0.8,
+      -s * 0.8,
+    );
+    c.closePath();
+  } else if (style === "cypress") {
+    c.moveTo(s * 0.06, -s * 1.5);
+    c.bezierCurveTo(
+      s * 0.34,
+      -s * 1.05,
+      s * 0.3,
+      -s * 0.38,
+      s * 0.13,
+      -s * 0.12,
+    );
+    c.lineTo(-s * 0.08, -s * 0.12);
+    c.bezierCurveTo(
+      -s * 0.26,
+      -s * 0.4,
+      -s * 0.24,
+      -s * 1.05,
+      s * 0.06,
+      -s * 1.5,
+    );
+    c.closePath();
+  } else if (style === "conifer") {
     for (let tier = 2; tier >= 0; tier--) {
       const yy = -s + tier * s * 0.29,
         half = s * (0.28 + tier * 0.1);
@@ -175,9 +216,32 @@ function mountainDetail(c, peak, palette, fine) {
 
 function treeDetail(c, tree, biome, palette, fine) {
   const { x, y, size: s, variant } = tree;
+  const style = treeStyle(biome, variant);
   c.save();
   c.translate(x, y);
-  if (biome === "alpine" || variant < 0.22) {
+  if (style === "acacia") {
+    // Layered, wind-flattened canopy strata.
+    c.strokeStyle = fine ? "rgba(48,52,26,.5)" : palette.leafLight;
+    c.lineWidth = fine ? 0.45 : 0.8;
+    for (let layer = 0; layer < (fine ? 3 : 2); layer++) {
+      const yy = -s * (0.98 - layer * 0.08);
+      const half = s * (0.55 - layer * 0.1);
+      c.beginPath();
+      c.moveTo(-half, yy);
+      c.quadraticCurveTo(0, yy - s * 0.08, half, yy);
+      c.stroke();
+    }
+  } else if (style === "cypress") {
+    c.strokeStyle = fine ? "rgba(28,44,30,.5)" : palette.leafLight;
+    c.lineWidth = fine ? 0.45 : 0.8;
+    for (let strand = 0; strand < (fine ? 4 : 2); strand++) {
+      const xx = s * (-0.1 + strand * 0.07);
+      c.beginPath();
+      c.moveTo(xx + s * 0.04, -s * 1.3);
+      c.quadraticCurveTo(xx - s * 0.03, -s * 0.8, xx, -s * 0.3);
+      c.stroke();
+    }
+  } else if (style === "conifer") {
     c.lineWidth = fine ? 0.45 : 0.85;
     for (let tier = 0; tier < 3; tier++) {
       const top = -s * 1.22 + tier * s * 0.29;
@@ -193,7 +257,7 @@ function treeDetail(c, tree, biome, palette, fine) {
         c.stroke();
       }
     }
-  } else if (biome === "tropical") {
+  } else if (style === "palm") {
     c.strokeStyle = fine ? "rgba(29,52,30,.55)" : palette.leafLight;
     c.lineWidth = fine ? 0.45 : 0.8;
     const top = -s * (0.85 + variant * 0.2);

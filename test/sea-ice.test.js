@@ -22,8 +22,18 @@ test("sea ice freezes in the coldest weeks and thaws at the year boundary", () =
   assert.equal(seaIceStrength(48), 0);
   assert.equal(seaIceStrength(49), 0);
   assert.equal(seaIceStrength(90), seaIceStrength(42));
-  for (const biome of ["tropical", "arid", "volcanic"])
+  for (const biome of [
+    "tropical",
+    "arid",
+    "volcanic",
+    "savanna",
+    "mediterranean",
+  ])
     assert.equal(seaIceStrength(42, biome), 0);
+  // The polar tundra freezes like the high mountains; boreal coasts nearly so.
+  assert.equal(seaIceStrength(42, "tundra"), seaIceStrength(42, "alpine"));
+  assert.ok(seaIceStrength(42, "boreal") > seaIceStrength(42, "temperate"));
+  assert.ok(seaIceStrength(42, "boreal") < seaIceStrength(42, "alpine"));
 });
 
 test("floe fields are deterministic and omit warm waters, land, coast buffers, and berths", () => {
