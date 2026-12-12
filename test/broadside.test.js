@@ -435,6 +435,24 @@ test("land blocks movement and reports grounding", () => {
   assert.ok(state.player.speed < 80);
 });
 
+test("with a bow clearance the hull stops short of the coast", () => {
+  // The player starts at the origin heading east; land begins at x = 100.
+  const isOpen = (x) => x < 100;
+  const run = (bowClearance) => {
+    const state = duel();
+    state.player.speed = 80;
+    for (let frame = 0; frame < 60 * 4; frame++)
+      stepBroadside(state, { desiredAngle: 0, power: 1 }, STEP, {
+        isOpen,
+        bowClearance,
+      });
+    return state.player.x;
+  };
+  // The centre alone runs right up to the land; the bow holds it off.
+  assert.ok(run(0) > 95, `centre-only hull reached ${run(0)}`);
+  assert.ok(run(14) <= 86, `bow stopped the hull at ${run(14)}`);
+});
+
 test("a head-on grounding all but stops the ship", () => {
   const state = duel();
   state.player.speed = 80;

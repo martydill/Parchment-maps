@@ -1001,7 +1001,9 @@ function renderPassage(preview) {
           result.purchased * PROVISION_PRICE,
           currentPort.name,
         );
-        showMessage(`Loaded ${result.purchased} provisions.`);
+        showMessage(
+          `Loaded ${result.purchased} provision${result.purchased === 1 ? "" : "s"}.`,
+        );
       })(),
     onRepair: passageAction("repair", () => {
       const result = repairOperations(game.operations, game.coins);

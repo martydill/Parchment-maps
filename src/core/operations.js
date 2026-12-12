@@ -600,25 +600,43 @@ export function resolveCombatAction({
   }
 
   if (action === "parley") {
-    const demand = Math.min(
-      availableCoins,
-      Math.max(1, Math.round((10 + strength * 8) * raiders.parleyMultiplier)),
+    const ransom = Math.max(
+      1,
+      Math.round((10 + strength * 8) * raiders.parleyMultiplier),
     );
+    const demand = Math.min(availableCoins, ransom);
+    // A short purse buys no discount: what the strongbox cannot cover, the
+    // raiders strip from the ship, in proportion to the shortfall.
+    const shortfall = (ransom - demand) / ransom;
+    const stripped = {
+      componentDamage: {
+        fittings: Math.max(1, Math.round((5 + strength * 2) * shortfall)),
+      },
+      cargoLossRisk: cargoValue ? Math.round(55 * shortfall) / 100 : 0,
+    };
+    if (!demand)
+      return combatResult(
+        "parleyed",
+        "Finding no coin aboard, the raiders took their payment from the ship.",
+        { ...stripped, moraleChange: -5 },
+        "With no coin aboard, the raiders would take their payment from the ship.",
+      );
+    if (shortfall)
+      return combatResult(
+        "parleyed",
+        `The raiders took all ${demand} crowns aboard and stripped the ship for the rest of their ${ransom}-crown ransom.`,
+        {
+          ...stripped,
+          coinsLost: demand,
+          moraleChange: -1 - Math.round(4 * shortfall),
+        },
+        `The raiders want ${ransom} crowns: they would take all ${demand} aboard and strip the ship for the rest.`,
+      );
     return combatResult(
       "parleyed",
-      demand
-        ? `The raiders accepted ${demand} crowns and sheered away.`
-        : "Finding no coin aboard, the raiders took their payment from the ship.",
-      demand
-        ? { coinsLost: demand, moraleChange: -1 }
-        : {
-            componentDamage: { fittings: 5 + strength * 2 },
-            moraleChange: -5,
-            cargoLossRisk: cargoValue ? 0.55 : 0,
-          },
-      demand
-        ? `The raiders would take ${demand} crowns and sheer away.`
-        : "With no coin aboard, the raiders would take their payment from the ship.",
+      `The raiders accepted ${demand} crowns and sheered away.`,
+      { coinsLost: demand, moraleChange: -1 },
+      `The raiders would take ${demand} crowns and sheer away.`,
     );
   }
 

@@ -16,6 +16,7 @@ import {
 import { clamp, wrappedDelta } from "../core/math.js";
 import { combatEnemyProfile } from "../core/operations.js";
 import { segmentClear } from "../core/navfield.js";
+import { SHIP_BOW_CLEARANCE } from "../core/sailing.js";
 import {
   specialistCombatBonus,
   specialistPower,
@@ -283,6 +284,8 @@ export function createBroadsideSession(ctx) {
       routeToward: raiderRouteToward,
       clearPath: (from, to) =>
         segmentClear(seaField, from.x, from.y, to.x, to.y),
+      // The player's hull meets the coast at the bow, as on the open chart.
+      bowClearance: SHIP_BOW_CLEARANCE,
     });
     syncBroadsideWorld();
     handleBroadsideEvents(events);

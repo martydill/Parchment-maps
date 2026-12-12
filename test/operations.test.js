@@ -391,6 +391,24 @@ test("combat actions offer escape, negotiation, fighting, and surrender", () => 
   assert.equal(penniless.coinsLost, 0);
   assert.ok(penniless.componentDamage.fittings > 0);
 
+  // A purse short of the ransom is emptied and the rest stripped from the
+  // ship, so one crown cannot buy off a full demand.
+  const shortPurse = resolveCombatAction({
+    action: "parley",
+    attackStrength: 2,
+    coins: 1,
+    cargoValue: 40,
+  });
+  assert.equal(shortPurse.coinsLost, 1);
+  assert.ok(shortPurse.componentDamage.fittings > 0);
+  assert.ok(
+    shortPurse.componentDamage.fittings <= penniless.componentDamage.fittings,
+  );
+  assert.ok(shortPurse.cargoLossRisk > 0 && shortPurse.cargoLossRisk <= 0.55);
+  assert.ok(shortPurse.moraleChange < -1);
+  assert.ok(shortPurse.description.includes("21-crown ransom"));
+  assert.equal(parley.componentDamage.fittings, undefined);
+
   const victory = resolveCombatAction({
     action: "fight",
     attackStrength: 1,

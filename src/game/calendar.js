@@ -572,7 +572,13 @@ export function createCalendar(ctx) {
           0,
           100,
         );
-        addNews(specialistEvent.event.title, specialistEvent.event.body);
+        // Say what the event did, not only the officer's standing trait.
+        const { body, morale, coins } = specialistEvent.event;
+        const effects = [
+          `morale ${morale > 0 ? "+" : "−"}${Math.abs(morale)}`,
+          coins && `${coins > 0 ? "+" : "−"}${Math.abs(coins)} crowns`,
+        ].filter(Boolean);
+        addNews(specialistEvent.event.title, `${body} (${effects.join(", ")})`);
       }
       processOfficerAmbitions();
       processWorldEventsForDay();
