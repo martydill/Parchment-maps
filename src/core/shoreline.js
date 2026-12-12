@@ -120,6 +120,54 @@ export function shorelineEdge(segment) {
   return points;
 }
 
+// Raised coast faces lean back a little, so a wall facing the viewer still
+// catches some overhead sun; its compass bearing decides the rest.
+export const CLIFF_BATTER = 0.34;
+// The weathered top lip rounds over toward the sky and reads as a lit rim.
+export const CLIFF_LIP_TILT = 1.4;
+
+export const CLIFF_SEAM_OVERLAP = 0.6;
+
+// Shared depth fractions keep strata continuous from one segment to the next.
+const STRATA_DEPTHS = [0.34, 0.62];
+
+// Geometry for one raised coast face: normals for litPigment, the line
+// where it meets the sea, and (for stone) a couple of fine bedding planes that
+// follow the eroded edge. Wobble vanishes at segment ends so runs join cleanly.
+export function planCliffFace(segment, depth) {
+  const s = segment;
+  if (!(depth > 0)) return null;
+  const stone = s.kind === "rock" || s.kind === "basalt";
+  const edge = shorelineEdge(s);
+  const last = edge.length - 1;
+  const drop = (fraction, wobble = 0) =>
+    edge.map(([x, y], i) => [
+      x,
+      y + depth * fraction + Math.sin((Math.PI * i) / last) * wobble,
+    ]);
+  // Faces overlap their neighbours slightly along the coast, so antialiased
+  // clip edges never let the dark underpaint show through as tile seams.
+  const pad = (points) =>
+    points.map(([x, y], i) => {
+      const reach =
+        i === 0 ? -CLIFF_SEAM_OVERLAP : i === last ? CLIFF_SEAM_OVERLAP : 0;
+      return [x + s.tx * reach, y + s.ty * reach];
+    });
+  const base = drop(1);
+  return {
+    stone,
+    outline: [...pad(edge), ...pad(base).reverse()],
+    normal: [s.nx, s.ny, CLIFF_BATTER],
+    lipNormal: [s.nx, s.ny, CLIFF_LIP_TILT],
+    base,
+    strata: stone
+      ? STRATA_DEPTHS.map((fraction, layer) =>
+          drop(fraction, depth * 0.07 * (s.grain - 0.5) * (layer ? -1 : 1)),
+        )
+      : [],
+  };
+}
+
 export function shorelineOutline(segments) {
   return segments.flatMap((segment) => shorelineEdge(segment).slice(0, -1));
 }

@@ -13,6 +13,10 @@ import {
   sampleVisualTide,
   planTidalShoreline,
   VISUAL_TIDE_PERIOD,
+  CLIFF_BATTER,
+  CLIFF_LIP_TILT,
+  CLIFF_SEAM_OVERLAP,
+  planCliffFace,
 } from "../src/core/shoreline.js";
 
 const square = [
@@ -476,4 +480,72 @@ test("tree variants spread evenly over tile cells and clamp out-of-range values"
   assert.equal(grainTileCell(tile, -1), tile.cells[0]);
   assert.equal(grainTileCell(tile, Number.NaN), tile.cells[0]);
   assert.equal(grainTileCell(tile, undefined), tile.cells[0]);
+});
+
+test("cliff face plans give stone continuous strata and every face a waterline", () => {
+  const segments = planShoreline(square, 811, "volcanic").filter(
+    (s) => s.ny > 0,
+  );
+  const stone = segments.find((s) => s.kind === "rock" || s.kind === "basalt");
+  assert.ok(stone);
+  const plan = planCliffFace(stone, 20);
+  assert.equal(plan.stone, true);
+  assert.deepEqual(plan.normal, [stone.nx, stone.ny, CLIFF_BATTER]);
+  assert.deepEqual(plan.lipNormal, [stone.nx, stone.ny, CLIFF_LIP_TILT]);
+  assert.ok(CLIFF_LIP_TILT > CLIFF_BATTER);
+  const edge = shorelineEdge(stone);
+  assert.deepEqual(
+    plan.base,
+    edge.map(([x, y]) => [x, y + 20]),
+  );
+  // The clip outline is the face, overlapping its neighbours along the coast.
+  assert.equal(plan.outline.length, edge.length * 2);
+  const [first, last] = [plan.outline[0], plan.outline[edge.length - 1]];
+  assert.ok(
+    Math.abs(
+      Math.hypot(first[0] - edge[0][0], first[1] - edge[0][1]) -
+        CLIFF_SEAM_OVERLAP,
+    ) < 1e-9,
+  );
+  assert.ok(
+    (last[0] - edge.at(-1)[0]) * stone.tx +
+      (last[1] - edge.at(-1)[1]) * stone.ty >
+      0,
+  );
+  assert.deepEqual(plan.outline.slice(1, edge.length - 1), edge.slice(1, -1));
+  assert.equal(plan.strata.length, 2);
+  for (const [layer, stratum] of plan.strata.entries()) {
+    const fraction = layer ? 0.62 : 0.34;
+    // Ends sit at the shared depth so neighbouring segments join.
+    assert.deepEqual(stratum[0], [edge[0][0], edge[0][1] + 20 * fraction]);
+    assert.ok(
+      Math.abs(stratum.at(-1)[1] - (edge.at(-1)[1] + 20 * fraction)) < 1e-9,
+    );
+    // Strata stay strictly between the lip and the waterline.
+    for (const [i, [, y]] of stratum.entries()) {
+      assert.ok(y > edge[i][1] && y < plan.base[i][1]);
+    }
+  }
+  assert.notDeepEqual(
+    planCliffFace({ ...stone, grain: 0.95 }, 20).strata[0][2],
+    planCliffFace({ ...stone, grain: 0.05 }, 20).strata[0][2],
+  );
+  // Middling grain lays a flat bedding plane.
+  const even = { ...stone, grain: 0.5 };
+  const evenEdge = shorelineEdge(even);
+  const flat = planCliffFace(even, 20);
+  assert.ok(
+    flat.strata[0].every(([, y], i) => y === evenEdge[i][1] + 20 * 0.34),
+  );
+});
+
+test("soft cliff faces get no strata and empty depths plan nothing", () => {
+  const segment = { ...planShoreline(square, 3)[0], kind: "sand" };
+  const plan = planCliffFace(segment, 12);
+  assert.equal(plan.stone, false);
+  assert.deepEqual(plan.strata, []);
+  assert.equal(plan.base.length, shorelineEdge(segment).length);
+  for (const depth of [0, -4, Number.NaN]) {
+    assert.equal(planCliffFace(segment, depth), null);
+  }
 });

@@ -7,6 +7,7 @@ import {
   sampleVisualTide,
 } from "../src/core/shoreline.js";
 import { drawCliffDetails } from "../src/sculpted-terrain-rendering.js";
+import { sceneLighting } from "../src/core/lighting.js";
 import {
   drawCoastalWater,
   drawCoastalFaces,
@@ -244,4 +245,37 @@ test("only stone gets engraved relief; sand stays stippled and marsh pigment sta
     drawCoastalFaces(target.context, [segment], depth);
     assert.deepEqual(target.calls, []);
   }
+});
+
+test("coast faces are shaded by the way they face the sun and end in a waterline", () => {
+  const base = { ...planShoreline(poly, 811)[0], kind: "rock", grain: 0.4 };
+  const lipOf = (nx, ny, lighting) => {
+    const { context, calls } = recordingContext();
+    drawCoastalFaces(context, [{ ...base, nx, ny }], 16, lighting);
+    return calls.filter(([key]) => key === "colorStop");
+  };
+  const brightness = (stop) =>
+    stop[2]
+      .match(/\d+/g)
+      .map(Number)
+      .reduce((sum, value) => sum + value, 0);
+  const noon = sceneLighting(0.5);
+  const west = lipOf(-0.8, 0.6, noon);
+  const east = lipOf(0.8, 0.6, noon);
+  // The noon sun stands to the west of north, so west-facing walls are lit.
+  assert.ok(brightness(west[0]) > brightness(east[0]) + 40);
+  assert.ok(brightness(west[2]) > brightness(east[2]));
+  // Night flattens the contrast and darkens the stone.
+  const night = sceneLighting(0);
+  assert.ok(brightness(lipOf(-0.8, 0.6, night)[0]) < brightness(west[0]));
+  // The base of every face is the dark contact shadow.
+  assert.deepEqual(west.at(-1), ["colorStop", 1, "#1f2b28"]);
+
+  const { context, calls, states } = recordingContext();
+  drawCoastalFaces(context, [{ ...base, nx: 0, ny: 1 }], 16);
+  const strokes = calls.filter(([key]) => key === "strokeStyle");
+  // Two strata (groove and ledge each) plus spray and foam; no fault at low grain.
+  assert.equal(calls.filter(([key]) => key === "stroke").length, 6);
+  assert.match(strokes.at(-1)[1], /^rgba\(250,252,246,/);
+  assert.equal(states.length, 0);
 });
