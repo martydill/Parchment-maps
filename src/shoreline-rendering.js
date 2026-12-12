@@ -1,7 +1,8 @@
 import {
+  planCliffHachures,
+  planCoastInk,
   planPigmentGrains,
   sampleShoreBreak,
-  shorelineEdge,
   shorelineMaterialRibbons,
 } from "./core/shoreline.js";
 import { createAlphaPalette } from "./style-palette.js";
@@ -9,13 +10,13 @@ import { createAlphaPalette } from "./style-palette.js";
 const foamStroke = createAlphaPalette("255,245,211", 0, 0.72, 48);
 const sprayFill = createAlphaPalette("255,249,223", 0, 0.55, 32);
 
-// Drawn over the sea inside its existing land/cliff masks. The narrow patches
+// Drawn over the sea inside its existing land masks. The narrow patches
 // stay within the painted shelf and never replace the authored coastline.
-export function drawTidalShore(c, patch, depth, tide) {
+export function drawTidalShore(c, patch, tide) {
   if (tide.exposure < 0.001) return;
   const sand = patch.kind === "sand";
   c.save();
-  c.translate(patch.x, patch.y + depth);
+  c.translate(patch.x, patch.y);
   c.rotate(patch.angle);
   c.scale(patch.along, patch.across * (0.25 + tide.exposure * 0.75));
   c.globalAlpha *= tide.exposure;
@@ -91,11 +92,9 @@ const materials = {
   },
 };
 
-function polygonPath(c, poly, drop = 0) {
+function polygonPath(c, poly) {
   c.beginPath();
-  poly.forEach(([x, y], i) =>
-    i ? c.lineTo(x, y + drop) : c.moveTo(x, y + drop),
-  );
+  poly.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
   c.closePath();
 }
 
@@ -133,31 +132,22 @@ export function drawPigmentGranulation(
   c.restore();
 }
 
-// Feathered wet-on-wet shelves, masked against both the top and raised face.
+// Feathered wet-on-wet shelves, masked against the land.
 // These gradients are baked into the chart once, never allocated per frame.
-export function drawCoastalWater(c, poly, segments, depth) {
+export function drawCoastalWater(c, poly, segments) {
   c.save();
-  for (const drop of [0, depth]) {
-    c.beginPath();
-    const xs = poly.map(([x]) => x),
-      ys = poly.map(([, y]) => y);
-    const left = Math.min(...xs) - 150,
-      top = Math.min(...ys) - 150;
-    c.rect(
-      left,
-      top,
-      Math.max(...xs) - left + 150,
-      Math.max(...ys) - top + depth + 150,
-    );
-    poly.forEach(([x, y], i) =>
-      i ? c.lineTo(x, y + drop) : c.moveTo(x, y + drop),
-    );
-    c.closePath();
-    c.clip("evenodd");
-  }
+  c.beginPath();
+  const xs = poly.map(([x]) => x),
+    ys = poly.map(([, y]) => y);
+  const left = Math.min(...xs) - 150,
+    top = Math.min(...ys) - 150;
+  c.rect(left, top, Math.max(...xs) - left + 150, Math.max(...ys) - top + 150);
+  poly.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+  c.closePath();
+  c.clip("evenodd");
   for (const s of segments) {
     const x = (s.a.x + s.b.x) / 2 + s.nx * 5;
-    const y = (s.a.y + s.b.y) / 2 + depth + s.ny * 5;
+    const y = (s.a.y + s.b.y) / 2 + s.ny * 5;
     wash(
       c,
       x,
@@ -178,84 +168,6 @@ export function drawCoastalWater(c, poly, segments, depth) {
       s.kind === "sand" ? "212,221,177" : materials[s.kind].pool,
       s.kind === "sand" ? 0.18 : 0.14,
     );
-  }
-  c.restore();
-}
-
-export function drawCoastalFaces(c, segments, depth) {
-  if (depth <= 0) return;
-  c.save();
-  for (const s of segments) {
-    if (s.ny <= 0) continue;
-    const material = materials[s.kind];
-    const stone = s.kind === "rock" || s.kind === "basalt";
-    const edge = shorelineEdge(s);
-    c.save();
-    polygonPath(c, [
-      ...edge,
-      ...edge
-        .slice()
-        .reverse()
-        .map(([x, y]) => [x, y + depth]),
-    ]);
-    c.clip();
-    // Shade perpendicular to the edge so adjacent subdivisions agree along
-    // the entire sloping coast, rather than revealing separate rectangular tiles.
-    const face = c.createLinearGradient(
-      s.a.x,
-      s.a.y,
-      s.a.x + s.nx * s.ny * depth,
-      s.a.y + s.ny * s.ny * depth,
-    );
-    face.addColorStop(0, material.edge);
-    // Soft shores read as a continuous slope; only stone has a shaded undercut.
-    face.addColorStop(stone ? 0.18 : 0.72, material.edge);
-    face.addColorStop(1, material.face);
-    c.fillStyle = face;
-    c.fill();
-    if (stone && s.grain > 0.58) {
-      polygonPath(c, [
-        [s.a.x, s.a.y + depth * 0.2],
-        [s.b.x, s.b.y + depth * (0.25 + s.grain * 0.3)],
-        [s.b.x - s.tx * s.length * 0.3, s.b.y + depth],
-        [s.a.x, s.a.y + depth],
-      ]);
-      c.fillStyle = "rgba(28,46,40,.18)";
-      c.fill();
-      // Short, wandering strata and diagonal faults leave generous gaps.
-      // Their spacing follows the rock grain rather than repeating contour bands.
-      c.lineCap = "round";
-      for (let layer = 0; layer < 2; layer++) {
-        const along = s.length * (0.12 + layer * 0.23);
-        const drop = depth * (0.28 + layer * 0.31 + s.grain * 0.12);
-        const x = s.a.x + s.tx * along;
-        const y = s.a.y + s.ty * along + drop;
-        c.beginPath();
-        c.moveTo(x, y);
-        c.lineTo(x + s.tx * s.length * 0.19, y + s.ty * s.length * 0.19 - 0.7);
-        c.lineTo(x + s.tx * s.length * 0.47, y + s.ty * s.length * 0.47 + 0.4);
-        c.strokeStyle = layer ? "rgba(32,49,43,.38)" : "rgba(237,225,180,.5)";
-        c.lineWidth = 0.45 + s.grain * 0.22;
-        c.stroke();
-      }
-      c.beginPath();
-      c.moveTo(
-        s.a.x + s.tx * s.length * 0.32,
-        s.a.y + s.ty * s.length * 0.32 + 1,
-      );
-      c.lineTo(
-        s.a.x + s.tx * s.length * 0.48,
-        s.a.y + s.ty * s.length * 0.48 + depth * 0.43,
-      );
-      c.lineTo(
-        s.a.x + s.tx * s.length * 0.4,
-        s.a.y + s.ty * s.length * 0.4 + depth * 0.8,
-      );
-      c.strokeStyle = "rgba(29,43,36,.42)";
-      c.lineWidth = 0.6;
-      c.stroke();
-    }
-    c.restore();
   }
   c.restore();
 }
@@ -464,14 +376,14 @@ export function drawCoastalLand(c, poly, segments) {
   c.restore();
 }
 
-export function drawShoreBreak(c, segment, depth, time, roughness, zoom, tide) {
+export function drawShoreBreak(c, segment, time, roughness, zoom, tide) {
   if (segment.grain < 0.38) return;
   const wave = sampleShoreBreak(segment, time, roughness);
   if (!wave || wave.alpha < 0.025) return;
   const s = segment;
   const reach = wave.reach + (tide?.waterline ?? 0);
   const x = (s.a.x + s.b.x) / 2 + s.nx * reach;
-  const y = (s.a.y + s.b.y) / 2 + depth + s.ny * reach;
+  const y = (s.a.y + s.b.y) / 2 + s.ny * reach;
   const half = s.length * (s.kind === "sand" ? 0.25 + s.grain * 0.2 : 0.18);
   c.strokeStyle = foamStroke(wave.alpha * 0.68);
   c.lineWidth = (s.kind === "sand" ? 0.7 : 1.15) / zoom;
@@ -496,4 +408,60 @@ export function drawShoreBreak(c, segment, depth, time, roughness, zoom, tide) {
     }
     c.fill();
   }
+}
+
+const COAST_INK = "rgba(52,37,22,.86)";
+const HACHURE_INK = "rgba(52,37,22,.6)";
+
+// The colourist's border: a band of the land's own pigment just inside the
+// coast, laid in two passes so it deepens toward the shore and fades inland.
+// Clipped to the land so the sea, painted over the chart, never hides half of it.
+export function drawCoastalBorder(c, poly, color) {
+  c.save();
+  polygonPath(c, poly);
+  c.clip();
+  c.lineJoin = "round";
+  c.strokeStyle = color;
+  const alpha = c.globalAlpha;
+  for (const [width, opacity] of [
+    [28, 0.22],
+    [12, 0.26],
+  ]) {
+    c.globalAlpha = alpha * opacity;
+    c.lineWidth = width;
+    polygonPath(c, poly);
+    c.stroke();
+  }
+  c.restore();
+}
+
+// Engraved coastline and cliff hachures. Strokes are doubled and clipped to
+// the land, so the visible ink lies just inside the shore.
+export function drawCoastInk(c, poly, segments) {
+  c.save();
+  polygonPath(c, poly);
+  c.clip();
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  c.strokeStyle = HACHURE_INK;
+  for (const tick of planCliffHachures(segments)) {
+    c.lineWidth = tick.weight;
+    c.beginPath();
+    c.moveTo(tick.x, tick.y);
+    c.lineTo(tick.ex, tick.ey);
+    c.stroke();
+  }
+  c.strokeStyle = COAST_INK;
+  c.lineWidth = 2.2;
+  polygonPath(c, poly);
+  c.stroke();
+  // Heavier ink only where a shore turns from the light.
+  for (const run of planCoastInk(segments)) {
+    if (run.weight <= 0.8) continue;
+    c.lineWidth = run.weight * 2.6;
+    c.beginPath();
+    run.points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    c.stroke();
+  }
+  c.restore();
 }

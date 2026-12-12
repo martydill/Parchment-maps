@@ -6,10 +6,8 @@ import { seasonalAppearance } from "../src/core/seasons.js";
 import { terrainPalette } from "../src/terrain-rendering.js";
 import {
   createTerrainDetailRendering,
-  drawCliffDetails,
   drawTerrainDetails,
 } from "../src/sculpted-terrain-rendering.js";
-import { cliffFacePlans } from "../src/core/terrain-detail.js";
 
 function recorder() {
   const calls = [];
@@ -76,11 +74,12 @@ test("sculpted detail covers every biome and season without changing geography o
         const { c, calls } = recorder();
         c.globalAlpha = 0.7;
         const palette = terrainPalette(biome, seasonalAppearance(day, biome));
-        drawCliffDetails(c, cliffFacePlans(poly, 20), fine);
         drawTerrainDetails(c, terrain, palette, fine);
         assert.equal(c.globalAlpha, 0.7);
         assert.equal(c.globalCompositeOperation, "source-over");
-        assert.ok(calls.some((call) => call.method === "stroke"));
+        assert.ok(
+          calls.some((call) => ["fill", "stroke"].includes(call.method)),
+        );
         const coordinates = calls
           .filter((call) =>
             [

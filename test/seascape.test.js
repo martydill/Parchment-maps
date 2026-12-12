@@ -4,7 +4,6 @@ import {
   sampleDeckCrew,
   sampleShipMotion,
   buildWakeRibbon,
-  coastFaceDepth,
   sampleCoastalBird,
   sampleCreatureAppearance,
   coastalFlockSize,
@@ -42,16 +41,6 @@ test("reflection samples normalize invalid values and out-of-range weather", () 
     sampleWaterReflection(0, 0, 10),
     sampleWaterReflection(0, 0, 1),
   );
-});
-
-test("coast faces vary by island and keep small satellites low", () => {
-  assert.deepEqual(
-    Array.from({ length: 6 }, (_, index) => coastFaceDepth(index)),
-    [31, 36, 41, 46, 51, 56],
-  );
-  assert.equal(coastFaceDepth(6), coastFaceDepth(0));
-  assert.equal(coastFaceDepth(3, true), 22);
-  assert.ok(coastFaceDepth(3, true) < coastFaceDepth(3));
 });
 
 test("coastal birds vary in number and formation while circling", () => {

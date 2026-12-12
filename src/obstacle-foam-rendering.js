@@ -9,10 +9,9 @@ const foamInk = createAlphaPalette("250,247,221", 0, 0.65, 48);
 const waterInk = createAlphaPalette("30,90,91", 0, 0.14, 24);
 
 export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
-  const coastObstacles = coasts.flatMap(({ poly, depth, shoreline }) => [
+  const coastObstacles = coasts.flatMap(({ poly, shoreline }) => [
     {
       poly,
-      depth,
       kind: shoreline.every((s) => s.kind === "marsh") ? "marsh" : "rock",
     },
     { poly, kind: "solid" },

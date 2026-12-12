@@ -66,8 +66,8 @@ function wash(c, x, y, rx, ry, angle, opacity) {
 }
 
 // Baked before the islands: sediment feathers into the sea, and every land
-// surface and raised coastal face naturally occludes the wash.
-export function drawRiverSediment(c, details, coastDepth) {
+// surface naturally occludes the wash.
+export function drawRiverSediment(c, details) {
   for (const mouth of details.mouths) {
     const { direction: d, plumeLength: length } = mouth;
     const angle = Math.atan2(d.y, d.x);
@@ -77,7 +77,7 @@ export function drawRiverSediment(c, details, coastDepth) {
       wash(
         c,
         mouth.x + d.x * along - d.y * drift,
-        mouth.y + d.y * along + d.x * drift + (d.y > 0 ? coastDepth : 0),
+        mouth.y + d.y * along + d.x * drift,
         length * (0.34 + lobe * 0.055),
         mouth.width * (0.8 + lobe * 0.65),
         angle,
@@ -87,14 +87,12 @@ export function drawRiverSediment(c, details, coastDepth) {
   }
 }
 
-export function drawRiverMouths(c, details, coastDepth) {
+export function drawRiverMouths(c, details) {
   c.save();
   c.lineJoin = "round";
   for (const mouth of details.mouths) {
     const { direction: d, width: w } = mouth;
-    // A short tidal throat crosses the raised coastline into the sea plane.
-    // On back-facing shores the land surface hides the vertical drop.
-    const drop = d.y > 0 ? coastDepth : 0;
+    // A short tidal throat crosses the coastline into the sea.
     c.beginPath();
     c.moveTo(
       mouth.x - d.x * 6 - d.y * w * 0.4,
@@ -102,13 +100,13 @@ export function drawRiverMouths(c, details, coastDepth) {
     );
     c.lineTo(
       mouth.x + d.x * 7 - d.y * w * 0.62,
-      mouth.y + d.y * 7 + d.x * w * 0.62 + drop,
+      mouth.y + d.y * 7 + d.x * w * 0.62,
     );
     c.quadraticCurveTo(
       mouth.x + d.x * 11,
-      mouth.y + d.y * 11 + drop,
+      mouth.y + d.y * 11,
       mouth.x + d.x * 7 + d.y * w * 0.62,
-      mouth.y + d.y * 7 - d.x * w * 0.62 + drop,
+      mouth.y + d.y * 7 - d.x * w * 0.62,
     );
     c.lineTo(
       mouth.x - d.x * 6 + d.y * w * 0.4,
@@ -127,7 +125,7 @@ export function drawRiverMouths(c, details, coastDepth) {
       );
       c.lineTo(
         mouth.x + d.x * 6 - d.y * w * 0.7 * side,
-        mouth.y + d.y * 6 + d.x * w * 0.7 * side + drop,
+        mouth.y + d.y * 6 + d.x * w * 0.7 * side,
       );
       c.stroke();
     }

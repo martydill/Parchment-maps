@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { pointInPolygon } from "../src/core/geometry.js";
 import {
+  planCliffHachures,
+  planCoastInk,
   planShoreline,
   shorelineEdge,
   shorelineOutline,
@@ -9,7 +11,6 @@ import {
   planGrainTile,
   planPigmentGrains,
   sampleShoreBreak,
-  shorelineCliffFaces,
   sampleVisualTide,
   planTidalShoreline,
   VISUAL_TIDE_PERIOD,
@@ -322,32 +323,6 @@ test("sand leaves thin retreating foam, rocks pulse spray, and marshes stay stil
   assert.equal(sampleShoreBreak({ kind: "marsh" }, 100), null);
 });
 
-test("detail cliffs only project forward-facing rock and basalt, preserving soft shores", () => {
-  const segments = [
-    ...planShoreline(cove, 3),
-    ...planShoreline(cove, 3, "volcanic"),
-    ...planShoreline(cove, 3, "marsh"),
-  ];
-  const faces = shorelineCliffFaces(segments, 14);
-  assert.ok(faces.length > 0);
-  assert.ok(
-    faces.some((f) => f.kind === "rock") &&
-      faces.some((f) => f.kind === "basalt"),
-  );
-  faces.forEach((f) => {
-    assert.ok(f.normal[1] > 0);
-    assert.equal(f.depth, 14);
-    assert.ok(
-      f.fissures.every(
-        (p) => Number.isFinite(p.x) && p.variant >= 0 && p.variant < 1,
-      ),
-    );
-  });
-  assert.deepEqual(shorelineCliffFaces(segments, 0), []);
-  assert.deepEqual(shorelineCliffFaces(segments, -1), []);
-  assert.deepEqual(shorelineCliffFaces([], 14), []);
-});
-
 test("material areas join across vertices and the world seam without filling island interiors", async () => {
   const { shorelineMaterialRibbons } = await import("../src/core/shoreline.js");
   assert.deepEqual(shorelineMaterialRibbons([]), []);
@@ -476,4 +451,122 @@ test("tree variants spread evenly over tile cells and clamp out-of-range values"
   assert.equal(grainTileCell(tile, -1), tile.cells[0]);
   assert.equal(grainTileCell(tile, Number.NaN), tile.cells[0]);
   assert.equal(grainTileCell(tile, undefined), tile.cells[0]);
+});
+
+test("cliff hachures run inland from stone coasts and leave soft shores bare", () => {
+  for (const poly of [square, [...square].reverse(), cove]) {
+    const shoreline = planShoreline(poly, 811, "alpine");
+    const ticks = planCliffHachures(shoreline);
+    assert.ok(ticks.length > 20);
+    for (const tick of ticks) {
+      const length = Math.hypot(tick.ex - tick.x, tick.ey - tick.y);
+      assert.ok(length > 0 && length <= 19 * 1.2 + 1e-9);
+      assert.ok(tick.weight >= 0.75 && tick.weight <= 1.3 + 1e-9);
+      // A step along each tick lands on the land side of the coast.
+      const t = 1 / length;
+      assert.equal(
+        pointInPolygon(
+          tick.x + (tick.ex - tick.x) * t,
+          tick.y + (tick.ey - tick.y) * t,
+          poly,
+        ),
+        true,
+      );
+    }
+    assert.deepEqual(ticks, planCliffHachures(shoreline));
+  }
+  for (const biome of ["arid", "marsh"])
+    assert.deepEqual(planCliffHachures(planShoreline(square, 811, biome)), []);
+  const rock = planShoreline(square, 811, "volcanic");
+  assert.ok(planCliffHachures(rock).length > 0);
+  assert.deepEqual(planCliffHachures([]), []);
+  for (const spacing of [0, -2, NaN])
+    assert.deepEqual(planCliffHachures(rock, spacing), []);
+});
+
+test("hachures keep even spacing across segments and taper into soft shores", () => {
+  const shoreline = planShoreline(square, 811, "temperate");
+  assert.ok(shoreline.some((s) => s.kind === "sand"));
+  const spacing = 4.2;
+  const ticks = planCliffHachures(shoreline, spacing);
+  const gaps = ticks
+    .slice(1)
+    .map((tick, i) => Math.hypot(tick.x - ticks[i].x, tick.y - ticks[i].y));
+  // Within a run, neighbors are one spacing apart along the (eroded) edge.
+  const close = gaps.filter((gap) => gap < spacing * 2);
+  assert.ok(close.length > ticks.length * 0.8);
+  assert.ok(close.every((gap) => gap <= spacing + 1e-9 && gap > spacing * 0.5));
+  // Ticks beside a soft shore are shorter than the run's longest.
+  const length = (tick) => Math.hypot(tick.ex - tick.x, tick.ey - tick.y);
+  const runStart = shoreline.findIndex(
+    (s, i) =>
+      s.kind === "rock" &&
+      shoreline[(i - 1 + shoreline.length) % shoreline.length].kind === "sand",
+  );
+  const edge = shoreline[runStart].a;
+  const first = ticks.reduce((best, tick) =>
+    Math.hypot(tick.x - edge.x, tick.y - edge.y) <
+    Math.hypot(best.x - edge.x, best.y - edge.y)
+      ? tick
+      : best,
+  );
+  assert.ok(length(first) < Math.max(...ticks.map(length)) * 0.5);
+  // An all-stone island never tapers.
+  const allStone = planCliffHachures(planShoreline(square, 811, "volcanic"));
+  assert.ok(Math.min(...allStone.map(length)) >= 7 * 0.98);
+});
+
+test("hachures and coast ink translate unchanged across the world seam", () => {
+  const shift = (poly) => poly.map(([x, y]) => [x + 4800, y]);
+  const plan = planShoreline(cove, 811, "alpine");
+  const wrapped = planShoreline(shift(cove), 811, "alpine");
+  const ticks = planCliffHachures(plan);
+  const wrappedTicks = planCliffHachures(wrapped);
+  assert.equal(wrappedTicks.length, ticks.length);
+  wrappedTicks.forEach((tick, i) => {
+    assert.ok(Math.abs(tick.x - ticks[i].x - 4800) < 1e-6);
+    assert.ok(Math.abs(tick.ex - ticks[i].ex - 4800) < 1e-6);
+    assert.ok(Math.abs(tick.y - ticks[i].y) < 1e-6);
+    assert.ok(Math.abs(tick.weight - ticks[i].weight) < 1e-9);
+  });
+  const ink = planCoastInk(plan);
+  planCoastInk(wrapped).forEach((run, i) => {
+    assert.equal(run.weight, ink[i].weight);
+    assert.ok(Math.abs(run.points[0][0] - ink[i].points[0][0] - 4800) < 1e-6);
+  });
+});
+
+test("coast ink follows the eroded edge and thickens on shores facing from the light", () => {
+  const shoreline = planShoreline(square, 811, "volcanic");
+  const ink = planCoastInk(shoreline, { x: -1, y: 0 });
+  assert.equal(ink.length, shoreline.length);
+  ink.forEach((run, i) => {
+    assert.deepEqual(run.points, shorelineEdge(shoreline[i]));
+    assert.equal(run.kind, shoreline[i].kind);
+  });
+  // Light from the west: the eastern shore is shaded, the western one lit.
+  const east = ink.filter((_, i) => shoreline[i].nx > 0.9);
+  const west = ink.filter((_, i) => shoreline[i].nx < -0.9);
+  const mean = (runs) =>
+    runs.reduce((sum, r) => sum + r.weight, 0) / runs.length;
+  assert.ok(mean(east) > mean(west) + 0.8);
+  assert.ok(ink.every((run) => run.weight >= 0.75 && run.weight <= 2 + 1e-9));
+  // Neighbor averaging softens the step at a corner.
+  const weights = ink.map((run) => run.weight);
+  const steps = weights.slice(1).map((w, i) => Math.abs(w - weights[i]));
+  assert.ok(Math.max(...steps) < 1.05);
+  // Soft shores carry lighter ink than stone under the same light.
+  const sand = planCoastInk(planShoreline(square, 811, "arid"), {
+    x: -1,
+    y: 0,
+  });
+  assert.ok(sand.every((run, i) => run.weight < ink[i].weight + 1e-9));
+  // A zero light vector falls back safely; default light is the noon chart.
+  assert.ok(
+    planCoastInk(shoreline, { x: 0, y: 0 }).every((run) =>
+      Number.isFinite(run.weight),
+    ),
+  );
+  assert.ok(planCoastInk(shoreline).some((run) => run.weight > 1));
+  assert.deepEqual(planCoastInk([]), []);
 });

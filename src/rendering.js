@@ -11,10 +11,8 @@ import {
 } from "./core/geometry.js";
 import { unwrapPath } from "./core/routes.js";
 import { portEvolution } from "./core/regional.js";
-import { MAP_TILT_TAN } from "./core/projection.js";
 import { mulberry32 } from "./core/math.js";
 import { createRenderCadence } from "./core/render-quality.js";
-import { coastFaceDepth } from "./core/seascape.js";
 import { LIGHT_DIRECTION } from "./core/lighting.js";
 import {
   COMPASS_HUB_RATIO,
@@ -50,8 +48,9 @@ import { createTerrainDetailRendering } from "./sculpted-terrain-rendering.js";
 import { planShoreline, shorelineOutline } from "./core/shoreline.js";
 import {
   drawCoastalWater,
-  drawCoastalFaces,
+  drawCoastalBorder,
   drawCoastalLand,
+  drawCoastInk,
 } from "./shoreline-rendering.js";
 export {
   drawMerchantShip,
@@ -1981,7 +1980,6 @@ export async function createMapRendering({
         terrainIslands[li] = {
           poly: coastOutlines[li],
           terrain,
-          depth: coastFaceDepth(li, l.satellite) * MAP_TILT_TAN,
           shoreline: shorePlans[li],
         };
       riverPaths[li] = [...terrain.rivers, ...terrain.tributaries];
@@ -1989,11 +1987,10 @@ export async function createMapRendering({
       yield;
     }
     for (const [li, land] of lands.entries()) {
-      const coastDepth = terrainIslands[li].depth;
       for (const offset of polygonWorldOffsets(land.poly, 100)) {
         m.save();
         m.translate(offset, 0);
-        drawCoastalWater(m, coastOutlines[li], shorePlans[li], coastDepth);
+        drawCoastalWater(m, coastOutlines[li], shorePlans[li]);
         m.restore();
       }
       yield;
@@ -2002,11 +1999,7 @@ export async function createMapRendering({
       for (const offset of polygonWorldOffsets(land.poly, 150)) {
         m.save();
         m.translate(offset, 0);
-        drawRiverSediment(
-          m,
-          terrainPlans.get(li).riverDetails,
-          terrainIslands[li].depth,
-        );
+        drawRiverSediment(m, terrainPlans.get(li).riverDetails);
         m.restore();
       }
       yield;
@@ -2014,31 +2007,8 @@ export async function createMapRendering({
 
     // Eroded shore silhouettes, material relief, and internal parchment texture
     for (const [li, l] of lands.entries()) {
-      const coastDepth = terrainIslands[li].depth;
       const shoreline = shorePlans[li];
       const outline = coastOutlines[li];
-      // Each coast has a vertical face projected from the raised top edge to
-      // the sea plane. Back faces are hidden by the land surface drawn next.
-      drawWrappedPolyPath(
-        m,
-        outline,
-        (poly) => {
-          m.save();
-          m.translate(0, coastDepth);
-          polyPath(m, poly);
-          m.fillStyle = "#5e4629";
-          m.fill();
-          m.restore();
-
-          // Use the same material plan as the shoreline and surf.
-          const offset = poly[0][0] - outline[0][0];
-          m.save();
-          m.translate(offset, 0);
-          drawCoastalFaces(m, shoreline, coastDepth);
-          m.restore();
-        },
-        40,
-      );
       drawWrappedPolyPath(m, outline, (poly) => {
         polyPath(m, poly);
         const top = Math.min(...poly.map(([, y]) => y));
@@ -2070,10 +2040,15 @@ export async function createMapRendering({
         }
       });
 
+      const border = seasonalLandColor(
+        l.color,
+        seasonalAppearance(seasonDay, terrainBiome(l.name)),
+      );
       for (const offset of polygonWorldOffsets(l.poly)) {
         m.save();
         m.translate(offset, 0);
         drawCoastalLand(m, outline, shoreline);
+        drawCoastalBorder(m, outline, border);
         m.restore();
       }
 
@@ -2092,10 +2067,16 @@ export async function createMapRendering({
         m.restore();
       }
       m.restore();
+      for (const offset of polygonWorldOffsets(l.poly)) {
+        m.save();
+        m.translate(offset, 0);
+        drawCoastInk(m, outline, shoreline);
+        m.restore();
+      }
       for (const offset of polygonWorldOffsets(l.poly, 25)) {
         m.save();
         m.translate(offset, 0);
-        drawRiverMouths(m, terrain.riverDetails, coastDepth);
+        drawRiverMouths(m, terrain.riverDetails);
         m.restore();
       }
       yield;
@@ -2299,10 +2280,6 @@ export async function createMapRendering({
     })),
     terrainPlans,
     ports,
-    shorePlans,
-    coastDepths: lands.map(
-      (land, index) => coastFaceDepth(index, land.satellite) * MAP_TILT_TAN,
-    ),
   });
   return {
     mountainShadows,

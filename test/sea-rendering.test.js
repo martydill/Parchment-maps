@@ -877,7 +877,7 @@ test("reflections cull distant sources and keep harbor light out of daylight", (
     );
   }));
 
-test("reflection and wake layers clip out wrapped land and raised cliff faces", () => {
+test("reflection and wake layers clip out wrapped land", () => {
   const previousPath = globalThis.Path2D;
   globalThis.Path2D = class {
     commands = [];
@@ -926,19 +926,19 @@ test("reflection and wake layers clip out wrapped land and raised cliff faces", 
     const masks = recording.calls.filter(
       ([method, , rule]) => method === "clip" && rule === "evenodd",
     );
-    assert.equal(masks.length, 2);
+    assert.equal(masks.length, 1);
     const reflectionRegion = recording.calls.find(
       ([method]) => method === "rect",
     );
     assert.ok(reflectionRegion[1] < 0);
     assert.ok(reflectionRegion[3] < 400);
-    // Both coasts share each mask. The one across the date line is cut out at
-    // its wrapped copy, and the second mask drops it to the cliff foot.
+    // Both coasts share the mask. The one across the date line is cut out at
+    // its wrapped copy, exactly at its coastline.
     const outlines = masks.map(([, path]) =>
       path.commands.filter(([command]) => command !== "rect"),
     );
     assert.ok(outlines[0].some(([, x, y]) => x === -50 && y === 300));
-    assert.ok(outlines[1].some(([, x, y]) => x === -50 && y > 300));
+    assert.ok(outlines[0].every(([, , y]) => y >= 300 && y <= 500));
     assert.ok(outlines.flat().every(([, x]) => x < 900));
     const wake = recordingContext();
     renderer.drawWake(
@@ -956,7 +956,7 @@ test("reflection and wake layers clip out wrapped land and raised cliff faces", 
       wake.calls.filter(
         ([method, , rule]) => method === "clip" && rule === "evenodd",
       ).length,
-      2,
+      1,
     );
     assert.ok(wake.calls.some(([method]) => method === "fill"));
     const wakeRegion = wake.calls.find(([method]) => method === "rect");
@@ -1015,8 +1015,8 @@ test("coasts with separate bounds share water masks that are reused while the vi
     const masks = waterMasks({ x: 400, y: 400, zoom: 1 });
     assert.equal(
       masks.length,
-      4,
-      "two shared faces, then the overlapping coast",
+      2,
+      "one shared mask, then the overlapping coast",
     );
     for (const mask of masks)
       assert.deepEqual(mask.commands[0], ["rect", -1000, -800, 3000, 2400]);
@@ -1024,16 +1024,7 @@ test("coasts with separate bounds share water masks that are reused while the vi
       mask.commands.filter(([command]) => command === "moveTo"),
     );
     assert.equal(starts[0].length, 2);
-    assert.equal(starts[2].length, 1);
-    // The cliff face mask repeats each top outline lowered by its depth.
-    for (const [top, cliff] of [
-      [starts[0], starts[1]],
-      [starts[2], starts[3]],
-    ])
-      top.forEach(([, x, y], i) => {
-        assert.equal(cliff[i][1], x);
-        assert.ok(cliff[i][2] > y);
-      });
+    assert.equal(starts[1].length, 1);
     const nudged = waterMasks({ x: 402, y: 401, zoom: 1 });
     nudged.forEach((mask, i) => assert.equal(mask, masks[i]));
     assert.equal(waterMasks({ x: 400, y: 3000, zoom: 1 }).length, 0);

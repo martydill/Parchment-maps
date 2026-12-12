@@ -63,38 +63,3 @@ export function sculptedRidgeLayers({ a, b, width }) {
     return { spine, foot, height };
   });
 }
-
-export function cliffFacePlans(poly, depth) {
-  if (poly.length < 3 || depth <= 0) return [];
-  let area = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i],
-      b = poly[(i + 1) % poly.length];
-    area += a[0] * b[1] - b[0] * a[1];
-  }
-  const facing = Math.sign(area) || 1;
-  const faces = [];
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i],
-      b = poly[(i + 1) % poly.length];
-    const dx = b[0] - a[0],
-      dy = b[1] - a[1];
-    if (dx * facing >= 0) continue;
-    const length = Math.hypot(dx, dy);
-    faces.push({
-      a: { x: a[0], y: a[1] },
-      b: { x: b[0], y: b[1] },
-      depth,
-      normal: [(dy * facing) / length, (-dx * facing) / length, 0],
-      fissures: Array.from({ length: Math.floor(length / 7) }, (_, step) => {
-        const t = (step + 0.5) / (Math.floor(length / 7) + 1);
-        return {
-          x: a[0] + dx * t,
-          y: a[1] + dy * t,
-          variant: (step * 0.618) % 1,
-        };
-      }),
-    });
-  }
-  return faces;
-}

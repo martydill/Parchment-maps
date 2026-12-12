@@ -1,42 +1,5 @@
 import { clamp01 } from "./math.js";
-import { raySegmentDistance } from "./geometry.js";
 import { sceneLighting } from "./lighting.js";
-
-// Trace toward the sun in unwrapped island coordinates. A headland can block
-// light even when the local shore faces the sun, leaving sheltered water cool.
-export function coastalExposure(
-  poly,
-  segment,
-  depth,
-  lighting = sceneLighting(),
-) {
-  const { nx, ny, a, b } = segment;
-  const shadow = lighting.shadow ?? sceneLighting().shadow;
-  const offset = Math.max(6, depth * 0.45);
-  const x = (a.x + b.x) / 2 + nx * offset;
-  const y = (a.y + b.y) / 2 + ny * offset;
-  const reach = Math.max(0, depth) * shadow.length;
-  let distance = reach;
-  for (let index = 0; index < poly.length; index++) {
-    const first = poly[index];
-    const next = poly[(index + 1) % poly.length];
-    const hit = raySegmentDistance(
-      x,
-      y,
-      -shadow.x,
-      -shadow.y,
-      first[0],
-      first[1],
-      next[0],
-      next[1],
-      reach,
-    );
-    if (hit !== null) distance = Math.min(distance, hit);
-  }
-  const shelter = reach > 0 ? 1 - distance / reach : 0;
-  const direct = clamp01(-nx * shadow.x - ny * shadow.y) * (1 - shelter);
-  return { x, y, direct, shelter, reach };
-}
 
 // Sparse cloud patches drift in world space, with long, overlapping clear
 // intervals. Their identities never depend on the camera or frame rate.

@@ -25,7 +25,6 @@ import { glitterCorridor, seaLightSources } from "./core/sea-optics.js";
 import {
   buildWakeRibbon,
   coastalFlockSize,
-  coastFaceDepth,
   sampleCoastalBird,
   sampleCreatureAppearance,
   sampleSeaLife,
@@ -187,14 +186,13 @@ export function createSeaRendering({
       terrainBiome(name),
     );
     const poly = shorelineOutline(shoreline);
-    const depth = coastFaceDepth(index, satellite) * MAP_TILT_TAN;
     const xs = poly.map(([x]) => x);
     const ys = poly.map(([, y]) => y);
     const bounds = {
       left: Math.min(...xs),
       right: Math.max(...xs),
       top: Math.min(...ys),
-      bottom: Math.max(...ys) + depth,
+      bottom: Math.max(...ys),
     };
     const land = new Path2D();
     poly.forEach(([x, y], i) => (i ? land.lineTo(x, y) : land.moveTo(x, y)));
@@ -203,8 +201,8 @@ export function createSeaRendering({
     const surf = new Path2D();
     for (const segment of shoreline) {
       if (segment.kind === "marsh") continue;
-      surf.moveTo(segment.a.x, segment.a.y + depth);
-      surf.lineTo(segment.b.x, segment.b.y + depth);
+      surf.moveTo(segment.a.x, segment.a.y);
+      surf.lineTo(segment.b.x, segment.b.y);
     }
     let signedArea = 0;
     poly.forEach(([x, y], i) => {
@@ -226,7 +224,7 @@ export function createSeaRendering({
       distanceSinceSample = 0;
       foam.push({
         x: (x + nextX) / 2,
-        y: (y + nextY) / 2 + depth,
+        y: (y + nextY) / 2,
         tx: dx / length,
         ty: dy / length,
         nx: (facing * dy) / length,
@@ -256,7 +254,7 @@ export function createSeaRendering({
             return mark && (index + animalIndex) % 3 !== 0
               ? {
                   x: mark.x - mark.nx * 38,
-                  y: mark.y - mark.ny * 38 - depth,
+                  y: mark.y - mark.ny * 38,
                   index: index * 2 + animalIndex,
                   ...shoreAnimalProfile(
                     terrainBiome(name),
@@ -272,7 +270,6 @@ export function createSeaRendering({
       surf,
       shoreline,
       tidalShore: planTidalShoreline(shoreline),
-      depth,
       flocks,
       animals,
       index,
@@ -430,10 +427,10 @@ export function createSeaRendering({
     return visible;
   }
 
-  // Water excludes both the land top and its raised cliff face. Every clip
-  // rasterizes a mask across the clipped area, so coasts whose bounds do not
-  // touch share one inverse mask per face: their outlines cannot overlap, so
-  // an even-odd hole for each gives the same water as one mask per coast.
+  // Water excludes the land. Every clip rasterizes a mask across the clipped
+  // area, so coasts whose bounds do not touch share one inverse mask: their
+  // outlines cannot overlap, so an even-odd hole for each gives the same water
+  // as one mask per coast.
   const waterMaskCache = new Map();
   function waterMasks(visible) {
     const key = visible
@@ -463,22 +460,19 @@ export function createSeaRendering({
       if (!group) groups.push((group = []));
       group.push({ coast, box });
     }
-    masks = groups.flatMap((members) =>
-      [false, true].map((cliff) => {
-        const path = new Path2D();
-        path.rect(left, -WORLD.h, right - left, WORLD.h * 3);
-        for (const { coast } of members) {
-          const drop = cliff ? coast.depth : 0;
-          coast.poly.forEach(([x, y], i) =>
-            i
-              ? path.lineTo(x + coast.offset, y + drop)
-              : path.moveTo(x + coast.offset, y + drop),
-          );
-          path.closePath();
-        }
-        return path;
-      }),
-    );
+    masks = groups.map((members) => {
+      const path = new Path2D();
+      path.rect(left, -WORLD.h, right - left, WORLD.h * 3);
+      for (const { coast } of members) {
+        coast.poly.forEach(([x, y], i) =>
+          i
+            ? path.lineTo(x + coast.offset, y)
+            : path.moveTo(x + coast.offset, y),
+        );
+        path.closePath();
+      }
+      return path;
+    });
     // The visible set changes only as coasts cross the view edge.
     if (waterMaskCache.size >= 16)
       waterMaskCache.delete(waterMaskCache.keys().next().value);
@@ -1267,20 +1261,19 @@ export function createSeaRendering({
       reducedMotion,
     });
     const tide = sampleVisualTide(t);
-    for (const { shoreline, tidalShore, depth, offset } of visible) {
+    for (const { shoreline, tidalShore, offset } of visible) {
       c.save();
       c.translate(offset, 0);
       c.lineCap = "round";
       for (const patch of tidalShore) {
-        if (!inView(patch.x + offset, patch.y + depth, 36, detailView))
-          continue;
-        drawTidalShore(c, patch, depth, tide);
+        if (!inView(patch.x + offset, patch.y, 36, detailView)) continue;
+        drawTidalShore(c, patch, tide);
       }
       for (const segment of shoreline) {
         const x = (segment.a.x + segment.b.x) / 2 + offset;
-        const y = (segment.a.y + segment.b.y) / 2 + depth;
+        const y = (segment.a.y + segment.b.y) / 2;
         if (!inView(x, y, 36, detailView)) continue;
-        drawShoreBreak(c, segment, depth, t, roughness, z, tide);
+        drawShoreBreak(c, segment, t, roughness, z, tide);
       }
       c.restore();
     }
@@ -1290,11 +1283,9 @@ export function createSeaRendering({
       c.globalCompositeOperation = "destination-out";
       c.globalAlpha = 1;
       c.fillStyle = "#000";
-      for (const { land, depth, offset } of visible) {
+      for (const { land, offset } of visible) {
         c.save();
         c.translate(offset, 0);
-        c.fill(land);
-        c.translate(0, depth);
         c.fill(land);
         c.restore();
       }

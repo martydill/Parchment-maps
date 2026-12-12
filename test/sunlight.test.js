@@ -1,63 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { coastalExposure, cloudShadowSamples } from "../src/core/sunlight.js";
+import { cloudShadowSamples } from "../src/core/sunlight.js";
 import { sceneLighting } from "../src/core/lighting.js";
-
-const cove = [
-  [0, 0],
-  [100, 0],
-  [100, 100],
-  [70, 100],
-  [70, 30],
-  [30, 30],
-  [30, 100],
-  [0, 100],
-];
-const wall = { a: { x: 70, y: 100 }, b: { x: 70, y: 30 }, nx: -1, ny: 0 };
-const westernSun = { shadow: { x: 1, y: 0, length: 4.5 } };
-
-test("headlands occlude low sunlight in coves while open shores catch it", () => {
-  const sheltered = coastalExposure(cove, wall, 20, westernSun);
-  const exposed = coastalExposure(
-    cove,
-    { ...wall, a: { x: 0, y: 0 }, b: { x: 0, y: 100 } },
-    20,
-    westernSun,
-  );
-  assert.ok(sheltered.shelter > 0.5);
-  assert.ok(sheltered.direct < exposed.direct);
-  assert.equal(exposed.shelter, 0);
-  assert.equal(exposed.direct, 1);
-  const highSun = coastalExposure(cove, wall, 20, {
-    shadow: { x: 1, y: 0, length: 0.5 },
-  });
-  assert.equal(highSun.shelter, 0);
-  assert.equal(highSun.direct, 1);
-  const opposite = coastalExposure(cove, wall, 20, {
-    shadow: { x: -1, y: 0, length: 4.5 },
-  });
-  assert.equal(opposite.direct, 0);
-  assert.ok(opposite.shelter > sheltered.shelter);
-});
-
-test("coastal exposure is invariant across world copies and handles flat or empty coastlines", () => {
-  const base = coastalExposure(cove, wall, 20);
-  const moved = coastalExposure(
-    cove.map(([x, y]) => [x + 4800, y]),
-    {
-      ...wall,
-      a: { x: wall.a.x + 4800, y: wall.a.y },
-      b: { x: wall.b.x + 4800, y: wall.b.y },
-    },
-    20,
-  );
-  assert.deepEqual({ ...moved, x: moved.x - 4800 }, base);
-  for (const depth of [0, -10]) {
-    assert.equal(coastalExposure(cove, wall, depth).shelter, 0);
-    assert.equal(coastalExposure(cove, wall, depth).reach, 0);
-  }
-  assert.equal(coastalExposure([], wall, 20, {}).shelter, 0);
-});
 
 test("cloud patches drift smoothly, stay bounded, and fade through occasional clear intervals", () => {
   const options = { world: { w: 4800, h: 3200 } };

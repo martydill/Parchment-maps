@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  cliffFacePlans,
   createTerrainDetailReveal,
   sculptedRidgeLayers,
   terrainDetailLevels,
@@ -99,64 +98,6 @@ test("ridge layers are stable, finite, progressively raised, and translate acros
       .flatMap((layer) => layer.spine)
       .every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)),
   );
-});
-
-test("cliff plans use only front faces regardless of winding and tolerate repeated vertices", () => {
-  const poly = [
-    [0, 0],
-    [100, 0],
-    [100, 100],
-    [0, 100],
-    [0, 100],
-  ];
-  const original = structuredClone(poly);
-  const faces = cliffFacePlans(poly, 18);
-  const reversed = cliffFacePlans([...poly].reverse(), 18);
-  assert.equal(faces.length, 1);
-  assert.equal(reversed.length, 1);
-  assert.equal(faces[0].a.y, 100);
-  assert.equal(faces[0].b.y, 100);
-  faces[0].normal.forEach((value, index) =>
-    assert.ok(Math.abs(value - reversed[0].normal[index]) < 1e-12),
-  );
-  assert.ok(faces[0].fissures.length > 10);
-  assert.ok(
-    faces[0].fissures.every(
-      (point) => point.x > 0 && point.x < 100 && point.y === 100,
-    ),
-  );
-  assert.deepEqual(cliffFacePlans([], 18), []);
-  assert.deepEqual(cliffFacePlans(poly, 0), []);
-  assert.deepEqual(
-    cliffFacePlans(
-      [
-        [0, 0],
-        [3, 0],
-        [3, 3],
-        [0, 3],
-      ],
-      8,
-    )[0].fissures,
-    [],
-  );
-  assert.deepEqual(
-    cliffFacePlans(
-      [
-        [0, 0],
-        [0, 0],
-        [0, 0],
-      ],
-      18,
-    ),
-    [],
-  );
-  assert.deepEqual(poly, original);
-  const shifted = cliffFacePlans(
-    poly.map(([x, y]) => [x + 4800, y]),
-    18,
-  );
-  assert.equal(shifted[0].a.x, faces[0].a.x + 4800);
-  assert.equal(shifted[0].fissures.length, faces[0].fissures.length);
 });
 
 test("sculpted ridge faces respect cartographic clearings", () => {

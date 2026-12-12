@@ -78,7 +78,7 @@ test("river artwork handles empty and degenerate channels without invalid canvas
   assert.equal(calls.filter(([name]) => name === "fill").length, 0);
 });
 
-test("tidal plumes have transparent ochre edges and project from the correct side of raised land", () => {
+test("tidal plumes have transparent ochre edges and project seaward from the mouth", () => {
   for (const direction of [-1, 1]) {
     const mouth = {
       x: 100,
@@ -89,10 +89,10 @@ test("tidal plumes have transparent ochre edges and project from the correct sid
     };
     const details = { mouths: [mouth] };
     const { c, calls } = recorder();
-    drawRiverSediment(c, details, 20);
+    drawRiverSediment(c, details);
     const centers = calls.filter(([name]) => name === "translate");
     assert.ok(centers.length > 1, "overlapping washes soften the sediment fan");
-    assert.ok(centers.every(([, , y]) => (direction > 0 ? y > 220 : y < 200)));
+    assert.ok(centers.every(([, , y]) => (direction > 0 ? y > 200 : y < 200)));
     const stops = calls.filter(([name]) => name === "stop");
     assert.ok(
       stops.some(
@@ -105,7 +105,7 @@ test("tidal plumes have transparent ochre edges and project from the correct sid
           position === 0 && color.startsWith("rgba(188,151,81,"),
       ),
     );
-    drawRiverMouths(c, details, 20);
+    drawRiverMouths(c, details);
     assert.ok(calls.some(([name]) => name === "quadraticCurveTo"));
   }
 });

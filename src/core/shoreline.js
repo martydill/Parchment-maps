@@ -1,5 +1,6 @@
 import { pointInPolygon } from "./geometry.js";
-import { lcgRandom } from "./math.js";
+import { LIGHT_DIRECTION } from "./lighting.js";
+import { clamp01, lcgRandom } from "./math.js";
 
 // Seconds on the presentation clock, independent of voyage time and saves.
 // This is a visual intertidal skin; never feed it into collision or routing.
@@ -238,22 +239,91 @@ export function sampleShoreBreak(segment, time, roughness = 0) {
   };
 }
 
-export function shorelineCliffFaces(segments, depth) {
-  if (depth <= 0) return [];
-  return segments
-    .filter((s) => s.ny > 0 && (s.kind === "rock" || s.kind === "basalt"))
-    .map((s) => ({
-      a: s.a,
-      b: s.b,
-      depth,
+const STONE = new Set(["rock", "basalt"]);
+
+// Engraved coastline: the ink follows the eroded edge, and its weight
+// increases on shores that face away from the light, the way engravers shaded
+// a coast. Weights are averaged with the neighbors so subdivision leaves no steps.
+export function planCoastInk(segments, light = LIGHT_DIRECTION) {
+  const length = Math.hypot(light.x, light.y) || 1;
+  const lx = light.x / length,
+    ly = light.y / length;
+  const shade = segments.map((s) => clamp01(-(s.nx * lx + s.ny * ly)));
+  return segments.map((s, i) => {
+    const count = segments.length;
+    const smooth =
+      (shade[(i - 1 + count) % count] + shade[i] * 2 + shade[(i + 1) % count]) /
+      4;
+    return {
+      points: shorelineEdge(s),
       kind: s.kind,
-      normal: [s.nx, s.ny, 0],
-      fissures: Array.from({ length: Math.floor(s.length / 7) }, (_, i) => ({
-        x: s.a.x + s.tx * (i + 0.5) * 7,
-        y: s.a.y + s.ty * (i + 0.5) * 7,
-        variant: s.grain,
-      })),
-    }));
+      weight: 0.75 + smooth * 1.05 + (STONE.has(s.kind) ? 0.2 : 0),
+    };
+  });
+}
+
+// Stone coasts read as cliffs through hachures: short ink ticks running inland
+// from the coastline, never a raised face. Spacing carries across segments,
+// lengths swell and shrink along the run, and ticks taper where a cliff meets
+// a soft shore so a run never starts or stops abruptly.
+export function planCliffHachures(segments, spacing = 4.2) {
+  const count = segments.length;
+  const ticks = [];
+  if (!count || !(spacing > 0)) return ticks;
+  // Stone segments since the last soft shore behind (`after`) and before the
+  // next soft shore ahead (`before`); 0 at a segment touching a soft shore.
+  const after = segments.map(() => Infinity);
+  const before = segments.map(() => Infinity);
+  for (const [direction, out] of [
+    [1, after],
+    [-1, before],
+  ]) {
+    let run = Infinity;
+    for (let step = 0; step < count * 2; step++) {
+      const i = direction > 0 ? step % count : count - 1 - (step % count);
+      run = STONE.has(segments[i].kind) ? run + 1 : -1;
+      if (step >= count) out[i] = run;
+    }
+  }
+  let carry = spacing / 2;
+  for (const [i, s] of segments.entries()) {
+    if (!STONE.has(s.kind)) {
+      carry = spacing / 2;
+      continue;
+    }
+    const edge = shorelineEdge(s);
+    for (let k = 1; k < edge.length; k++) {
+      const [ax, ay] = edge[k - 1];
+      const [bx, by] = edge[k];
+      const span = Math.hypot(bx - ax, by - ay);
+      while (carry <= span) {
+        const t = span > 0 ? carry / span : 0;
+        const x = ax + (bx - ax) * t;
+        const y = ay + (by - ay) * t;
+        // Fraction along the whole segment; `phase` advances one unit per
+        // 43 units of coast, so swell and taper stay continuous at joins.
+        const u = (k - 1 + t) / (edge.length - 1);
+        const along = s.phase + (u * s.length) / 43;
+        const swell =
+          0.55 + 0.3 * Math.sin(along * 2.3) + 0.15 * Math.sin(along * 7.1);
+        const distance = Math.min(after[i] + u, before[i] + 1 - u);
+        const taper = Math.min(1, 0.15 + distance * 0.3);
+        const size = (7 + swell * 12) * taper * (s.kind === "basalt" ? 1.2 : 1);
+        // A slight fan keeps parallel ticks from looking ruled.
+        const skew = Math.sin(along * 5.3) * 0.22;
+        ticks.push({
+          x,
+          y,
+          ex: x - (s.nx - s.tx * skew) * size,
+          ey: y - (s.ny - s.ty * skew) * size,
+          weight: 0.75 + swell * 0.55,
+        });
+        carry += spacing;
+      }
+      carry -= span;
+    }
+  }
+  return ticks;
 }
 
 // Joined material areas replace per-segment border strokes. Average adjacent

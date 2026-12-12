@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createCloudShadowRendering } from "../src/sunlight-rendering.js";
 import { createMountainShadowRendering } from "../src/mountain-shadow-rendering.js";
-import { planShoreline } from "../src/core/shoreline.js";
 import { sceneLighting } from "../src/core/lighting.js";
 import { MAP_TILT_COS } from "../src/core/projection.js";
 
@@ -145,7 +144,7 @@ test("cloud stamps are baked once, cull distant patches, cover repeated worlds, 
     assert.equal(calls.length, before);
   }));
 
-test("coastal glazes and mountain penumbras share cached sun phases and wrap without rebuilding", () =>
+test("mountain penumbras share cached sun phases and wrap without rebuilding", () =>
   withCanvases((canvases) => {
     const poly = [
       [0, 0],
@@ -169,8 +168,6 @@ test("coastal glazes and mountain penumbras share cached sun phases and wrap wit
           },
         ],
       ]),
-      shorePlans: [planShoreline(poly, 17, "volcanic")],
-      coastDepths: [20],
       ports: [{ x: 50, y: 40 }],
     });
     assert.equal(canvases.length, 0, "plates are painted on first use");
@@ -188,17 +185,19 @@ test("coastal glazes and mountain penumbras share cached sun phases and wrap wit
     assert.equal(plates().length, 4);
     assert.equal(canvases.length, 5, "and share one cached image");
     assert.ok(
-      plates().some((canvas) =>
-        canvas.calls.some((call) => call.method === "radial"),
-      ),
-    );
-    assert.ok(
-      plates().some((canvas) =>
+      plates().every((canvas) =>
         canvas.calls.some(
           (call) =>
             call.method === "stop" &&
-            String(call.args[1]).startsWith("rgba(255,184,100,"),
+            String(call.args[1]).startsWith("rgba(35,39,48,"),
         ),
+      ),
+      "every sun phase casts mountain penumbras",
+    );
+    // A flat chart casts no coastal shadow onto the sea.
+    assert.ok(
+      plates().every(
+        (canvas) => !canvas.calls.some((call) => call.method === "radial"),
       ),
     );
     const bakes = plates().map((canvas) => canvas.calls.length);

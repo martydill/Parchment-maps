@@ -105,14 +105,14 @@ export function createShallowCausticsRendering({
         // Track what the mask can light: the surf band along each shoreline
         // (the widest stroke reaches 60 units past it) and the shoal plates.
         const lit = [];
-        for (const { shoreline, depth, offset } of coasts)
+        for (const { shoreline, offset } of coasts)
           for (const { a, b, kind } of shoreline) {
             if (kind === "marsh") continue;
             lit.push({
               left: Math.min(a.x, b.x) + offset - 60,
               right: Math.max(a.x, b.x) + offset + 60,
-              top: Math.min(a.y, b.y) + depth - 60,
-              bottom: Math.max(a.y, b.y) + depth + 60,
+              top: Math.min(a.y, b.y) - 60,
+              bottom: Math.max(a.y, b.y) + 60,
             });
           }
         mask.save();

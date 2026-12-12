@@ -1,9 +1,5 @@
 import { clamp, nearestWrapped } from "./math.js";
 
-export function coastFaceDepth(index, satellite = false) {
-  return satellite ? 13 + (index % 4) * 3 : 31 + (index % 6) * 5;
-}
-
 export function sampleCreatureAppearance(time, index) {
   const cycle = 18;
   const phase = (((time / 1000 + index * 3.7 + 2) % cycle) + cycle) % cycle;

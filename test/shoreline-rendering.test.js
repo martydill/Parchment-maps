@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   planShoreline,
-  shorelineCliffFaces,
   planTidalShoreline,
   sampleVisualTide,
 } from "../src/core/shoreline.js";
-import { drawCliffDetails } from "../src/sculpted-terrain-rendering.js";
 import {
+  drawCoastalBorder,
   drawCoastalWater,
-  drawCoastalFaces,
+  drawCoastInk,
   drawCoastalLand,
   drawPigmentGranulation,
   drawShoreBreak,
@@ -64,14 +63,10 @@ test("low tide reveals sand, wet stone and pools with balanced canvas state", ()
     planTidalShoreline(planShoreline(poly, 811, biome)),
   );
   const high = recordingContext();
-  patches.forEach((p) =>
-    drawTidalShore(high.context, p, 12, sampleVisualTide(0)),
-  );
+  patches.forEach((p) => drawTidalShore(high.context, p, sampleVisualTide(0)));
   assert.deepEqual(high.calls, []);
   const low = recordingContext();
-  patches.forEach((p) =>
-    drawTidalShore(low.context, p, 12, sampleVisualTide(120)),
-  );
+  patches.forEach((p) => drawTidalShore(low.context, p, sampleVisualTide(120)));
   for (const color of ["#c5b780", "#3b4b49", "#264e50", "#5e9188"])
     assert.ok(
       low.calls.some(([key, value]) => key === "fillStyle" && value === color),
@@ -94,15 +89,7 @@ test("low tide reveals sand, wet stone and pools with balanced canvas state", ()
   };
   const surf = (time) => {
     const target = recordingContext();
-    drawShoreBreak(
-      target.context,
-      segment,
-      12,
-      0,
-      0,
-      1,
-      sampleVisualTide(time),
-    );
+    drawShoreBreak(target.context, segment, 0, 0, 1, sampleVisualTide(time));
     return target.calls.find(([key]) => key === "moveTo").slice(1);
   };
   const a = surf(0),
@@ -110,20 +97,16 @@ test("low tide reveals sand, wet stone and pools with balanced canvas state", ()
   assert.ok(Math.abs(Math.hypot(b[0] - a[0], b[1] - a[1]) - 8) < 1e-9);
 });
 
-test("baked pigment keeps water masked from land and cliff faces and restores canvas state", () => {
+test("baked pigment keeps water masked from the land and restores canvas state", () => {
   for (const biome of ["tropical", "volcanic", "marsh", "alpine"]) {
     const { context, calls, states } = recordingContext();
     const shoreline = planShoreline(poly, 811, biome);
-    drawCoastalWater(context, poly, shoreline, 12);
+    drawCoastalWater(context, poly, shoreline);
     assert.deepEqual(
       calls.filter(([key]) => key === "clip"),
-      [
-        ["clip", "evenodd"],
-        ["clip", "evenodd"],
-      ],
+      [["clip", "evenodd"]],
     );
     assert.ok(calls.some(([key]) => key === "fillRect"));
-    drawCoastalFaces(context, shoreline, 12);
     drawCoastalLand(context, poly, shoreline);
     assert.ok(calls.some(([key]) => key === "fill"));
     assert.ok(calls.some(([key]) => key === "clip"));
@@ -165,7 +148,7 @@ test("beach foam stays thin, stone throws broken spray, and marshes draw no surf
   };
   const render = (kind) => {
     const recording = recordingContext();
-    drawShoreBreak(recording.context, { ...segment, kind }, 12, 0, 1, 1.5);
+    drawShoreBreak(recording.context, { ...segment, kind }, 0, 1, 1.5);
     return recording;
   };
   const beach = render("sand"),
@@ -184,7 +167,6 @@ test("beach foam stays thin, stone throws broken spray, and marshes draw no surf
   drawShoreBreak(
     quiet.context,
     { ...segment, kind: "rock", phase: -Math.PI / 2 },
-    12,
     0,
     0,
     1,
@@ -192,56 +174,73 @@ test("beach foam stays thin, stone throws broken spray, and marshes draw no surf
   assert.deepEqual(quiet.calls, []);
 });
 
-test("material coastlines keep washes and use sparse engraving instead of continuous contour bands", () => {
+test("coasts are inked inside the land, with hachures only on stone shores", () => {
   for (const biome of ["tropical", "alpine", "volcanic", "marsh"]) {
     const shoreline = planShoreline(poly, 811, biome);
-    const target = recordingContext();
-    drawCoastalWater(target.context, poly, shoreline, 12);
-    drawCoastalFaces(target.context, shoreline, 12);
-    drawCoastalLand(target.context, poly, shoreline);
-    const faces = shorelineCliffFaces(shoreline, 12);
-    drawCliffDetails(target.context, faces, false);
-    drawCliffDetails(target.context, faces, true);
-    const strokes = target.calls.filter(
-      ([method]) => method === "stroke",
+    const stone = shoreline.filter(
+      (s) => s.kind === "rock" || s.kind === "basalt",
     ).length;
-    if (biome === "marsh") assert.equal(strokes, 0);
-    else assert.ok(strokes > 0);
+    const target = recordingContext();
+    drawCoastInk(target.context, poly, shoreline);
+    const clips = target.calls.filter(([method]) => method === "clip");
+    assert.deepEqual(clips, [["clip"]], "the ink stays inside the land");
+    const strokes = target.calls.filter(([method]) => method === "stroke");
+    // One continuous coastline, one stroke per hachure, plus shaded runs.
+    assert.ok(strokes.length >= 1);
+    const hachureInk = target.calls.some(
+      ([key, value]) => key === "strokeStyle" && value.endsWith(",.6)"),
+    );
+    assert.ok(hachureInk);
+    if (stone) assert.ok(strokes.length > stone);
+    else if (biome === "marsh") {
+      const widths = target.calls.filter(([key]) => key === "lineWidth");
+      assert.ok(widths.every(([, width]) => width >= 1.5));
+    }
     assert.ok(
       target.calls
-        .filter(([method]) => method === "lineWidth")
-        .every(([, width]) => width <= 0.7),
-    );
-    assert.ok(target.calls.some(([method]) => method === "fill"));
-    assert.ok(
-      target.calls.some(([method]) => method === "createRadialGradient"),
+        .flat()
+        .filter((v) => typeof v === "number")
+        .every(Number.isFinite),
     );
     assert.equal(target.context.globalAlpha, 0.4);
+    assert.equal(target.states.length, 0);
   }
 });
 
-test("only stone gets engraved relief; sand stays stippled and marsh pigment stays soft", () => {
+test("the coloured border deepens toward the shore in the land's own pigment", () => {
+  const target = recordingContext();
+  drawCoastalBorder(target.context, poly, "#80784c");
+  assert.deepEqual(
+    target.calls.filter(([key]) => key === "clip"),
+    [["clip"]],
+  );
+  assert.ok(
+    target.calls.some(
+      ([key, value]) => key === "strokeStyle" && value === "#80784c",
+    ),
+  );
+  const passes = target.calls
+    .filter(([key]) => key === "lineWidth")
+    .map(([, width]) => width);
+  const opacities = target.calls
+    .filter(([key]) => key === "globalAlpha")
+    .map(([, alpha]) => alpha);
+  assert.equal(passes.length, 2);
+  assert.ok(passes[0] > passes[1], "a broad pale pass, then a narrow one");
+  assert.ok(opacities.every((alpha) => alpha > 0 && alpha < 0.4));
+  assert.equal(target.calls.filter(([key]) => key === "stroke").length, 2);
+  assert.equal(target.context.globalAlpha, 0.4);
+  assert.equal(target.states.length, 0);
+});
+
+test("only sand is stippled and marsh pigment stays soft", () => {
   const segment = { ...planShoreline(poly, 811)[0], ny: 1, nx: 0, grain: 0.9 };
   for (const kind of ["sand", "rock", "basalt", "marsh"]) {
-    const face = recordingContext();
-    drawCoastalFaces(face.context, [{ ...segment, kind }], 12);
-    const stone = kind === "rock" || kind === "basalt";
-    assert.equal(
-      face.calls.some(([key]) => key === "stroke"),
-      stone,
-    );
-    assert.ok(face.calls.some(([key]) => key === "clip"));
-    assert.equal(face.states.length, 0);
     const land = recordingContext();
     drawCoastalLand(land.context, poly, [{ ...segment, kind }]);
     const dots = land.calls.filter(([key]) => key === "ellipse");
     assert.equal(dots.length, kind === "sand" ? 9 : 0);
     assert.equal(land.context.globalAlpha, 0.4);
     assert.equal(land.states.length, 0);
-  }
-  for (const depth of [0, -1]) {
-    const target = recordingContext();
-    drawCoastalFaces(target.context, [segment], depth);
-    assert.deepEqual(target.calls, []);
   }
 });

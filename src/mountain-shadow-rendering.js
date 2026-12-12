@@ -6,22 +6,19 @@ import {
 import { nearestWrapped } from "./core/math.js";
 import { MAP_TILT_COS } from "./core/projection.js";
 import { sceneLighting } from "./core/lighting.js";
-import { coastalExposure } from "./core/sunlight.js";
 import { createWorldLayerCache } from "./world-layer-cache.js";
 
-// Shared sun buckets hold penumbras and coastal/mountain glazes together.
+// Shared sun buckets hold mountain penumbras and glazes together.
 // Local half-resolution plates avoid terrain paths and gradients per frame.
 export function createMountainShadowRendering({
   world,
   lands,
   terrainPlans,
   ports,
-  shorePlans = [],
-  coastDepths = [],
 }) {
   const plates = lands.map((land, index) => {
-    const depth = coastDepths[index] ?? 7;
-    const margin = Math.max(64 + depth * 1.5, depth * 4.5 + 4);
+    // Every shade is clipped to the island, so the plate needs no skirt.
+    const margin = 4;
     const left = Math.min(...land.poly.map((p) => p[0])) - margin;
     const top = Math.min(...land.poly.map((p) => p[1])) - margin;
     const width = Math.max(...land.poly.map((p) => p[0])) - left + margin;
@@ -39,48 +36,11 @@ export function createMountainShadowRendering({
       c.translate(-left, -top);
       const sun = mountainShadowSun(phase);
       const light = sceneLighting(phase);
-      const coast = (shorePlans[index] ?? []).map((segment) => ({
-        segment,
-        exposure: coastalExposure(land.poly, segment, depth, light),
-      }));
-      const polygon = (dx = 0, dy = 0) => {
+      const polygon = () => {
         c.beginPath();
-        land.poly.forEach(([x, y], i) =>
-          i ? c.lineTo(x + dx, y + dy) : c.moveTo(x + dx, y + dy),
-        );
+        land.poly.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
         c.closePath();
       };
-      // Raised coast shadow projects beyond the island, then the top surface
-      // is cut out so only its seaward skirt remains.
-      c.fillStyle = "rgba(32,43,48,.075)";
-      for (const spread of [1, 0.75, 0.5]) {
-        polygon(
-          sun.x * sun.length * depth * spread,
-          sun.y * sun.length * depth * spread,
-        );
-        c.fill();
-      }
-      // Headlands shelter nearby water from low sun. These blue penumbras
-      // are cut against the actual coastline along with its projected skirt.
-      for (const { exposure } of coast) {
-        if (exposure.shelter < 0.08) continue;
-        const radius = Math.min(52, 12 + exposure.reach * 0.5);
-        const x = exposure.x;
-        const y = exposure.y + depth;
-        const wash = c.createRadialGradient(x, y, 0, x, y, radius);
-        wash.addColorStop(
-          0,
-          `rgba(29,48,83,${exposure.shelter * (0.09 + light.dusk * 0.08)})`,
-        );
-        wash.addColorStop(1, "rgba(29,48,83,0)");
-        c.fillStyle = wash;
-        c.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-      }
-      c.globalCompositeOperation = "destination-out";
-      polygon();
-      c.fillStyle = "#000000";
-      c.fill();
-      c.globalCompositeOperation = "source-over";
       c.save();
       polygon();
       c.clip();
@@ -127,38 +87,6 @@ export function createMountainShadowRendering({
         }
       }
       c.restore();
-      // Vertical coastal faces remain outside the raised crown. Only exposed
-      // stone catches amber light; shadowed walls receive a cool blue glaze.
-      for (const { segment: s, exposure } of coast) {
-        if (s.ny <= 0 || (s.kind !== "rock" && s.kind !== "basalt")) continue;
-        c.beginPath();
-        c.moveTo(s.a.x, s.a.y);
-        c.lineTo(s.b.x, s.b.y);
-        c.lineTo(s.b.x, s.b.y + depth);
-        c.lineTo(s.a.x, s.a.y + depth);
-        c.closePath();
-        const wash = c.createLinearGradient(
-          0,
-          Math.min(s.a.y, s.b.y),
-          0,
-          Math.max(s.a.y, s.b.y) + depth,
-        );
-        if (exposure.direct > 0.15) {
-          wash.addColorStop(
-            0,
-            `rgba(255,184,100,${exposure.direct * (0.22 + light.dusk * 0.55)})`,
-          );
-          wash.addColorStop(
-            1,
-            `rgba(178,91,62,${exposure.direct * light.dusk * 0.25})`,
-          );
-        } else {
-          wash.addColorStop(0, `rgba(41,57,88,${0.08 + light.dusk * 0.22})`);
-          wash.addColorStop(1, `rgba(26,42,72,${0.14 + light.dusk * 0.24})`);
-        }
-        c.fillStyle = wash;
-        c.fill();
-      }
       // Keep port lettering and harbor art legible beneath the cached shade.
       c.globalCompositeOperation = "destination-out";
       c.fillStyle = "#000000";

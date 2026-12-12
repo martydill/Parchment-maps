@@ -1,13 +1,9 @@
-import { litPigment } from "./core/lighting.js";
 import {
-  cliffFacePlans,
   createTerrainDetailReveal,
   terrainDetailRasterScale,
 } from "./core/terrain-detail.js";
 import { MAP_TILT_COS } from "./core/projection.js";
-import { shorelineCliffFaces } from "./core/shoreline.js";
 import { terrainSilhouettes } from "./core/terrain.js";
-import { drawPigmentGranulation } from "./shoreline-rendering.js";
 
 function path(c, points, close = false) {
   c.beginPath();
@@ -255,89 +251,6 @@ export function drawTerrainDetails(c, terrain, palette, fine = false) {
   c.restore();
 }
 
-export function drawCliffDetails(c, faces, fine = false) {
-  c.save();
-  for (const { a, b, depth, normal, fissures, kind } of faces) {
-    c.save();
-    path(
-      c,
-      [a, b, { x: b.x, y: b.y + depth }, { x: a.x, y: a.y + depth }],
-      true,
-    );
-    c.clip();
-    if (kind) {
-      // Material faces are already painted in the chart. At close zoom, add
-      // sediment only; stacked contour and fissure strokes turn the coast into rails.
-      if (fine) {
-        c.globalAlpha *= 0.55;
-        drawPigmentGranulation(
-          c,
-          [
-            [a.x, a.y],
-            [b.x, b.y],
-            [b.x, b.y + depth],
-            [a.x, a.y + depth],
-          ],
-          Math.floor(Math.hypot(b.x - a.x, b.y - a.y) * 127 + depth * 31),
-          "#243e35",
-          "#b9c1a5",
-          10,
-        );
-      }
-      c.restore();
-      continue;
-    }
-
-    if (!fine) {
-      const shade = c.createLinearGradient(
-        0,
-        Math.min(a.y, b.y),
-        0,
-        Math.max(a.y, b.y) + depth,
-      );
-      shade.addColorStop(0, litPigment("#c5ac7b", normal));
-      shade.addColorStop(0.45, "rgba(90,74,53,.38)");
-      shade.addColorStop(1, "rgba(26,34,31,.7)");
-      c.fillStyle = shade;
-      c.fill();
-    }
-    c.lineWidth = fine ? 0.55 : 0.85;
-    for (let stratum = 1; stratum < (fine ? 8 : 4); stratum++) {
-      const fraction = stratum / (fine ? 8 : 4);
-      c.beginPath();
-      c.moveTo(a.x, a.y + depth * fraction);
-      c.bezierCurveTo(
-        a.x + (b.x - a.x) * 0.3,
-        a.y + (b.y - a.y) * 0.3 + depth * (fraction + 0.05),
-        a.x + (b.x - a.x) * 0.7,
-        a.y + (b.y - a.y) * 0.7 + depth * (fraction - 0.05),
-        b.x,
-        b.y + depth * fraction,
-      );
-      c.strokeStyle =
-        stratum % 2 ? "rgba(242,222,179,.36)" : "rgba(33,35,28,.4)";
-      c.stroke();
-    }
-    if (fine)
-      for (const fissure of fissures) {
-        c.beginPath();
-        c.moveTo(fissure.x, fissure.y + 1);
-        c.lineTo(
-          fissure.x + 1.5,
-          fissure.y + depth * (0.3 + fissure.variant * 0.2),
-        );
-        c.lineTo(
-          fissure.x - 0.8,
-          fissure.y + depth * (0.65 + fissure.variant * 0.3),
-        );
-        c.strokeStyle = "rgba(24,31,27,.55)";
-        c.stroke();
-      }
-    c.restore();
-  }
-  c.restore();
-}
-
 // Detail plates are baked only for visible islands, with a bounded LRU cache.
 // Zoom changes opacity; it never changes geometry or triggers a map rebuild.
 export function createTerrainDetailRendering({ world, islands, paletteFor }) {
@@ -355,7 +268,7 @@ export function createTerrainDetailRendering({ world, islands, paletteFor }) {
       const left = Math.min(...xs),
         right = Math.max(...xs);
       const top = Math.min(...ys),
-        bottom = Math.max(...ys) + island.depth;
+        bottom = Math.max(...ys);
       const x = Math.floor(left - 3),
         y = Math.floor(top - 3);
       boundsCache.set(island, {
@@ -405,9 +318,6 @@ export function createTerrainDetailRendering({ world, islands, paletteFor }) {
     plate.pixels = plate.layers[0].width * plate.layers[0].height * 2;
     plate.rasterScale = rasterScale;
     cachedPixels += plate.pixels;
-    const faces = island.shoreline
-      ? shorelineCliffFaces(island.shoreline, island.depth)
-      : cliffFacePlans(island.poly, island.depth);
     const palette = paletteFor(island.terrain.biome);
     for (const [index, canvas] of plate.layers.entries()) {
       const c = canvas.getContext("2d");
@@ -421,7 +331,6 @@ export function createTerrainDetailRendering({ world, islands, paletteFor }) {
         (-x * canvas.width) / width,
         (-y * canvas.height) / height,
       );
-      drawCliffDetails(c, faces, index === 1);
       c.save();
       c.beginPath();
       island.poly.forEach(([px, py], point) =>
@@ -429,8 +338,6 @@ export function createTerrainDetailRendering({ world, islands, paletteFor }) {
       );
       c.closePath();
       c.clip();
-      // The island top hides cliff faces that project into concave coastlines.
-      c.clearRect(x, y, width, height);
       drawTerrainDetails(c, island.terrain, palette, index === 1);
       c.restore();
     }
