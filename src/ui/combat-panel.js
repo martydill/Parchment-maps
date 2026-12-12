@@ -196,9 +196,11 @@ export function createCombatPanel(ctx) {
       .querySelector('[data-combat-action="fight"]')
       .classList.toggle("outgunned", outgunned);
     const parley = previewCombatAction("parley");
-    document.getElementById("combatHint-parley").textContent = parley.coinsLost
-      ? `Pay ${formatCrowns(parley.coinsLost)}`
-      : "No coin · they take it from the ship";
+    document.getElementById("combatHint-parley").textContent = !parley.coinsLost
+      ? "No coin · they take it from the ship"
+      : parley.componentDamage.fittings
+        ? `Pay ${formatCrowns(parley.coinsLost)} · short, they strip the ship`
+        : `Pay ${formatCrowns(parley.coinsLost)}`;
     document.querySelectorAll("[data-combat-action]").forEach((button) => {
       const action = button.dataset.combatAction;
       const tooltip = document.getElementById(`combatTooltip-${action}`);

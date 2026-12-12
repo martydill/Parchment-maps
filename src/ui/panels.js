@@ -150,6 +150,7 @@ let acceptContract,
   legalStatusAt,
   localCurrent,
   hullConditionReadout,
+  projectedPassageOperations,
   operationalShipStats,
   saveGameState,
   sellPriceFor,
@@ -203,6 +204,7 @@ function syncPanelContext() {
     legalStatusAt,
     localCurrent,
     hullConditionReadout,
+    projectedPassageOperations,
     operationalShipStats,
     saveGameState,
     sellPriceFor,
@@ -1639,6 +1641,12 @@ function renderFleetRouteSection(ship, suggestions) {
         ? "No route. Choose one, or plot your own."
         : "No route. Chart two harbors joined by a sea lane to plan one.";
   section.append(note);
+  // With no charted lane there is nothing to pick: offer only the custom
+  // route below rather than an empty list and a dead button.
+  if (!suggestions.length) {
+    section.append(renderFleetCustomBuilder(ship));
+    return section;
+  }
 
   const select = document.createElement("select");
   select.className = "fleet-route-select";
@@ -1982,11 +1990,15 @@ export function renderShipPanel() {
   }
   fittings.append(gearList);
 
+  // At sea, condition reads as it will stand at landfall, matching the HUD's
+  // hull; the passage's wear is only settled when she docks.
+  const landfall = projectedPassageOperations?.() ?? null;
+  const condition = landfall ?? ops;
   document.getElementById("shipRegisterCrew").innerHTML =
     ops.provisions +
     "/30 provisions · " +
-    Math.round(ops.condition) +
-    "% overall condition · " +
+    Math.round(condition.condition) +
+    (landfall ? "% condition at landfall · " : "% overall condition · ") +
     Math.round(ops.morale) +
     " morale · wages Day " +
     ops.wagesDueDay +
@@ -2011,11 +2023,11 @@ export function renderShipPanel() {
     .map(
       ([key, component]) =>
         '<div class="component-condition ' +
-        (ops.components[key] < 40 ? "critical" : "") +
+        (condition.components[key] < 40 ? "critical" : "") +
         '"><span>' +
         component.label +
         "</span><b>" +
-        Math.round(ops.components[key]) +
+        Math.round(condition.components[key]) +
         "%</b></div>",
     )
     .join("");

@@ -509,6 +509,7 @@ const {
   hullConditionReadout,
   operationalShipStats,
   passageWear,
+  projectedPassageOperations,
   seaProvisionStatus,
   shipDamageState,
 } = createShipCondition({
@@ -1616,6 +1617,7 @@ const panelContext = {
   hullConditionReadout,
   operationalShipStats,
   portVoyageEstimate,
+  projectedPassageOperations,
   PORT_NAMES,
   saveGameState,
   sellPriceFor,

@@ -126,9 +126,11 @@ export function createShipCondition(ctx) {
   // few times a second: the projection changes only with distance and weather.
   const PASSAGE_HULL_SAMPLE_MS = 400;
 
-  let passageHullSample = { at: -Infinity, hull: null, base: null };
+  let passageSample = { at: -Infinity, operations: null, base: null };
 
-  function projectedPassageHull() {
+  // The ship's operations (components and overall condition) as they will
+  // stand at landfall, or null in port or before a passage counts.
+  function projectedPassageOperations() {
     if (
       session.currentPort ||
       game.departedFromPort === null ||
@@ -140,20 +142,21 @@ export function createShipCondition(ctx) {
     // invalidates it at once, so the HUD never shows the hull as it was.
     const base = Number(game.operations.components?.hull) || 0;
     if (
-      now - passageHullSample.at < PASSAGE_HULL_SAMPLE_MS &&
-      passageHullSample.base === base
+      now - passageSample.at < PASSAGE_HULL_SAMPLE_MS &&
+      passageSample.base === base
     )
-      return passageHullSample.hull;
+      return passageSample.operations;
     const { operations } = passageWear(
       game.voyageDistance,
       settledVoyageWatches(),
     );
-    passageHullSample = {
-      at: now,
-      hull: operations.operations.components.hull,
-      base,
-    };
-    return passageHullSample.hull;
+    passageSample = { at: now, operations: operations.operations, base };
+    return passageSample.operations;
+  }
+
+  function projectedPassageHull() {
+    const operations = projectedPassageOperations();
+    return operations ? operations.components.hull : null;
   }
 
   // Hull percentage for the sea HUD, honoring any debug damage override.
@@ -222,6 +225,7 @@ export function createShipCondition(ctx) {
     hullConditionReadout,
     operationalShipStats,
     passageWear,
+    projectedPassageOperations,
     seaProvisionStatus,
     shipDamageState,
   };

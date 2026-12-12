@@ -117,7 +117,7 @@ export function openExpeditionPanel({
       `<span class="expedition-art"><img src="${art.image}" alt="" width="960" height="720" draggable="false" /></span>` +
       `<span class="expedition-selection" aria-hidden="true">✓</span>` +
       `<span class="expedition-card-body"><b>${art.label}</b>` +
-      `<span class="expedition-cost">${plan.days} day${plan.days === 1 ? "" : "s"} · ${plan.provisions} provisions</span>` +
+      `<span class="expedition-cost">${plan.days} day${plan.days === 1 ? "" : "s"} · ${plan.provisions} provision${plan.provisions === 1 ? "" : "s"}</span>` +
       `<span class="expedition-reward">${Math.round(plan.rewardScale * 100)}% reward potential</span>` +
       `<span class="expedition-odds">${oddsText(approach)}</span>` +
       `<span class="expedition-shortage">${unavailable}</span></span>`;

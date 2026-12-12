@@ -8,6 +8,7 @@ import { calculateShipStats } from "../core/upgrades.js";
 import { clamp, normalizeAngle } from "../core/math.js";
 import { clockTimeOfDay } from "../core/voyage-time.js";
 import {
+  SHIP_BOW_CLEARANCE,
   edgeInwardVector,
   limitOutwardWind,
   recoverFromShallows,
@@ -34,9 +35,6 @@ import {
   worldShoals,
 } from "../world-data.js";
 
-// How far ahead of the hull's centre (in world units) the bow is checked for
-// land; about half of the drawn bow, so narrow channels stay navigable.
-const SHIP_BOW_CLEARANCE = 14;
 // A ship within this many world units of a harbor can dock; once in range it
 // stays in range until it passes the wider release radius.
 export const DOCK_RADIUS = 78;
