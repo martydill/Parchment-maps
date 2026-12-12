@@ -128,31 +128,3 @@ export function sailShadowSegment(vertices, normal, a, b) {
   }
   return [start.point, end.point];
 }
-
-// Wind-filled cloth reads as a lit belly and a shaded lee. A flat sail would
-// light evenly; billow tilts each cell away from the sail's own plane, and the
-// cells tilted toward the sun brighten while those tilted away fall into shade.
-// The fuller the sail, the larger the tilt and the stronger the split. Returns
-// blend amounts toward a warm highlight and a cool shade.
-export function sailBillowShade(normal, plane, facing, lighting = {}) {
-  const side = facing < 0 ? -1 : 1;
-  const sun = lighting.sunDirection ?? LIGHT_DIRECTION;
-  const unit = (vector) => {
-    const length = Math.hypot(...vector);
-    return length > 0 ? vector.map((value) => value / length) : [0, 0, 0];
-  };
-  const n = unit(normal);
-  let p = unit(plane);
-  // Plane corners may wind either way; face the plane like the cell.
-  const along = n[0] * p[0] + n[1] * p[1] + n[2] * p[2];
-  if (along < 0) p = p.map((value) => -value);
-  const offset = Math.abs(along);
-  const tilt = n.map((value, axis) => value - p[axis] * offset);
-  const incidence =
-    side * (tilt[0] * sun.x + tilt[1] * sun.y + tilt[2] * sun.z) * 4;
-  const light = clamp(lighting.strength ?? 1, 0, 1);
-  return {
-    highlight: clamp(incidence, 0, 1) * light * (lighting.daylight ?? 1),
-    shade: clamp(-incidence, 0, 1) * (0.35 + light * 0.65),
-  };
-}

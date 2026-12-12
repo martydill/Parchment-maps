@@ -5,7 +5,6 @@ import {
   SPEED_ZOOM_FULL,
   SPEED_ZOOM_REST,
   SPEED_ZOOM_STEP,
-  shipDropShadow,
   shipHalo,
   speedZoomTarget,
   updateSpeedZoom,
@@ -127,29 +126,6 @@ test("reduced motion keeps the camera framing still", () => {
     ),
     { factor: 1, shown: 1 },
   );
-});
-
-test("the drop shadow never vanishes and leans away from the sun", () => {
-  const noon = shipDropShadow(sceneLighting(0.5));
-  const night = shipDropShadow(sceneLighting(0.02));
-  const storm = shipDropShadow(sceneLighting(0.5, 1));
-  const evening = shipDropShadow(sceneLighting(0.66));
-  for (const shadow of [noon, night, storm, evening]) {
-    assert.ok(shadow.alpha > 0.2 && shadow.alpha < 0.45);
-    assert.ok(shadow.stretch >= 1 && shadow.stretch <= 1.35);
-  }
-  assert.ok(noon.alpha > storm.alpha);
-  assert.ok(storm.alpha > night.alpha);
-  const lighting = sceneLighting(0.66);
-  assert.ok(evening.x * lighting.shadow.x >= 0);
-  assert.ok(evening.y * lighting.shadow.y >= 0);
-  assert.ok(Math.hypot(evening.x, evening.y) > Math.hypot(storm.x, storm.y));
-  assert.deepEqual(shipDropShadow(), {
-    x: 0,
-    y: 0,
-    alpha: 0.3,
-    stretch: 1,
-  });
 });
 
 test("the candle halo is faint by day and warmer and stronger at night", () => {

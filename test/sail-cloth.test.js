@@ -5,7 +5,6 @@ import {
   sampleSailPoint,
   sailBacklight,
   sailShadowSegment,
-  sailBillowShade,
 } from "../src/core/sail-cloth.js";
 import { sceneLighting, LIGHT_DIRECTION } from "../src/core/lighting.js";
 
@@ -225,58 +224,4 @@ test("mast shadows follow light rays onto receiving cloth and reject parallel pl
     sailShadowSegment(plane, normal, [0, 0, 1], [0, 0, -1])[1],
     [0, 0, 0],
   );
-});
-
-test("billowing cloth splits into a lit belly and a shaded lee", () => {
-  const day = sceneLighting(0.5);
-  const sun = [day.sunDirection.x, day.sunDirection.y, day.sunDirection.z];
-  // A vertical sail facing the viewer, its plane normal pointing south.
-  const plane = [0, 1, 0];
-  // Billow tilts cells toward or away from the sun's horizontal bearing.
-  const bearing = Math.hypot(sun[0], sun[2]) ? [sun[0], 0, sun[2]] : [1, 0, 0];
-  const tilted = (amount) =>
-    plane.map((value, axis) => value + bearing[axis] * amount);
-  const flat = sailBillowShade(plane, plane, 1, day);
-  assert.equal(flat.highlight, 0);
-  assert.equal(flat.shade, 0);
-  const lit = sailBillowShade(tilted(0.3), plane, 1, day);
-  const lee = sailBillowShade(tilted(-0.3), plane, 1, day);
-  assert.ok(lit.highlight > 0.2, `${lit.highlight}`);
-  assert.equal(lit.shade, 0);
-  assert.equal(lee.highlight, 0);
-  assert.ok(lee.shade > 0.2, `${lee.shade}`);
-  // A fuller belly tilts further and splits more strongly, up to a limit.
-  const slack = sailBillowShade(tilted(0.08), plane, 1, day);
-  assert.ok(slack.highlight > 0 && slack.highlight < lit.highlight);
-  assert.ok(sailBillowShade(tilted(9), plane, 1, day).highlight <= 1);
-  // Plane corners may wind either way without changing the result.
-  const reversed = sailBillowShade(
-    tilted(0.3),
-    plane.map((value) => -value),
-    1,
-    day,
-  );
-  close(reversed.highlight, lit.highlight);
-  // The back face of the same cell sees the opposite side of the cloth.
-  const back = sailBillowShade(tilted(0.3), plane, -1, day);
-  close(back.highlight, 0);
-  assert.ok(back.shade > 0.2);
-  // Night removes the sunlit highlight but keeps a muted shade.
-  const night = sceneLighting(0.02);
-  const dark = sailBillowShade(tilted(0.3), plane, 1, night);
-  const darkLee = sailBillowShade(tilted(-0.3), plane, 1, night);
-  assert.ok(dark.highlight < 0.05);
-  assert.ok(darkLee.shade < lee.shade);
-  // Missing lighting falls back to the shared light at full strength, and
-  // degenerate normals stay finite.
-  const fallback = sailBillowShade(
-    [LIGHT_DIRECTION.x * 0.3, 1, LIGHT_DIRECTION.z * 0.3],
-    plane,
-    1,
-  );
-  assert.ok(fallback.highlight > 0);
-  assert.deepEqual(sailBillowShade([0, 0, 0], [0, 0, 0], 1, day), {
-    highlight: 0,
-    shade: 0,
-  });
 });

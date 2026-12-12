@@ -1,12 +1,11 @@
 import { clamp, clamp01, smoothstep } from "./math.js";
 
-// Presentation-only emphasis for the player's ship: the soft drop shadow it
-// throws on the water, the warm candle halo over the chart, and the gentle
-// camera breathing with speed. Nothing here is saved or affects sailing.
+// Presentation-only emphasis for the player's ship: the warm candle halo
+// over the chart and the gentle camera breathing with speed. Nothing here is saved or affects sailing.
 
 // The camera leans in on a drifting ship and draws back as it gathers way.
-export const SPEED_ZOOM_REST = 1.06;
-export const SPEED_ZOOM_FULL = 0.94;
+export const SPEED_ZOOM_REST = 1.04;
+export const SPEED_ZOOM_FULL = 0.975;
 // Seconds for the camera to cover ~63% of the way to a new speed's framing.
 export const SPEED_ZOOM_EASE = 2.2;
 // The shown factor moves in steps, so cached world layers repaint only while
@@ -51,22 +50,6 @@ export function updateSpeedZoom(
 
 function quantize(value) {
   return Math.round(value / SPEED_ZOOM_STEP) * SPEED_ZOOM_STEP;
-}
-
-// A soft shadow pooled beneath the hull. Unlike the sun's cast shadow it
-// never vanishes: overcast and night keep a faint, centred pool, so the hull
-// always sits on the water rather than floating over the chart.
-export function shipDropShadow(lighting = {}) {
-  const sun = clamp01(lighting.shadow?.strength ?? 0);
-  const reach = Math.min(1, lighting.shadow?.length ?? 0);
-  const offset = 3 + 5 * sun * reach;
-  return {
-    x: (lighting.shadow?.x ?? 0) * offset,
-    y: (lighting.shadow?.y ?? 0) * offset,
-    alpha: 0.3 + sun * 0.14 - clamp01(lighting.night ?? 0) * 0.06,
-    // Low sun stretches the pool along the shadow direction.
-    stretch: 1 + sun * reach * 0.35,
-  };
 }
 
 // A faint warm glow, like a candle held over the chart. It barely tints the

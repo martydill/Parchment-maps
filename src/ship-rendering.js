@@ -10,9 +10,8 @@ import {
   sampleSailPoint,
   sailBacklight,
   sailShadowSegment,
-  sailBillowShade,
 } from "./core/sail-cloth.js";
-import { shipDropShadow, shipHalo } from "./core/ship-presence.js";
+import { shipHalo } from "./core/ship-presence.js";
 import { MAP_TILT_COS, MAP_TILT_SIN, MAP_TILT_TAN } from "./core/projection.js";
 import { litPigment, sceneLighting } from "./core/lighting.js";
 import {
@@ -44,15 +43,6 @@ const splinterPitchStyle = createAlphaPalette("46,30,17", 0.14, 0.72, 64);
 const splinterWoodStyle = createAlphaPalette("171,124,66", 0.14, 0.76, 64);
 const eddyGlowStyle = createAlphaPalette(BIOLUMINESCENT_RGB, 0, 0.3, 48);
 const eddySpeckStyle = createAlphaPalette(BIOLUMINESCENT_RGB, 0, 0.85, 96);
-// The lit belly warms toward sunlit linen; the lee cools toward slate.
-const BILLOW_LIGHT = [255, 244, 214];
-const BILLOW_SHADE = [92, 96, 104];
-// Spread and share of the drop shadow's opacity, outermost first. Many thin
-// layers stack to full strength under the keel without visible banding.
-const DROP_SHADOW_RINGS = Array.from({ length: 8 }, (_, index) => [
-  1.15 - index * 0.09,
-  0.16,
-]);
 const CONTACT_SHADOWS = [
   [1.3, "rgba(21,47,43,0.045)"],
   [1.12, "rgba(21,47,43,0.09)"],
@@ -124,31 +114,6 @@ export function drawShipHalo(c, x, y, lighting = sceneLighting()) {
     radius * 2,
     radius * 2,
   );
-  c.restore();
-}
-
-// A soft pool of shade under the hull, nudged away from the sun. It grounds
-// the ship on the water even when overcast or dark hides the cast shadow.
-// Nested translucent ellipses build the soft falloff without a gradient.
-function drawDropShadow(c, profile, angle, lighting) {
-  const shadow = shipDropShadow(lighting);
-  if (!(shadow.alpha > 0.004)) return;
-  const along = profile.length * 0.58;
-  const across = profile.beam * 1.15;
-  const direction = Math.atan2(shadow.y, shadow.x);
-  c.save();
-  c.translate(shadow.x, shadow.y);
-  // Stretch along the light's direction, then lay the pool along the keel.
-  c.rotate(direction);
-  c.scale(shadow.stretch, 1);
-  c.rotate(angle - direction);
-  c.fillStyle = "rgb(18,30,28)";
-  for (const [spread, weight] of DROP_SHADOW_RINGS) {
-    c.globalAlpha = shadow.alpha * weight;
-    c.beginPath();
-    c.ellipse(0, 0, along * spread, across * spread, 0, 0, Math.PI * 2);
-    c.fill();
-  }
   c.restore();
 }
 
@@ -623,17 +588,7 @@ function lanternGlass(fill, lighting) {
     .join(",")})`;
 }
 
-// With `billow` set, a sail is drawn with its belly lit and its lee shaded;
-// otherwise the cloth keeps plain relief lighting.
-function worldFace(
-  face,
-  heading,
-  order,
-  motion,
-  lighting,
-  spars,
-  billow = false,
-) {
+function worldFace(face, heading, order, motion, lighting, spars) {
   const vertices = face.vertices.map((vertex) => rotatePoint(vertex, motion));
   if (face.line)
     return {
@@ -685,37 +640,10 @@ function worldFace(
     ({ opacity, transmission } = sailBacklight(normal, facing, lighting));
     const visibleNormal = normal.map((value) => value * (facing < 0 ? -1 : 1));
     fill = litPigment(face.fill, visibleNormal, lighting);
-    let channels = fill.match(/\d+/g).map(Number);
+    const channels = fill.match(/\d+/g).map(Number);
     const glow = [255, 237, 188];
-    channels = channels.map(
-      (value, axis) => value + (glow[axis] - value) * transmission * 0.65,
-    );
-    if (billow && face.plane) {
-      const [p0, p1, p2] = face.plane.map((point) =>
-        rotatePoint(point, motion),
-      );
-      const u = [p1.x - p0.x, p1.y - p0.y, p1.z - p0.z];
-      const w = [p2.x - p0.x, p2.y - p0.y, p2.z - p0.z];
-      const plane = [
-        u[1] * w[2] - u[2] * w[1],
-        u[2] * w[0] - u[0] * w[2],
-        u[0] * w[1] - u[1] * w[0],
-      ];
-      const { highlight, shade } = sailBillowShade(
-        normal,
-        plane,
-        facing,
-        lighting,
-      );
-      channels = channels.map(
-        (value, axis) =>
-          value +
-          (BILLOW_LIGHT[axis] - value) * highlight * 0.6 +
-          (BILLOW_SHADE[axis] - value) * shade * 0.5,
-      );
-    }
     fill = parchmentGrade(
-      `rgb(${channels.map((value) => Math.round(value)).join(",")})`,
+      `rgb(${channels.map((value, axis) => Math.round(value + (glow[axis] - value) * transmission * 0.65)).join(",")})`,
     );
     if (lighting.daylight > 0.02 && lighting.storm < 0.95) {
       const plane = vertices.map(({ x, y, z }) => [x, y, z]);
@@ -950,8 +878,6 @@ function sailFaces(
           stitches: sailStitchLines(material).map((line) =>
             line.map((point) => point.slice(1)),
           ),
-          // The undeformed fan, so lighting can tell billow from the plane.
-          plane: [a, b, center],
           doubleSided: true,
         });
       });
@@ -1884,15 +1810,7 @@ function drawShipModel(
     ...standingRigging(profile, z),
   ]
     .map((face, order) =>
-      worldFace(
-        face,
-        heading,
-        order,
-        motion,
-        lighting,
-        spars,
-        isPlayer && face.cloth,
-      ),
+      worldFace(face, heading, order, motion, lighting, spars),
     )
     .filter(Boolean);
   drawCastShadow(c, faces, hull.sheer, castSpars, heading, motion, lighting);
@@ -2464,7 +2382,6 @@ export function drawShip(
   c.translate(x, y);
   const playerScale = 1.82;
   c.scale(playerScale, playerScale);
-  drawDropShadow(c, getShipModelProfile(vesselClass, 0), angle, lighting);
   drawShipModel(
     c,
     vesselClass,
