@@ -16,6 +16,14 @@ function setup(t) {
         {
           get(target, key) {
             if (key in target) return target[key];
+            if (
+              key === "createLinearGradient" ||
+              key === "createRadialGradient"
+            )
+              return (...args) => {
+                calls.push([key, ...args]);
+                return { addColorStop: () => {} };
+              };
             return (...args) => calls.push([key, ...args]);
           },
           set(target, key, value) {
@@ -120,7 +128,7 @@ test("survey completion, selection, size, density, and changed artwork refresh t
   }
   assert.ok(
     canvas.properties.some(
-      ([key, value]) => key === "fillStyle" && value === "#78bd92",
+      ([key, value]) => key === "fillStyle" && value === "#79b48a",
     ),
   );
   assert.ok(
@@ -161,7 +169,7 @@ test("discovery secrecy refreshes art and marker kinds keep separate cached plat
   const discovery = env.canvases[1];
   assert.ok(
     discovery.properties.some(
-      ([key, value]) => key === "fillStyle" && value === "#765845",
+      ([key, value]) => key === "fillStyle" && value === "#80614c",
     ),
   );
   const count = discovery.calls.length;
@@ -178,7 +186,7 @@ test("discovery secrecy refreshes art and marker kinds keep separate cached plat
   });
   assert.ok(
     discovery.properties.some(
-      ([key, value]) => key === "fillStyle" && value === "#bb7449",
+      ([key, value]) => key === "fillStyle" && value === "#c3774b",
     ),
   );
   site.type = "Ruins";
