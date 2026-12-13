@@ -31,6 +31,9 @@ import { seaIceSpeed } from "../core/sea-ice.js";
 import { recordVoyageWeather } from "../core/voyage-weather.js";
 import { recordMilestone } from "../core/ship-identity.js";
 import { landSighting } from "../core/soundscape.js";
+import { windStrengthAt, windVeer } from "../core/wind.js";
+import { groundingImpactStrength } from "../core/impact.js";
+import { pilotStep } from "../core/helm.js";
 import { expeditionConcluded } from "../core/exploration.js";
 import {
   discoverySites,
@@ -116,6 +119,10 @@ export function createUnderway(ctx) {
   } = ctx;
   // Milliseconds for the wind's slow swing; automation passes its own clock.
   const clock = ctx.now ?? (() => performance.now());
+  // Shakes the view for a blow to the hull.
+  const jolt = ctx.jolt ?? (() => {});
+  // The bearing of the plotted course's next leg, or null without one.
+  const pilotHeading = ctx.pilotHeading ?? (() => null);
   let sightingState = {};
 
   /**
@@ -153,7 +160,25 @@ export function createUnderway(ctx) {
     const gates = (session.noticeGates ??= createNoticeGates());
     gates.edge = tickNoticeGate(gates.edge, dt);
     gates.shallows = tickNoticeGate(gates.shallows, dt);
-    const inp = readInput();
+    let inp = readInput();
+    // After "Cast off" a harbor pilot takes her out along the plotted course
+    // until she clears the harbor or the captain takes the wheel.
+    if (session.harborPilot) {
+      const pilot = session.harborPilot;
+      const step = pilotStep(pilot, inp, {
+        heading: pilotHeading()?.angle,
+        shipAngle: ship.angle,
+        distance: wrappedDistance(ship.x, ship.y, pilot.fromX, pilot.fromY),
+        dt,
+      });
+      session.harborPilot = step.pilot;
+      inp = step.input;
+      if (step.released === "clear")
+        showMessage(
+          "The pilot hands you the wheel. Follow the red course line; the course card says which way to turn.",
+          4,
+        );
+    }
     const edge = edgeInwardVector(ship.y, WORLD.h, EDGE_RECOVERY_ZONE);
     session.edgeRecoveryActive = edge.strength > 0.56;
     if (ship.anchored) {
@@ -258,6 +283,7 @@ export function createUnderway(ctx) {
         blockedY: bowAground ? bowY : ny,
         isOpen: (px, py) => !onLand(px, py),
       });
+      const strikeSpeed = ship.speed;
       const diff = normalizeAngle(recovered.heading - ship.angle);
       const maxTurn = ship.turnRate * 4 * dt;
       ship.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
@@ -271,11 +297,15 @@ export function createUnderway(ctx) {
         !encounterTitleShowing(),
       );
       gates.shallows = shallowsNotice.gate;
-      if (shallowsNotice.show)
+      if (shallowsNotice.show) {
+        // The keel touching bottom should be felt, not only read.
+        jolt(groundingImpactStrength(strikeSpeed, ship.maxSpeed));
+        playCue("impact");
         showMessage(
-          "Shallows ahead — the crew is dragging the bow toward open water.",
-          1.8,
+          "AGROUND · The keel scrapes the shoal — the crew is dragging the bow toward open water.",
+          2.4,
         );
+      }
     } else {
       const oldCycle = Math.floor(ship.x / WORLD.w),
         newCycle = Math.floor(nx / WORLD.w);
@@ -286,11 +316,13 @@ export function createUnderway(ctx) {
       ship.x = nx;
       ship.y = ny;
 
-      // Wind and weather change continuously with distance and time
-      game.windAngle += 0.003 * dt + 0.25 * (d / 620);
-      const windPhase =
-        (game.day * 620 + game.voyageDistance) / 250 + clock() / 15000;
-      game.windStrength = 0.08 + (Math.sin(windPhase) + 1) * 0.07;
+      // Wind and weather change slowly with distance and time.
+      game.windAngle += windVeer(dt, d);
+      game.windStrength = windStrengthAt({
+        day: game.day,
+        voyageDistance: game.voyageDistance,
+        timeMs: clock(),
+      });
 
       const weather = currentWeather();
       game.weatherName = weather.name;
@@ -315,7 +347,9 @@ export function createUnderway(ctx) {
         });
         saveGameState();
       } else {
-        const squall = roughSeaAtPosition(ship, roughSeas, WORLD.w);
+        // A calm opening passage sails through squall water unharmed.
+        const squall =
+          !game.calmPassage && roughSeaAtPosition(ship, roughSeas, WORLD.w);
         if (
           squall &&
           shouldTriggerStorm(game.maritimeHazards, {

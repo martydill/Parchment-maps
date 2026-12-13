@@ -2,10 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  CALM_PASSAGE_WEATHER,
+  calmPassageWeather,
   directionalVisibilityRadius,
   localWeatherAtBearing,
   sampleWeatherFront,
+  WEATHER_DAY_DRIFT,
+  WEATHER_PATTERN_DISTANCE,
   weatherAppearance,
+  weatherProgress,
   weatherReading,
 } from "../src/core/weather.js";
 
@@ -183,4 +188,45 @@ test("the HUD names a fair sky for what the captain can see", () => {
     "Sea mist",
   );
   assert.equal(weatherReading(""), "Clear");
+});
+
+test("weather patterns pass slowly with distance sailed and the calendar", () => {
+  assert.equal(weatherProgress(1, 0), 0);
+  assert.equal(weatherProgress(1, WEATHER_PATTERN_DISTANCE), 1);
+  assert.equal(
+    weatherProgress(3, 0),
+    (2 * WEATHER_DAY_DRIFT) / WEATHER_PATTERN_DISTANCE,
+  );
+  // About half a minute of cruising (~87 world units a second) per pattern,
+  // not the dozen seconds the sky used to change in.
+  assert.ok(WEATHER_PATTERN_DISTANCE / 87 >= 30);
+  // Malformed input never runs the sky backwards.
+  assert.equal(weatherProgress(-4, -100), 0);
+  assert.equal(weatherProgress("x", "y"), 0);
+});
+
+test("a calm passage keeps fair weather however the cycle turns", () => {
+  const squall = {
+    name: "Rain squalls",
+    visibilityKm: 6.2,
+    roughness: 0.5,
+    front: sampleWeatherFront([{ name: "Rain squalls", roughness: 0.5 }], 0),
+    extra: "kept",
+  };
+  const calm = calmPassageWeather(squall);
+  assert.equal(calm.name, CALM_PASSAGE_WEATHER.name);
+  assert.equal(calm.roughness, CALM_PASSAGE_WEATHER.roughness);
+  assert.equal(calm.visibilityKm, CALM_PASSAGE_WEATHER.visibilityKm);
+  assert.equal(calm.extra, "kept");
+  assert.equal(calm.front.storm, 0);
+  assert.equal(calm.front.rain, 0);
+  assert.equal(calm.front.lightning, 0);
+  // Fair weather already better than the floor is left as it is.
+  const bright = calmPassageWeather({ visibilityKm: 24, roughness: 0.02 });
+  assert.equal(bright.visibilityKm, 24);
+  assert.equal(bright.roughness, 0.02);
+  // Missing readings take the calm values.
+  const empty = calmPassageWeather();
+  assert.equal(empty.visibilityKm, CALM_PASSAGE_WEATHER.visibilityKm);
+  assert.equal(empty.roughness, 0);
 });

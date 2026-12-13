@@ -3,6 +3,7 @@ import test from "node:test";
 import { createGameState } from "../src/core/state.js";
 import { specialistExplorationBonus } from "../src/core/specialists.js";
 import { createConditions } from "../src/game/conditions.js";
+import { WEATHER_PATTERN_DISTANCE } from "../src/core/weather.js";
 import {
   roughSeas,
   weatherPatterns,
@@ -39,7 +40,8 @@ test("weather on day one at the start of the voyage is the first pattern", () =>
 test("weather blends towards the next pattern as the voyage goes on", () => {
   const { conditions, game } = setup();
   game.day = 1;
-  game.voyageDistance = 1050 * 0.75;
+  game.calmPassage = false;
+  game.voyageDistance = WEATHER_PATTERN_DISTANCE * 0.75;
   const weather = conditions.getInterpolatedWeather();
   const [first, second] = weatherPatterns;
   assert.equal(weather.name, second.name);
@@ -48,6 +50,18 @@ test("weather blends towards the next pattern as the voyage goes on", () => {
   assert.ok(weather.visibilityKm > low && weather.visibilityKm < high);
   // The same progress reuses the cached front.
   assert.equal(conditions.getInterpolatedWeather().front, weather.front);
+});
+
+test("a calm first passage keeps clear skies and calm squall waters", () => {
+  const [sea] = roughSeas;
+  const { conditions, game } = setup();
+  game.calmPassage = true;
+  game.voyageDistance = WEATHER_PATTERN_DISTANCE * 2.5;
+  const weather = conditions.getInterpolatedWeather();
+  assert.equal(weather.name, "Clear");
+  assert.ok(weather.roughness <= 0.08);
+  const calm = { name: "Clear", roughness: 0.05, visibilityKm: 20 };
+  assert.equal(conditions.weatherInSeaZone(calm, { x: sea.x, y: sea.y }), calm);
 });
 
 test("setWeatherForDay records the day's weather and forces a sight update", () => {
@@ -60,7 +74,8 @@ test("setWeatherForDay records the day's weather and forces a sight update", () 
 
 test("rough seas worsen the weather and close in the horizon", () => {
   const [sea] = roughSeas;
-  const { conditions } = setup();
+  const { conditions, game } = setup();
+  game.calmPassage = false;
   const calm = { name: "Clear", roughness: 0.1, visibilityKm: 20 };
   assert.equal(conditions.weatherInSeaZone(calm, { x: 10, y: 10 }), calm);
   const inside = conditions.weatherInSeaZone(calm, { x: sea.x, y: sea.y });

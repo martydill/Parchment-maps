@@ -186,3 +186,41 @@ export function weatherReading(
   if (visibilityKm < 6) return "Murky";
   return label;
 }
+
+// Weather patterns pass with sailing distance and the calendar. A pattern
+// lasts about WEATHER_PATTERN_DISTANCE world units of sailing (roughly half a
+// minute at cruising speed), and each calendar day moves the sky on a little.
+export const WEATHER_PATTERN_DISTANCE = 3000;
+export const WEATHER_DAY_DRIFT = 620;
+
+export function weatherProgress(day = 1, voyageDistance = 0) {
+  const days = Math.max(0, (Number(day) || 1) - 1);
+  const distance = Math.max(0, Number(voyageDistance) || 0);
+  return (days * WEATHER_DAY_DRIFT + distance) / WEATHER_PATTERN_DISTANCE;
+}
+
+// The fair sky a new captain's opening passages keep, whatever the cycle.
+export const CALM_PASSAGE_WEATHER = Object.freeze({
+  name: "Clear",
+  visibilityKm: 20,
+  roughness: 0.08,
+});
+
+// Holds a passage's weather fair: no worse than CALM_PASSAGE_WEATHER, with a
+// front that brings no storm, rain or lightning and only light cloud and fog.
+export function calmPassageWeather(weather = {}) {
+  const front = sampleWeatherFront([CALM_PASSAGE_WEATHER], 0);
+  return {
+    ...weather,
+    name: CALM_PASSAGE_WEATHER.name,
+    visibilityKm: Math.max(
+      CALM_PASSAGE_WEATHER.visibilityKm,
+      Number(weather.visibilityKm) || 0,
+    ),
+    roughness: Math.min(
+      CALM_PASSAGE_WEATHER.roughness,
+      Math.max(0, Number(weather.roughness) || 0),
+    ),
+    front,
+  };
+}

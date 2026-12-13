@@ -1,5 +1,5 @@
 import { clamp } from "./math.js";
-import { WATCHES_PER_DAY } from "./voyage-time.js";
+import { DAY_SCALE, tunedDays, WATCHES_PER_DAY } from "./voyage-time.js";
 
 export const CREW_TRAITS = Object.freeze({
   deck: Object.freeze({
@@ -171,15 +171,21 @@ export function normalizeCrewState(value) {
   return fresh;
 }
 
-// A week is seven days of two watches each; role wages are quoted per
-// seven watches.
+// The crew is paid every WAGE_PERIOD_DAYS days. Pay day lifts morale and
+// loyalty, so it comes about as often in play as the old seven short days did
+// (every 144 seconds of sailing rather than 168).
+export const WAGE_PERIOD_DAYS = tunedDays(7);
+
+// Role wages are quoted per seven watches: the crew earns a seventh of them
+// each watch, paid in one purse for the watches of a wage period.
 export function crewWeeklyWage(crew) {
   const state = normalizeCrewState(crew);
   return Math.round(
     Object.entries(state.groups).reduce(
       (sum, [role, group]) => sum + group.count * CREW_ROLES[role].wage,
       0,
-    ) * WATCHES_PER_DAY,
+    ) *
+      ((WAGE_PERIOD_DAYS * WATCHES_PER_DAY) / 7),
   );
 }
 
@@ -273,8 +279,9 @@ export function crewMutinyPressure(crew, arrearsPressure = 0) {
   );
 }
 
-// A discontented crew can act up every other day.
-const INCIDENT_INTERVAL_DAYS = 2;
+// A discontented crew can act up about as often as it did every other
+// two-watch day.
+const INCIDENT_INTERVAL_DAYS = tunedDays(2);
 
 export function resolveCrewIncident(crew, { day, arrears = 0, coins = 0 }) {
   const next = normalizeCrewState(crew);
@@ -360,14 +367,17 @@ export function recruitCrew(crew, offer, coins) {
   return { ok: true, crew: next, coins: coins - offer.cost };
 }
 
-// Shore leave lasts whole days; each watch ashore rests the crew once.
+// Shore leave lasts whole days. Its cost and recovery were tuned when a day
+// held two watches, and a day ashore keeps that price and effect: each of
+// those watches rests the crew once.
+export const SHORE_LEAVE_WATCHES_PER_DAY = WATCHES_PER_DAY / DAY_SCALE;
 export function takeShoreLeave(crew, coins, days = 1) {
   const next = normalizeCrewState(crew);
   const count = Object.values(next.groups).reduce(
     (sum, group) => sum + group.count,
     0,
   );
-  const watches = Math.max(1, Math.floor(days)) * WATCHES_PER_DAY;
+  const watches = Math.max(1, Math.floor(days)) * SHORE_LEAVE_WATCHES_PER_DAY;
   const cost = Math.max(8, Math.ceil(count * 0.75)) * watches;
   if (coins < cost)
     return {

@@ -636,8 +636,8 @@ test("aftermath resolver covers fallback text and alternate branch conditions", 
     (event) => event.type === "crew-treatment",
   );
   assert.match(treatment.summary, /hand needs treatment/);
-  // Treatment is due within three days (five one-watch days).
-  assert.equal(treatment.dueDay, 3);
+  // Treatment is due within five watches: by the end of the next day.
+  assert.equal(treatment.dueDay, 1);
   assert.equal(
     injuryEvents.find((event) => event.type === "stranded-party").provisions,
     1,
@@ -704,15 +704,22 @@ test("an expedition default leaves an active delivery stocked and on time", () =
     expeditionDeliveryWarning(EXPLORATION_APPROACHES.recon, 5, reserve),
     "",
   );
-  // A tight deadline: only the one-day scout keeps Day 4.
-  const tight = { ...reserve, provisions: 1, deadline: 4 };
+  // Every approach is ashore for one six-watch day. With Day 4 in reach the
+  // full expedition keeps it; a day closer and none does, so the cheapest
+  // is chosen.
+  const roomy = { ...reserve, provisions: 1, deadline: 4 };
+  assert.equal(
+    recommendExpeditionApproach(EXPLORATION_APPROACHES, 30, roomy),
+    "standard",
+  );
+  const tight = { ...reserve, provisions: 1, deadline: 3 };
   assert.equal(
     recommendExpeditionApproach(EXPLORATION_APPROACHES, 30, tight),
     "recon",
   );
   assert.match(
     expeditionDeliveryWarning(EXPLORATION_APPROACHES.deep, 30, tight),
-    /Risks the Day 4 deadline at Thrymmor/,
+    /Risks the Day 3 deadline at Thrymmor/,
   );
 });
 

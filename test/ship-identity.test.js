@@ -281,7 +281,7 @@ test("evasions, storms, landfalls, and discoveries fill the log", () => {
   recordPortCall(identity, { day: 7, port: "Mirravel", origin: "Heliovar" });
   assert.equal(identity.logbook[0].title, "First landfall at Mirravel");
   assert.equal(identity.logbook[0].detail, "Arrived from Heliovar.");
-  recordPortCall(identity, { day: 8, port: "Mirravel", days: 3 });
+  recordPortCall(identity, { day: 8, port: "Mirravel", days: 2 });
   assert.equal(identity.logbook[0].title, "First landfall at Mirravel");
   recordPortCall(identity, { day: 20, port: "Mirravel", days: 12 });
   assert.equal(identity.logbook[0].title, "12-day passage to Mirravel");

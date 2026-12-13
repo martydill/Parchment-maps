@@ -73,11 +73,11 @@ test("storylines held by the grace period open on staggered days", () => {
   assert.equal(storylineOpen("other", { day: EARLY_GRACE_DAYS }), true);
   // Deliveries end the grace early, but not the onset day.
   assert.equal(
-    storylineOpen("officerFavors", { day: 3, completedContracts: 5 }),
+    storylineOpen("officerFavors", { day: 2, completedContracts: 5 }),
     false,
   );
   assert.equal(
-    storylineOpen("other", { day: 3, completedContracts: 5 }),
+    storylineOpen("other", { day: 2, completedContracts: 5 }),
     false,
   );
   assert.equal(storylineOpen("other"), false);

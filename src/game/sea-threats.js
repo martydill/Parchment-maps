@@ -1,4 +1,5 @@
 import { clamp } from "../core/math.js";
+import { hazardImpactStrength } from "../core/impact.js";
 import { EARLY_GRACE_DAYS } from "../core/early-voyage.js";
 import {
   SHIP_COMPONENTS,
@@ -43,6 +44,8 @@ export function createSeaThreats(ctx) {
     onLand,
     openCombatEncounter,
     operationalShipStats,
+    playCue = () => {},
+    jolt = () => {},
     pointCurrentlyVisible,
     reducedMotion,
     seaField,
@@ -238,6 +241,9 @@ export function createSeaThreats(ctx) {
       100,
     );
     ship.speed *= result.speedMultiplier;
+    // The blow lands on screen and in the ear as well as in the ledger.
+    jolt(hazardImpactStrength(result.componentDamage));
+    playCue("impact");
     let cargoText = "";
     if (
       game.cargoLots.length &&

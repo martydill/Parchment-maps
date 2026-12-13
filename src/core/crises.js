@@ -126,7 +126,7 @@ function freezeCargoIntervention(intervention) {
 }
 
 // Template timings were written for one-watch days; convert them to the
-// two-watch calendar so each crisis keeps its length in play time.
+// six-watch calendar so each crisis keeps its length in play time.
 function crisis(data) {
   return Object.freeze({
     ...data,

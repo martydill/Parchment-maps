@@ -29,6 +29,7 @@ import {
 } from "../core/operations.js";
 import {
   crewWeeklyWage,
+  WAGE_PERIOD_DAYS,
   portRecruitmentPool,
   recruitCrew,
   CREW_ROLES,
@@ -1025,7 +1026,7 @@ export function renderReadiness() {
   const ops = game.operations;
   const routePlan = routePlanEffects(ops.routePlan);
   root.innerHTML =
-    `<div class="ship-stats">Plan: ${routePlan.label} · ${ops.provisions}/30 provisions · ${Math.round(ops.condition)}% overall condition · ${Math.round(ops.morale)} morale · ${Math.round(ops.crew.mutinyPressure)}% mutiny pressure · wages ${crewWeeklyWage(ops.crew)} crowns every 7 days</div>` +
+    `<div class="ship-stats">Plan: ${routePlan.label} · ${ops.provisions}/30 provisions · ${Math.round(ops.condition)}% overall condition · ${Math.round(ops.morale)} morale · ${Math.round(ops.crew.mutinyPressure)}% mutiny pressure · wages ${crewWeeklyWage(ops.crew)} crowns every ${WAGE_PERIOD_DAYS} days</div>` +
     `<div class="crew-grid">${Object.entries(ops.crew.groups)
       .map(
         ([role, group]) =>

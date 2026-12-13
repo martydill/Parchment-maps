@@ -2,6 +2,7 @@ import { PORT_NAMES, FACTION_NAMES } from "../names.js";
 import {
   estimateVoyageDays,
   estimateVoyageWatches,
+  tunedDays,
   WATCHES_PER_DAY,
 } from "./voyage-time.js";
 import { DISCOVERY_DISPOSITIONS } from "./discoveries.js";
@@ -82,7 +83,7 @@ export function commissionReward({
   return Math.round(base * (perishable ? PERISHABLE_REWARD_PREMIUM : 1));
 }
 
-// Watches of slack beyond the voyage estimate (a day is two watches).
+// Watches of slack beyond the voyage estimate.
 // Urgent dispatches pay a premium for a tighter window and perishables allow
 // none at all; older saved offers without the flags take the standard slack.
 export const STANDARD_DEADLINE_SLACK = 2;
@@ -139,7 +140,7 @@ export function contractsByUrgency(contracts = []) {
 }
 
 // Guild boards post fresh commissions after this many days.
-export const CONTRACT_REFRESH_DAYS = 2;
+export const CONTRACT_REFRESH_DAYS = tunedDays(2);
 
 export function contractDeadlineSlack(contract) {
   if (contract?.perishable) return PERISHABLE_DEADLINE_SLACK;
@@ -151,9 +152,9 @@ export function contractDeadlineSlack(contract) {
 // its length in play time. Offers saved before watch estimates use their
 // day estimate.
 //
-// A new captain, still in the opening grace period, gets an extra day on every
-// commission while learning to sail, dock and read the chart.
-const NEW_CAPTAIN_DEADLINE_SLACK = WATCHES_PER_DAY;
+// A new captain, still in the opening grace period, gets two extra watches on
+// every commission while learning to sail, dock and read the chart.
+const NEW_CAPTAIN_DEADLINE_SLACK = 2;
 export function contractDeadline(contract, day, { newCaptain = false } = {}) {
   const watches = Number(contract?.estimatedWatches);
   const cruise = Number.isFinite(watches)
