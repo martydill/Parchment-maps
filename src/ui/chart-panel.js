@@ -73,8 +73,11 @@ function placePlayerTag(x, y, width, blockers, bounds) {
   );
 }
 import { drawShip } from "../rendering.js";
-import { drawExplorationSite } from "../exploration-rendering.js";
+import { createSiteMarkerRendering } from "../site-marker-rendering.js";
 import { drawCourseLine } from "../course-rendering.js";
+
+// The chart keeps its own baked plates: top-down and at chart size.
+const chartSiteMarkers = createSiteMarkerRendering();
 
 // The whole world is drawn once onto this sheet at its true proportions;
 // the visible chart shows the sheet centered, or a pannable window onto it
@@ -230,6 +233,7 @@ export function renderChartPanel({
     explorationSites,
     game,
     isWorldPointExplored,
+    pixelRatio,
   });
   drawScheduledEventMarkers(c, sx, sy, { eventTemplates, game, getPortByName });
   drawWarFronts(c, sx, sy, warFronts, isWorldPointExplored);
@@ -534,19 +538,20 @@ function drawExplorationSites(
   c,
   sx,
   sy,
-  { explorationSites, game, isWorldPointExplored },
+  { explorationSites, game, isWorldPointExplored, pixelRatio = 1 },
 ) {
   for (const site of explorationSites) {
     const progress = game.exploration.sites[site.id];
     if (!progress && !isWorldPointExplored(site.x, site.y)) continue;
-    drawExplorationSite(
-      c,
-      site,
-      site.x * sx,
-      site.y * sy,
-      25,
-      progress?.status === "surveyed",
-    );
+    c.save();
+    c.translate(site.x * sx, site.y * sy);
+    chartSiteMarkers.draw(c, site, {
+      size: 25,
+      surveyed: progress?.status === "surveyed",
+      pixelRatio,
+      tilt: 1,
+    });
+    c.restore();
   }
 }
 

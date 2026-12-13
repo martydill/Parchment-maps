@@ -1,7 +1,7 @@
-// Painted chart miniatures for survey and discovery sites. Each one sits on a
-// small sculpted plinth of ground (or a patch of shallows) and is lit from the
-// upper left like the rest of the chart: warm lit faces, cool shaded faces,
-// a thin ink contour, and a soft cast shadow toward the lower right.
+// Chart miniatures for survey and discovery sites. Each one stands straight on
+// the chart and is lit from the upper left like the rest of it: warm lit
+// faces, cool shaded faces, a thin ink contour, and a soft cast shadow toward
+// the lower right. Callers wash the finished art with core/watercolor.js.
 
 const INK = "#2f241b";
 const INK_SOFT = "rgba(47, 36, 27, .55)";
@@ -231,219 +231,44 @@ function pennantFlag(c, x, y, height, color) {
 }
 
 // ---------------------------------------------------------------------------
-// Plinths
+// Footprints
 
-const GROUND_TOP = [
-  [-22, 3],
-  [-19.5, -1.5],
-  [-14, -5.5],
-  [-6, -7.5],
-  [2, -6.5],
-  [9, -8],
-  [16.5, -5.5],
-  [21.5, -1.5],
-  [23, 3.5],
-  [19, 7.8],
-  [11, 9.2],
-  [3, 8.4],
-  [-6, 9.8],
-  [-14.5, 8.8],
-  [-20, 6.6],
-];
-
-const GROUND_SIDE = [
-  [-22, 3],
-  [-20, 6.6],
-  [-14.5, 8.8],
-  [-6, 9.8],
-  [3, 8.4],
-  [11, 9.2],
-  [19, 7.8],
-  [23, 3.5],
-  [22.4, 8.6],
-  [18.6, 12.6],
-  [11.2, 14],
-  [3.4, 13.1],
-  [-5.6, 14.8],
-  [-14.6, 13.4],
-  [-20.6, 9.8],
-];
-
-const GROUND_SILHOUETTE = [...GROUND_TOP.slice(0, 9), ...GROUND_SIDE.slice(8)];
-
-function drawGroundShadow(c) {
+// Without a plinth each miniature stands straight on the chart: a soft wash of
+// shadow (or shallows for open-water sites) and a few tufts or ripples.
+function drawFootprint(c, water, active) {
   c.save();
-  c.translate(3.5, 9.5);
-  c.scale(1, 0.38);
-  c.fillStyle = radial(c, 0, 0, 0, 29, [
-    [0, "rgba(26, 30, 24, .42)"],
-    [0.6, "rgba(26, 30, 24, .22)"],
-    [1, "rgba(26, 30, 24, 0)"],
-  ]);
-  ellipse(c, 0, 0, 29, 29);
-  c.fill();
-  c.restore();
-}
-
-function drawGround(c, surveyed, glow) {
-  drawGroundShadow(c);
-
-  // A faint ring of shallows and surf around the foot of the plinth.
-  c.save();
-  c.translate(0, 12.5);
-  c.scale(1, 0.32);
-  c.fillStyle = radial(c, 0, 0, 14, 30, [
-    [0, "rgba(128, 178, 168, .5)"],
-    [1, "rgba(128, 178, 168, 0)"],
-  ]);
-  ellipse(c, 0, 0, 30, 30);
-  c.fill();
-  c.restore();
-
-  c.save();
-  if (glow) Object.assign(c, glow);
-  trace(c, GROUND_SILHOUETTE);
-  c.fillStyle = "#6b604a";
-  c.fill();
-  c.restore();
-
-  // Earthen bank: banded strata that darken toward the waterline.
-  trace(c, GROUND_SIDE);
-  c.fillStyle = linear(c, 0, 3, 0, 15, [
-    [0, "#a48f68"],
-    [0.45, "#7b6d52"],
-    [1, "#463f33"],
-  ]);
-  c.fill();
-  c.save();
-  trace(c, GROUND_SIDE);
-  c.clip();
-  c.fillStyle = linear(c, -22, 0, 23, 0, [
-    [0, "rgba(255, 238, 196, .22)"],
-    [0.45, "rgba(255, 238, 196, 0)"],
-    [1, "rgba(24, 30, 32, .32)"],
-  ]);
-  c.fillRect(-23, 2, 47, 14);
-  for (const [x, y, length] of [
-    [-18, 9, 3.4],
-    [-12, 11, 2.8],
-    [-7, 12, 3.2],
-    [-1, 11, 2.4],
-    [5, 11, 3],
-    [10, 12, 2.6],
-    [15, 11, 3],
-    [20, 8, 2.6],
-  ]) {
-    polyline(
-      c,
-      [
-        [x, y - length / 2],
-        [x + 0.6, y + length / 2],
-      ],
-      "rgba(40, 34, 26, .4)",
-      0.6,
-    );
+  if (active) {
+    c.shadowColor = "rgba(252, 222, 150, .95)";
+    c.shadowBlur = 13;
   }
-  polyline(
-    c,
-    [
-      [-21, 7.5],
-      [-14, 10.6],
-      [-6, 11.8],
-      [3, 10.6],
-      [11, 11.4],
-      [19, 10],
-      [22.6, 6.4],
-    ],
-    "rgba(232, 214, 170, .3)",
-    0.7,
-  );
-  c.restore();
-
-  // Lit top surface.
-  const lit = surveyed ? "#dfe5b6" : "#f1e1b0";
-  const mid = surveyed ? "#b4bf8b" : "#cdbb8a";
-  const far = surveyed ? "#8a9a6a" : "#a69467";
-  trace(c, GROUND_TOP);
-  c.fillStyle = radial(c, -8, -5, 2, 33, [
-    [0, lit],
-    [0.55, mid],
-    [1, far],
+  c.translate(2.5, 7);
+  c.scale(1, 0.36);
+  c.fillStyle = radial(c, 0, 0, 0, 22, [
+    [0, water ? "rgba(70, 130, 128, .5)" : "rgba(40, 40, 28, .34)"],
+    [0.6, water ? "rgba(90, 150, 146, .28)" : "rgba(40, 40, 28, .16)"],
+    [1, "rgba(40, 40, 28, 0)"],
   ]);
-  c.fill();
-  c.save();
-  trace(c, GROUND_TOP);
-  c.clip();
-  // Washes of turf and bare earth.
-  for (const [x, y, rx, ry, color] of [
-    [-12, 1, 7, 3.2, "rgba(118, 138, 84, .3)"],
-    [12, 3, 8, 3.4, "rgba(96, 116, 74, .32)"],
-    [2, -4, 6, 2.2, "rgba(130, 146, 92, .22)"],
-    [-3, 6, 5, 2, "rgba(150, 120, 80, .18)"],
-  ]) {
-    ellipse(c, x, y, rx, ry);
-    c.fillStyle = color;
-    c.fill();
-  }
-  // Rim light on the upper-left lip.
-  polyline(c, GROUND_TOP.slice(0, 5), HIGHLIGHT, 1.4);
-  c.restore();
-
-  for (const [x, y, scale] of [
-    [-17, 4.5, 0.9],
-    [-9, 7.5, 0.75],
-    [14, 6.5, 0.85],
-    [19, 3, 0.7],
-    [7, -5, 0.65],
-  ])
-    grassTuft(c, x, y, scale);
-  pebble(c, -13, 6.6, 1.1);
-  pebble(c, 16.5, 5.2, 0.9);
-  pebble(c, 9, 7.4, 0.7);
-
-  contour(c, GROUND_SILHOUETTE, 0.95, "rgba(47, 36, 27, .85)");
-  polyline(c, GROUND_SIDE.slice(0, 8), "rgba(47, 36, 27, .4)", 0.6);
-
-  for (const [x, y, width, alpha] of [
-    [-15, 15, 8, 0.75],
-    [-3, 16.2, 9, 0.85],
-    [10, 15.6, 8, 0.75],
-    [20, 13.4, 5, 0.6],
-  ])
-    foamArc(c, x, y, width, alpha);
-}
-
-// Open-water sites float on a patch of painted shallows instead of land.
-function drawShallows(c, glow) {
-  c.save();
-  if (glow) Object.assign(c, glow);
-  c.translate(0, 4);
-  c.scale(1, 0.42);
-  c.fillStyle = radial(c, -6, -8, 2, 27, [
-    [0, "rgba(200, 228, 214, .95)"],
-    [0.5, "rgba(132, 182, 172, .85)"],
-    [0.85, "rgba(86, 138, 134, .55)"],
-    [1, "rgba(86, 138, 134, 0)"],
-  ]);
-  ellipse(c, 0, 0, 27, 27);
-  c.fill();
-  c.restore();
-  c.save();
-  c.translate(0, 4);
-  c.scale(1, 0.42);
   ellipse(c, 0, 0, 22, 22);
-  c.setLineDash([2.5, 2.5]);
-  stroke(c, "rgba(47, 70, 66, .45)", 0.8);
-  c.setLineDash([]);
+  c.fill();
   c.restore();
-  for (const [x, y, width] of [
-    [-13, 9, 7],
-    [9, 10, 8],
-    [-2, 11.5, 6],
-    [16, 6, 5],
-    [-17, 2, 5],
+  if (water) {
+    for (const [x, y, w] of [
+      [-12, 9, 6],
+      [9, 9.6, 7],
+      [-1, 11, 5],
+    ])
+      foamArc(c, x, y, w, 0.75);
+    return;
+  }
+  for (const [x, y, k] of [
+    [-13, 7, 0.8],
+    [12, 7.6, 0.75],
+    [-6, 9, 0.6],
+    [6, 9.4, 0.6],
   ])
-    foamArc(c, x, y, width, 0.7);
+    grassTuft(c, x, y, k);
+  pebble(c, 9, 8.4, 0.9);
+  pebble(c, -10, 8.6, 0.8);
 }
 
 function waterlineRipples(c, x, y, width) {
@@ -2701,7 +2526,7 @@ function drawSeal(c, x, y, color, rim, glyph) {
 
 function drawStatusSeal(c, surveyed) {
   if (surveyed) {
-    drawSeal(c, -20, 13.6, "#79b48a", "#2f5a40", (x, y) => {
+    drawSeal(c, -17, 11, "#79b48a", "#2f5a40", (x, y) => {
       polyline(
         c,
         [
@@ -2714,7 +2539,7 @@ function drawStatusSeal(c, surveyed) {
       );
     });
   } else {
-    drawSeal(c, -20, 13.6, "#e3ad5d", "#8a5426", (x, y) => {
+    drawSeal(c, -17, 11, "#e3ad5d", "#8a5426", (x, y) => {
       ellipse(c, x, y, 0.9, 0.9);
       c.fillStyle = "#6e3e1c";
       c.fill();
@@ -2725,8 +2550,8 @@ function drawStatusSeal(c, surveyed) {
 function drawDiscoverySeal(c, secret) {
   drawSeal(
     c,
-    -20,
-    13.6,
+    -17,
+    11,
     secret ? "#80614c" : "#c3774b",
     secret ? "#3a2a20" : "#6a321c",
     (x, y) => {
@@ -2742,16 +2567,6 @@ function drawDiscoverySeal(c, secret) {
   );
 }
 
-function glowFor(active) {
-  return active
-    ? {
-        shadowColor: "rgba(252, 222, 150, .95)",
-        shadowBlur: 13,
-        shadowOffsetY: 0,
-      }
-    : { shadowColor: "rgba(25, 29, 24, .45)", shadowBlur: 3, shadowOffsetY: 2 };
-}
-
 export function drawExplorationSite(
   c,
   site,
@@ -2765,8 +2580,7 @@ export function drawExplorationSite(
   c.translate(x, y);
   c.scale(size / 48, size / 48);
   const kind = siteKind(site);
-  if (kind === "sounding") drawShallows(c, glowFor(active));
-  else drawGround(c, surveyed, glowFor(active));
+  drawFootprint(c, kind === "sounding", active);
   const flag = surveyed ? "#7fbf92" : "#e2ab5c";
   switch (kind) {
     case "cliffs":
@@ -2813,8 +2627,7 @@ export function drawDiscoverySite(
   c.save();
   c.translate(x, y);
   c.scale(size / 48, size / 48);
-  if (WATER_DISCOVERIES.has(site.type)) drawShallows(c, glowFor(active));
-  else drawGround(c, false, glowFor(active));
+  drawFootprint(c, WATER_DISCOVERIES.has(site.type), active);
   switch (site.type) {
     case "Uncharted anchorage":
       drawAnchorMark(c);

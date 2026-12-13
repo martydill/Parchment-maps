@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  italicLettering,
   labelZoomOpacity,
+  penInkDensity,
+  swashFlourishes,
   layoutPathGlyphs,
   letteringKey,
   letteringPoint,
@@ -158,4 +161,54 @@ test("the lettering key moves only with visible changes of fade and emboss", () 
     letteringKey(1.5, relief(1, 0.4, "255,236,212")),
   );
   assert.notEqual(letteringKey(1.5, relief(1)), letteringKey(1.5));
+});
+
+test("pen ink fades between dips, stays in range and repeats per seed", () => {
+  const ink = penInkDensity(40, 7);
+  assert.equal(ink.length, 40);
+  assert.ok(ink.every((value) => value >= 0.55 && value <= 1));
+  assert.deepEqual(penInkDensity(40, 7), ink);
+  assert.notDeepEqual(penInkDensity(40, 8), ink);
+  // A fresh dip starts near full strength.
+  assert.ok(ink[0] > 0.95);
+  // Somewhere the quill runs noticeably dry, then is dipped again.
+  const dry = ink.findIndex((value) => value < 0.85);
+  assert.ok(dry > 0);
+  assert.ok(ink.slice(dry).some((value) => value > 0.95));
+  assert.deepEqual(penInkDensity(0, 3), []);
+  // A zero seed still yields a usable stream.
+  assert.equal(penInkDensity(5, 0).length, 5);
+});
+
+test("sea names take italic title case with minor words in lower case", () => {
+  assert.equal(italicLettering("THE SEA OF WHISPERS"), "The Sea of Whispers");
+  assert.equal(italicLettering("OF THE DEEP"), "Of the Deep");
+  assert.equal(
+    italicLettering("THE  SOUTHERN ENCIRCLING SEA"),
+    "The  Southern Encircling Sea",
+  );
+  assert.equal(italicLettering(""), "");
+});
+
+test("swashes leave both ends of a ribbon, outward and finite", () => {
+  const path = { x: 100, y: 200, span: 300, angle: 0.2, bend: 30 };
+  const [start, end] = swashFlourishes(path, 20);
+  const points = (swash) => [
+    swash.from,
+    swash.c1,
+    swash.c2,
+    swash.to,
+    swash.tail.c1,
+    swash.tail.c2,
+    swash.tail.to,
+  ];
+  for (const point of [...points(start), ...points(end)]) {
+    assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y));
+  }
+  // Along the ribbon direction, each sweep reaches beyond its own end.
+  const along = (point) =>
+    (point.x - path.x) * Math.cos(path.angle) +
+    (point.y - path.y) * Math.sin(path.angle);
+  assert.ok(along(start.c2) < -path.span / 2);
+  assert.ok(along(end.c2) > path.span / 2);
 });
