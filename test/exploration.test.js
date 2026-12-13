@@ -106,6 +106,13 @@ test("successful expeditions consume resources and persist site progress", () =>
   assert.equal(result.ok, true);
   assert.equal(result.days, 1);
   assert.equal(result.provisionsUsed, 2);
+  // Each heavier approach costs a day more.
+  assert.deepEqual(
+    ["recon", "standard", "deep"].map(
+      (approach) => EXPLORATION_APPROACHES[approach].days,
+    ),
+    [1, 2, 3],
+  );
   assert.equal(result.discoveryId, "ore");
   assert.equal(result.record.success, true);
   assert.equal(state.sites.cliffs.status, "surveyed");
@@ -704,22 +711,22 @@ test("an expedition default leaves an active delivery stocked and on time", () =
     expeditionDeliveryWarning(EXPLORATION_APPROACHES.recon, 5, reserve),
     "",
   );
-  // Every approach is ashore for one six-watch day. With Day 4 in reach the
-  // full expedition keeps it; a day closer and none does, so the cheapest
-  // is chosen.
-  const roomy = { ...reserve, provisions: 1, deadline: 4 };
+  // Scout, standard and deep take one, two and three days ashore. With Day 5
+  // in reach the standard expedition keeps it; a day closer and only the
+  // one-day scout does.
+  const roomy = { ...reserve, provisions: 1, deadline: 5 };
   assert.equal(
     recommendExpeditionApproach(EXPLORATION_APPROACHES, 30, roomy),
     "standard",
   );
-  const tight = { ...reserve, provisions: 1, deadline: 3 };
+  const tight = { ...reserve, provisions: 1, deadline: 4 };
   assert.equal(
     recommendExpeditionApproach(EXPLORATION_APPROACHES, 30, tight),
     "recon",
   );
   assert.match(
     expeditionDeliveryWarning(EXPLORATION_APPROACHES.deep, 30, tight),
-    /Risks the Day 3 deadline at Thrymmor/,
+    /Risks the Day 4 deadline at Thrymmor/,
   );
 });
 
