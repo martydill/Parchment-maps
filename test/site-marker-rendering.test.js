@@ -24,6 +24,15 @@ function setup(t) {
                 calls.push([key, ...args]);
                 return { addColorStop: () => {} };
               };
+            if (key === "getImageData")
+              return (...args) => {
+                calls.push([key, ...args]);
+                const [, , width, height] = args;
+                const data = new Uint8ClampedArray(width * height * 4);
+                // One opaque painted pixel in the middle of the plate.
+                data.set([180, 150, 110, 255], (width * height * 2) & ~3);
+                return { data, width, height };
+              };
             return (...args) => calls.push([key, ...args]);
           },
           set(target, key, value) {
@@ -87,14 +96,21 @@ test("static survey glyphs and shadows are painted once at the actual display tr
   ]);
   assert.ok(
     canvas.properties.some(
-      ([key, value]) => key === "shadowBlur" && value === 3,
-    ),
-  );
-  assert.ok(
-    canvas.properties.some(
       ([key, value]) => key === "globalAlpha" && value === 0.4,
     ),
   );
+  // The plate is washed once, over the middle region that holds the art.
+  const read = canvas.calls.filter(([key]) => key === "getImageData");
+  const written = canvas.calls.filter(([key]) => key === "putImageData");
+  assert.equal(read.length, 1);
+  assert.equal(written.length, 1);
+  const [, left, top, w, h] = read[0];
+  assert.equal(w, Math.ceil(107.2 * 1.5));
+  assert.equal(h, Math.ceil(107.2 * 1.5 * MAP_TILT_COS));
+  assert.equal(left, Math.floor((canvas.width - w) / 2));
+  assert.equal(top, Math.floor((canvas.height - h) / 2));
+  assert.deepEqual(written[0].slice(2), [left, top]);
+  assert.ok(written[0][1].data.some((value, i) => i % 4 === 3 && value > 0));
   const count = canvas.calls.length;
   for (let i = 0; i < 120; i++)
     env.renderer.draw(env.target, site, { pixelRatio: 1.5 });
@@ -197,4 +213,21 @@ test("discovery secrecy refreshes art and marker kinds keep separate cached plat
     secret: false,
   });
   assert.ok(discovery.calls.length > before);
+});
+
+test("top-down chart plates keep their own height and refresh when the tilt changes", (t) => {
+  const env = setup(t),
+    site = { id: "chart", name: "Survey station" };
+  env.target.globalAlpha = 1;
+  env.renderer.draw(env.target, site, { size: 25, pixelRatio: 2, tilt: 1 });
+  const canvas = env.canvases[0];
+  assert.equal(canvas.width, 228);
+  assert.equal(canvas.height, 228);
+  assert.deepEqual(env.blits[0], [canvas, -57, -57, 114, 114]);
+  const count = canvas.calls.length;
+  env.renderer.draw(env.target, site, { size: 25, pixelRatio: 2, tilt: 1 });
+  assert.equal(canvas.calls.length, count);
+  env.renderer.draw(env.target, site, { size: 25, pixelRatio: 2 });
+  assert.ok(canvas.calls.length > count);
+  assert.equal(canvas.height, Math.ceil(228 * MAP_TILT_COS));
 });
