@@ -12,6 +12,7 @@ import { inkRelief, paperLight } from "./core/paper-relief.js";
 import { sceneLighting } from "./core/lighting.js";
 import { coastalFogSites } from "./core/weather-light.js";
 import { vesselBioluminescence } from "./core/bioluminescence.js";
+import { tiltShiftLayout } from "./core/tilt-shift.js";
 
 export function createWorldRendering(deps) {
   const {
@@ -69,6 +70,7 @@ export function createWorldRendering(deps) {
     session,
     ship,
     shipDamageState,
+    tiltShift,
     shipScreen,
     updateSeason,
     view,
@@ -689,6 +691,18 @@ export function createWorldRendering(deps) {
     }
     ctx.restore();
 
+    // Tilt-shift focus (Graphics menu): blurs the world above and below the
+    // ship's row; port labels are drawn after it so they stay legible.
+    if (tiltShift?.options)
+      tiltShift.apply(
+        ctx,
+        ctx.canvas,
+        tiltShiftLayout(tiltShift.options, {
+          focusY: shipScreen.y,
+          vh: view.vh,
+        }),
+        { vw: view.vw, vh: view.vh },
+      );
     drawPortLabels(ctx, z, view.typographyZoom);
 
     compositor.present(

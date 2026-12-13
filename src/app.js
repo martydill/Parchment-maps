@@ -177,6 +177,8 @@ import {
 } from "./core/map-opening.js";
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
+import { createTiltShiftRendering } from "./tilt-shift-rendering.js";
+import { TILT_SHIFT_DEFAULTS } from "./core/tilt-shift.js";
 import { createSafeStorage } from "./core/storage.js";
 import { createAudioEngine } from "./audio-engine.js";
 import {
@@ -337,6 +339,15 @@ const preferences = createPreferences({
 let detectedTier = startupProfile.initialTier;
 view.graphics = graphicsQualityProfile(preferences.graphics, detectedTier);
 compositor.setEnabled(preferences.webglEffects);
+// Tilt-shift focus is a Canvas 2D pass toggled from the Graphics menu; its
+// scratch canvases stay at their default size until it is first turned on.
+const tiltShiftRendering = createTiltShiftRendering();
+const tiltShift = {
+  get options() {
+    return preferences.tiltShift ? TILT_SHIFT_DEFAULTS : null;
+  },
+  apply: tiltShiftRendering.apply,
+};
 const autoGraphicsTier = createAutoQualityTier({
   initialTier: startupProfile.initialTier,
 });
@@ -3069,6 +3080,7 @@ const { render } = createWorldRendering({
   session,
   ship,
   shipDamageState,
+  tiltShift,
   shipScreen,
   updateSeason,
   view,
