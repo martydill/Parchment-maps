@@ -3886,10 +3886,10 @@ body.menu-open #message {
     overflow: hidden;
   }
   #courseCard.fold-a #courseDetail {
-    animation: course-detail-fold-a 12s ease-in forwards;
+    animation: course-detail-fold-a 8s ease-in forwards;
   }
   #courseCard.fold-b #courseDetail {
-    animation: course-detail-fold-b 12s ease-in forwards;
+    animation: course-detail-fold-b 8s ease-in forwards;
   }
   #plottedCourse {
     width: 100%;
@@ -3902,7 +3902,7 @@ body.menu-open #message {
 }
 @keyframes course-detail-fold-a {
   0%,
-  96% {
+  94% {
     max-height: 7.5em;
     padding-top: 3px;
     opacity: 0.9;
@@ -3915,7 +3915,7 @@ body.menu-open #message {
 }
 @keyframes course-detail-fold-b {
   0%,
-  96% {
+  94% {
     max-height: 7.5em;
     padding-top: 3px;
     opacity: 0.9;
