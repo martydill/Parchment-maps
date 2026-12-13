@@ -3,6 +3,8 @@ import { lcgRandom } from "./math.js";
 import { LAND_NAMES } from "../names.js";
 import { sculptedRidgeLayers } from "./terrain-detail.js";
 import { planRiverDetails } from "./rivers.js";
+import { biomeTraits, isBiome } from "./biomes.js";
+import { planLandCover } from "./land-cover.js";
 
 const regionalBiomes = new Map([
   ...[
@@ -24,10 +26,35 @@ const regionalBiomes = new Map([
   ].map((name) => [name, "tropical"]),
   [LAND_NAMES.lunemire, "marsh"],
   [LAND_NAMES.orynthSteppe, "arid"],
+  // Old-growth forests: the silk woods of Elderwythe and wooded Orra Vey.
+  ...[LAND_NAMES.elderwythe, LAND_NAMES.orraVey].map((name) => [
+    name,
+    "woodland",
+  ]),
+  // Vineyards, citrus terraces and olive groves of the warm wine coasts.
+  ...[
+    LAND_NAMES.mirravelIsles,
+    LAND_NAMES.kavrensward,
+    LAND_NAMES.sythrenCoast,
+  ].map((name) => [name, "mediterranean"]),
+  // Haze-bound heath and peat behind the Thornvayle pilots' harbors.
+  [LAND_NAMES.thornvayle, "moorland"],
+  // Spruce forests of the far eastern march.
+  [LAND_NAMES.aurelmarch, "boreal"],
+  // Grassland and ironwood savanna of the warm southern march.
+  ...[LAND_NAMES.solvyrMarch, LAND_NAMES.mirdIsle].map((name) => [
+    name,
+    "savanna",
+  ]),
+  // The whalers' barren southern coast.
+  [LAND_NAMES.ossuwhale, "tundra"],
 ]);
 
-export function terrainBiome(name) {
-  return regionalBiomes.get(name) || "temperate";
+// Accepts a land (whose own `biome` wins) or a land's name.
+export function terrainBiome(land) {
+  if (land && typeof land === "object")
+    return isBiome(land.biome) ? land.biome : terrainBiome(land.name);
+  return regionalBiomes.get(land) || "temperate";
 }
 
 function polygonArea(poly) {
@@ -221,7 +248,14 @@ export function planTerrainIllustration(
     terrain.tributaries,
     clearings,
   );
-  const result = { ...terrain, riverDetails, biome, ridges: [], groves: [] };
+  const result = {
+    ...terrain,
+    riverDetails,
+    biome,
+    ridges: [],
+    groves: [],
+    cover: [],
+  };
   if (poly.length < 3 || polygonArea(poly) < 300) return result;
   const random = lcgRandom(seed + 7919);
   const clear = (point, radius) =>
@@ -290,8 +324,7 @@ export function planTerrainIllustration(
     }
   }
 
-  // Dry and ash-covered regions get dunes/scree instead of evergreen symbols.
-  if (biome === "arid" || biome === "volcanic") return result;
+  const traits = biomeTraits(biome);
   const xs = poly.map(([x]) => x),
     ys = poly.map(([, y]) => y);
   const left = Math.min(...xs),
@@ -320,7 +353,14 @@ export function planTerrainIllustration(
         );
       }),
     );
-  const count = Math.min(9, Math.floor(polygonArea(poly) / 18000));
+  // Dry, ash-covered and treeless regions get dunes, scree and lichen instead
+  // of tree symbols; forested biomes plant more and larger groves.
+  const count = Math.min(
+    traits.groveCap ?? 9,
+    Math.floor((polygonArea(poly) * traits.groves) / 18000),
+  );
+  const groveTrees = traits.groveTrees ?? 28;
+  const spacing = traits.treeSpacing ?? 0.55;
   for (let groveIndex = 0; groveIndex < count; groveIndex++) {
     const radius = 26 + random() * 35;
     let center = null;
@@ -340,7 +380,11 @@ export function planTerrainIllustration(
     }
     if (!center) continue;
     const grove = { ...center, radius, trees: [] };
-    for (let attempt = 0; attempt < 100 && grove.trees.length < 28; attempt++) {
+    for (
+      let attempt = 0;
+      attempt < 100 && grove.trees.length < groveTrees;
+      attempt++
+    ) {
       const angle = random() * Math.PI * 2;
       const distance = Math.sqrt(random()) * radius;
       const size = 7 + random() * 7;
@@ -359,7 +403,7 @@ export function planTerrainIllustration(
         trees.some(
           (tree) =>
             Math.hypot(point.x - tree.x, point.y - tree.y) <
-            (tree.size + size) * 0.55,
+            (tree.size + size) * spacing,
         )
       )
         continue;
@@ -369,6 +413,12 @@ export function planTerrainIllustration(
     }
     if (grove.trees.length) result.groves.push(grove);
   }
+  result.cover = planLandCover(poly, seed + 15013, biome, {
+    clear,
+    peaks: [...peaks, ...result.hills],
+    groves: result.groves,
+    waterways,
+  });
   return result;
 }
 

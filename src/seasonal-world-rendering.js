@@ -21,7 +21,7 @@ export function createSeasonalWorldRendering({ world, lands }) {
   );
   const regions = lands.map((land) => ({
     ...polygonCentroid(land.poly),
-    biome: terrainBiome(land.name),
+    biome: terrainBiome(land),
   }));
   const columns = Math.ceil(world.w / 140);
   const spacing = world.w / columns;

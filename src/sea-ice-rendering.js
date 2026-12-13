@@ -77,9 +77,7 @@ export function createSeaIceRendering({ world, lands, ports, biomeAt }) {
   const stamps = [];
   // Coast geometry is static; frost strokes are painted once into local plates.
   const rims = lands
-    .filter(
-      (land) => seaIceStrength(DEEP_WINTER_DAY, terrainBiome(land.name)) > 0,
-    )
+    .filter((land) => seaIceStrength(DEEP_WINTER_DAY, terrainBiome(land)) > 0)
     .map((land) => {
       const left = Math.min(...land.poly.map((p) => p[0])) - 12;
       const top = Math.min(...land.poly.map((p) => p[1])) - 12;
@@ -110,7 +108,7 @@ export function createSeaIceRendering({ world, lands, ports, biomeAt }) {
         top,
         width,
         height,
-        biome: terrainBiome(land.name),
+        biome: terrainBiome(land),
       };
     });
   return {

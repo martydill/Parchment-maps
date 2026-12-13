@@ -1,6 +1,7 @@
 // Season days follow the 48-day year: summer 13, autumn 25, winter 37.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BIOME_IDS } from "../src/core/biomes.js";
 import { planTerrainIllustration } from "../src/core/terrain.js";
 import { seasonalAppearance } from "../src/core/seasons.js";
 import { terrainPalette } from "../src/terrain-rendering.js";
@@ -58,14 +59,7 @@ const poly = [
 ];
 
 test("sculpted detail covers every biome and season without changing geography or canvas state", () => {
-  for (const biome of [
-    "temperate",
-    "alpine",
-    "tropical",
-    "arid",
-    "volcanic",
-    "marsh",
-  ]) {
+  for (const biome of BIOME_IDS) {
     const terrain = planTerrainIllustration(poly, 42, {
       mountainous: true,
       biome,
