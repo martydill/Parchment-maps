@@ -39,6 +39,11 @@ import { createRadialStamp } from "./radial-stamp.js";
 import { drawParchmentShoal } from "./shoal-rendering.js";
 import { GRAPHICS_PROFILES } from "./core/graphics-quality.js";
 import { weatherAppearance } from "./core/weather.js";
+import {
+  fogBankThinning,
+  fogClearing,
+  weatherLight,
+} from "./core/weather-light.js";
 import { planTerrainIllustration, terrainBiome } from "./core/terrain.js";
 import {
   drawTerrainIllustration,
@@ -229,13 +234,15 @@ function weatherRand(i, salt = 0) {
 // and a step retints a few stamps per frame rather than every puff at once.
 const cloudPuffStyles = Array.from({ length: 28 * 4 }, () => ({
   rgb: "",
-  tone: -1,
+  tone: null,
   stamp: null,
 }));
+const DAY_WEATHER_LIGHT = weatherLight(null);
 const CLOUD_TONE_STEPS = 64;
 const CLOUD_RETINTS_PER_FRAME = 16;
 let cloudShadowStamp;
 const fogBankStamps = [];
+let coastalFogStamp = null;
 let stormFrontStamp;
 let sunbreakStamp;
 let sunbeamStamp;
@@ -318,6 +325,7 @@ function drawWeatherClouds(
   time,
   cullOffscreen = false,
   particleScale = 1,
+  light = DAY_WEATHER_LIGHT,
 ) {
   if (cloud <= 0.01) return;
   const count = Math.round((8 + cloud * 9 + storm * 11) * particleScale);
@@ -334,6 +342,8 @@ function drawWeatherClouds(
 
   // Pre-calculate common values to reduce redundant calculations
   const tone = Math.round(storm * CLOUD_TONE_STEPS) / CLOUD_TONE_STEPS;
+  // A puff's pigment depends on the storm tone and on the time of day.
+  const toneKey = `${tone}|${light.key}`;
   const stormLightBoost = tone * 0.12;
   const fairLightBoost = (1 - tone) * 0.58;
   const cloudAlphaFactor = (0.55 + cloud * 0.5) * (0.7 + storm * 0.5);
@@ -370,16 +380,17 @@ function drawWeatherClouds(
       const styleIndex = i * 4 + j;
       const style = cloudPuffStyles[styleIndex];
       // A puff that has never been tinted must be, whatever the budget.
-      if (style.tone !== tone && (style.tone < 0 || retints-- > 0)) {
-        style.tone = tone;
+      if (style.tone !== toneKey && (style.tone === null || retints-- > 0)) {
+        style.tone = toneKey;
         const puffLight = clamp01(
           baseLight + (weatherRand(i * 7 + j, 12) - 0.5) * 0.4,
         );
-        const val = 45 + puffLight * 205;
+        const val = (45 + puffLight * 205) * light.cloudValue;
         const tint = (weatherRand(i * 5 + j, 13) - 0.5) * 18;
-        const cr = clamp255(val + tint);
-        const cg = clamp255(val + tint * 0.5);
-        const cb = clamp255(val - tint * 0.3 + stormTint);
+        const [lr, lg, lb] = light.cloudTint;
+        const cr = clamp255(val + tint + lr);
+        const cg = clamp255(val + tint * 0.5 + lg);
+        const cb = clamp255(val - tint * 0.3 + stormTint + lb);
         const rgb = `${cr},${cg},${cb}`;
         if (style.rgb !== rgb) {
           // The falloff never changes. Retint its alpha mask instead of
@@ -419,8 +430,17 @@ function drawWeatherClouds(
   c.restore();
 }
 
-function drawCloudShadows(c, cloud, storm, windAngle, vw, vh, time) {
-  if (cloud < 0.1) return;
+function drawCloudShadows(
+  c,
+  cloud,
+  storm,
+  windAngle,
+  vw,
+  vh,
+  time,
+  light = DAY_WEATHER_LIGHT,
+) {
+  if (cloud < 0.1 || light.shadow <= 0.01) return;
   const direction = Math.cos(windAngle) >= 0 ? 1 : -1;
   cloudShadowStamp ||= createRadialStamp({
     stops: [
@@ -429,7 +449,7 @@ function drawCloudShadows(c, cloud, storm, windAngle, vw, vh, time) {
     ],
   });
   c.save();
-  c.globalAlpha *= cloud * (0.035 + storm * 0.085);
+  c.globalAlpha *= cloud * (0.035 + storm * 0.085) * light.shadow;
   for (let index = 0; index < 7; index++) {
     const span = vw + 600;
     const drift = (time * (0.012 + index * 0.001) * direction) % span;
@@ -464,33 +484,48 @@ function drawRainImpacts(c, rain, vw, vh, time, particleScale = 1) {
   c.restore();
 }
 
-function drawWeatherFog(c, fog, vw, vh, time, particleScale = 1) {
+// `scene` places the fog: `ship` is the vessel's screen position, `sightRadius`
+// its visibility radius in CSS pixels, `coastal` the on-screen coastal fog
+// sites ({ x, y, radius, phase, density } in CSS pixels), and `light` the
+// weatherLight() tint. Without them the fog keeps the screen-centered look.
+function drawWeatherFog(c, fog, vw, vh, time, particleScale = 1, scene = {}) {
   if (fog <= 0.01) return;
+  const light = scene.light ?? DAY_WEATHER_LIGHT;
+  const rgb = light.fog.join(",");
+  const cx = scene.ship?.x ?? vw / 2;
+  const cy = scene.ship?.y ?? vh / 2;
+  const sight = scene.sightRadius;
+  const ring = fogClearing({ fog, sightRadius: sight, width: vw, height: vh });
+  const inheritedAlpha = c.globalAlpha;
   c.save();
-  // Flat wash mutes the whole scene into murk.
-  c.fillStyle = `rgba(216,220,224,${fog * 0.045})`;
+  // A faint wash mutes the whole scene into murk.
+  c.fillStyle = `rgba(${rgb},${ring.washAlpha * light.fogAlpha})`;
   c.fillRect(0, 0, vw, vh);
-  // Close-in edge fog so the horizon feels swallowed by the mist.
-  const cx = vw / 2;
-  const cy = vh / 2;
-  const edge = c.createRadialGradient(
-    cx,
-    cy,
-    Math.min(vw, vh) * 0.16,
-    cx,
-    cy,
-    Math.max(vw, vh) * 0.6,
-  );
-  edge.addColorStop(0, "rgba(220,224,228,0)");
-  edge.addColorStop(1, `rgba(220,224,228,${0.12 + fog * 0.5})`);
+  // Edge fog thickens beyond the ship's sight, so the horizon feels swallowed
+  // by the mist while the water around the vessel stays clear.
+  const edge = c.createRadialGradient(cx, cy, ring.inner, cx, cy, ring.outer);
+  edge.addColorStop(0, `rgba(${rgb},0)`);
+  edge.addColorStop(1, `rgba(${rgb},${ring.edgeAlpha * light.fogAlpha})`);
   c.fillStyle = edge;
   c.fillRect(0, 0, vw, vh);
-  // Drifting low fog banks rolling across the water.
+  // Each bank's aspect ratio is deterministic; its pigment follows the light.
+  const bankStamp = (index, ratio) => {
+    const stamp = fogBankStamps[index];
+    if (stamp?.light === light.key) return stamp.canvas;
+    const canvas = createRadialStamp({
+      aspectRatio: ratio,
+      canvas: stamp?.canvas,
+      stops: [
+        [0, `rgba(${rgb},1)`],
+        [1, `rgba(${rgb},0)`],
+      ],
+    });
+    fogBankStamps[index] = { canvas, light: light.key };
+    return canvas;
+  };
+  // Drifting low fog banks rolling across the water, thinner near the ship.
   const count = Math.round((4 + Math.round(fog * 5)) * particleScale);
-  const baseAlpha = fog;
   const span = vw + 500;
-  const inheritedAlpha = c.globalAlpha;
-
   for (let i = 0; i < count; i++) {
     const speed = 0.004 + weatherRand(i, 11) * 0.01;
     let x = (weatherRand(i, 12) * span + time * speed) % span;
@@ -499,17 +534,37 @@ function drawWeatherFog(c, fog, vw, vh, time, particleScale = 1) {
     const y = weatherRand(i, 13) * (vh + 300) - 150;
     const rx = 220 + weatherRand(i, 14) * 220;
     const ry = 90 + weatherRand(i, 15) * 70;
-    const a = (0.05 + weatherRand(i, 16) * 0.06) * baseAlpha;
-    // Each bank's aspect ratio is deterministic and independent of weather.
-    fogBankStamps[i] ||= createRadialStamp({
-      aspectRatio: ry / rx,
-      stops: [
-        [0, "rgba(224,228,232,1)"],
-        [1, "rgba(224,228,232,0)"],
-      ],
-    });
+    const thin = fogBankThinning(Math.hypot(x - cx, y - cy), sight);
+    const a = (0.05 + weatherRand(i, 16) * 0.06) * fog * thin * light.fogAlpha;
     c.globalAlpha = inheritedAlpha * a;
-    c.drawImage(fogBankStamps[i], x - rx, y - rx, rx * 2, rx * 2);
+    c.drawImage(bankStamp(i, ry / rx), x - rx, y - rx, rx * 2, rx * 2);
+  }
+  // Sea fog clings to the coasts: banks anchored to the chart just offshore,
+  // breathing slowly, so headlands and bays emerge from it as the ship nears.
+  const coastal = scene.coastal;
+  if (coastal?.length && particleScale > 0) {
+    if (coastalFogStamp?.light !== light.key)
+      coastalFogStamp = {
+        light: light.key,
+        canvas: createRadialStamp({
+          aspectRatio: 0.62,
+          canvas: coastalFogStamp?.canvas,
+          stops: [
+            [0, `rgba(${rgb},1)`],
+            [0.55, `rgba(${rgb},.55)`],
+            [1, `rgba(${rgb},0)`],
+          ],
+        }),
+      };
+    for (const site of coastal) {
+      const breathe = 0.8 + 0.2 * Math.sin(time * 0.00021 + site.phase);
+      const thin = fogBankThinning(Math.hypot(site.x - cx, site.y - cy), sight);
+      const a = 0.16 * fog * site.density * breathe * thin * light.fogAlpha;
+      if (a <= 0.004) continue;
+      const r = site.radius;
+      c.globalAlpha = inheritedAlpha * a;
+      c.drawImage(coastalFogStamp.canvas, site.x - r, site.y - r, r * 2, r * 2);
+    }
   }
   c.restore();
 }
@@ -529,6 +584,7 @@ const dirFogCache = {
   lastCY: 0,
   lastDX: 0,
   lastDY: 0,
+  lastLight: "",
   valid: false,
 };
 
@@ -539,6 +595,7 @@ function drawDirectionalFog(
   headingAngle,
   vw,
   vh,
+  light = DAY_WEATHER_LIGHT,
 ) {
   if (aheadVisibilityKm == null || asternVisibilityKm == null) return;
   const aheadFog = clamp01((7.5 - aheadVisibilityKm) / 5.5);
@@ -555,6 +612,7 @@ function drawDirectionalFog(
     Math.abs(dirFogCache.lastHeading - headingAngle) < 0.01 &&
     dirFogCache.lastVW === vw &&
     dirFogCache.lastVH === vh &&
+    dirFogCache.lastLight === light.key &&
     Math.abs(dirFogCache.lastContrast - contrast) < 0.01
   ) {
     c.save();
@@ -573,9 +631,11 @@ function drawDirectionalFog(
   const dy = Math.sin(direction) * span;
 
   const gradient = c.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
-  gradient.addColorStop(0, "rgba(222,226,213,0)");
-  gradient.addColorStop(0.48, `rgba(222,226,213,${contrast * 0.08})`);
-  gradient.addColorStop(1, `rgba(222,226,213,${contrast * 0.36})`);
+  const rgb = light.fog.join(",");
+  const strength = contrast * light.fogAlpha;
+  gradient.addColorStop(0, `rgba(${rgb},0)`);
+  gradient.addColorStop(0.48, `rgba(${rgb},${strength * 0.08})`);
+  gradient.addColorStop(1, `rgba(${rgb},${strength * 0.36})`);
 
   // Update cache
   dirFogCache.context = c;
@@ -591,6 +651,7 @@ function drawDirectionalFog(
   dirFogCache.lastCY = cy;
   dirFogCache.lastDX = dx;
   dirFogCache.lastDY = dy;
+  dirFogCache.lastLight = light.key;
   dirFogCache.valid = true;
 
   c.save();
@@ -839,6 +900,15 @@ export function drawWeatherEffects(c, opts) {
   const { storm, fog, cloud, rain, lightning } = weather;
   const arc = opts.arc;
   const ink = arc?.ink || 0;
+  // Weather is painted over the night wash, so it is lit here. Callers that
+  // pass no lighting keep the daylight pigments.
+  const light = opts.lighting ? weatherLight(opts.lighting) : DAY_WEATHER_LIGHT;
+  const fogScene = {
+    light,
+    ship: opts.ship,
+    sightRadius: opts.sightRadius,
+    coastal: opts.coastalFog,
+  };
 
   if (
     storm <= 0.01 &&
@@ -871,7 +941,7 @@ export function drawWeatherEffects(c, opts) {
       soft.restore();
     }
 
-    drawCloudShadows(soft, cloud, storm, windAngle, vw, vh, time);
+    drawCloudShadows(soft, cloud, storm, windAngle, vw, vh, time, light);
     drawStormFront(soft, weather, windAngle, vw, vh, time);
     drawWeatherClouds(
       soft,
@@ -884,8 +954,9 @@ export function drawWeatherEffects(c, opts) {
       time,
       Boolean(opts.softLayerScale),
       particleScale,
+      light,
     );
-    drawWeatherFog(soft, fog, vw, vh, time, particleScale);
+    drawWeatherFog(soft, fog, vw, vh, time, particleScale, fogScene);
     drawDirectionalFog(
       soft,
       aheadVisibilityKm,
@@ -893,6 +964,7 @@ export function drawWeatherEffects(c, opts) {
       headingAngle,
       vw,
       vh,
+      light,
     );
   };
   if (!opts.softLayerScale) paintSoft(c);
@@ -916,6 +988,12 @@ export function drawWeatherEffects(c, opts) {
           headingAngle,
           aheadVisibilityKm,
           asternVisibilityKm,
+          light.key,
+          Math.round(opts.ship?.x ?? 0),
+          Math.round(opts.ship?.y ?? 0),
+          Math.round(opts.sightRadius ?? 0),
+          // Coastal fog is anchored to the chart and moves with the camera.
+          opts.fogAnchor ?? "",
         ].join(":"),
         tick: opts.tick,
       })

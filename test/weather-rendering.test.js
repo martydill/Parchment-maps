@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { drawWeatherEffects } from "../src/rendering.js";
 import { GRAPHICS_PROFILES } from "../src/core/graphics-quality.js";
 import { sampleWeatherFront } from "../src/core/weather.js";
+import { sceneLighting } from "../src/core/lighting.js";
 
 function recordingContext() {
   const draws = [];
@@ -672,6 +673,129 @@ test("tier pacing spaces strikes apart while reduced motion always wins", () => 
         lightning: GRAPHICS_PROFILES.high.lightning,
       }),
     ).length,
+    0,
+  );
+});
+
+const edgeFog = ({ gradients }) =>
+  gradients.find(
+    ({ stops }) => stops.length === 2 && /,0\)$/.test(stops[0][1]),
+  );
+const fogBanks = ({ draws }) =>
+  draws.filter(({ stamp }) => {
+    const stops = stamp.gradients.at(-1).stops;
+    return (
+      stops.length === 2 &&
+      stops[0][1].endsWith(",1)") &&
+      !stops[0][1].startsWith("rgba(28,47,58,")
+    );
+  });
+
+test("night weather is lit by the moon instead of daylight pigments", () => {
+  const options = { name: "Fog and overcast", roughness: 0.3, visibilityKm: 2 };
+  // Bank stamps are reused and retinted, so read each tint right away.
+  const bankColor = (recording) =>
+    fogBanks(recording)[0].stamp.gradients.at(-1).stops[0][1];
+  const brightness = (recording) => {
+    const colors = puffs(recording).map(({ stamp }) =>
+      stamp.context.fillStyle.match(/\d+/g).map(Number),
+    );
+    return (
+      colors.reduce((sum, [r, g, b]) => sum + r + g + b, 0) / colors.length
+    );
+  };
+  const day = render({ ...options, lighting: sceneLighting(0.5) });
+  assert.equal(bankColor(day), "rgba(224,228,232,1)");
+  const dayClouds = brightness(day);
+  const dayStamps = fogBanks(day).map(({ stamp }) => stamp);
+  const night = render({ ...options, lighting: sceneLighting(0, 0, 5) });
+  assert.equal(bankColor(night), "rgba(66,80,104,1)");
+  // Puffs retint a few per frame, so let the night settle before measuring.
+  let settled = night;
+  for (let frame = 0; frame < 10; frame++)
+    settled = render({ ...options, lighting: sceneLighting(0, 0, 5) });
+  const nightClouds = brightness(settled);
+  assert.deepEqual(
+    fogBanks(night).map(({ stamp }) => stamp),
+    dayStamps,
+  );
+  assert.match(edgeFog(day).stops[1][1], /^rgba\(224,228,232,/);
+  assert.match(edgeFog(night).stops[1][1], /^rgba\(66,80,104,/);
+  const count = stampCanvases.length;
+  render({ ...options, lighting: sceneLighting(0, 0, 5), time: 500 });
+  assert.equal(stampCanvases.length, count);
+  // Clouds darken; their shadows vanish without a sun.
+  assert.ok(nightClouds < dayClouds * 0.65);
+  const shadows = (recording) =>
+    recording.draws.filter(({ stamp }) =>
+      stamp.gradients.at(-1).stops[0][1].startsWith("rgba(28,47,58"),
+    );
+  assert.ok(shadows(day).length > 0);
+  assert.equal(shadows(night).length, 0);
+  // Without lighting the daylight pigments stay, as before.
+  assert.match(edgeFog(render(options)).stops[1][1], /^rgba\(224,228,232,/);
+});
+
+test("fog clears around the ship and gathers on the coasts", () => {
+  const options = {
+    name: "Morning fog",
+    roughness: 0.05,
+    visibilityKm: 9,
+    vw: 1280,
+    vh: 800,
+  };
+  const centered = edgeFog(render(options));
+  assert.deepEqual(centered.geometry.slice(0, 2), [640, 400]);
+  const ship = { x: 500, y: 300 };
+  const placed = render({ ...options, ship, sightRadius: 190 });
+  const ring = edgeFog(placed).geometry;
+  assert.deepEqual([ring[0], ring[1], ring[3], ring[4]], [500, 300, 500, 300]);
+  assert.ok(ring[5] < centered.geometry[5], "fog closes toward the sight");
+  // Banks near the vessel are thinner than the same banks far from it.
+  const near = fogBanks(render({ ...options, ship, sightRadius: 190 }));
+  const far = fogBanks(
+    render({ ...options, ship: { x: -5000, y: -5000 }, sightRadius: 190 }),
+  );
+  assert.equal(near.length, far.length);
+  assert.ok(near.some(({ alpha }, index) => alpha < far[index].alpha));
+  // Coastal banks draw at their sites; a close one is thinned.
+  const coastalFog = [
+    { x: 900, y: 600, radius: 100, phase: 0, density: 1 },
+    { x: 505, y: 305, radius: 100, phase: 0, density: 1 },
+  ];
+  const coastal = render({ ...options, ship, sightRadius: 190, coastalFog })
+    .draws.filter(({ stamp }) => stamp.gradients.at(-1).stops.length === 3)
+    .filter(({ geometry }) => geometry[2] === 200);
+  assert.equal(coastal.length, 2);
+  assert.deepEqual(coastal[0].geometry, [800, 500, 200, 200]);
+  assert.ok(coastal[1].alpha < coastal[0].alpha);
+  // No particles, or no fog, means no coastal banks.
+  const none = render({
+    ...options,
+    ship,
+    sightRadius: 190,
+    coastalFog,
+    particleScale: 0,
+  }).draws.filter(({ geometry }) => geometry[2] === 200);
+  assert.equal(none.length, 0);
+  const clear = render({
+    name: "Clear",
+    roughness: 0.05,
+    visibilityKm: 30,
+    coastalFog,
+  });
+  assert.equal(clear.draws.length, 0);
+});
+
+test("faint coastal fog is skipped rather than drawn invisibly", () => {
+  const recording = render({
+    name: "Light haze",
+    roughness: 0,
+    visibilityKm: 7.45,
+    coastalFog: [{ x: 10, y: 10, radius: 50, phase: 0, density: 0.1 }],
+  });
+  assert.equal(
+    recording.draws.filter(({ geometry }) => geometry[2] === 100).length,
     0,
   );
 });
