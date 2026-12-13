@@ -298,6 +298,7 @@
     </div>
     <div id="hud" inert>
       <div class="voyage-hud">
+        <span class="hud-paper-edge voyage-hud-paper" aria-hidden="true"></span>
         <section
           class="badge voyage-summary"
           aria-label="Ship and voyage status"
@@ -324,7 +325,7 @@
           <button id="crewReadiness" type="button" hidden></button>
         </section>
         <div class="course-slips">
-          <button id="courseCard" type="button">
+          <button id="courseCard" type="button" aria-describedby="courseDetail">
             <span class="hud-paper-edge" aria-hidden="true"></span>
             <b id="courseTitle">Dock at home port</b>
             <span id="courseDetail">Take your first Guild commission.</span>

@@ -227,6 +227,12 @@ function syncPanelContext() {
   nearPort = panelContext.nearPort;
 }
 
+// On phones the objective's explanation folds away a few seconds after it
+// appears (styles.css). Swapping between two identical folds restarts the
+// timer whenever the objective itself changes.
+let shownObjective = null;
+let objectiveFold = "fold-b";
+
 export function updateHud() {
   syncPanelContext();
   const readiness = crewReadiness(game.operations);
@@ -344,7 +350,16 @@ export function updateHud() {
     homePortName: HOME_PORT.name,
     rewardFor: contractRewardFor,
   });
-  updateElementProperty(ui.course, "className", objective.urgency);
+  const objectiveKey = `${objective.id}|${objective.title}`;
+  if (objectiveKey !== shownObjective) {
+    shownObjective = objectiveKey;
+    objectiveFold = objectiveFold === "fold-a" ? "fold-b" : "fold-a";
+  }
+  updateElementProperty(
+    ui.course,
+    "className",
+    `${objective.urgency} ${objectiveFold}`,
+  );
   updateElementProperty(ui.courseTitle, "textContent", objective.title);
   updateElementProperty(ui.courseDetail, "textContent", objective.detail);
   const objectiveAction =
