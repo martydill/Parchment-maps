@@ -647,9 +647,9 @@ export function createWorldRendering(deps) {
     }
     ctx.restore();
 
-    // Prototype tilt-shift (`?tiltshift`): blurs the world above and below
-    // the ship's row; port labels are drawn after it so they stay legible.
-    if (tiltShift)
+    // Tilt-shift focus (Graphics menu): blurs the world above and below the
+    // ship's row; port labels are drawn after it so they stay legible.
+    if (tiltShift?.options)
       tiltShift.apply(
         ctx,
         ctx.canvas,

@@ -178,7 +178,7 @@ import {
 import { createCloudShadowRendering } from "./sunlight-rendering.js";
 import { createWebglCompositor } from "./webgl-compositor.js";
 import { createTiltShiftRendering } from "./tilt-shift-rendering.js";
-import { tiltShiftOptions } from "./core/tilt-shift.js";
+import { TILT_SHIFT_DEFAULTS } from "./core/tilt-shift.js";
 import { createSafeStorage } from "./core/storage.js";
 import { createAudioEngine } from "./audio-engine.js";
 import {
@@ -303,11 +303,6 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 // Optionally post-processes the finished 2D frame on the GPU (WebGL effects).
 const compositor = createWebglCompositor(canvas);
-// Prototype tilt-shift look, opt-in with `?tiltshift` (or `?tiltshift=0.6`).
-const tiltShiftSettings = tiltShiftOptions(window.location.search);
-const tiltShift = tiltShiftSettings
-  ? { options: tiltShiftSettings, ...createTiltShiftRendering() }
-  : null;
 // The vignette never changes between resizes, so it is painted once onto its
 // own canvas over the chart instead of over every frame. While the WebGL
 // compositor shows the frame it hides this canvas and applies the vignette
@@ -344,6 +339,15 @@ const preferences = createPreferences({
 let detectedTier = startupProfile.initialTier;
 view.graphics = graphicsQualityProfile(preferences.graphics, detectedTier);
 compositor.setEnabled(preferences.webglEffects);
+// Tilt-shift focus is a Canvas 2D pass toggled from the Graphics menu; its
+// scratch canvases stay unallocated until the captain first turns it on.
+const tiltShiftRendering = createTiltShiftRendering();
+const tiltShift = {
+  get options() {
+    return preferences.tiltShift ? TILT_SHIFT_DEFAULTS : null;
+  },
+  apply: tiltShiftRendering.apply,
+};
 const autoGraphicsTier = createAutoQualityTier({
   initialTier: startupProfile.initialTier,
 });

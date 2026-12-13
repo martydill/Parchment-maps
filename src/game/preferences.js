@@ -12,6 +12,7 @@ import {
   AUDIO_KEY,
   FPS_COUNTER_KEY,
   GRAPHICS_KEY,
+  TILT_SHIFT_KEY,
   WEBGL_EFFECTS_KEY,
 } from "../storage-keys.js";
 
@@ -28,6 +29,8 @@ export function createPreferences({ storage, automated = false }) {
     ),
     // GPU post-processing is its own toggle, independent of the quality tier.
     webglEffects: normalizeWebglEffects(storage.getItem(WEBGL_EFFECTS_KEY)),
+    // The tilt-shift miniature look is a stylistic choice, off by default.
+    tiltShift: storage.getItem(TILT_SHIFT_KEY) === "true",
     // The frame-rate readout is a diagnostic, so it stays hidden unless the
     // captain turns it on.
     fpsCounter: storage.getItem(FPS_COUNTER_KEY) === "true",
@@ -46,6 +49,10 @@ export function createPreferences({ storage, automated = false }) {
     setWebglEffects(on) {
       preferences.webglEffects = Boolean(on);
       write(WEBGL_EFFECTS_KEY, String(preferences.webglEffects));
+    },
+    setTiltShift(on) {
+      preferences.tiltShift = Boolean(on);
+      write(TILT_SHIFT_KEY, String(preferences.tiltShift));
     },
     setFpsCounter(on) {
       preferences.fpsCounter = Boolean(on);

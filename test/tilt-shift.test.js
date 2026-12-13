@@ -3,29 +3,7 @@ import test from "node:test";
 import {
   TILT_SHIFT_DEFAULTS,
   tiltShiftLayout,
-  tiltShiftOptions,
 } from "../src/core/tilt-shift.js";
-
-test("the effect stays off unless the query asks for it", () => {
-  for (const search of [
-    undefined,
-    null,
-    "",
-    "?debug",
-    "?tiltshift=0",
-    "?tiltshift=off",
-    "?tiltshift=-1",
-    "?tiltshift=soft",
-  ])
-    assert.equal(tiltShiftOptions(search), null, String(search));
-});
-
-test("a bare flag, 1 or on gives the defaults; numbers scale and clamp", () => {
-  for (const search of ["?tiltshift", "?tiltshift=1", "?tiltshift=ON"])
-    assert.deepEqual(tiltShiftOptions(search), { ...TILT_SHIFT_DEFAULTS });
-  assert.equal(tiltShiftOptions("?tiltshift=0.6").strength, 0.6);
-  assert.equal(tiltShiftOptions("?x=1&tiltshift=5").strength, 2);
-});
 
 test("no layout without options, a viewport or any strength", () => {
   assert.equal(tiltShiftLayout(null, { focusY: 100, vh: 800 }), null);

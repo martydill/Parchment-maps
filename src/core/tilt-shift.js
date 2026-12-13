@@ -20,20 +20,6 @@ export const TILT_SHIFT_DEFAULTS = Object.freeze({
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
-// Reads the `tiltshift` query parameter. Absent or "0"/"off" means disabled;
-// a bare flag means full strength; a number from 0 to 2 scales the effect.
-export function tiltShiftOptions(search) {
-  const params = new URLSearchParams(search ?? "");
-  if (!params.has("tiltshift")) return null;
-  const raw = params.get("tiltshift").trim().toLowerCase();
-  if (raw === "" || raw === "1" || raw === "on")
-    return { ...TILT_SHIFT_DEFAULTS };
-  if (raw === "0" || raw === "off") return null;
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  return { ...TILT_SHIFT_DEFAULTS, strength: clamp(value, 0, 2) };
-}
-
 // Gradient stops (offsets 0..1 down the screen, alpha 0..1) for one blur
 // layer that is clear within `inner` of the focus line and fully opaque
 // beyond `inner + ramp`, on both sides.
