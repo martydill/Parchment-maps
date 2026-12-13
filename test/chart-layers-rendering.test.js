@@ -54,7 +54,10 @@ test("port labels appear only for charted harbors in view", () => {
   const markings = createChartMarkingsRendering(deps);
   const c = recordingContext();
   markings.drawPortLabels(c, 1, 1);
-  const labelled = named(c, "fillText").map(([, text]) => text);
+  // Names are inked a glyph at a time, a vermilion capital first.
+  const labelled = named(c, "fillText")
+    .map(([, text]) => text)
+    .join("");
   assert.ok(labelled.includes(HOME_PORT.name), "the home port, at the ship");
 
   sight.explored = false;
