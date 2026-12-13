@@ -5,6 +5,7 @@ import { pointInWrappedPolygon } from "../src/core/geometry.js";
 
 function recording() {
   const draws = [];
+  const swashes = [];
   const transforms = [];
   let measures = 0;
   let depth = 0;
@@ -30,11 +31,25 @@ function recording() {
       return { width: 12 };
     },
     strokeText() {},
+    beginPath() {},
+    moveTo() {},
+    bezierCurveTo(...points) {
+      assert.ok(points.every(Number.isFinite));
+      swashes.push(points);
+    },
+    stroke() {},
     fillText(text) {
       draws.push({ text, alpha: this.globalAlpha });
     },
   };
-  return { c, draws, transforms, measures: () => measures, depth: () => depth };
+  return {
+    c,
+    draws,
+    swashes,
+    transforms,
+    measures: () => measures,
+    depth: () => depth,
+  };
 }
 
 const options = {
@@ -57,7 +72,7 @@ test("geographic lettering caches glyph metrics and resets after font loading", 
   const renderer = createCartographicRendering(options);
   const r = recording();
   renderer.draw(r.c, { zoom: 1.5 });
-  assert.equal(r.draws.map((draw) => draw.text).join(""), "ISLEBLUE SEA");
+  assert.equal(r.draws.map((draw) => draw.text).join(""), "ISLEBlue Sea");
   assert.ok(r.transforms.flat().every(Number.isFinite));
   assert.equal(r.depth(), 0);
   const measured = r.measures();
@@ -100,7 +115,7 @@ test("overview lettering ignores zoom reveal while sailing fades each tier", () 
   assert.equal(hidden.draws.length, 12);
   const seaOnly = recording();
   renderer.draw(seaOnly.c, { zoom: 0.7 });
-  assert.equal(seaOnly.draws.map((draw) => draw.text).join(""), "BLUE SEA");
+  assert.equal(seaOnly.draws.map((draw) => draw.text).join(""), "Blue Sea");
 });
 
 test("basin lettering shifts away from an island across the first meridian", () => {
@@ -172,4 +187,38 @@ test("raised ink draws shadow and highlight edges in world space under each glyp
   const plain = [];
   renderer.draw({ ...c, fillText: (text) => plain.push(text) });
   assert.equal(plain.length * 3, fills.length);
+});
+
+test("great seas take a vermilion capital and swashes; land takes roman capitals", () => {
+  const renderer = createCartographicRendering({
+    ...options,
+    seas: [
+      ["BLUE SEA", 0, 400, 30],
+      ["THE NARROWS", 400, 600, 20],
+    ],
+  });
+  const fills = [];
+  const fonts = [];
+  const r = recording();
+  const c = {
+    ...r.c,
+    fillStyle: "",
+    fillText(text) {
+      fills.push({ text, style: this.fillStyle, alpha: this.globalAlpha });
+      fonts.push(this.font);
+    },
+  };
+  renderer.draw(c, { overview: true });
+  const initials = fills.filter((fill) => fill.style === "#a8381f");
+  assert.deepEqual(
+    initials.map((fill) => fill.text),
+    ["I", "B"],
+  );
+  // Only the great sea flourishes: two ends, a sweep and a curl each.
+  assert.equal(r.swashes.length, 4);
+  assert.ok(fonts[0].startsWith("600 "));
+  assert.ok(fonts.slice(4).every((font) => font.startsWith("italic")));
+  // The quill thins across a name: not every glyph is equally dark.
+  const sea = fills.slice(5, 12).map((fill) => fill.alpha);
+  assert.ok(Math.max(...sea) > Math.min(...sea));
 });

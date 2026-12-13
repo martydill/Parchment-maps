@@ -1,6 +1,7 @@
 import { MAP_TILT_COS } from "./core/projection.js";
 import { anchorMapLabels } from "./core/label-layout.js";
-import { labelZoomOpacity } from "./core/cartography.js";
+import { labelZoomOpacity, penInkDensity } from "./core/cartography.js";
+import { hashString } from "./core/math.js";
 import { ports, roughSeas } from "./world-data.js";
 
 export function createChartMarkingsRendering(ctx) {
@@ -198,26 +199,76 @@ export function createChartMarkingsRendering(ctx) {
         label.priority >= 20 ? 1 : labelZoomOpacity(labelZoom, "port");
       c.globalAlpha =
         reveal * (dim ? 0.53 : label.priority >= 10 ? 0.98 : 0.82);
-      c.fillStyle =
-        label.port.name === game.navigation.destination
-          ? "rgba(255,234,185,.98)"
-          : "rgba(239,220,175,.94)";
-      c.strokeStyle = portAccentColor(label.port);
-      c.lineWidth = label.priority >= 30 ? 1.6 : 1;
-      c.beginPath();
-      c.roundRect(label.x, label.y, label.width, label.height, 5);
-      c.fill();
-      c.stroke();
-      c.fillStyle = portAccentColor(label.port);
-      c.fillRect(label.x + 5, label.y + 5, 3, label.height - 10);
-      c.fillStyle = "#302318";
-      c.fillText(
-        label.id,
-        label.x + label.width / 2 + 3,
-        label.y + label.height / 2 + 1,
-      );
+      const destination = label.port.name === game.navigation.destination;
+      drawInkedPortName(c, label, destination);
     }
     c.restore();
+  }
+
+  // Port names lettered in iron-gall ink on the chart itself, rather than
+  // on tags: a vermilion capital, the quill thinning between dips, and a
+  // pen stroke beneath in the port's own colour. A pale halo of scraped
+  // paper keeps the name readable over coasts and woods. The label box
+  // from placedPortLabels is unchanged, so placement and taps still match.
+  const portInk = new Map();
+  function drawInkedPortName(c, label, destination) {
+    const name = label.id;
+    if (!portInk.has(name))
+      portInk.set(name, penInkDensity(name.length, hashString(name)));
+    const ink = portInk.get(name);
+    const size = label.priority >= 20 ? 16 : 15;
+    const body = `600 ${size}px Georgia`;
+    const initial = `600 ${Math.round(size * 1.3)}px Georgia`;
+    c.font = initial;
+    const first = c.measureText(name[0]).width;
+    c.font = body;
+    const rest = [...name.slice(1)].map((glyph) => c.measureText(glyph).width);
+    const total = first + rest.reduce((sum, width) => sum + width, 0);
+    const cx = label.x + label.width / 2;
+    const cy = label.y + label.height / 2;
+    const glyphs = [{ text: name[0], font: initial, x: cx - total / 2, y: cy }];
+    let x = cx - total / 2 + first;
+    rest.forEach((width, index) => {
+      glyphs.push({ text: name[index + 1], font: body, x, y: cy + 1 });
+      x += width;
+    });
+    const alpha = c.globalAlpha;
+    c.textAlign = "left";
+    c.lineJoin = "round";
+    // Halo every glyph first, so no halo covers a neighbour's ink.
+    c.strokeStyle = "rgba(238,224,186,.82)";
+    c.lineWidth = 4;
+    for (const glyph of glyphs) {
+      c.font = glyph.font;
+      c.strokeText(glyph.text, glyph.x, glyph.y);
+    }
+    glyphs.forEach((glyph, index) => {
+      c.font = glyph.font;
+      c.fillStyle = index ? "#3a2617" : "#a8381f";
+      c.globalAlpha = alpha * (index ? ink[index] : 1);
+      c.fillText(glyph.text, glyph.x, glyph.y);
+    });
+    c.globalAlpha = alpha;
+    // A pen stroke under the name: the port's colour, doubled in vermilion
+    // for the harbour the captain is bound for.
+    const left = cx - total / 2 + first * 0.6;
+    const right = cx + total / 2;
+    const base = cy + size * 0.62;
+    c.lineCap = "round";
+    c.strokeStyle = destination ? "#a8381f" : portAccentColor(label.port);
+    c.lineWidth = destination ? 1.6 : 1.2;
+    c.beginPath();
+    c.moveTo(left, base + 1);
+    c.quadraticCurveTo((left + right) / 2, base - 2, right + 6, base + 2);
+    c.stroke();
+    if (destination) {
+      c.lineWidth = 0.9;
+      c.beginPath();
+      c.moveTo(left + 8, base + 4.5);
+      c.quadraticCurveTo((left + right) / 2, base + 2, right, base + 5);
+      c.stroke();
+    }
+    c.textAlign = "center";
   }
 
   return {
