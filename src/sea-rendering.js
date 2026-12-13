@@ -34,7 +34,6 @@ import {
   sampleWaterReflection,
 } from "./core/seascape.js";
 import { getShipModelProfile } from "./core/ship-models.js";
-import { drawHullReflection } from "./ship-rendering.js";
 import {
   createRegionalWaterSampler,
   regionalWaveProfile,
@@ -1588,17 +1587,6 @@ export function createSeaRendering({
       c.save();
       c.translate(x, vessel.y);
       c.scale(size, size);
-      drawHullReflection(c, profile, heading, {
-        time: t,
-        roughness,
-        reducedMotion,
-        seed: vessel.idNum || 0,
-        speed: vessel.speed || 0,
-        anchored: vessel.anchored ?? false,
-        heel: vessel.heel || 0,
-        settle: vessel.settle || 0,
-        lighting,
-      });
       const top = -profile.length * 0.6;
       const span = profile.length * 1.2 + 42 * MAP_TILT_TAN;
       // Sail glints retain their finer striped clip above the hull ink.
