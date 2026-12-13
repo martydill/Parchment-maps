@@ -8447,3 +8447,15 @@ body.broadside-active #debugMenu {
       0 3px 8px rgba(58, 32, 14, 0.24);
   }
 }
+/* New ledger news: a quieter count than an officer's request. */
+.news-badge {
+  min-width: 18px;
+  padding: 2px 4px;
+  border-radius: 9px;
+  background: #5b4327;
+  font: bold 11px/14px var(--font-ui);
+  text-align: center;
+}
+.news-card.news-new {
+  border-left: 3px solid #8d231c;
+}

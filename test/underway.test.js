@@ -13,6 +13,7 @@ import {
   roughSeas,
   worldShoals,
 } from "../src/world-data.js";
+import { NOTICE_REARM_SECONDS } from "../src/core/notices.js";
 import { createShip } from "./helpers/game-fixture.js";
 import { getTestWorld, openSea } from "./helpers/test-world.js";
 
@@ -62,7 +63,6 @@ function sailing(overrides = {}, { input = idleHelm } = {}) {
   world.camera.x = ship.x;
   world.camera.y = ship.y;
   session.gameStarted = true;
-  session.edgeMessageCooldown = 0;
   world.visibility.revealCooldown = 0;
   return world;
 }
@@ -128,7 +128,6 @@ test("taking the helm at anchor weighs anchor and starts the voyage clock", () =
     resetVoyageTimeState: () => reset++,
   });
   world.session.gameStarted = true;
-  world.session.edgeMessageCooldown = 0;
   world.visibility.revealCooldown = 1;
   world.ship.anchored = true;
   world.advance(0.1);
@@ -149,7 +148,7 @@ test("at anchor with the helm idle she holds still", () => {
   assert.ok(Math.hypot(world.ship.x - x, world.ship.y - y) < 1);
 });
 
-test("the chart's edge turns the ship back and warns once in a while", () => {
+test("the chart's edge turns the ship back and warns once per incident", () => {
   const world = sailing();
   const { ship, WORLD } = world;
   ship.y = WORLD.h - MAP_MARGIN - 1;
@@ -161,7 +160,7 @@ test("the chart's edge turns the ship back and warns once in a while", () => {
   assert.equal(world.session.edgeRecoveryActive, true);
   assert.match(messages(world)[0], /^The chart ends here/);
   world.advance(0.1);
-  assert.equal(messages(world).length, 1, "notice held back by its cooldown");
+  assert.equal(messages(world).length, 1, "one warning for one incident");
   assert.ok(EDGE_RECOVERY_ZONE > MAP_MARGIN);
 });
 
@@ -177,6 +176,37 @@ test("running onto land backs her off into open water", () => {
   assert.ok(ship.x <= x + 5, "never onto land");
   assert.ok(ship.speed <= 14);
   assert.match(messages(world)[0], /^Shallows ahead/);
+  // Grinding along the coast does not repeat the warning.
+  for (let i = 0; i < 40; i++) {
+    ship.angle = 0;
+    ship.speed = 150;
+    coast = ship.x + 5;
+    world.advance(0.1);
+  }
+  assert.equal(
+    messages(world).filter((text) => text.startsWith("Shallows")).length,
+    1,
+  );
+});
+
+test("the shallows warning returns after a spell in open water", () => {
+  let coast = Infinity;
+  const world = sailing({ onLand: (x) => x > coast });
+  const { ship } = world;
+  const runAground = () => {
+    ship.angle = 0;
+    ship.speed = 150;
+    coast = ship.x + 5;
+    world.advance(0.1);
+  };
+  runAground();
+  coast = Infinity;
+  for (let t = 0; t < NOTICE_REARM_SECONDS + 1; t += 0.5) world.advance(0.5);
+  runAground();
+  assert.equal(
+    messages(world).filter((text) => text.startsWith("Shallows")).length,
+    2,
+  );
 });
 
 test("a title card on screen holds the edge and shallows notices back", () => {

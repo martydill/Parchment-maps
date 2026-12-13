@@ -34,19 +34,16 @@ export function createPortActions(ctx) {
   function announceHonors(honors) {
     for (const honor of honors) {
       addNews(`Battle honor: ${honor.name}`, honor.description);
-      showMessage(`HONOR AWARDED · ${honor.name}`, 4.5);
     }
   }
 
   function renameFlagship(name) {
     const result = renameShip(game.flagship, name, game.day);
-    // A name that already ends in a stop needs no second one.
-    showMessage(
-      result.ok
-        ? `She sails now as ${result.name}${/[.!?…]$/.test(result.name) ? "" : "."}`
-        : result.reason,
-    );
-    if (!result.ok) return false;
+    // The register shows the new name; only a refusal needs a notice.
+    if (!result.ok) {
+      showMessage(result.reason);
+      return false;
+    }
     renderShipPanel();
     saveGameState();
     return true;
@@ -72,7 +69,6 @@ export function createPortActions(ctx) {
       result.cost,
       session.currentPort.name,
     );
-    showMessage(`REFIT COMPLETE · ${game.flagship.name} wears her new colors.`);
     renderShipPanel();
     updateHud();
     saveGameState();
@@ -127,11 +123,14 @@ export function createPortActions(ctx) {
     advanceDays(preview.days);
     rememberLocalMarket();
     // Wages and other charges that fell due while the crew was ashore.
+    // The readiness panel shows the rested crew; only charges that fell due
+    // ashore would otherwise shrink the purse unexplained.
     const dueAshore = Math.max(0, coinsBeforeDay - game.coins);
-    showMessage(
-      `Shore leave restored the crew · ${preview.cost} crowns · 1 day${dueAshore ? ` · ${dueAshore} crowns in wages and dues paid while ashore` : ""}.`,
-      5,
-    );
+    if (dueAshore)
+      showMessage(
+        `Shore leave · ${dueAshore} crowns in wages and dues paid while ashore.`,
+        5,
+      );
     renderPortSystems();
     updateHud();
     saveGameState();
@@ -207,7 +206,6 @@ export function createPortActions(ctx) {
       event.title,
       `${event.body} ${event.roleLabel} gained ${event.traitLabel}.`,
     );
-    showMessage(`CREW PROGRESSION · ${event.traitLabel} gained.`, 4);
   }
 
   return {

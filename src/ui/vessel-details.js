@@ -116,7 +116,6 @@ export function createVesselDetails(ctx) {
           `Terms exchanged with ${rival.captain}`,
           `${rival.house} shared its current route and will remain marked on your chart through Day ${game.day + watchesToDays(5)}.`,
         );
-        showMessage("RIVAL INTELLIGENCE · Route tracking extended.", 4);
         openVesselDetails(merchant);
         updateHud();
       };
@@ -137,7 +136,6 @@ export function createVesselDetails(ctx) {
           `${rival.captain} received provisions at sea and now regards you more warmly.`,
         );
         applyRivalEvents(result.events);
-        showMessage("RIVAL AID · Relationship improved.", 4);
         openVesselDetails(merchant);
         updateHud();
       };

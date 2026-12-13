@@ -48,7 +48,6 @@ export function createTraffic(ctx) {
     routesFrom,
     sellPriceFor,
     ship,
-    showMessage,
     visibility,
     wrapX,
   } = ctx;
@@ -287,18 +286,16 @@ export function createTraffic(ctx) {
     }
   }
 
+  // Routine deliveries, loads and light weather show in the fleet ledger's
+  // tallies; only events worth a captain's attention reach the news.
   function reportFleetEvents(ship, events) {
     for (const event of events) {
       if (event.type === "delivery") {
+        if (!event.significant) continue;
         const goodName = goods[event.key]?.name || event.key;
-        const line = `${ship.name} delivered ${event.units} ${goodName} to ${event.port}.`;
-        if (event.significant) addNews("Fleet delivery", line);
-        else showMessage(line, 2.4);
-      } else if (event.type === "load") {
-        const goodName = goods[event.key]?.name || event.key;
-        showMessage(
-          `${ship.name} loaded ${event.units} ${goodName} at ${event.port} for ${event.cost} crowns.`,
-          2.4,
+        addNews(
+          "Fleet delivery",
+          `${ship.name} delivered ${event.units} ${goodName} to ${event.port}.`,
         );
       } else if (event.type === "stores") {
         addNews(
@@ -306,9 +303,11 @@ export function createTraffic(ctx) {
           `${ship.name} waits in ${event.port}: her stores cost ${event.cost} crowns and the purse cannot pay.`,
         );
       } else if (event.type === "storm") {
-        const line = `${ship.name} rode out a storm${event.damage ? ` · ${event.damage} damage` : ""}.`;
-        if (event.significant) addNews("Fleet vessel storms", line);
-        else showMessage(line, 2.4);
+        if (event.significant)
+          addNews(
+            "Fleet vessel storms",
+            `${ship.name} rode out a storm${event.damage ? ` · ${event.damage} damage` : ""}.`,
+          );
       } else if (event.type === "pirate") {
         const line = event.repelled
           ? `${ship.name} repelled a pirate attack.`

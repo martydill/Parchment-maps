@@ -13,7 +13,7 @@ function docked(overrides) {
   return world;
 }
 
-test("battle honors are logged and announced", () => {
+test("battle honors are logged in the news, without a notice", () => {
   const world = getTestWorld();
   world.announceHonors([
     { name: "Iron Keel", description: "Rammed a raider." },
@@ -23,22 +23,18 @@ test("battle honors are logged and announced", () => {
     world.game.news.map((item) => item.title),
     ["Battle honor: Storm Rider", "Battle honor: Iron Keel"],
   );
-  assert.deepEqual(messages(world), [
-    "HONOR AWARDED · Iron Keel",
-    "HONOR AWARDED · Storm Rider",
-  ]);
+  assert.deepEqual(messages(world), []);
   world.announceHonors([]);
 });
 
-test("renaming the flagship records the name and stops after punctuation", () => {
+test("renaming the flagship records the name; only a refusal is announced", () => {
   const world = getTestWorld();
   assert.equal(world.renameFlagship("Gull"), true);
   assert.equal(world.game.flagship.name, "Gull");
-  assert.equal(messages(world)[0], "She sails now as Gull.");
   world.renameFlagship("Fortune & Co.");
-  assert.equal(messages(world)[1], "She sails now as Fortune & Co.");
+  assert.deepEqual(messages(world), []);
   assert.equal(world.renameFlagship("Fortune & Co."), false);
-  assert.match(messages(world)[2], /already bears/);
+  assert.match(messages(world)[0], /already bears/);
   assert.deepEqual(uiNames(world), [
     "renderShipPanel",
     "saveGameState",
@@ -56,7 +52,7 @@ test("a refit needs a port and crowns, and charges for the new livery", () => {
   assert.equal(world.refitFlagship({ hull: "tar" }), true);
   assert.ok(world.game.coins < 2000);
   assert.equal(world.game.flagship.livery.hull, "tar");
-  assert.match(messages(world)[0], /^REFIT COMPLETE/);
+  assert.deepEqual(messages(world), [], "the register shows the new colors");
   assert.equal(world.refitFlagship({ hull: "tar" }), false, "unchanged");
   world.game.coins = 0;
   assert.equal(world.refitFlagship({ hull: "oxblood" }), false);
@@ -97,7 +93,7 @@ test("shore leave rests the crew for crowns and passes the day", () => {
   assert.equal(result.ok, true);
   assert.ok(world.game.day > 1);
   assert.ok(world.game.operations.morale > 30);
-  assert.match(messages(world)[0], /^Shore leave restored the crew/);
+  assert.deepEqual(messages(world), [], "nothing fell due ashore");
   assert.ok(world.game.marketNotes[ports[0].name], "market remembered");
   assert.deepEqual(uiNames(world).slice(-3), [
     "renderPortSystems",
@@ -196,6 +192,6 @@ test("a crew voyage event repairs, stocks and lifts the crew", () => {
   assert.equal(world.game.operations.provisions, 30);
   assert.equal(world.game.operations.morale, 50);
   assert.match(world.game.news[0].body, /Deck crew gained Shipwrights/);
-  assert.equal(messages(world)[0], "CREW PROGRESSION · Shipwrights gained.");
+  assert.deepEqual(messages(world), [], "the news carries it");
   world.applyCrewVoyageEvent({ morale: 0, title: "t", body: "b" });
 });

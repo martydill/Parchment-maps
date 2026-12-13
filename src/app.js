@@ -1,6 +1,7 @@
 import { automationOptions } from "./core/automation.js";
 import { liveryColors, shipHonorVisuals } from "./core/ship-identity.js";
 import { AMMUNITION } from "./core/broadside.js";
+import { createNoticeGates } from "./core/notices.js";
 import { createGameAutomation } from "./automation.js";
 import { createNotices } from "./ui/notices.js";
 import { wirePanels } from "./ui/panel-wiring.js";
@@ -422,7 +423,7 @@ const { hideMessage, queueNotice, showMessage, tickNotices } = createNotices({
   element: document.getElementById("message"),
 });
 session.edgeRecoveryActive = false;
-session.edgeMessageCooldown = 0;
+session.noticeGates = createNoticeGates();
 session.pendingCombat = null;
 session.pendingEncounterCombat = null;
 // The live broadside duel is transient presentation and simulation state; a
@@ -1796,12 +1797,11 @@ ui.course.addEventListener("click", followCurrentObjective);
 ui.plottedCourseOpen.addEventListener("click", () => {
   openChart();
 });
+// The course card and the chart's line vanish with the course: no notice.
 ui.plottedCourseClear.addEventListener("click", () => {
-  const destination = game.navigation.destination;
   clearCourse(game.navigation);
   updateHud();
   saveGameState();
-  showMessage(`Course for ${destination} cleared.`);
 });
 
 function isWorldPointExplored(x, y) {
@@ -2836,17 +2836,14 @@ document.getElementById("townDockButton").addEventListener("click", () => {
 document.getElementById("townCourseButton").addEventListener("click", () => {
   if (!session.selectedTown) return;
   const destination = session.selectedTown.name;
-  if (game.navigation.destination === destination) {
-    clearCourse(game.navigation);
-    showMessage(`Course for ${destination} cleared.`);
-  } else {
+  // The course card and the chart's line show the change: no notice.
+  if (game.navigation.destination === destination) clearCourse(game.navigation);
+  else
     plotCourse(
       game.navigation,
       destination,
       ports.map((port) => port.name),
     );
-    showMessage(`Course plotted for ${destination}.`);
-  }
   // A plotted course sends the captain back to the helm, not to the chart.
   session.townReturnsToChart = false;
   closeTownDetails();
