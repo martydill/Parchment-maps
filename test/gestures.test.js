@@ -8,9 +8,11 @@ import {
   isTap,
   joystickVector,
   keyBelongsToFocus,
+  pinchZoom,
   steppedZoom,
   tabKeyIndex,
   tapReach,
+  touchSpan,
   zoomKeyDirection,
 } from "../src/core/gestures.js";
 
@@ -49,6 +51,34 @@ test("zoom steps stay within the chart's limits", () => {
   assert.equal(steppedZoom(1, -1, limits), 0.8);
   assert.equal(steppedZoom(1.9, 1, limits), 2);
   assert.equal(steppedZoom(0.75, -1, limits), 0.7);
+});
+
+test("the span between two touches is their straight-line distance", () => {
+  assert.equal(touchSpan({ x: 10, y: 20 }, { x: 13, y: 24 }), 5);
+  assert.equal(touchSpan({ x: 7, y: 7 }, { x: 7, y: 7 }), 0);
+});
+
+test("spreading the fingers zooms in and closing them zooms out", () => {
+  const limits = { min: 0.7, max: 1.5 };
+  assert.equal(pinchZoom(1, 100, 100, limits), 1);
+  assert.equal(pinchZoom(1, 100, 120, limits), 1.2);
+  assert.equal(pinchZoom(1, 100, 80, limits), 0.8);
+  // The zoom follows the fingers from where the pinch began.
+  assert.equal(pinchZoom(0.8, 100, 150, limits), 1.2000000000000002);
+});
+
+test("a pinch stays within the chart's limits", () => {
+  const limits = { min: 0.7, max: 1.5 };
+  assert.equal(pinchZoom(1, 100, 400, limits), 1.5);
+  assert.equal(pinchZoom(1, 100, 10, limits), 0.7);
+  assert.equal(pinchZoom(1.5, 100, 200, limits), 1.5);
+});
+
+test("a pinch with no span to measure keeps the zoom", () => {
+  const limits = { min: 0.7, max: 1.5 };
+  assert.equal(pinchZoom(1.1, 0, 50, limits), 1.1);
+  assert.equal(pinchZoom(1.1, 50, 0, limits), 1.1);
+  assert.equal(pinchZoom(1.1, Number.NaN, 50, limits), 1.1);
 });
 
 test("plus and minus keys zoom, on the main keys and the keypad", () => {
