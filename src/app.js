@@ -2424,15 +2424,20 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-function changeZoom(direction) {
+const ZOOM_LIMITS = { min: MIN_ZOOM, max: MAX_ZOOM };
+
+// Sets the zoom the captain has chosen; encounters keep their own framing.
+function setZoom(zoom) {
   if (encounters.active) return;
-  const targetZoom = steppedZoom(camera.zoom, direction, {
-    min: MIN_ZOOM,
-    max: MAX_ZOOM,
-    step: ZOOM_STEP,
-  });
+  const targetZoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
   userZoom = targetZoom / viewportZoom;
   camera.zoom = targetZoom;
+}
+
+function changeZoom(direction) {
+  setZoom(
+    steppedZoom(camera.zoom, direction, { ...ZOOM_LIMITS, step: ZOOM_STEP }),
+  );
 }
 
 const { releaseHelm } = wireHelmInput({
@@ -3099,6 +3104,8 @@ const { cancelTap } = wireMapPointer({
   renderChart,
   screenToWorld,
   session,
+  setZoom,
+  zoomLimits: ZOOM_LIMITS,
 });
 document
   .getElementById("closeMap")
