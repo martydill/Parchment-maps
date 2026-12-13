@@ -362,15 +362,16 @@ export function buildWakeRibbon(trail, time, worldWidth) {
     if (age < 0 || age >= lifetime) continue;
     const x = nearestWrapped(point.x, previousX, worldWidth);
     previousX = x;
+    // Up to 1.3 for a hull surging past her top speed: wider, not brighter.
     const strength = Number.isFinite(point.strength)
-      ? clamp(point.strength, 0, 1)
+      ? clamp(point.strength, 0, 1.3)
       : 1;
     sections.push({
       x,
       y: point.y,
       seed: point.time * 0.001,
       width: (2 + age * 5.5) * (0.45 + strength * 0.55),
-      alpha: (1 - age / lifetime) ** 2 * 0.48 * strength,
+      alpha: (1 - age / lifetime) ** 2 * 0.48 * Math.min(1, strength),
       ...(point.breakBefore ? { breakBefore: true } : {}),
     });
   }

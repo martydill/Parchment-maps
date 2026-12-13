@@ -695,6 +695,9 @@ body.encounter-active #hud {
   color: #483421;
   overflow-wrap: anywhere;
 }
+#speedText.in-irons {
+  color: #982f22;
+}
 #hullText.worn {
   color: #855014;
 }

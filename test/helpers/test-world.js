@@ -122,6 +122,10 @@ export function getTestWorld(overrides = {}) {
     combatReportOpen: () => false,
     panelCoversSea: () => false,
     encounterTitleShowing: () => false,
+    // Sailing presentation hooks: camera lead, hits, tacks.
+    followCamera: () => ({ x: 0, y: 0 }),
+    onImpact: () => {},
+    onSailEvent: () => {},
     now: () => 0,
     ...uiCalls(effects.log),
     ...overrides,

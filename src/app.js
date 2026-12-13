@@ -14,6 +14,7 @@ import { createDebugMenu } from "./ui/debug-menu.js";
 import { createDebugScenarios } from "./game/debug-scenarios.js";
 import { readStoredSave, restoreGame } from "./game/save-game.js";
 import { createUnderway, MAP_MARGIN } from "./game/underway.js";
+import { createSailFeel } from "./game/sail-feel.js";
 import {
   bakeMerchantLanes,
   buildNavigation,
@@ -1622,6 +1623,10 @@ const panelContext = {
   get nearPort() {
     return session.nearPort;
   },
+  // The ship's point of sail while she sails (null at anchor or in port).
+  get sailTrim() {
+    return ship.anchored || session.currentPort ? null : session.sailTrim;
+  },
   getPortByName,
   guildStanding,
   inventory: { ship },
@@ -2227,8 +2232,23 @@ function panelCoversSea() {
   );
 }
 
+const sailFeel = createSailFeel({
+  camera,
+  currentStormArc,
+  currentWeather,
+  encounterTitleShowing: () => !encounterOverlay.hidden,
+  playCue,
+  reducedMotion,
+  restingZoom: () => restingZoom(),
+  session,
+  ship,
+  showMessage,
+});
 const underway = createUnderway({
   WORLD,
+  followCamera: sailFeel.followCamera,
+  onImpact: sailFeel.onImpact,
+  onSailEvent: sailFeel.onSailEvent,
   advanceUnderwayTime,
   announceHonors,
   camera,
@@ -2427,7 +2447,9 @@ function loop(now) {
       detectedTier = autoGraphicsTier.tier;
       applyGraphicsProfile();
     }
-    advanceGameFrame(dt, Math.max(0, frameMs / 1000), now);
+    // Hit-stop: a hard knock holds the action still for a few frames.
+    if (!sailFeel.tick(Math.max(0, frameMs / 1000)))
+      advanceGameFrame(dt, Math.max(0, frameMs / 1000), now);
     updateSoundscape(dt);
     render();
     animatePortPanels(now);
@@ -2442,7 +2464,8 @@ const ZOOM_LIMITS = { min: MIN_ZOOM, max: MAX_ZOOM };
 function setZoom(zoom) {
   if (encounters.active) return;
   const targetZoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
-  userZoom = targetZoom / viewportZoom;
+  // `zoom` is what the screen shows, which heavy weather pulls back.
+  userZoom = targetZoom / (viewportZoom * sailFeel.zoomFactor());
   camera.zoom = targetZoom;
 }
 
@@ -2616,6 +2639,7 @@ function chooseCombatAction(action) {
 const broadsideHud = document.getElementById("broadsideHud");
 const duel = createBroadsideSession({
   WORLD,
+  onImpact: (trauma, hitstop) => sailFeel.onImpact(trauma, hitstop),
   announceBroadside: (text) => announceBroadside(text),
   applyCombatResult,
   camera,
@@ -3032,7 +3056,13 @@ const { render } = createWorldRendering({
   WORLD,
   activeLighthouses,
   automationConfig,
-  broadsideShakeOffset,
+  // Broadside recoil and the knocks of groundings and hits share the shake.
+  screenShake: (time) => {
+    const duel = broadsideShakeOffset(time);
+    const knock = sailFeel.shakeOffset(time);
+    return { x: duel.x + knock.x, y: duel.y + knock.y };
+  },
+  sailPresentation: (moving) => sailFeel.presentation(moving),
   cachedShoals,
   camera,
   chartSpray,

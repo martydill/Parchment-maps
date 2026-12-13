@@ -147,8 +147,11 @@ export function drawBowWater(c, profile, motion, windX, windY, seed = 0) {
     }
 
     // Short ballistic droplets rise from the entry, then settle back onto the
-    // surface. Their size, height, and wind drift all build with ship speed.
-    for (let index = 0; index < 9; index++) {
+    // surface. Their size, height, and wind drift all build with ship speed;
+    // driven hard, she throws more of them, higher, in sheets off the bow.
+    const surge = motion.surge ?? 0;
+    const droplets = 9 + Math.round(surge * 14);
+    for (let index = 0; index < droplets; index++) {
       const particle = particles[index];
       const age = (particle.phase + flow * 1.7 + seed * 0.137) % 1;
       const fade = Math.sin(Math.PI * age) * (1 - age);
@@ -156,7 +159,7 @@ export function drawBowWater(c, profile, motion, windX, windY, seed = 0) {
       const [px, py] = shoulderPoint(beam, length, spread, strength, side);
       const lift =
         Math.sin(Math.PI * age) *
-        (1.2 + strength * 3.8) *
+        (1.2 + strength * 3.8 + surge * (2 + particle.stretch * 3)) *
         (0.55 + motion.spray * 0.45);
       const drift = (0.15 + age * age * 3) * motion.spray * strength;
       const radius = (0.2 + particle.size * 0.38) * (0.5 + strength * 0.7);

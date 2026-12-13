@@ -256,6 +256,8 @@ test("cue recipes are tuned to the season and scale storm severity", () => {
     "cannon",
     "land",
     "storm",
+    "sails",
+    "aground",
   ]);
   assert.equal(cueRecipe("missing"), null);
   const spring = cueRecipe("contract", seasonalKey(1));

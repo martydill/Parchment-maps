@@ -344,6 +344,22 @@ const CUES = {
       { type: "bell", degree: 0, time: 0.8, length: 2, gain: 0.35, octave: -1 },
     ],
   },
+  // Canvas cracking full as the sails fill on the new tack.
+  sails: {
+    channel: "effects",
+    voices: [
+      { type: "thunder", time: 0, length: 0.32, gain: 0.32 },
+      { type: "bell", degree: 4, time: 0.08, length: 0.7, gain: 0.18 },
+    ],
+  },
+  // The keel grinding onto rock or sand.
+  aground: {
+    channel: "effects",
+    voices: [
+      { type: "boom", time: 0, length: 0.9, gain: 0.75 },
+      { type: "thunder", time: 0.04, length: 1.1, gain: 0.45 },
+    ],
+  },
 };
 
 export const SOUND_CUES = Object.keys(CUES);

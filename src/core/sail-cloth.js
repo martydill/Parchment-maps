@@ -10,10 +10,19 @@ export function updateSailResponse(
     angle = 0,
     windAngle = 0,
     windStrength = 0,
+    // 1 when the sails shake empty head to wind; 0 when they draw.
+    luff = 0,
+    // 0..1 as a hard-pressed rig stretches its canvas taut.
+    strain = 0,
     reducedMotion = false,
   } = {},
 ) {
-  const pressure = 0.25 + clamp(windStrength / 0.22, 0, 1) * 1.75;
+  const shaking = clamp(Number(luff) || 0, 0, 1);
+  const taut = clamp(Number(strain) || 0, 0, 1);
+  const pressure =
+    (0.25 + clamp(windStrength / 0.22, 0, 1) * 1.75) *
+    (1 - shaking * 0.8) *
+    (1 + taut * 0.3);
   const relative = windAngle - angle;
   const target = {
     x: Math.sin(relative) * pressure,
@@ -21,9 +30,9 @@ export function updateSailResponse(
   };
   const dt = previous ? time - previous.time : 0;
   if (!previous || reducedMotion || dt < 0 || dt > 1)
-    return { ...target, vx: 0, vy: 0, time };
+    return { ...target, vx: 0, vy: 0, time, luff: shaking, strain: taut };
   if (dt === 0) return previous;
-  const result = { time };
+  const result = { time, luff: shaking, strain: taut };
   const frequency = 4.8;
   const decay = Math.exp(-frequency * dt);
   for (const axis of ["x", "y"]) {
@@ -51,6 +60,8 @@ export function sampleSailPoint(
     seed = 0,
     panel = 0,
     freeEdge = false,
+    luff = 0,
+    strain = 0,
     reducedMotion = false,
   },
 ) {
@@ -67,16 +78,32 @@ export function sampleSailPoint(
     point[0] * 0.29 +
     seed * 2.399963 +
     panel * 1.7;
+  // A taut, hard-driven sail smooths its ripples; a luffing one shivers
+  // all over in fast folds that run up from the foot.
   const ripple = reducedMotion
     ? 0
-    : Math.sin(phase) * Math.sin(Math.PI * v) * pressure * 0.1;
+    : Math.sin(phase) *
+      Math.sin(Math.PI * v) *
+      pressure *
+      0.1 *
+      (1 - strain * 0.6);
   const flutter = reducedMotion
     ? 0
     : Math.sin(phase + 0.8) * foot * pressure * 0.12;
+  // Corners, head and the shared fan boundaries stay attached (both
+  // weights vanish there), so the shaking cloth never tears free.
+  const shiver =
+    reducedMotion || !luff
+      ? 0
+      : luff *
+        Math.sin(time * 17 - point[2] * 1.1 + seed * 2.4 + panel * 2.1) *
+        (Math.sin(Math.PI * v) * 0.8 + foot * 0.6) *
+        0.42;
+  const belly = 1.35 * (1 + strain * 0.25);
   return [
-    point[0] + x * (bow * 1.35 + foot * 0.35) - y * ripple,
-    point[1] + y * (bow * 1.35 + foot * 0.35) + x * ripple + flutter,
-    point[2] - foot * (0.45 + pressure * 0.45) + flutter * 0.65,
+    point[0] + x * (bow * belly + foot * 0.35) - y * ripple + shiver,
+    point[1] + y * (bow * belly + foot * 0.35) + x * ripple + flutter,
+    point[2] - foot * (0.45 + pressure * 0.45) + flutter * 0.65 + shiver * 0.4,
   ];
 }
 

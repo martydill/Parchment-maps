@@ -2321,12 +2321,19 @@ export function drawShip(
   const damage = environment.damage || null;
   const damageKey = environment.damageKey || null;
   const clock = environment.time ?? performance.now() / 1000;
+  const sampled = sampleShipMotion({
+    time: clock,
+    ...environment,
+    windStrength,
+  });
+  // The point of sail heels her to leeward and throws more spray at speed.
+  const sail = environment.sail || null;
   const motion = {
-    ...sampleShipMotion({
-      time: clock,
-      ...environment,
-      windStrength,
-    }),
+    ...sampled,
+    roll: sampled.roll + (sail?.heel ?? 0),
+    spray: sampled.spray + (sail?.spray ?? 0) * 0.9,
+    wake: sampled.wake * (1 + (sail?.spray ?? 0) * 0.35),
+    surge: sail?.spray ?? 0,
     // Deck hands sample the same frozen clock the hull does.
     time: environment.reducedMotion ? 0 : clock,
     reducedMotion: environment.reducedMotion,
@@ -2336,6 +2343,8 @@ export function drawShip(
     angle,
     windAngle,
     windStrength,
+    luff: sail?.luff ?? 0,
+    strain: sail?.strain ?? 0,
     time: clock,
   });
   const lighting = { ...sceneLighting(), ...environment.lighting };

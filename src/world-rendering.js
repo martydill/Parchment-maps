@@ -19,7 +19,8 @@ export function createWorldRendering(deps) {
     WORLD,
     activeLighthouses,
     automationConfig,
-    broadsideShakeOffset,
+    screenShake,
+    sailPresentation = () => null,
     cachedShoals,
     camera,
     chartSpray,
@@ -191,7 +192,7 @@ export function createWorldRendering(deps) {
       !session.currentPort &&
       !session.selectedTown &&
       (!session.pendingCombat || Boolean(session.broadside));
-    const shake = broadsideShakeOffset(time);
+    const shake = screenShake(time);
     const worldTransform = () => {
       ctx.save();
       ctx.translate(view.vw / 2 + shake.x, view.vh / 2 + shake.y);
@@ -565,6 +566,8 @@ export function createWorldRendering(deps) {
       });
     }
     const playerDamage = shipDamageState();
+    // Heel, straining canvas and bow spray from the point of sail.
+    const sail = sailPresentation(moving);
     seaRendering.drawReflections(ctx, {
       camera,
       vw: view.vw,
@@ -582,7 +585,7 @@ export function createWorldRendering(deps) {
           scale: 1.82,
           speed: moving ? ship.speed : 0,
           anchored: ship.anchored,
-          heel: playerDamage?.heel ?? 0,
+          heel: (playerDamage?.heel ?? 0) + (sail?.heel ?? 0),
           settle: playerDamage?.settle ?? 0,
         },
       ],
@@ -609,6 +612,7 @@ export function createWorldRendering(deps) {
         worldWidth: WORLD.w,
         damage: playerDamage,
         damageKey: game,
+        sail,
         ...playerShipLook(),
         bioluminescence: vesselBioluminescence(
           ship,

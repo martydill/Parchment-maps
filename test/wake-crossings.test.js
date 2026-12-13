@@ -178,7 +178,7 @@ test("sample counts, event counts and retention are bounded and reset cleanly", 
   for (let i = 0; i < 140; i++)
     system.update([vessel("a", i * 3, 0, { speed: 500 })], i * 90);
   assert.equal(system.trails.get("a").points.length, 128);
-  assert.equal(system.trails.get("a").points[0].strength, 1);
+  assert.equal(system.trails.get("a").points[0].strength, 1.3);
   system.clear();
   const before = [],
     after = [];

@@ -42,6 +42,8 @@ export function createBroadsideSession(ctx) {
     duelView,
     encounterTitleShowing,
     game,
+    // Hit-stop and shake for a ball striking the player's hull.
+    onImpact,
     playCue,
     raiderOpenWater,
     raiderRouteToward,
@@ -244,7 +246,11 @@ export function createBroadsideSession(ctx) {
           life: 0.7,
           ammo: event.ammo,
         });
-        if (event.owner === "enemy") shake = Math.max(shake, 0.8);
+        if (event.owner === "enemy") {
+          shake = Math.max(shake, 0.8);
+          // A few frames of hit-stop sell the weight of a ball striking home.
+          onImpact(0, 0.07);
+        }
       } else if (event.type === "splash") {
         addBroadsideFx({ type: "splash", x: event.x, y: event.y, life: 0.9 });
       } else if (event.type === "grapple") {

@@ -332,3 +332,106 @@ test("during an encounter the camera holds unless motion is reduced", () => {
   world.advance(0.1);
   assert.equal(world.camera.x, 0);
 });
+
+test("the point of sail sets drive: straight into the wind she barely makes way", () => {
+  const run = (angle) => {
+    const world = sailing({ onLand: () => false }, { input: helm(angle) });
+    Object.assign(world.ship, { angle, speed: 0 });
+    // Wind blows east; calm it so drift does not muddy the comparison.
+    Object.assign(world.game, { windAngle: 0, windStrength: 0.15 });
+    for (let i = 0; i < 300; i++) world.advance(1 / 30);
+    return world;
+  };
+  const beam = run(Math.PI / 2);
+  const eye = run(Math.PI);
+  // The wind swings as she sails, so this is roughly a reach by now.
+  assert.match(beam.session.sailTrim.name, /reach/);
+  assert.ok(eye.ship.speed < beam.ship.speed * 0.5);
+  // A board close-hauled gains more ground to windward than pointing at the eye.
+  const tacking = run(Math.PI - 50 * (Math.PI / 180));
+  const startX = (world) => openSea(world).x;
+  assert.ok(
+    startX(tacking) - tacking.ship.x > startX(eye) - eye.ship.x,
+    "close-hauled makes better way to windward",
+  );
+});
+
+test("swinging through the wind's eye reports the tack", () => {
+  const events = [];
+  let wheel = helm(Math.PI - 1);
+  const world = sailing({
+    onLand: () => false,
+    onSailEvent: (event) => events.push(event),
+    readInput: () => wheel,
+  });
+  Object.assign(world.game, { windAngle: 0, windStrength: 0.15 });
+  Object.assign(world.ship, { angle: Math.PI - 1, speed: 150 });
+  world.advance(1 / 30);
+  wheel = helm(Math.PI + 1);
+  for (let i = 0; i < 90; i++) world.advance(1 / 30);
+  assert.ok(
+    events.some((event) => event.type === "tack"),
+    JSON.stringify(events),
+  );
+});
+
+test("running aground at speed knocks the ship; a gentle touch does not", () => {
+  const knocks = [];
+  let coast = Infinity;
+  const world = sailing({
+    onLand: (x) => x > coast,
+    onImpact: (...args) => knocks.push(args),
+  });
+  const { ship } = world;
+  ship.angle = 0;
+  ship.speed = 150;
+  coast = ship.x + 5;
+  world.advance(0.05);
+  assert.equal(knocks.length, 1);
+  assert.equal(knocks[0][2], "grounding");
+  assert.ok(knocks[0][1] > 0, "a hard grounding holds for a few frames");
+  // Recovered at a crawl, nudging the coast again is no hit.
+  ship.angle = 0;
+  ship.speed = 10;
+  coast = ship.x + 5;
+  world.advance(0.05);
+  assert.equal(knocks.length, 1);
+});
+
+test("shoal and storm hazards that strike shake the view", () => {
+  const knocks = [];
+  const world = sailing({
+    onLand: () => false,
+    onImpact: (...args) => knocks.push(args[2]),
+    resolveUnderwayDanger: () => true,
+  });
+  const [x, y] = worldShoals[0];
+  Object.assign(world.ship, { x, y, speed: 120 });
+  world.game.voyageDistance = 1000;
+  world.advance(0.016);
+  assert.deepEqual(knocks, ["shoal"]);
+
+  const stormy = [];
+  const squallWorld = sailing({
+    onLand: () => false,
+    onImpact: (...args) => stormy.push(args[2]),
+    resolveUnderwayDanger: () => true,
+  });
+  const squall = roughSeas[0];
+  Object.assign(squallWorld.ship, { x: squall.x, y: squall.y, speed: 150 });
+  squallWorld.game.voyageDistance = 5000;
+  squallWorld.game.day = 20;
+  squallWorld.advance(0.016);
+  assert.deepEqual(stormy, ["storm"]);
+});
+
+test("the camera follows the lead the sail feel asks for", () => {
+  const world = sailing({
+    onLand: () => false,
+    followCamera: () => ({ x: 100, y: -40 }),
+  });
+  const { ship, camera } = world;
+  for (let i = 0; i < 120; i++) world.advance(1 / 30);
+  assert.ok(Math.abs(camera.x - (ship.x + 100)) < 5);
+  assert.ok(Math.abs(camera.y - (ship.y - 40)) < 5);
+});
