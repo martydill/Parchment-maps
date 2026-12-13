@@ -13,6 +13,31 @@ export function labelZoomOpacity(zoom, tier) {
   return t * t * (3 - 2 * t);
 }
 
+// What cached lettering depends on, in steps below a visible change: each
+// tier's zoom fade in 1/64 of its opacity, and the emboss (from inkRelief in
+// paper-relief.js) in quarter screen pixels of offset, 1/32 of opacity and
+// fours of each color channel. `scale` is screen pixels per world unit.
+export function letteringKey(zoom, relief = null, scale = 1) {
+  const fades = ["region", "sea"].map((tier) =>
+    Math.round(labelZoomOpacity(zoom, tier) * 64),
+  );
+  if (!relief) return fades.join(":");
+  const offset = (value) => Math.round(value * scale * 4);
+  const ink = (color) =>
+    (color.match(/[\d.]+/g) ?? [])
+      .map((value, channel) =>
+        Math.round(Number(value) * (channel < 3 ? 0.25 : 32)),
+      )
+      .join(",");
+  return [
+    ...fades,
+    offset(relief.highlight.dx),
+    offset(relief.highlight.dy),
+    ink(relief.highlight.color),
+    ink(relief.shadow.color),
+  ].join(":");
+}
+
 // A shallow parabola with a horizontal midpoint tangent, rotated as one
 // landform. The center stays fixed as tracking or font metrics change.
 export function letteringPoint(path, t) {

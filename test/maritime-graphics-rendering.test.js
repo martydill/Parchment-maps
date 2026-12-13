@@ -145,7 +145,7 @@ test("winter rim and floe plates are cached, cull offscreen, and repeat across t
     );
   }));
 
-test("mountain shading paints sun buckets on first use and draws only adjacent ones without rebaking", () =>
+test("mountain shading paints sun buckets on first use and crossfades their cached images without repainting", () =>
   withCanvases((canvases) => {
     const terrainPlans = new Map([
       [
@@ -177,18 +177,23 @@ test("mountain shading paints sun buckets on first use and draws only adjacent o
       renderer.draw(view.c, { ...options, camera, lighting });
       return view;
     };
-    // Only the shared cached image clears itself before painting.
+    // Only the cached images clear themselves before painting.
     const isCache = (canvas) =>
       canvas.recorder.calls.some(({ key }) => key === "clearRect");
+    const caches = () => canvases.filter(isCache);
     const plates = () => canvases.filter((canvas) => !isCache(canvas));
     const painted = (run) => {
-      const cache = canvases.find(isCache);
-      const mark = cache?.recorder.calls.length ?? 0;
+      const marks = new Map(
+        canvases.map((canvas) => [canvas, canvas.recorder.calls.length]),
+      );
       const view = run();
-      const draws = (canvases.find(isCache)?.recorder.calls ?? [])
-        .slice(mark)
-        .filter(({ key }) => key === "drawImage");
-      return { view, draws };
+      const draws = caches().flatMap((canvas) =>
+        canvas.recorder.calls
+          .slice(marks.get(canvas) ?? 0)
+          .filter(({ key }) => key === "drawImage"),
+      );
+      const composites = view.calls.filter(({ key }) => key === "drawImage");
+      return { view, draws, composites };
     };
     const night = draw(sceneLighting(0));
     assert.equal(night.calls.length, 0);
@@ -198,17 +203,27 @@ test("mountain shading paints sun buckets on first use and draws only adjacent o
     assert.equal(canvases.length, 0, "an offscreen island paints no plates");
     const day = painted(() => draw(sceneLighting(0.5)));
     assert.equal(plates().length, 2, "midday paints its two sun buckets");
+    assert.equal(caches().length, 2, "each bucket has its own image");
     assert.equal(day.draws.length, 2);
-    assert.equal(
-      day.view.calls.filter(({ key }) => key === "drawImage").length,
-      1,
-      "the view composites one cached image",
+    assert.ok(
+      day.draws.every(({ alpha }) => alpha === 0.8),
+      "plates are painted at the view alpha",
+    );
+    assert.deepEqual(
+      day.composites.map(({ alpha }) => alpha),
+      [0.5, 0.5],
+      "the view composites both images at their share of the mix",
     );
     assert.equal(day.view.c.globalAlpha, 0.8);
-    assert.equal(day.draws[0].alpha, 0.8 * 0.5, "plates keep the view alpha");
+    const later = painted(() => draw(sceneLighting(0.55)));
+    assert.equal(later.draws.length, 0, "a moving sun only fades the images");
+    assert.equal(later.composites.length, 2);
+    assert.ok(later.composites[0].alpha < 0.5);
+    assert.ok(later.composites[1].alpha > 0.5);
     const dawn = painted(() => draw(sceneLighting(0.3)));
-    assert.notDeepEqual(dawn.draws, day.draws);
+    assert.equal(dawn.draws.length, 1, "dawn keeps the shared bucket's image");
     assert.equal(plates().length, 3, "dawn reuses one bucket and adds one");
+    assert.equal(caches().length, 2, "and hands it the spare image");
     draw(sceneLighting(0.5));
     assert.equal(plates().length, 3, "plates are never rebaked");
     const seam = painted(() =>
