@@ -57,3 +57,30 @@ test("queued notices show in turn, and hiding clears the timer", () => {
   assert.equal(element.textContent, "Dawn at sea.");
   assert.equal(api.openNoticePanel(), null);
 });
+
+test("an open panel moves the whole notice stack, not the notice alone", (t) => {
+  globalThis.getComputedStyle = () => ({ display: "grid" });
+  t.after(() => delete globalThis.getComputedStyle);
+  const element = fakeElement();
+  const stack = { style: {}, offsetHeight: 40 };
+  const panel = {
+    hidden: false,
+    getClientRects: () => [{}],
+    querySelector: () => null,
+    firstElementChild: {
+      getBoundingClientRect: () => ({ top: 200, bottom: 700 }),
+    },
+  };
+  const api = createNotices({
+    element,
+    stack,
+    document: { getElementById: (id) => (id === "portPanel" ? panel : null) },
+    now: () => 0,
+    viewHeight: () => 800,
+    panelIds: ["portPanel"],
+  });
+  api.showMessage("Under way.");
+  assert.equal(stack.style.bottom, "auto");
+  assert.equal(stack.style.top, "80px");
+  assert.equal(element.style.top, undefined);
+});

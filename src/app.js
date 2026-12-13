@@ -420,6 +420,7 @@ session.currentPort = null;
 session.selectedTown = null;
 const { hideMessage, queueNotice, showMessage, tickNotices } = createNotices({
   element: document.getElementById("message"),
+  stack: document.getElementById("notices"),
 });
 session.edgeRecoveryActive = false;
 session.edgeMessageCooldown = 0;

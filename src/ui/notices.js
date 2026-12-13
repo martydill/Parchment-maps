@@ -1,7 +1,8 @@
-// The notice line across the top of the screen: showing it, holding an
-// important one against lesser news, the queue of notices waiting their
-// turn, and moving it clear of any open panel. The rules are in
-// core/notices.js; this keeps the element in step with them.
+// The passing notice in the notice stack: showing it, holding an important
+// one against lesser news, the queue of notices waiting their turn, and
+// moving the stack clear of any open panel. Standing sea conditions share
+// the stack (see sea-warning.js). The rules are in core/notices.js; this
+// keeps the elements in step with them.
 import {
   dialogBandTop,
   enqueueNotice,
@@ -27,6 +28,8 @@ const NOTICE_CLEAR_PANELS = [
 
 export function createNotices({
   element,
+  // The container the notice sits in, which is what gets moved.
+  stack = element,
   document = globalThis.document,
   now = () => performance.now(),
   viewHeight = () => innerHeight,
@@ -99,12 +102,12 @@ export function createNotices({
   }
 
   function placeMessage() {
-    const style = element.style;
+    const style = stack.style;
     style.left = style.top = style.bottom = style.maxWidth = "";
     if (!element.classList.contains("show")) return;
     const panel = openNoticePanel();
     if (!panel) return;
-    const height = element.offsetHeight;
+    const height = stack.offsetHeight;
     const header = panel.querySelector(".port-header");
     const identity = header?.querySelector(".port-identity");
     const stats = header?.querySelector(".port-grid");
