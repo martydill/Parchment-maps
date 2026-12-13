@@ -6,12 +6,15 @@ import {
   italicLettering,
   labelZoomOpacity,
   layoutPathGlyphs,
+  letteringKey,
   letteringPoint,
   penInkDensity,
   regionalLettering,
   swashFlourishes,
 } from "./core/cartography.js";
 import { hashString } from "./core/math.js";
+import { MAP_TILT_COS } from "./core/projection.js";
+import { createWorldLayerCache } from "./world-layer-cache.js";
 
 // Two inks, as on a hand-drawn chart: iron-gall for coasts and land, which
 // browns as it ages, and a thinner sepia for water. Vermilion picks out the
@@ -117,113 +120,145 @@ export function createCartographicRendering({ lands, seas, worldWidth }) {
     }
     prepared = true;
   }
+  // `relief` (from inkRelief in core/paper-relief.js) embosses each glyph:
+  // a highlight edge toward the light and a shadow edge away from it.
+  function draw(
+    c,
+    { zoom = 1, overview = false, copies = [0], bounds, relief = null } = {},
+  ) {
+    c.save();
+    if (!prepared) prepare(c);
+    const inheritedAlpha = c.globalAlpha;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.lineJoin = "round";
+    c.lineWidth = 2.5;
+    c.strokeStyle = "rgba(236,220,181,.65)";
+    for (const label of labels) {
+      c.globalAlpha =
+        inheritedAlpha *
+        (overview ? 1 : labelZoomOpacity(zoom, label.tier)) *
+        (label.tier === "sea" ? 0.66 : 0.74);
+      if (c.globalAlpha < 0.01) continue;
+      const labelAlpha = c.globalAlpha;
+      const ink =
+        label.tier === "region"
+          ? IRON_GALL
+          : label.warm
+            ? SEPIA_WARM
+            : SEPIA_WATER;
+      for (const offset of copies) {
+        const radius =
+          label.path.span / 2 + Math.abs(label.path.bend) + label.size;
+        if (
+          bounds &&
+          (label.path.x + offset + radius < bounds.left ||
+            label.path.x + offset - radius > bounds.right ||
+            label.path.y + radius < bounds.top ||
+            label.path.y - radius > bounds.bottom)
+        )
+          continue;
+        if (label.flourishes.length) {
+          c.save();
+          c.globalAlpha = labelAlpha * 0.8;
+          c.strokeStyle = ink;
+          c.lineCap = "round";
+          for (const swash of label.flourishes) {
+            // A heavier pen stroke on the outward sweep, a hairline curl.
+            c.lineWidth = Math.max(1, label.size * 0.07);
+            c.beginPath();
+            c.moveTo(swash.from.x + offset, swash.from.y);
+            c.bezierCurveTo(
+              swash.c1.x + offset,
+              swash.c1.y,
+              swash.c2.x + offset,
+              swash.c2.y,
+              swash.to.x + offset,
+              swash.to.y,
+            );
+            c.stroke();
+            c.lineWidth = Math.max(0.6, label.size * 0.035);
+            c.beginPath();
+            c.moveTo(swash.to.x + offset, swash.to.y);
+            c.bezierCurveTo(
+              swash.tail.c1.x + offset,
+              swash.tail.c1.y,
+              swash.tail.c2.x + offset,
+              swash.tail.c2.y,
+              swash.tail.to.x + offset,
+              swash.tail.to.y,
+            );
+            c.stroke();
+          }
+          c.restore();
+        }
+        label.glyphs.forEach((glyph, index) => {
+          const rubric = label.rubric && index === 0;
+          c.save();
+          c.font = rubric ? label.initialFont : label.font;
+          c.fillStyle = rubric ? VERMILION : ink;
+          // The quill runs dry across a word until the next dip.
+          c.globalAlpha = labelAlpha * (rubric ? 1 : label.ink[index]);
+          c.translate(glyph.x + offset, glyph.y);
+          c.rotate(glyph.angle);
+          c.strokeText(label.text[index], 0, 0);
+          if (relief) {
+            // Offsets are world-space; rotate them into the glyph frame.
+            const cos = Math.cos(-glyph.angle);
+            const sin = Math.sin(-glyph.angle);
+            const glyphInk = c.fillStyle;
+            for (const edge of [relief.shadow, relief.highlight]) {
+              c.fillStyle = edge.color;
+              c.fillText(
+                label.text[index],
+                edge.dx * cos - edge.dy * sin,
+                edge.dx * sin + edge.dy * cos,
+              );
+            }
+            c.fillStyle = glyphInk;
+          }
+          c.fillText(label.text[index], 0, 0);
+          c.restore();
+        });
+      }
+    }
+    c.restore();
+  }
+  // The sailing view's lettering is kept in a padded image that pans with
+  // the chart: drawn glyph by glyph, the names cost several hundred text
+  // draws a frame. The image repaints when the view pans past its padding or
+  // zooms, and when the zoom fade or the light visibly changes the lettering
+  // (see letteringKey). `zoom` is the eased lettering zoom; `camera` and the
+  // CSS viewport size give the view the image covers.
+  const cache = createWorldLayerCache({ padding: 96 });
   return {
     invalidate() {
       prepared = false;
+      cache.invalidate();
     },
-    // `relief` (from inkRelief in core/paper-relief.js) embosses each glyph:
-    // a highlight edge toward the light and a shadow edge away from it.
-    draw(
-      c,
-      { zoom = 1, overview = false, copies = [0], bounds, relief = null } = {},
-    ) {
-      c.save();
-      if (!prepared) prepare(c);
-      const inheritedAlpha = c.globalAlpha;
-      c.textAlign = "center";
-      c.textBaseline = "middle";
-      c.lineJoin = "round";
-      c.lineWidth = 2.5;
-      c.strokeStyle = "rgba(236,220,181,.65)";
-      for (const label of labels) {
-        c.globalAlpha =
-          inheritedAlpha *
-          (overview ? 1 : labelZoomOpacity(zoom, label.tier)) *
-          (label.tier === "sea" ? 0.66 : 0.74);
-        if (c.globalAlpha < 0.01) continue;
-        const labelAlpha = c.globalAlpha;
-        const ink =
-          label.tier === "region"
-            ? IRON_GALL
-            : label.warm
-              ? SEPIA_WARM
-              : SEPIA_WATER;
-        for (const offset of copies) {
-          const radius =
-            label.path.span / 2 + Math.abs(label.path.bend) + label.size;
-          if (
-            bounds &&
-            (label.path.x + offset + radius < bounds.left ||
-              label.path.x + offset - radius > bounds.right ||
-              label.path.y + radius < bounds.top ||
-              label.path.y - radius > bounds.bottom)
-          )
-            continue;
-          if (label.flourishes.length) {
-            c.save();
-            c.globalAlpha = labelAlpha * 0.8;
-            c.strokeStyle = ink;
-            c.lineCap = "round";
-            for (const swash of label.flourishes) {
-              // A heavier pen stroke on the outward sweep, a hairline curl.
-              c.lineWidth = Math.max(1, label.size * 0.07);
-              c.beginPath();
-              c.moveTo(swash.from.x + offset, swash.from.y);
-              c.bezierCurveTo(
-                swash.c1.x + offset,
-                swash.c1.y,
-                swash.c2.x + offset,
-                swash.c2.y,
-                swash.to.x + offset,
-                swash.to.y,
-              );
-              c.stroke();
-              c.lineWidth = Math.max(0.6, label.size * 0.035);
-              c.beginPath();
-              c.moveTo(swash.to.x + offset, swash.to.y);
-              c.bezierCurveTo(
-                swash.tail.c1.x + offset,
-                swash.tail.c1.y,
-                swash.tail.c2.x + offset,
-                swash.tail.c2.y,
-                swash.tail.to.x + offset,
-                swash.tail.to.y,
-              );
-              c.stroke();
-            }
-            c.restore();
-          }
-          label.glyphs.forEach((glyph, index) => {
-            const rubric = label.rubric && index === 0;
-            c.save();
-            c.font = rubric ? label.initialFont : label.font;
-            c.fillStyle = rubric ? VERMILION : ink;
-            // The quill runs dry across a word until the next dip.
-            c.globalAlpha = labelAlpha * (rubric ? 1 : label.ink[index]);
-            c.translate(glyph.x + offset, glyph.y);
-            c.rotate(glyph.angle);
-            c.strokeText(label.text[index], 0, 0);
-            if (relief) {
-              // Offsets are world-space; rotate them into the glyph frame.
-              const cos = Math.cos(-glyph.angle);
-              const sin = Math.sin(-glyph.angle);
-              const glyphInk = c.fillStyle;
-              for (const edge of [relief.shadow, relief.highlight]) {
-                c.fillStyle = edge.color;
-                c.fillText(
-                  label.text[index],
-                  edge.dx * cos - edge.dy * sin,
-                  edge.dx * sin + edge.dy * cos,
-                );
-              }
-              c.fillStyle = glyphInk;
-            }
-            c.fillText(label.text[index], 0, 0);
-            c.restore();
+    draw,
+    drawCached(c, { zoom = 1, camera, vw, vh, copies = [0], relief = null }) {
+      cache.draw(c, {
+        zoom: camera.zoom,
+        vw,
+        vh,
+        key: letteringKey(zoom, relief, camera.zoom),
+        paint: (layer, view) => {
+          const halfW = view.vw / (2 * camera.zoom);
+          const halfH = view.vh / (2 * camera.zoom * MAP_TILT_COS);
+          draw(layer, {
+            zoom,
+            copies,
+            relief,
+            bounds: {
+              left: camera.x - halfW,
+              right: camera.x + halfW,
+              top: camera.y - halfH,
+              bottom: camera.y + halfH,
+            },
           });
-        }
-      }
-      c.restore();
+        },
+      });
     },
   };
 }

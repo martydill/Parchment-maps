@@ -189,6 +189,90 @@ test("raised ink draws shadow and highlight edges in world space under each glyp
   assert.equal(plain.length * 3, fills.length);
 });
 
+test("sailing lettering is kept in a cached image that repaints only for visible changes", (t) => {
+  const previous = globalThis.document;
+  const images = [];
+  globalThis.document = {
+    createElement() {
+      const image = recording();
+      Object.assign(image.c, {
+        canvas: null,
+        setTransform() {},
+        clearRect() {},
+        drawImage() {},
+      });
+      const canvas = { width: 0, height: 0, getContext: () => image.c };
+      images.push(image);
+      return canvas;
+    },
+  };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  const renderer = createCartographicRendering(options);
+  const composites = [];
+  const view = {
+    ...recording().c,
+    transform: { a: 1, b: 0, c: 0, d: 0.8, e: 0, f: 0 },
+    getTransform() {
+      return this.transform;
+    },
+    setTransform() {},
+    drawImage(image, x, y) {
+      composites.push([x, y]);
+    },
+  };
+  const camera = { x: 500, y: 300, zoom: 1 };
+  const frame = (zoom = 1.5, relief = null) =>
+    renderer.drawCached(view, {
+      zoom,
+      camera,
+      vw: 1000,
+      vh: 600,
+      relief,
+    });
+  frame();
+  assert.equal(images.length, 1);
+  const glyphs = images[0].draws.length;
+  assert.equal(
+    images[0].draws.map((draw) => draw.text).join(""),
+    "ISLEBlue Sea",
+    "the padded view paints every name once",
+  );
+  frame();
+  frame(1.5 + 1e-6);
+  assert.equal(images[0].draws.length, glyphs, "a still view reuses it");
+  assert.equal(composites.length, 3, "and composites it every frame");
+  view.transform = { ...view.transform, e: -40 };
+  frame();
+  assert.equal(images[0].draws.length, glyphs, "a short pan shifts it");
+  assert.deepEqual(composites.at(-1), [-136, -96]);
+  frame(0.7);
+  assert.equal(
+    images[0].draws
+      .slice(glyphs)
+      .map((draw) => draw.text)
+      .join(""),
+    "Blue Sea",
+    "a new zoom fade repaints it",
+  );
+  const painted = images[0].draws.length;
+  frame(0.7, {
+    shadow: { dx: -1, dy: 0, color: "rgba(62,38,18,0.300)" },
+    highlight: { dx: 1, dy: 0, color: "rgba(255,246,222,0.400)" },
+  });
+  assert.ok(images[0].draws.length > painted, "so does a new emboss");
+  const embossed = images[0].draws.length;
+  renderer.invalidate();
+  frame(0.7, {
+    shadow: { dx: -1, dy: 0, color: "rgba(62,38,18,0.300)" },
+    highlight: { dx: 1, dy: 0, color: "rgba(255,246,222,0.400)" },
+  });
+  assert.ok(images[0].draws.length > embossed, "and loading a font");
+  assert.equal(images.length, 1, "with one image throughout");
+});
+
 test("great seas take a vermilion capital and swashes; land takes roman capitals", () => {
   const renderer = createCartographicRendering({
     ...options,

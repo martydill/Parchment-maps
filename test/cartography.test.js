@@ -6,6 +6,7 @@ import {
   penInkDensity,
   swashFlourishes,
   layoutPathGlyphs,
+  letteringKey,
   letteringPoint,
   regionalLettering,
 } from "../src/core/cartography.js";
@@ -115,6 +116,51 @@ test("regional lettering tracks landform direction and limits extreme angles and
     ).span,
     620,
   );
+});
+
+test("the lettering key moves only with visible changes of fade and emboss", () => {
+  const relief = (dx, highlight = 0.4, rgb = "255,246,222") => ({
+    highlight: { dx, dy: -dx, color: `rgba(${rgb},${highlight.toFixed(3)})` },
+    shadow: { dx: -dx, dy: dx, color: "rgba(62,38,18,0.300)" },
+  });
+  // A fully revealed chart, or one revealed past each tier's fade band.
+  assert.equal(letteringKey(1.5), letteringKey(2));
+  assert.equal(letteringKey(0.2), "0:0");
+  assert.notEqual(letteringKey(0.8), letteringKey(0.9));
+  // The eased lettering zoom creeps toward its target forever.
+  assert.equal(letteringKey(0.8), letteringKey(0.8 + 1e-6));
+  // An emboss nudged by a few hundredths of a pixel keeps the key.
+  assert.equal(
+    letteringKey(1.5, relief(1), 2),
+    letteringKey(1.5, relief(1.02), 2),
+  );
+  assert.notEqual(
+    letteringKey(1.5, relief(1), 2),
+    letteringKey(1.5, relief(1.2), 2),
+  );
+  // Offsets are world units, so the same offset moves further zoomed in.
+  assert.equal(
+    letteringKey(1.5, relief(1), 0.5),
+    letteringKey(1.5, relief(1.2), 0.5),
+  );
+  // Opacity in 1/32 steps; color in fours of a channel.
+  assert.equal(
+    letteringKey(1.5, relief(1, 0.4)),
+    letteringKey(1.5, relief(1, 0.405)),
+  );
+  assert.notEqual(
+    letteringKey(1.5, relief(1, 0.4)),
+    letteringKey(1.5, relief(1, 0.45)),
+  );
+  assert.equal(
+    letteringKey(1.5, relief(1, 0.4, "255,246,222")),
+    letteringKey(1.5, relief(1, 0.4, "255,247,223")),
+  );
+  assert.notEqual(
+    letteringKey(1.5, relief(1, 0.4, "255,246,222")),
+    letteringKey(1.5, relief(1, 0.4, "255,236,212")),
+  );
+  assert.notEqual(letteringKey(1.5, relief(1)), letteringKey(1.5));
 });
 
 test("pen ink fades between dips, stays in range and repeats per seed", () => {

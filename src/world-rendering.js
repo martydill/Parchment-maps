@@ -414,10 +414,12 @@ export function createWorldRendering(deps) {
       top: camera.y - halfH,
       bottom: camera.y + halfH,
     };
-    mapTypography.draw(ctx, {
+    mapTypography.drawCached(ctx, {
       zoom: view.typographyZoom,
+      camera,
+      vw: view.vw,
+      vh: view.vh,
       copies: worldCopiesNear(camera.x),
-      bounds: viewBounds,
       relief: sheetLight ? inkRelief(sheetLight, z) : null,
     });
     if (sheetLight)
