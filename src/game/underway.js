@@ -6,6 +6,11 @@
 // stays with the caller, which reads the outcome advance() returns.
 import { calculateShipStats } from "../core/upgrades.js";
 import { clamp, normalizeAngle } from "../core/math.js";
+import {
+  createNoticeGates,
+  fireNoticeGate,
+  tickNoticeGate,
+} from "../core/notices.js";
 import { clockTimeOfDay } from "../core/voyage-time.js";
 import {
   SHIP_BOW_CLEARANCE,
@@ -145,7 +150,9 @@ export function createUnderway(ctx) {
     )
       return "idle";
     updateMerchantShips(dt);
-    session.edgeMessageCooldown = Math.max(0, session.edgeMessageCooldown - dt);
+    const gates = (session.noticeGates ??= createNoticeGates());
+    gates.edge = tickNoticeGate(gates.edge, dt);
+    gates.shallows = tickNoticeGate(gates.shallows, dt);
     const inp = readInput();
     const edge = edgeInwardVector(ship.y, WORLD.h, EDGE_RECOVERY_ZONE);
     session.edgeRecoveryActive = edge.strength > 0.56;
@@ -230,13 +237,14 @@ export function createUnderway(ctx) {
         WORLD.h - MAP_MARGIN,
       );
       session.edgeRecoveryActive = true;
-      if (session.edgeMessageCooldown <= 0 && !encounterTitleShowing()) {
+      // Once per incident: it rearms after a spell clear of the edge.
+      const edgeNotice = fireNoticeGate(gates.edge, !encounterTitleShowing());
+      gates.edge = edgeNotice.gate;
+      if (edgeNotice.show)
         showMessage(
           "The chart ends here. Point the wheel back toward open water — the crew is pushing the bow inward.",
           2.5,
         );
-        session.edgeMessageCooldown = 2.8;
-      }
     } else if (hitLand) {
       // Back the bow off the shallows. A hard stop here pins the ship against
       // the coast — wind drift keeps biasing the next proposed step back onto
@@ -256,14 +264,18 @@ export function createUnderway(ctx) {
       ship.speed = Math.min(14, ship.speed * 0.18);
       ship.x = recovered.x;
       ship.y = clamp(recovered.y, MAP_MARGIN, WORLD.h - MAP_MARGIN);
-      // Hold the notice back while a cinematic title is on screen.
-      if (session.edgeMessageCooldown <= 0 && !encounterTitleShowing()) {
+      // Once per incident, and held back while a cinematic title is on
+      // screen; it rearms after a spell in open water.
+      const shallowsNotice = fireNoticeGate(
+        gates.shallows,
+        !encounterTitleShowing(),
+      );
+      gates.shallows = shallowsNotice.gate;
+      if (shallowsNotice.show)
         showMessage(
           "Shallows ahead — the crew is dragging the bow toward open water.",
           1.8,
         );
-        session.edgeMessageCooldown = 2;
-      }
     } else {
       const oldCycle = Math.floor(ship.x / WORLD.w),
         newCycle = Math.floor(nx / WORLD.w);

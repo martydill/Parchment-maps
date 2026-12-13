@@ -1,4 +1,5 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
+import { unreadNewsBadge } from "../core/state.js";
 import {
   SCENARIO_LAW_COST,
   scenarioOf,
@@ -249,6 +250,18 @@ export function updateHud() {
   );
   const requestBadge = document.getElementById("officerRequestBadge");
   updateElementProperty(requestBadge, "hidden", !actionable);
+  // Routine news goes to the ledger, not a notice: count what is new there.
+  const newsBadge = document.getElementById("newsBadge");
+  const unread = unreadNewsBadge(game.unreadNews);
+  updateElementProperty(newsBadge, "hidden", !unread);
+  updateElementProperty(newsBadge, "textContent", unread);
+  updateElementProperty(
+    document.getElementById("ledgerButton"),
+    "ariaLabel",
+    unread
+      ? `Open captain’s ledger: ${game.unreadNews} new news ${game.unreadNews === 1 ? "entry" : "entries"}`
+      : "Open captain’s ledger",
+  );
   const shipButton = document.getElementById("shipButton");
   updateElementProperty(
     shipButton,
@@ -1475,9 +1488,11 @@ export function renderLedger() {
   if (!game.news.length)
     news.innerHTML = '<p class="empty-note">No major port news yet.</p>';
   else
-    game.news.forEach((item) => {
+    game.news.forEach((item, index) => {
       const card = document.createElement("div");
       card.className = "news-card";
+      // Entries that arrived since the ledger was last opened.
+      if (index < (game.unreadNews || 0)) card.classList.add("news-new");
       card.innerHTML =
         "<h4>Day " +
         item.day +
@@ -1576,9 +1591,6 @@ function renderFleetShipCard(ship, suggestions, assignments) {
     addNews(
       "Fleet vessel retired",
       `${ship.name} has been sold off for ${formatCrowns(refund.refund)}.`,
-    );
-    showMessage(
-      `${ship.name} decommissioned for ${formatCrowns(refund.refund)}.`,
     );
     refreshFleetLedger();
   };

@@ -183,7 +183,6 @@ export function createCalendar(ctx) {
           t.port +
           ".",
       );
-      showMessage("BREAKING PORT NEWS · " + t.title + " in " + t.port, 4.5);
     }
     ensureFutureEvents();
   }
@@ -338,7 +337,6 @@ export function createCalendar(ctx) {
     const risen = recordFortuneTier(game.fortune, tier);
     if (!risen) return;
     addNews(`Your fortune is ${risen.name.toLowerCase()}`, risen.effect);
-    showMessage(`FORTUNE · ${risen.name} · ${risen.effect}`, 5);
   }
 
   function runEconomyDay() {
@@ -734,15 +732,12 @@ export function createCalendar(ctx) {
             dominantFaction(rumorPort).name,
             -event.standingPenalty,
           );
-        showMessage(`BETRAYAL · ${event.title}`, 5);
       } else if (event.type === "arc" && event.path === "duel") {
         trackRivalShips(event.rivalId, game.day + watchesToDays(10));
         showMessage(
           `CHALLENGE · ${event.title}. Their ship is marked on your chart.`,
           5,
         );
-      } else if (event.type === "arc" && event.path === "merger") {
-        showMessage(`PROPOSAL · ${event.title}. See Ledger → Relations.`, 5);
       }
       addNews(event.title, event.body);
     }

@@ -57,6 +57,8 @@ export function createGameState() {
       complete: false,
     },
     news: [],
+    // News entries added since the ledger was last opened.
+    unreadNews: 0,
     intelligence: [],
     marketNotes: {},
     voyageLedger: createVoyageLedger(),
@@ -118,6 +120,11 @@ export function normalizeCampaignCounters(game) {
   game.day = wholeNumber(game.day, defaults.day, 1);
   game.completedContracts = wholeNumber(game.completedContracts, 0, 0);
   game.failedContracts = wholeNumber(game.failedContracts, 0, 0);
+  // Older saves have no unread count; there can be no more than the news held.
+  game.unreadNews = Math.min(
+    wholeNumber(game.unreadNews, 0, 0),
+    Array.isArray(game.news) ? game.news.length : 0,
+  );
   return game;
 }
 
@@ -131,6 +138,16 @@ export function cargoCount(game, contractCargo = 0) {
 export function addNews(game, title, body, limit = 18) {
   game.news.unshift({ day: game.day, title, body });
   game.news = game.news.slice(0, limit);
+  game.unreadNews = Math.min(
+    game.news.length,
+    wholeNumber(game.unreadNews, 0, 0) + 1,
+  );
+}
+
+/** How the ledger button's badge reads: nothing, or a capped count. */
+export function unreadNewsBadge(unread) {
+  const count = wholeNumber(unread, 0, 0);
+  return count ? (count > 9 ? "9+" : String(count)) : "";
 }
 
 export function changeStanding(game, faction, amount) {

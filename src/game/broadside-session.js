@@ -14,6 +14,11 @@ import {
   stepBroadside,
 } from "../core/broadside.js";
 import { clamp, wrappedDelta } from "../core/math.js";
+import {
+  createNoticeGates,
+  fireNoticeGate,
+  tickNoticeGate,
+} from "../core/notices.js";
 import { combatEnemyProfile } from "../core/operations.js";
 import { segmentClear } from "../core/navfield.js";
 import { SHIP_BOW_CLEARANCE } from "../core/sailing.js";
@@ -252,10 +257,11 @@ export function createBroadsideSession(ctx) {
         showMessage("Grapnels cut · the ships drift apart.", 2);
         announceBroadside("Cut free. The ships are no longer grappled.");
       } else if (event.type === "aground") {
-        if (session.edgeMessageCooldown <= 0 && !encounterTitleShowing()) {
+        const gates = (session.noticeGates ??= createNoticeGates());
+        const shoal = fireNoticeGate(gates.shoal, !encounterTitleShowing());
+        gates.shoal = shoal.gate;
+        if (shoal.show)
           showMessage("Shoal water — bear away from the coast.", 1.8);
-          session.edgeMessageCooldown = 2;
-        }
       }
     }
   }
@@ -265,7 +271,8 @@ export function createBroadsideSession(ctx) {
    * the camera framing both ships, and the wake. Returns the duel readout.
    */
   function stepDuel(dt, helm) {
-    session.edgeMessageCooldown = Math.max(0, session.edgeMessageCooldown - dt);
+    const gates = (session.noticeGates ??= createNoticeGates());
+    gates.shoal = tickNoticeGate(gates.shoal, dt);
     const command = {
       active: helm.active,
       desiredAngle: helm.active
