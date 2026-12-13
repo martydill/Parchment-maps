@@ -2,16 +2,13 @@
 
 An experiment in AI-assisted game development.
 
-Gameplay screenshots captured at 3840 × 2160 with high graphics quality. Open an
-image to view it at full resolution.
+A spring morning in Whispering Sound.
 
-Sailing past Drazh Ovek, with a course plotted for Orrasanct Anchorage.
+![Daytime sailing into Thrymmor harbor among other merchant ships](./screenshot1.png)
 
-![Daytime sailing along the coast of Drazh Ovek](./screenshot1.png)
+A clear winter night off the coast of Aetherreach.
 
-Night sailing through The Gloaming, with lighthouse beams sweeping the coast.
-
-![A merchant cutter sailing through mist and lighthouse beams at night](./screenshot2.png)
+![A merchant cutter sailing a moonlit snowy coast at night](./screenshot2.png)
 
 Inspecting the ship’s hull, rigging, rudder, cargo fittings, and weapons at Orvessa
 Quay.
