@@ -340,7 +340,7 @@ let detectedTier = startupProfile.initialTier;
 view.graphics = graphicsQualityProfile(preferences.graphics, detectedTier);
 compositor.setEnabled(preferences.webglEffects);
 // Tilt-shift focus is a Canvas 2D pass toggled from the Graphics menu; its
-// scratch canvases stay unallocated until the captain first turns it on.
+// scratch canvases stay at their default size until it is first turned on.
 const tiltShiftRendering = createTiltShiftRendering();
 const tiltShift = {
   get options() {
