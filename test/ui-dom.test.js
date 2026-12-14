@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { updateElementProperty } from "../src/ui/dom.js";
+import { escapeText, updateElementProperty } from "../src/ui/dom.js";
 
 test("unchanged HUD properties do not trigger DOM writes", () => {
   const values = {
@@ -76,4 +76,14 @@ test("panel context wiring absorbs the app context without assignment errors", a
   });
   panels.configureUiPanels(anything);
   assert.equal(panels.updateHud, panels.updateHud);
+});
+
+test("escapeText neutralizes markup characters for HTML templates", () => {
+  assert.equal(
+    escapeText(`<img src=x onerror="alert('x')"> & co`),
+    "&lt;img src=x onerror=&quot;alert(&#39;x&#39;)&quot;&gt; &amp; co",
+  );
+  assert.equal(escapeText("Saltwind’s Pride"), "Saltwind’s Pride");
+  assert.equal(escapeText(42), "42");
+  assert.equal(escapeText(""), "");
 });

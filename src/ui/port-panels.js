@@ -1,4 +1,5 @@
 import { renderVesselInspection } from "./vessel-inspection.js";
+import { escapeText } from "./dom.js";
 import { productionPreview } from "../core/production-preview.js";
 import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
 import {
@@ -1533,7 +1534,7 @@ export function renderShipyard() {
           : `${formatCrowns(item.cost)} · built only at your shipyard`;
     const details = document.createElement("div");
     details.innerHTML =
-      `<b>${item.name}</b><span class="ship-name">${active ? "" : "Would sail as "}${game.flagship?.name || item.vesselName}</span>` +
+      `<b>${item.name}</b><span class="ship-name">${active ? "" : "Would sail as "}${escapeText(game.flagship?.name || item.vesselName)}</span>` +
       `<span class="small">${item.description}</span>`;
     if (!active)
       details.append(
@@ -1703,18 +1704,4 @@ export function renderShipyard() {
     }
     root.append(section);
   }
-}
-
-function escapeText(value) {
-  return String(value).replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      })[character],
-  );
 }
