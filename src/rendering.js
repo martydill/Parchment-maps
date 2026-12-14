@@ -240,12 +240,191 @@ const cloudPuffStyles = Array.from({ length: 28 * 4 }, () => ({
 const DAY_WEATHER_LIGHT = weatherLight(null);
 const CLOUD_TONE_STEPS = 64;
 const CLOUD_RETINTS_PER_FRAME = 16;
+// A puff is a billowing cloud mass rather than a single radial blob: many
+// soft lobes cluster around an uneven spine, small bites fray the rim, and
+// each lobe is lit at its crown so the crevices between them read as shade.
+// A few neutral masses are baked once; every puff retints a copy of one.
+const CLOUD_MASS_WIDTH = 256;
+const CLOUD_MASS_HEIGHT = 160;
+const CLOUD_MASS_VARIANTS = 8;
+// How much wider a mass is drawn than the puff radius it stands for: the
+// lobes fill about three quarters of the texture and fade out at the rim.
+const CLOUD_MASS_SCALE = 1.3;
+const CLOUD_MASS_ASPECT = CLOUD_MASS_HEIGHT / CLOUD_MASS_WIDTH;
+const cloudMasses = [];
+const CLOUD_LOBE_STOPS = [
+  [0, "rgba(255,255,255,1)"],
+  [0.45, "rgba(255,255,255,0.85)"],
+  [0.75, "rgba(255,255,255,0.35)"],
+  [1, "rgba(255,255,255,0)"],
+];
+const CLOUD_CROWN_STOPS = [
+  [0, "rgba(255,255,255,0.95)"],
+  [0.6, "rgba(255,255,255,0.35)"],
+  [1, "rgba(255,255,255,0)"],
+];
+const CLOUD_BITE_STOPS = [
+  [0, "rgba(0,0,0,0.55)"],
+  [1, "rgba(0,0,0,0)"],
+];
+
+function fillSoftDisc(c, x, y, radius, stops) {
+  const gradient = c.createRadialGradient(x, y, 0, x, y, radius);
+  for (const [position, color] of stops) gradient.addColorStop(position, color);
+  c.fillStyle = gradient;
+  c.beginPath();
+  c.arc(x, y, radius, 0, Math.PI * 2);
+  c.fill();
+}
+
+function cloudMass(variant) {
+  if (cloudMasses[variant]) return cloudMasses[variant];
+  const canvas = document.createElement("canvas");
+  canvas.width = CLOUD_MASS_WIDTH;
+  canvas.height = CLOUD_MASS_HEIGHT;
+  const c = canvas.getContext("2d");
+  const w = CLOUD_MASS_WIDTH;
+  const h = CLOUD_MASS_HEIGHT;
+  const salt = 200 + variant * 7;
+  let seed = 0;
+  const rand = (offset = 0) => weatherRand(seed++, salt + offset);
+  const lobes = [];
+  // An uneven spine of large lobes gives each mass its own silhouette.
+  const core = 5 + Math.floor(rand() * 3);
+  const tilt = (rand() - 0.5) * 0.3;
+  for (let i = 0; i < core; i++) {
+    const along = i / (core - 1) - 0.5;
+    const r = h * (0.2 + rand() * 0.11) * (1 - Math.abs(along) * 0.45);
+    lobes.push([
+      w / 2 + along * w * 0.52 + (rand() - 0.5) * w * 0.05,
+      h / 2 + along * w * tilt + (rand() - 0.5) * h * 0.18,
+      r,
+    ]);
+  }
+  // Smaller billows scallop the rim of the elliptical body.
+  const billows = 16 + Math.floor(rand() * 6);
+  for (let i = 0; i < billows; i++) {
+    const angle = (i / billows) * Math.PI * 2 + (rand() - 0.5) * 0.5;
+    const reach = 0.72 + rand() * 0.28;
+    const r = h * (0.08 + rand() * 0.09);
+    lobes.push([
+      w / 2 + Math.cos(angle) * (w * 0.36 - r) * reach,
+      h / 2 + Math.sin(angle) * (h * 0.34 - r) * reach,
+      r,
+    ]);
+  }
+  for (const [x, y, r] of lobes) fillSoftDisc(c, x, y, r, CLOUD_LOBE_STOPS);
+  // Soft bites fray the rim so no puff keeps a smooth outline.
+  c.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 14; i++) {
+    const angle = rand() * Math.PI * 2;
+    const reach = 0.9 + rand() * 0.25;
+    fillSoftDisc(
+      c,
+      w / 2 + Math.cos(angle) * w * 0.34 * reach,
+      h / 2 + Math.sin(angle) * h * 0.32 * reach,
+      h * (0.05 + rand() * 0.07),
+      CLOUD_BITE_STOPS,
+    );
+  }
+  // Neutral shade in the crevices, lit crowns on every lobe.
+  c.globalCompositeOperation = "source-atop";
+  c.fillStyle = "rgb(178,178,182)";
+  c.fillRect(0, 0, w, h);
+  for (const [x, y, r] of lobes)
+    fillSoftDisc(c, x - r * 0.18, y - r * 0.22, r * 0.85, CLOUD_CROWN_STOPS);
+  c.globalCompositeOperation = "source-over";
+  cloudMasses[variant] = canvas;
+  return canvas;
+}
+
+// Paints `mass` into `stamp` multiplied by a pigment: the lit crowns take
+// the colour and the crevices a shade of it, with the mass's own alpha.
+function tintCloudMass(stamp, mass, rgb) {
+  const c = stamp.getContext("2d");
+  c.save();
+  c.globalCompositeOperation = "copy";
+  c.drawImage(mass, 0, 0);
+  c.globalCompositeOperation = "multiply";
+  c.fillStyle = `rgb(${rgb})`;
+  c.fillRect(0, 0, stamp.width, stamp.height);
+  c.globalCompositeOperation = "destination-in";
+  c.drawImage(mass, 0, 0);
+  c.restore();
+}
+
+function createCloudStamp() {
+  const stamp = document.createElement("canvas");
+  stamp.width = CLOUD_MASS_WIDTH;
+  stamp.height = CLOUD_MASS_HEIGHT;
+  return stamp;
+}
+
+// A grey veil of slanted streaks hangs under the heaviest clouds so a squall
+// reads as rain falling from them, not just darker sky. Baked once.
+let rainCurtainStamp;
+function rainCurtain() {
+  if (rainCurtainStamp) return rainCurtainStamp;
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 256;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "rgba(86,98,114,0.45)";
+  c.fillRect(0, 0, 128, 256);
+  c.lineCap = "round";
+  for (let i = 0; i < 90; i++) {
+    const x = weatherRand(i, 61) * 128;
+    const y = weatherRand(i, 62) * 200 - 20;
+    const length = 60 + weatherRand(i, 63) * 110;
+    c.strokeStyle = `rgba(74,86,104,${0.2 + weatherRand(i, 64) * 0.35})`;
+    c.lineWidth = 1.5 + weatherRand(i, 65) * 2.5;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x, y + length);
+    c.stroke();
+  }
+  // Fade in under the cloud, trail off toward the sea, feather the sides.
+  c.globalCompositeOperation = "destination-in";
+  const down = c.createLinearGradient(0, 0, 0, 256);
+  down.addColorStop(0, "rgba(0,0,0,0)");
+  down.addColorStop(0.18, "rgba(0,0,0,1)");
+  down.addColorStop(0.55, "rgba(0,0,0,0.7)");
+  down.addColorStop(1, "rgba(0,0,0,0)");
+  c.fillStyle = down;
+  c.fillRect(0, 0, 128, 256);
+  const across = c.createLinearGradient(0, 0, 128, 0);
+  across.addColorStop(0, "rgba(0,0,0,0)");
+  across.addColorStop(0.3, "rgba(0,0,0,1)");
+  across.addColorStop(0.7, "rgba(0,0,0,1)");
+  across.addColorStop(1, "rgba(0,0,0,0)");
+  c.fillStyle = across;
+  c.fillRect(0, 0, 128, 256);
+  rainCurtainStamp = canvas;
+  return canvas;
+}
 let cloudShadowStamp;
 const fogBankStamps = [];
 let coastalFogStamp = null;
 let stormFrontStamp;
 let sunbreakStamp;
 let sunbeamStamp;
+
+const STORM_FRONT_MASSES = 9;
+const stormFrontMasses = [];
+// The front's masses share its slate pigment, painted flat over the mass's
+// alpha so the wall stays dark and even.
+function stormFrontMass(variant) {
+  if (stormFrontMasses[variant]) return stormFrontMasses[variant];
+  const stamp = createCloudStamp();
+  const c = stamp.getContext("2d");
+  c.drawImage(cloudMass(variant + 4), 0, 0);
+  c.globalCompositeOperation = "source-atop";
+  c.fillStyle = "rgb(30,43,60)";
+  c.fillRect(0, 0, stamp.width, stamp.height);
+  c.globalCompositeOperation = "source-over";
+  stormFrontMasses[variant] = stamp;
+  return stamp;
+}
 
 function drawStormFront(c, front, windAngle, vw, vh, time) {
   if (!front || front.storm <= 0.01 || front.cloud <= 0.01) return;
@@ -262,6 +441,7 @@ function drawStormFront(c, front, windAngle, vw, vh, time) {
   c.translate(vw / 2, vh / 2);
   c.rotate(windAngle);
   c.globalAlpha *= front.cloud * front.storm * 0.24;
+  const frontAlpha = c.globalAlpha;
   // One connected bank advances from the windward edge. Uneven scallops and
   // a broad transparent falloff leave a readable clear side of the front.
   const advance = -span * (0.72 - front.storm * 0.65);
@@ -274,6 +454,23 @@ function drawStormFront(c, front, windAngle, vw, vh, time) {
       (i / 5 - 0.5) * span - radius * 0.65,
       radius * 2,
       radius * 1.3,
+    );
+  }
+  // Billowing masses break up the bank's leading edge, so the front arrives
+  // as a ragged wall of cloud rather than a few overlapping washes.
+  for (let i = 0; i < STORM_FRONT_MASSES; i++) {
+    const width = span * (0.22 + weatherRand(i, 93) * 0.1);
+    const height = width * CLOUD_MASS_ASPECT;
+    const drift = Math.sin(time * 0.00012 + i * 2.3) * 18;
+    const along = (i / (STORM_FRONT_MASSES - 1) - 0.5) * span * 1.1;
+    const lead = span * (0.36 + weatherRand(i, 94) * 0.1);
+    c.globalAlpha = frontAlpha * (1.4 + weatherRand(i, 95) * 0.8);
+    c.drawImage(
+      stormFrontMass(i % 4),
+      advance + drift + lead - width / 2,
+      along + (weatherRand(i, 96) - 0.5) * span * 0.08 - height / 2,
+      width,
+      height,
     );
   }
   c.restore();
@@ -326,6 +523,7 @@ function drawWeatherClouds(
   cullOffscreen = false,
   particleScale = 1,
   light = DAY_WEATHER_LIGHT,
+  rain = 0,
 ) {
   if (cloud <= 0.01) return;
   const count = Math.round((8 + cloud * 9 + storm * 11) * particleScale);
@@ -350,6 +548,11 @@ function drawWeatherClouds(
   const stormTint = tone > 0.4 ? 8 : 0;
   let retints = CLOUD_RETINTS_PER_FRAME;
   const baseAlpha = c.globalAlpha;
+  // Curtains need both a storm and falling rain, and slant like the drops.
+  const curtainRain = clamp01(storm * rain * 1.2);
+  const curtainSlant =
+    (Math.cos(windAngle) * (6 + windStrength * 7 + rain * 6)) /
+    (11 + rain * 16);
 
   for (let i = 0; i < count; i++) {
     const layer = i % 3; // 0 far .. 2 near — nearer banks loom larger
@@ -371,12 +574,47 @@ function drawWeatherClouds(
     // Per-cloud thickness: some dense and heavy, some thin and wispy.
     const thick = weatherRand(i, 9);
     const alpha = clamp01((0.06 + thick * 0.24) * cloudAlphaFactor);
-    // A cloud is a small cluster of overlapping puffs so its body varies in
-    // colour and thickness instead of reading as a flat disc.
+    // Rain hangs from the heaviest clouds in a squall. The curtain is drawn
+    // upright on screen, slanted with the falling rain, and its top tucks
+    // under the cloud drawn next.
+    if (
+      curtainRain > 0.05 &&
+      layer > 0 &&
+      weatherRand(i, 41) < 0.3 + storm * 0.45
+    ) {
+      const width = rx * (0.75 + weatherRand(i, 42) * 0.4);
+      const height = ry * (2.2 + weatherRand(i, 43) * 1.2);
+      const lean = height * Math.abs(curtainSlant);
+      if (
+        !cullOffscreen ||
+        (x + width + lean >= -1 &&
+          x - width - lean <= vw + 1 &&
+          y + height >= -1 &&
+          y - ry <= vh + 1)
+      ) {
+        c.save();
+        c.rotate(-windAngle);
+        c.translate(x, y);
+        c.transform(1, 0, curtainSlant, 1, 0, 0);
+        c.globalAlpha =
+          baseAlpha *
+          curtainRain *
+          light.cloudValue *
+          (0.25 + weatherRand(i, 44) * 0.25);
+        c.drawImage(rainCurtain(), -width / 2, -ry * 0.4, width, height);
+        c.restore();
+      }
+    }
+    // A cloud is a small cluster of billowing masses so its body varies in
+    // colour, thickness, and outline instead of reading as a flat disc.
     const puffs = layer === 2 ? 4 : 3;
     for (let j = 0; j < puffs; j++) {
-      const px = x + (j / (puffs - 1) - 0.5) * rx * 0.7;
-      const py = y + (j / (puffs - 1) - 0.5) * ry * 0.5;
+      const px =
+        x +
+        ((j / (puffs - 1) - 0.5) * 0.75 +
+          (weatherRand(i * 4 + j, 16) - 0.5) * 0.25) *
+          rx;
+      const py = y + (weatherRand(i * 4 + j, 17) - 0.5) * ry * 0.7;
       const styleIndex = i * 4 + j;
       const style = cloudPuffStyles[styleIndex];
       // A puff that has never been tinted must be, whatever the budget.
@@ -393,37 +631,41 @@ function drawWeatherClouds(
         const cb = clamp255(val - tint * 0.3 + stormTint + lb);
         const rgb = `${cr},${cg},${cb}`;
         if (style.rgb !== rgb) {
-          // The falloff never changes. Retint its alpha mask instead of
-          // allocating a gradient and resizing a texture as the storm evolves.
-          style.stamp ||= createRadialStamp({
-            aspectRatio: 0.7,
-            size: 192,
-            stops: [
-              [0, "rgba(255,255,255,1)"],
-              [0.7, "rgba(255,255,255,0.4)"],
-              [1, "rgba(255,255,255,0)"],
-            ],
-          });
-          const pigment = style.stamp.getContext("2d");
-          pigment.save();
-          pigment.globalCompositeOperation = "source-in";
-          pigment.fillStyle = `rgb(${rgb})`;
-          pigment.fillRect(0, 0, style.stamp.width, style.stamp.height);
-          pigment.restore();
+          // The masses never change. Retint a copy instead of rebuilding
+          // gradients or resizing a texture as the storm evolves.
+          style.stamp ||= createCloudStamp();
+          tintCloudMass(
+            style.stamp,
+            cloudMass(styleIndex % CLOUD_MASS_VARIANTS),
+            rgb,
+          );
           style.rgb = rgb;
         }
       }
       const pr = rx * (0.55 + weatherRand(i * 3 + j, 14) * 0.4);
+      const halfWidth = pr * CLOUD_MASS_SCALE;
+      const halfHeight = halfWidth * CLOUD_MASS_ASPECT;
+      // The mass turns with the wind, so cull by its circumscribed circle.
+      const reach = Math.hypot(halfWidth, halfHeight);
       if (
         cullOffscreen &&
-        (px + pr < -1 || px - pr > vw + 1 || py + pr < -1 || py - pr > vh + 1)
+        (px + reach < -1 ||
+          px - reach > vw + 1 ||
+          py + reach < -1 ||
+          py - reach > vh + 1)
       )
         continue;
       const unrotX = px * cos - py * sin;
       const unrotY = px * sin + py * cos;
       c.globalAlpha =
-        baseAlpha * alpha * (0.6 + weatherRand(i * 4 + j, 15) * 0.5);
-      c.drawImage(style.stamp, unrotX - pr, unrotY - pr, pr * 2, pr * 2);
+        baseAlpha * alpha * (0.75 + weatherRand(i * 4 + j, 15) * 0.5);
+      c.drawImage(
+        style.stamp,
+        unrotX - halfWidth,
+        unrotY - halfHeight,
+        halfWidth * 2,
+        halfHeight * 2,
+      );
     }
   }
 
@@ -955,6 +1197,7 @@ export function drawWeatherEffects(c, opts) {
       Boolean(opts.softLayerScale),
       particleScale,
       light,
+      rain,
     );
     drawWeatherFog(soft, fog, vw, vh, time, particleScale, fogScene);
     drawDirectionalFog(
