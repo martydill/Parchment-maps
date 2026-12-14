@@ -6,6 +6,8 @@ import {
   dayCount,
   clockFromTimeOfDay,
   clockTimeOfDay,
+  dailyAmount,
+  DAY_SCALE,
   DAY_START_TIME,
   estimateVoyageDays,
   estimateVoyageWatches,
@@ -17,12 +19,27 @@ import {
   frameSubsteps,
   MAX_FRAME_SECONDS,
   MAX_SIMULATION_STEP,
+  tunedDays,
 } from "../src/core/voyage-time.js";
 
-test("a day is two twelve-second watches", () => {
+test("a day is six twelve-second watches", () => {
   assert.equal(WATCH_SECONDS, 12);
-  assert.equal(WATCHES_PER_DAY, 2);
-  assert.equal(SAILING_SECONDS_PER_DAY, 24);
+  assert.equal(WATCHES_PER_DAY, 6);
+  assert.equal(SAILING_SECONDS_PER_DAY, 72);
+  assert.equal(DAY_SCALE, 3);
+});
+
+test("spans and amounts tuned for two-watch days keep their play-time pace", () => {
+  assert.equal(tunedDays(12), 4);
+  assert.equal(tunedDays(10), 3);
+  assert.equal(tunedDays(2), 1);
+  // Never shorter than one whole day.
+  assert.equal(tunedDays(1), 1);
+  assert.equal(tunedDays(0), 1);
+  assert.equal(tunedDays("x"), 1);
+  assert.equal(dailyAmount(4), 12);
+  assert.equal(dailyAmount(2.5), 8);
+  assert.equal(dailyAmount("x"), 0);
 });
 
 test("voyage watch estimates keep the original tuning scale", () => {
@@ -31,14 +48,14 @@ test("voyage watch estimates keep the original tuning scale", () => {
   assert.equal(estimateVoyageWatches(2500), 3);
 });
 
-test("calendar estimates count whole days of two watches", () => {
+test("calendar estimates count whole days of six watches", () => {
   assert.equal(estimateVoyageDays(0), 1);
-  assert.equal(estimateVoyageDays(2100), 1);
-  assert.equal(estimateVoyageDays(2500), 2);
-  assert.equal(estimateVoyageDays(4300), 3);
+  assert.equal(estimateVoyageDays(2500), 1);
+  assert.equal(estimateVoyageDays(6300), 1);
+  assert.equal(estimateVoyageDays(6400), 2);
   assert.equal(watchesToDays(0), 1);
-  assert.equal(watchesToDays(3), 2);
-  assert.equal(watchesToDays(4), 2);
+  assert.equal(watchesToDays(6), 1);
+  assert.equal(watchesToDays(7), 2);
   assert.equal(watchesToDays("x"), 1);
 });
 
@@ -91,7 +108,7 @@ test("voyage day estimates normalize malformed tuning values", () => {
     cruiseSpeedFactor: -1,
   };
   assert.equal(estimateVoyageWatches(2500, malformed), 2084);
-  assert.equal(estimateVoyageDays(2500, malformed), 1042);
+  assert.equal(estimateVoyageDays(2500, malformed), 348);
 });
 
 test("slow frames are split into stable steps instead of slowing the game", () => {
@@ -117,57 +134,76 @@ test("frame substeps cap long pauses and ignore invalid time", () => {
 
 test("the sun follows the calendar clock", () => {
   assert.equal(DAY_START_TIME, 0.25);
+  const near = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) < 1e-12, `${actual} ≈ ${expected}`);
   assert.equal(clockTimeOfDay(0, 0), 0.25);
-  assert.equal(clockTimeOfDay(0, 0.5), 0.5);
-  assert.equal(clockTimeOfDay(1, 0), 0.75);
-  assert.equal(clockTimeOfDay(1, 0.5), 0);
-  assert.equal(clockTimeOfDay(1, 1), 0.25);
+  // Three watches of daylight: noon falls halfway through the second.
+  near(clockTimeOfDay(1, 0.5), 0.5);
+  near(clockTimeOfDay(3, 0), 0.75);
+  near(clockTimeOfDay(4, 0.5), 0);
+  near(clockTimeOfDay(5, 1), 0.25);
   assert.equal(clockTimeOfDay(), 0.25);
   assert.equal(clockTimeOfDay(-3, -1), 0.25);
 });
 
-test("advancing the clock reports dusk and dawn in order", () => {
-  const day = advanceClock({ watch: 0, progress: 0.5 }, WATCH_SECONDS);
-  assert.deepEqual(day, { watch: 1, progress: 0.5, boundaries: ["dusk"] });
-  const twoDays = advanceClock({ watch: 1, progress: 0.25 }, 60);
+test("advancing the clock reports each watch and dawn in order", () => {
+  const clock = (watch, progress) => ({ watch, progress, watches: 6 });
+  const day = advanceClock(clock(0, 0.5), WATCH_SECONDS);
+  assert.deepEqual(day, {
+    watch: 1,
+    progress: 0.5,
+    watches: 6,
+    boundaries: ["watch"],
+  });
+  const twoDays = advanceClock(clock(5, 0.25), WATCH_SECONDS * 7);
   assert.deepEqual(twoDays.boundaries, [
     "dawn",
-    "dusk",
-    "dawn",
-    "dusk",
+    "watch",
+    "watch",
+    "watch",
+    "watch",
+    "watch",
     "dawn",
   ]);
   assert.equal(twoDays.watch, 0);
   assert.ok(Math.abs(twoDays.progress - 0.25) < 1e-9);
-  assert.deepEqual(advanceClock({ watch: 0, progress: 0 }, -5), {
+  assert.deepEqual(advanceClock(clock(0, 0), -5), {
     watch: 0,
     progress: 0,
+    watches: 6,
     boundaries: [],
   });
 });
 
 test("older saves place their time of day on the clock", () => {
-  assert.deepEqual(clockFromTimeOfDay(0.5), { watch: 0, progress: 0.5 });
-  assert.deepEqual(clockFromTimeOfDay(0), { watch: 1, progress: 0.5 });
-  assert.deepEqual(clockFromTimeOfDay(0.25), { watch: 0, progress: 0 });
-  assert.deepEqual(clockFromTimeOfDay(undefined), { watch: 0, progress: 0.5 });
-  assert.deepEqual(normalizeClock({ watch: 1, progress: 0.2 }), {
-    watch: 1,
+  const near = (clock, watch, progress) => {
+    assert.equal(clock.watch, watch);
+    assert.ok(Math.abs(clock.progress - progress) < 1e-9, `${clock.progress}`);
+    assert.equal(clock.watches, 6);
+  };
+  near(clockFromTimeOfDay(0.5), 1, 0.5);
+  near(clockFromTimeOfDay(0), 4, 0.5);
+  near(clockFromTimeOfDay(0.25), 0, 0);
+  near(clockFromTimeOfDay(undefined), 1, 0.5);
+  assert.deepEqual(normalizeClock({ watch: 4, progress: 0.2, watches: 6 }), {
+    watch: 4,
     progress: 0.2,
+    watches: 6,
   });
+  // A two-watch clock saved before the longer day is placed by its time of
+  // day: watch 1 of the old day was the night, not mid-morning.
+  near(normalizeClock({ watch: 1, progress: 0.5, timeOfDay: 0 }), 4, 0.5);
+  near(normalizeClock({ watch: 0, progress: 0.5, timeOfDay: 0.5 }), 1, 0.5);
   for (const bad of [
-    { watch: 2, progress: 0 },
+    { watch: 6, progress: 0 },
     { watch: -1, progress: 0 },
     { watch: 0, progress: 1 },
     { watch: 0, progress: -0.1 },
     { watch: "x", progress: 0 },
     { watch: 0, progress: Number.NaN },
   ])
-    assert.deepEqual(normalizeClock({ ...bad, timeOfDay: 0.75 }), {
-      watch: 1,
-      progress: 0,
-    });
-  assert.deepEqual(normalizeClock(null), { watch: 0, progress: 0.5 });
+    near(normalizeClock({ ...bad, watches: 6, timeOfDay: 0.75 }), 3, 0);
+  near(normalizeClock(null), 1, 0.5);
 });
 
 test("day counts use the singular only for exactly one day", () => {

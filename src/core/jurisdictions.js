@@ -1,3 +1,4 @@
+import { tunedDays } from "./voyage-time.js";
 import { PORT_NAMES } from "../names.js";
 import { clamp } from "./math.js";
 
@@ -109,9 +110,10 @@ export function lawDetails(status) {
   return LEGAL_STATUSES[status] || LEGAL_STATUSES.legal;
 }
 
-// Trade permits and smuggling bans last fifteen and ten days.
-const PERMIT_DAYS = 15;
-const PORT_BAN_DAYS = 10;
+// Trade permits and smuggling bans last as long as fifteen and ten two-watch
+// days did.
+const PERMIT_DAYS = tunedDays(15);
+const PORT_BAN_DAYS = tunedDays(10);
 
 export function hasPermit(state, portName, good, day) {
   return (state.permits[`${portName}:${good}`] || 0) >= day;

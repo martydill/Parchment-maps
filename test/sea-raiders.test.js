@@ -210,12 +210,12 @@ test("raider strength rolls stay within the allowed range", () => {
 
 test("the opening voyages are sheltered from raiders", () => {
   assert.equal(earlyRaidShelter(), 0);
-  assert.equal(earlyRaidShelter({ day: 3, completedContracts: 0 }), 0);
+  assert.equal(earlyRaidShelter({ day: 2, completedContracts: 0 }), 0);
   assert.equal(
-    earlyRaidShelter({ day: 3, completedContracts: 1 }),
+    earlyRaidShelter({ day: 2, completedContracts: 1 }),
     FIRST_DAYS_RAID_SHELTER,
   );
-  assert.equal(earlyRaidShelter({ day: 6, completedContracts: 0 }), 1);
+  assert.equal(earlyRaidShelter({ day: 3, completedContracts: 0 }), 1);
   assert.equal(earlyRaidShelter({ day: 4, graceDays: 4 }), 1);
   assert.equal(earlyRaidShelter({ day: "x", completedContracts: "y" }), 0);
   const ordinary = raidChance({ risk: 0.2 });

@@ -4,7 +4,12 @@ import {
   currentAtPosition,
   roughSeaAtPosition,
 } from "../core/maritime-hazards.js";
-import { localWeatherAtBearing, sampleWeatherFront } from "../core/weather.js";
+import {
+  calmPassageWeather,
+  localWeatherAtBearing,
+  sampleWeatherFront,
+  weatherProgress,
+} from "../core/weather.js";
 import { nightSightLimit, sceneLighting } from "../core/lighting.js";
 import { roughSeas, weatherPatterns, worldCurrents } from "../world-data.js";
 import {
@@ -26,11 +31,17 @@ export function createConditions(ctx) {
     return session.debugTimeOfDay ?? game.timeOfDay;
   }
 
+  // A new captain's opening passages keep fair weather from cast-off to
+  // landfall; the flag is set when the ship leaves port, so the sky never
+  // turns mid-passage.
   function getInterpolatedWeather() {
     if (session.debugWeather) return session.debugWeather;
-    const weatherInterval = 1050;
-    const progress =
-      ((game.day - 1) * 620 + game.voyageDistance) / weatherInterval;
+    const weather = cycleWeather();
+    return game.calmPassage ? calmPassageWeather(weather) : weather;
+  }
+
+  function cycleWeather() {
+    const progress = weatherProgress(game.day, game.voyageDistance);
     if (progress !== weatherFrontProgress) {
       weatherFront = sampleWeatherFront(weatherPatterns, progress);
       weatherFrontProgress = progress;
@@ -60,7 +71,7 @@ export function createConditions(ctx) {
   }
 
   function weatherInSeaZone(baseWeather, position = ship) {
-    if (session.debugWeather) return baseWeather;
+    if (session.debugWeather || game.calmPassage) return baseWeather;
     const sea = roughSeaAtPosition(position, roughSeas, WORLD.w);
     if (!sea) return baseWeather;
     return {

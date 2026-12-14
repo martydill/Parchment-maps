@@ -8602,3 +8602,68 @@ body.broadside-active #debugMenu {
 .news-card.news-new {
   border-left: 3px solid #8d231c;
 }
+
+/* Delivery milestone title card: rises over the harbor for a few seconds
+   and dismisses on a click or tap. */
+#milestoneBanner {
+  position: fixed;
+  z-index: 56;
+  left: 50%;
+  top: clamp(72px, 16vh, 150px);
+  width: min(560px, 92vw);
+  padding: 16px 28px 18px;
+  text-align: center;
+  color: #f4e4bf;
+  cursor: pointer;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #120d08ee 16% 84%,
+    transparent
+  );
+  border-top: 1px solid #d6b06f66;
+  border-bottom: 1px solid #d6b06f66;
+  text-shadow: 0 2px 8px #000;
+  animation: milestone-rise 4.6s ease-out both;
+}
+#milestoneBanner[hidden] {
+  display: none;
+}
+#milestoneBanner .milestone-eyebrow {
+  display: block;
+  font: 700 11px/1.2 var(--font-ui);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #d9b56f;
+}
+#milestoneBanner h2 {
+  margin: 6px 0 4px;
+  font: 700 clamp(24px, 4.4vw, 36px) / 1.1 var(--font-display);
+  letter-spacing: 0.04em;
+}
+#milestoneBanner p {
+  margin: 0;
+  font: 500 14px/1.35 var(--font-display);
+  color: #e6d3a8;
+}
+@keyframes milestone-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 12px) scale(0.96);
+  }
+  10%,
+  82% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -6px) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #milestoneBanner {
+    animation: none;
+  }
+}

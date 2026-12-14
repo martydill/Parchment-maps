@@ -51,14 +51,14 @@ test("selling a discovery pays and schedules a public route consequence", () => 
   const result = resolveDiscovery(state, catalog, "reef-cut", "sell", 4);
   assert.equal(result.ok, true);
   assert.equal(result.consequence.coins, 80);
-  // Route delays are written in one-watch days.
-  assert.equal(result.consequence.route.maturesDay, 6);
+  // Route delays are written in watches: a few watches is one day.
+  assert.equal(result.consequence.route.maturesDay, 5);
   assert.equal(
     resolveDiscovery(state, catalog, "reef-cut", "secret", 5).ok,
     false,
   );
-  assert.deepEqual(advanceDiscoveryConsequences(state, 5), []);
-  assert.equal(advanceDiscoveryConsequences(state, 6).length, 1);
+  assert.deepEqual(advanceDiscoveryConsequences(state, 4), []);
+  assert.equal(advanceDiscoveryConsequences(state, 5).length, 1);
   assert.equal(activeDiscoveryTrade(state).length, 1);
 });
 
@@ -130,15 +130,20 @@ test("normalization and seasonal windows handle old saves and cycle boundaries",
     normalizeDiscoveryState({ found: null, routeConsequences: {} }),
     createDiscoveryState(),
   );
-  // Season windows count watches: day d begins at watch 2(d - 1).
-  const seasonal = { season: { cycle: 12, start: 3, end: 5 } };
+  // Season windows count watches: day d spans watches 6(d - 1) to 6d - 1,
+  // and a site is open on any day one of those watches is in its window.
+  const seasonal = { season: { cycle: 24, start: 13, end: 15 } };
   assert.equal(seasonalSiteActive({}, 99), true);
   assert.equal(seasonalSiteActive(seasonal, 1), false);
-  assert.equal(seasonalSiteActive(seasonal, 2), true);
+  assert.equal(seasonalSiteActive(seasonal, 2), false);
   assert.equal(seasonalSiteActive(seasonal, 3), true);
   assert.equal(seasonalSiteActive(seasonal, 4), false);
-  assert.equal(seasonalSiteActive(seasonal, 8), true);
+  assert.equal(seasonalSiteActive(seasonal, 7), true);
   assert.equal(seasonalSiteActive(seasonal, "x"), false);
+  // A short window that falls between two days' first watches still opens.
+  const brief = { season: { cycle: 12, start: 3, end: 5 } };
+  assert.equal(seasonalSiteActive(brief, 1), true);
+  assert.equal(seasonalSiteActive(brief, 2), false);
 });
 
 test("discovery samples recover goods only from resource finds, deterministically", () => {

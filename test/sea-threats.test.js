@@ -240,6 +240,18 @@ test("a storm or shoal taken too fast damages the ship", () => {
   );
 });
 
+test("a hazard's blow jolts the view and thuds", () => {
+  const jolts = [];
+  const world = getTestWorld({ jolt: (strength) => jolts.push(strength) });
+  world.ship.speed = 200;
+  world.resolveUnderwayDanger("storm", 1, 200, "A squall");
+  assert.equal(jolts.length, 1);
+  assert.ok(jolts[0] >= 0.35 && jolts[0] <= 1);
+  assert.ok(world.effects.log.cues.some((cue) => cue.name === "impact"));
+  world.resolveUnderwayDanger("shoal", 0.1, 100, "Sandbar");
+  assert.equal(jolts.length, 1, "a harmless pass does not jolt");
+});
+
 test("a hull stove in by a hazard sinks the flagship", () => {
   let cause = null;
   const world = getTestWorld({

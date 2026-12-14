@@ -228,14 +228,15 @@ export function createRoutePlanning(ctx) {
     return routeGuidance(planCourse(ship, destination), WORLD.w);
   }
 
-  // The first charted shoal or squall on the leg the course card steers.
+  // The first charted shoal or squall on the leg the course card steers. A
+  // calm first passage raises no squalls, so it warns of shoals alone.
   function courseLegHazardOn(bearing) {
     return courseLegHazard({
       position: ship,
       heading: bearing.angle,
       distance: bearing.distance,
       shoals: worldShoals,
-      roughSeas,
+      roughSeas: game.calmPassage ? [] : roughSeas,
       worldWidth: WORLD.w,
     });
   }

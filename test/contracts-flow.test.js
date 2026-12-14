@@ -171,13 +171,39 @@ test("delivering on time pays, raises standing and may bring an obligation", () 
     game.activeContracts.map((contract) => contract.id),
     ["b", "c"],
   );
-  assert.ok(effects.log.cues.some((cue) => cue.name === "contract"));
+  // The first paid commission is celebrated with a fanfare and title card.
+  assert.ok(effects.log.cues.some((cue) => cue.name === "milestone"));
+  assert.ok(!effects.log.cues.some((cue) => cue.name === "contract"));
+  assert.equal(effects.log.celebrations[0].title, "First Delivery");
   assert.ok(news(world).some((item) => item.title === "Contract fulfilled"));
   assert.ok(
     news(world).some((item) => item.title === "Favor carries an obligation"),
   );
   assert.match(effects.log.messages[0].text, /Wool run delivered/);
   assert.match(effects.log.messages[0].text, /Reputation: \+/);
+});
+
+test("an ordinary delivery plays the usual call and no title card", () => {
+  const world = getTestWorld();
+  const { game, effects } = world;
+  const destination = ports[2];
+  game.completedContracts = 2;
+  game.activeContracts = [
+    {
+      id: "a",
+      title: "Wool run",
+      destination: destination.name,
+      faction: destination.factions[0].name,
+      reward: 100,
+      influence: 2,
+      deadline: game.day + 5,
+    },
+  ];
+  world.resolveContractsAtPort(destination);
+  assert.equal(game.completedContracts, 3);
+  assert.ok(effects.log.cues.some((cue) => cue.name === "contract"));
+  assert.ok(!effects.log.cues.some((cue) => cue.name === "milestone"));
+  assert.equal(effects.log.celebrations, undefined);
 });
 
 test("late, spoiled and defaulted deliveries pay less or nothing", () => {
@@ -277,7 +303,11 @@ test("survey commissions record progress and pay when complete", () => {
   assert.equal(game.coins, coins + 100);
   assert.equal(game.completedContracts, 1);
   assert.match(news(world).at(-1).body, /Sounding gear/);
+  // A first commission earned by survey is celebrated like a delivery.
+  assert.equal(world.effects.log.celebrations[0].title, "First Delivery");
+  assert.ok(world.effects.log.cues.some((cue) => cue.name === "milestone"));
   world.completeSurveyContracts({ type: "exploration", site: sites[1] });
+  assert.equal(world.effects.log.celebrations.length, 1);
 });
 
 test("survey rewards name any charter or recruit they bring", () => {

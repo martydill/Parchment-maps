@@ -1,3 +1,4 @@
+import { tunedDays } from "./voyage-time.js";
 import { clamp } from "./math.js";
 import { damageNoise } from "./ship-damage.js";
 import { SHIP_NAMES } from "../names.js";
@@ -13,7 +14,7 @@ const LOG_TITLE_LIMIT = 80;
 const LOG_DETAIL_LIMIT = 240;
 export const PORTS_VISITED_LIMIT = 200;
 // A passage at least this long earns its own logbook line.
-const LONG_PASSAGE_DAYS = 10;
+const LONG_PASSAGE_DAYS = tunedDays(10);
 // Hull loss in a single action that leaves a lasting scar.
 const SCAR_HULL_LOSS = 12;
 export const MAX_BATTLE_SCARS = 6;

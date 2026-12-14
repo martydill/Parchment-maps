@@ -4,7 +4,9 @@ import {
   explorationSites,
   ports,
 } from "./world-data.js";
-import { drawCourseLine } from "./course-rendering.js";
+import { drawCourseArrow, drawCourseLine } from "./course-rendering.js";
+import { routeGuidance } from "./core/navigation.js";
+import { helmAdvice } from "./core/helm.js";
 import {
   drawHarborBoats,
   drawPortActivity,
@@ -222,6 +224,13 @@ export function createTradeWorldRendering(ctx) {
         zoom: z,
         offsets: [offset - WORLD.w, offset, offset + WORLD.w],
       });
+      // An arrow at the ship along the next leg: steer the bow onto it.
+      const guidance = routeGuidance(points, WORLD.w);
+      if (guidance && !session.currentPort)
+        drawCourseArrow(c, ship.x + offset, ship.y, guidance.angle, {
+          zoom: z,
+          onCourse: helmAdvice(ship.angle, guidance.angle).onCourse,
+        });
     }
     // Batch text rendering setup - set common properties once
     c.textAlign = "center";

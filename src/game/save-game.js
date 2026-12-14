@@ -126,6 +126,8 @@ export function restoreGame(game, saved, deps) {
   });
   game.timeOfDay = clockTimeOfDay(game.clock.watch, game.clock.progress);
   game.firstMeridianCrossed = Boolean(game.firstMeridianCrossed);
+  // Saves from before calm opening passages sail in ordinary weather.
+  game.calmPassage = game.calmPassage === true;
   normalizeVoyageTimeState();
   game.windStrength = clamp(
     Number.isFinite(game.windStrength) ? game.windStrength : 0.14,

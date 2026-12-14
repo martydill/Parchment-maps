@@ -2089,6 +2089,19 @@
          (weather, shoals, stores, raiders) below. Outside #hud (a fixed
          stacking context) so notices stay above the harbor, town, report,
          and combat panels. -->
+    <!-- A title card for delivery milestones: the first paid commission and
+         later landmarks. It does not take focus or block the harbor. -->
+    <div
+      id="milestoneBanner"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      hidden
+    >
+      <span class="milestone-eyebrow">Milestone</span>
+      <h2 id="milestoneTitle"></h2>
+      <p id="milestoneDetail"></p>
+    </div>
     <div id="notices">
       <div id="message" class="notice" role="status" aria-live="polite"></div>
       <div id="seaWarning" role="status" aria-live="polite" hidden></div>

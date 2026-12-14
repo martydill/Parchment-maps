@@ -32,3 +32,38 @@ export function drawCourseLine(
   c.stroke();
   c.restore();
 }
+
+// A chevron on a ring around the ship pointing along the plotted course's
+// next leg, so the captain can steer by eye without reading a bearing. It
+// turns from vermilion to sea-green when the bow is on course.
+export const COURSE_ARROW_RADIUS = 50;
+export const COURSE_ARROW_ON_STYLE = "rgba(46, 112, 84, .95)";
+
+export function drawCourseArrow(
+  c,
+  x,
+  y,
+  angle,
+  { zoom = 1, onCourse = false, alpha = 1 } = {},
+) {
+  if (!Number.isFinite(angle)) return;
+  const radius = COURSE_ARROW_RADIUS / zoom;
+  const size = 11 / zoom;
+  c.save();
+  c.globalAlpha *= alpha;
+  c.translate(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius);
+  c.rotate(angle);
+  c.beginPath();
+  c.moveTo(size, 0);
+  c.lineTo(-size * 0.7, -size * 0.85);
+  c.lineTo(-size * 0.25, 0);
+  c.lineTo(-size * 0.7, size * 0.85);
+  c.closePath();
+  c.lineJoin = "round";
+  c.lineWidth = 3.5 / zoom;
+  c.strokeStyle = COURSE_HALO_STYLE;
+  c.stroke();
+  c.fillStyle = onCourse ? COURSE_ARROW_ON_STYLE : COURSE_LINE_STYLE;
+  c.fill();
+  c.restore();
+}

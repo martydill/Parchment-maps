@@ -31,12 +31,15 @@ import {
   specialistsAboard,
 } from "../core/specialists.js";
 
+import { deliveryMilestone } from "../core/impact.js";
+
 export function createContractsFlow(ctx) {
   const {
     WORLD,
     addNews,
     briskPassageDays,
     cargoCount,
+    celebrate = () => {},
     changeStanding,
     game,
     getPortByName,
@@ -202,6 +205,7 @@ export function createContractsFlow(ctx) {
 
   function completeSurveyContracts(event) {
     const remaining = [];
+    const deliveredBefore = game.completedContracts;
     for (const contract of game.activeContracts) {
       const progress = surveyContractProgress(contract, event);
       if (!progress?.complete) {
@@ -223,13 +227,23 @@ export function createContractsFlow(ctx) {
       );
       changeStanding(contract.faction, rewards.standing);
       game.completedContracts++;
-      playCue("contract");
+      if (!deliveryMilestone(deliveredBefore, game.completedContracts))
+        playCue("contract");
       addNews(
         "Survey contract fulfilled",
         `${contract.title} earned ${formatCrowns(rewards.coins)}, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
       );
     }
     game.activeContracts = remaining;
+    announceDeliveryMilestone(deliveredBefore);
+  }
+
+  // A title card and fanfare when deliveries since `before` cross a milestone.
+  function announceDeliveryMilestone(before) {
+    const milestone = deliveryMilestone(before, game.completedContracts);
+    if (!milestone) return;
+    playCue("milestone");
+    celebrate(milestone);
   }
 
   // A pointer to the nearest site that would count toward a survey commission:
@@ -280,6 +294,7 @@ export function createContractsFlow(ctx) {
 
     if (resolved.length === 0) return;
 
+    const deliveredBefore = game.completedContracts;
     let rewardTotal = 0;
     const influenceGains = {};
     const outcomes = [];
@@ -307,7 +322,9 @@ export function createContractsFlow(ctx) {
 
       if (outcome.completed) {
         game.completedContracts++;
-        playCue("contract");
+        // A milestone's fanfare stands in for the usual call.
+        if (!deliveryMilestone(deliveredBefore, game.completedContracts))
+          playCue("contract");
         const patron = scenario().faction;
         if (
           (contract.origin === scenario().port ||
@@ -392,6 +409,10 @@ export function createContractsFlow(ctx) {
         5,
       );
     }
+
+    // The first paid commission (and each later milestone) earns a title
+    // card and a fanfare, not only a passing notice.
+    announceDeliveryMilestone(deliveredBefore);
 
     maybeStartShortage();
     updateMilestoneCompletion();

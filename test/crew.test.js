@@ -10,6 +10,7 @@ import {
   crewTraitLabel,
   crewVoyageModifiers,
   crewWeeklyWage,
+  WAGE_PERIOD_DAYS,
   CREW_TRAITS,
   normalizeCrewState,
   woundCrewInBattle,
@@ -64,8 +65,10 @@ test("crew state normalizes legacy and malformed saves", () => {
 
 test("crew roles produce distinct wages and voyage capabilities", () => {
   const crew = createCrewState();
-  // A week is fourteen watches; role wages are quoted per seven.
-  assert.equal(crewWeeklyWage(crew), 36);
+  // Pay day comes every two days (twelve watches); role wages are quoted per
+  // seven watches, so the purse is 18 × 12 / 7.
+  assert.equal(WAGE_PERIOD_DAYS, 2);
+  assert.equal(crewWeeklyWage(crew), 31);
   const modifiers = crewVoyageModifiers(crew);
   assert.ok(modifiers.stormResistance > 1);
   assert.ok(modifiers.defense > 0);
@@ -142,13 +145,14 @@ test("arrears escalate through refusal, theft, desertion, and mutiny", () => {
   });
   assert.equal(mutiny.incident.type, "mutiny");
   assert.equal(mutiny.incident.coinsLost, 10);
+  // At most one incident a day: a day is as long as two of the old ones.
   assert.equal(
-    resolveCrewIncident(mutiny.crew, { day: 5, arrears: 100 }).incident,
+    resolveCrewIncident(mutiny.crew, { day: 4, arrears: 100 }).incident,
     null,
   );
   assert.equal(
-    resolveCrewIncident(base, { day: 5, arrears: 100 }).incident,
-    null,
+    resolveCrewIncident(mutiny.crew, { day: 5, arrears: 100 }).incident.type,
+    "mutiny",
   );
 });
 

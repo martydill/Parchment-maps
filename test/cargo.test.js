@@ -645,7 +645,7 @@ test("cargo descriptions include every optional detail and fallback label", () =
     cargoLotDescription({
       quality: "unknown",
       origin: LAND_NAMES.lunemire,
-      age: 8,
+      age: 24,
       fragility: 0.4,
       legalStatus: "embargoed",
       factionOwner: FACTION_NAMES.mirrorKnives,
@@ -704,12 +704,12 @@ test("cargo age is reported in whole calendar days, not watches", () => {
   // One watch of aging is under a day: no age shown.
   ageCargo([lot], 1);
   assert.doesNotMatch(cargoLotDescription(lot), /old/);
-  // Seven watches in the dry locker age it 3.15 watches: one whole day.
-  ageCargo([lot], 6);
+  // Fourteen watches in the dry locker age it 6.3 watches: one whole day.
+  ageCargo([lot], 13);
   assert.match(cargoLotDescription(lot), / · 1d old · /);
-  // Four days (eight watches) in the main hold read as four days.
+  // Four days (twenty-four watches) in the main hold read as four days.
   assert.match(
-    cargoLotDescription({ ...lot, compartment: "main", age: 8 }),
+    cargoLotDescription({ ...lot, compartment: "main", age: 24 }),
     / · 4d old · /,
   );
   // A lot missing its legal status adds no empty segment.
