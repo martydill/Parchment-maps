@@ -11,3 +11,18 @@ export function element(tag, className, text) {
 export function updateElementProperty(element, property, value) {
   if (element[property] !== value) element[property] = value;
 }
+
+// Escape text for interpolation into an HTML template string.
+export function escapeText(value) {
+  return String(value).replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character],
+  );
+}
