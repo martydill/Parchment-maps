@@ -33,8 +33,8 @@ export function rememberedSellPrice(notes, reports, port, key, day) {
       observedDay = report.boughtDay;
     }
   }
-  // Quotes age per watch, as they were tuned to: a week-old (fourteen-watch)
-  // quote is too stale to trust.
+  // Quotes age per watch, as they were tuned to: one more than seven watches
+  // old is too stale to trust.
   const age = (day - observedDay) * WATCHES_PER_DAY;
   if (!Number.isFinite(quote) || quote <= 0 || age < 0 || age > 7) return null;
   return quote * (1 - age * 0.025);

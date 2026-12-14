@@ -1,12 +1,11 @@
 // How sailing feels from the helm: the camera's weight (leading the bow,
-// swinging into turns, pulling back in heavy weather), screen shake and
-// hit-stop on hits and groundings, and a word from the crew on tacks and
+// swinging into turns, pulling back in heavy weather), hit-stop on hits and
+// groundings, and a word from the crew on tacks and
 // gybes. Presentation state only; nothing here is saved.
 import { clamp } from "../core/math.js";
 import {
   addImpact,
   createImpactState,
-  impactShake,
   sailPresentation,
   tickImpact,
   updateCameraFeel,
@@ -23,6 +22,8 @@ export function createSailFeel(ctx) {
     currentStormArc,
     currentWeather,
     encounterTitleShowing,
+    // Shakes the view for a blow (see impact.js); stronger blows win.
+    jolt,
     playCue,
     reducedMotion,
     restingZoom,
@@ -63,18 +64,18 @@ export function createSailFeel(ctx) {
     return cameraFeel?.zoom ?? 1;
   }
 
-  function onImpact(trauma, hitstop = 0, kind = "hit") {
+  // A blow to the hull: the view jolts and, for a hard one, the action
+  // holds still for a few frames.
+  function onImpact(strength, hitstop = 0) {
     if (session.automation) return;
-    impact = addImpact(impact, trauma, {
-      hitstop: reducedMotion.matches ? 0 : hitstop,
-    });
-    if (kind === "grounding") playCue("aground");
+    if (strength > 0) jolt(strength);
+    if (!reducedMotion.matches) impact = addImpact(impact, hitstop);
   }
 
   function onSailEvent(event) {
     if (session.automation) return;
     if (event.type === "tack" || event.type === "gybe") playCue("sails");
-    if (event.type === "gybe" && event.hard) impact = addImpact(impact, 0.22);
+    if (event.type === "gybe" && event.hard) jolt(0.22);
     const titleShowing = encounterTitleShowing();
     if (event.type === "caught") {
       const notice = fireNoticeGate(gates.irons, !titleShowing);
@@ -110,10 +111,6 @@ export function createSailFeel(ctx) {
     return result.held;
   }
 
-  function shakeOffset(time) {
-    return impactShake(impact, time, { reducedMotion: reducedMotion.matches });
-  }
-
   /** Heel, strain, luff and spray for the player's hull this frame. */
   function presentation(moving) {
     const trim = session.sailTrim;
@@ -129,7 +126,6 @@ export function createSailFeel(ctx) {
     onImpact,
     onSailEvent,
     presentation,
-    shakeOffset,
     tick,
     zoomFactor,
   };

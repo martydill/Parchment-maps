@@ -1,14 +1,30 @@
-// The calendar and the sun share one clock. A day is two watches: the day
-// watch runs from dawn to dusk and the night watch from dusk to dawn, so the
-// day number turns over at sunrise.
+// The calendar and the sun share one clock. A day is six watches: three run
+// from dawn to dusk and three from dusk to dawn, so the day number turns over
+// at sunrise and a full day and night lasts 72 seconds of sailing.
 //
 // The economy, crew and voyage formulas were tuned when a day lasted one
 // 12-second watch. Voyage costs are still measured in watches, and the
 // world's rate processes (markets, spoilage) still run once per watch, so
 // lengthening the day keeps the game's pace per minute of play.
 export const WATCH_SECONDS = 12;
-export const WATCHES_PER_DAY = 2;
+export const WATCHES_PER_DAY = 6;
 export const SAILING_SECONDS_PER_DAY = WATCH_SECONDS * WATCHES_PER_DAY;
+
+// Day counts and once-a-day amounts that are not reckoned in watches were
+// tuned when a day was two watches. DAY_SCALE is how many of those days fit in
+// one of today's, so the helpers below keep their pace per minute of play.
+const TUNED_WATCHES_PER_DAY = 2;
+export const DAY_SCALE = WATCHES_PER_DAY / TUNED_WATCHES_PER_DAY;
+
+// A span tuned in two-watch days, as whole calendar days (at least one).
+export function tunedDays(days) {
+  return Math.max(1, Math.round((Number(days) || 0) / DAY_SCALE));
+}
+
+// A once-a-day amount tuned for two-watch days, for one of today's days.
+export function dailyAmount(amount) {
+  return Math.round((Number(amount) || 0) * DAY_SCALE);
+}
 const BASELINE_WORLD_SPEED = 175;
 const ESTIMATED_CRUISE_SPEED_FACTOR = 0.5;
 // Time of day (0 = midnight, 0.25 = sunrise) at which a calendar day begins.
@@ -78,13 +94,17 @@ export function clockFromTimeOfDay(timeOfDay) {
   const time = Number.isFinite(Number(timeOfDay)) ? Number(timeOfDay) : 0.5;
   const elapsed = wrapUnit(time - DAY_START_TIME) * WATCHES_PER_DAY;
   const watch = Math.min(WATCHES_PER_DAY - 1, Math.floor(elapsed));
-  return { watch, progress: elapsed - watch };
+  return { watch, progress: elapsed - watch, watches: WATCHES_PER_DAY };
 }
 
+// A clock records how many watches its day held. One saved before the day
+// grew to six watches (or with no record) is placed again by its time of day,
+// so the sun stays where the captain left it.
 export function normalizeClock(value) {
   const watch = Math.floor(Number(value?.watch));
   const progress = Number(value?.progress);
   if (
+    value?.watches !== WATCHES_PER_DAY ||
     !Number.isInteger(watch) ||
     watch < 0 ||
     watch >= WATCHES_PER_DAY ||
@@ -93,12 +113,12 @@ export function normalizeClock(value) {
     progress >= 1
   )
     return clockFromTimeOfDay(value?.timeOfDay);
-  return { watch, progress };
+  return { watch, progress, watches: WATCHES_PER_DAY };
 }
 
 // Advance the clock by simulated seconds. Returns the boundaries crossed in
-// order: "dusk" ends a day watch, "dawn" ends a night watch and begins the
-// next calendar day.
+// order: "watch" ends a watch within the day, "dawn" ends the last night watch
+// and begins the next calendar day.
 export function advanceClock(clock, seconds) {
   let { watch, progress } = normalizeClock(clock);
   progress += Math.max(0, Number(seconds) || 0) / WATCH_SECONDS;
@@ -109,9 +129,9 @@ export function advanceClock(clock, seconds) {
     if (watch >= WATCHES_PER_DAY) {
       watch = 0;
       boundaries.push("dawn");
-    } else boundaries.push("dusk");
+    } else boundaries.push("watch");
   }
-  return { watch, progress, boundaries };
+  return { watch, progress, watches: WATCHES_PER_DAY, boundaries };
 }
 
 // Physics stays stable at steps up to MAX_SIMULATION_STEP seconds. A slow

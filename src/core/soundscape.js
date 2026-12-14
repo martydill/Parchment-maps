@@ -344,20 +344,33 @@ const CUES = {
       { type: "bell", degree: 0, time: 0.8, length: 2, gain: 0.35, octave: -1 },
     ],
   },
+  // The hull striking a shoal or a hazard tearing at her: a dull thud.
+  impact: {
+    channel: "effects",
+    voices: [
+      { type: "boom", time: 0, length: 0.7, gain: 0.8 },
+      { type: "boom", time: 0.09, length: 0.5, gain: 0.45 },
+    ],
+  },
+  // A delivery milestone: the contract call, held longer and crowned with coin.
+  milestone: {
+    channel: "effects",
+    voices: [
+      { type: "horn", degree: 0, time: 0, length: 0.3, gain: 0.5 },
+      { type: "horn", degree: 4, time: 0.16, length: 0.3, gain: 0.5 },
+      { type: "horn", degree: 7, time: 0.32, length: 0.3, gain: 0.5 },
+      { type: "horn", degree: 7, time: 0.5, length: 1.4, gain: 0.55 },
+      { type: "horn", degree: 4, time: 0.5, length: 1.4, gain: 0.35 },
+      { type: "coin", degree: 11, time: 0.62, length: 0.3, gain: 0.35 },
+      { type: "coin", degree: 14, time: 0.72, length: 0.4, gain: 0.35 },
+    ],
+  },
   // Canvas cracking full as the sails fill on the new tack.
   sails: {
     channel: "effects",
     voices: [
       { type: "thunder", time: 0, length: 0.32, gain: 0.32 },
       { type: "bell", degree: 4, time: 0.08, length: 0.7, gain: 0.18 },
-    ],
-  },
-  // The keel grinding onto rock or sand.
-  aground: {
-    channel: "effects",
-    voices: [
-      { type: "boom", time: 0, length: 0.9, gain: 0.75 },
-      { type: "thunder", time: 0.04, length: 1.1, gain: 0.45 },
     ],
   },
 };

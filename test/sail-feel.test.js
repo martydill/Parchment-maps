@@ -9,7 +9,7 @@ function feel({
   roughness = 0,
   title = false,
 } = {}) {
-  const log = { cues: [], messages: [] };
+  const log = { cues: [], messages: [], jolts: [] };
   const camera = { x: 0, y: 0, zoom: 1 };
   const session = {};
   const ship = { angle: 0, speed: 175, maxSpeed: 175 };
@@ -18,6 +18,7 @@ function feel({
     currentStormArc: () => ({ build: storm }),
     currentWeather: () => ({ roughness }),
     encounterTitleShowing: () => title,
+    jolt: (strength) => log.jolts.push(strength),
     playCue: (name) => log.cues.push(name),
     reducedMotion: { matches: reduced },
     restingZoom: () => 1.2,
@@ -49,31 +50,28 @@ test("the camera leads the bow and storms pull the zoom back", () => {
   });
 });
 
-test("impacts hold the action, shake the view and sound a grounding", () => {
+test("impacts jolt the view and hold the action for a few frames", () => {
   const { sailFeel, log } = feel();
-  assert.deepEqual(sailFeel.shakeOffset(500), { x: 0, y: 0 });
-  sailFeel.onImpact(0.8, 0.08, "grounding");
-  assert.deepEqual(log.cues, ["aground"]);
-  const shake = sailFeel.shakeOffset(500);
-  assert.ok(Math.hypot(shake.x, shake.y) > 0);
+  sailFeel.onImpact(0.5, 0.08);
+  assert.deepEqual(log.jolts, [0.5]);
   assert.equal(sailFeel.tick(1 / 60), true);
   for (let i = 0; i < 10; i++) sailFeel.tick(1 / 60);
   assert.equal(sailFeel.tick(1 / 60), false);
-  // Without a kind it is a plain hit: no grounding cue.
-  sailFeel.onImpact(0.3);
-  assert.deepEqual(log.cues, ["aground"]);
-  // Reduced motion keeps the knock but never freezes the action.
+  // Hit-stop alone, for a blow that already jolted the view itself.
+  sailFeel.onImpact(0, 0.05);
+  assert.deepEqual(log.jolts, [0.5]);
+  assert.equal(sailFeel.tick(1 / 60), true);
+  // Reduced motion never freezes the action (the jolt itself stays still).
   const calm = feel({ reduced: true });
-  calm.sailFeel.onImpact(1, 0.1, "storm");
+  calm.sailFeel.onImpact(1, 0.1);
   assert.equal(calm.sailFeel.tick(1 / 60), false);
-  assert.deepEqual(calm.sailFeel.shakeOffset(500), { x: 0, y: 0 });
   // Automated voyages stay deterministic and quiet.
   const auto = feel();
   auto.session.automation = {};
-  auto.sailFeel.onImpact(1, 0.1, "grounding");
+  auto.sailFeel.onImpact(1, 0.1);
   auto.sailFeel.onSailEvent({ type: "caught" });
   assert.equal(auto.sailFeel.tick(1 / 60), false);
-  assert.deepEqual(auto.log, { cues: [], messages: [] });
+  assert.deepEqual(auto.log, { cues: [], messages: [], jolts: [] });
 });
 
 test("tacks, gybes and irons get a sound and a word from the crew, rarely", () => {
@@ -95,12 +93,11 @@ test("tacks, gybes and irons get a sound and a word from the crew, rarely", () =
   for (let i = 0; i < 250; i++) sailFeel.tick(1);
   sailFeel.onSailEvent({ type: "caught" });
   assert.equal(log.messages.length, 3);
-  // A hard gybe knocks the view; a soft one only sounds.
+  // A hard gybe jolts the view; a soft one only sounds.
   sailFeel.onSailEvent({ type: "gybe", hard: false });
-  assert.deepEqual(sailFeel.shakeOffset(700), { x: 0, y: 0 });
+  assert.deepEqual(log.jolts, []);
   sailFeel.onSailEvent({ type: "gybe", hard: true });
-  const shake = sailFeel.shakeOffset(700);
-  assert.ok(Math.hypot(shake.x, shake.y) > 0);
+  assert.deepEqual(log.jolts, [0.22]);
   // A title card on screen holds the words back.
   const titled = feel({ title: true });
   titled.sailFeel.onSailEvent({ type: "caught" });

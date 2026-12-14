@@ -5,8 +5,13 @@ import {
   crewVoyageModifiers,
   crewWeeklyWage,
   normalizeCrewState,
+  WAGE_PERIOD_DAYS,
 } from "./crew.js";
-import { estimateVoyageWatches, watchesToDays } from "./voyage-time.js";
+import {
+  estimateVoyageWatches,
+  tunedDays,
+  watchesToDays,
+} from "./voyage-time.js";
 import { lateDeliveryGraceDays } from "./contracts.js";
 
 const FACTION_PRIVILEGES = Object.freeze([
@@ -215,7 +220,7 @@ export function createOperationsState() {
     condition: 100,
     components: freshComponentCondition(),
     morale: 75,
-    wagesDueDay: 8,
+    wagesDueDay: 1 + WAGE_PERIOD_DAYS,
     wageArrears: 0,
     crew: createCrewState(),
     obligations: [],
@@ -848,10 +853,10 @@ export function resolveVoyageOperations(
 
 // A faction favor must be repaid with a call at one of its ports within this
 // many days.
-export const OBLIGATION_DAYS = 4;
+export const OBLIGATION_DAYS = tunedDays(4);
 
-// Wages fall due every seven days. A day spans two watches, so a week's pay
-// (and the morale and loyalty it buys or costs) covers fourteen watches.
+// Wages fall due every seven days. A week's pay (and the morale and loyalty it
+// buys or costs) covers seven days of WATCHES_PER_DAY watches.
 export function processWages(operations, day, coins, wage) {
   const next = normalizeOperationsState(operations);
   wage ??= crewWeeklyWage(next.crew);
@@ -871,7 +876,7 @@ export function processWages(operations, day, coins, wage) {
       for (const group of Object.values(next.crew.groups))
         group.loyalty = clamp(group.loyalty - 18, 0, 100);
     }
-    next.wagesDueDay += 7;
+    next.wagesDueDay += WAGE_PERIOD_DAYS;
   }
   return { operations: next, coins, paid, missed };
 }

@@ -103,7 +103,9 @@ try {
     assert.equal(saved.game.day, 2);
     // One day ashore: two watches of leave at 11 crowns each.
     assert.equal(saved.game.coins, 6978);
-    assert.equal(saved.game.operations.morale, 36);
+    // A day is six watches, so an officer's event (every seven watches)
+    // falls on this day ashore and lifts morale one point past the preview.
+    assert.equal(saved.game.operations.morale, 37);
     assert.equal(saved.game.operations.crew.groups.deck.fatigue, 29);
     assert.equal(saved.game.voyageLedger.pending.leave, 22);
     assert.ok(

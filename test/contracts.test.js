@@ -153,20 +153,21 @@ test("createContractOffer builds courier work and selects local or guild sponsor
 
 test("contractOffersForPort reuses fresh caches and refreshes expired ones", () => {
   const cache = { refreshedDay: 5, offers: [{ id: "old" }] };
-  // Boards refresh every CONTRACT_REFRESH_DAYS (two days of two watches).
-  assert.equal(CONTRACT_REFRESH_DAYS, 2);
+  // Boards refresh every CONTRACT_REFRESH_DAYS (one day of six watches, as
+  // long as two of the old two-watch days).
+  assert.equal(CONTRACT_REFRESH_DAYS, 1);
   assert.equal(
-    contractOffersForPort({ cache, day: 6, createOffer: () => null }),
+    contractOffersForPort({ cache, day: 5, createOffer: () => null }),
     cache,
   );
   assert.deepEqual(
     contractOffersForPort({
       cache,
-      day: 7,
+      day: 6,
       offerCount: 1,
       createOffer: (index) => ({ id: index }),
     }),
-    { refreshedDay: 7, offers: [{ id: 0 }] },
+    { refreshedDay: 6, offers: [{ id: 0 }] },
   );
 
   assert.deepEqual(
@@ -599,15 +600,15 @@ test("urgent dispatches trade a premium for a tighter deadline", () => {
   assert.equal(contractDeadlineSlack(cargo), STANDARD_DEADLINE_SLACK);
   assert.ok(URGENT_DEADLINE_SLACK < STANDARD_DEADLINE_SLACK);
   // Deadlines count watches (the brisk share of the estimate plus slack)
-  // and round up to a day: 4 watches → 3, plus 1 or 2 slack.
-  assert.equal(contractDeadline({ estimatedWatches: 4, urgent: true }, 10), 12);
-  assert.equal(contractDeadline({ estimatedWatches: 4 }, 10), 13);
-  // 5 → 4 watches, plus 2 slack → 3 days; 14 → 10, plus 2 → 6 days.
-  assert.equal(contractDeadline({ estimatedWatches: 5 }, 10), 13);
-  assert.equal(contractDeadline({ estimatedWatches: 14 }, 10), 16);
+  // and round up to a six-watch day: 7 watches → 5, plus 1 or 2 slack.
+  assert.equal(contractDeadline({ estimatedWatches: 7, urgent: true }, 10), 11);
+  assert.equal(contractDeadline({ estimatedWatches: 7 }, 10), 12);
+  // 5 → 4 watches, plus 2 slack → 1 day; 14 → 10, plus 2 → 2 days.
+  assert.equal(contractDeadline({ estimatedWatches: 5 }, 10), 11);
+  assert.equal(contractDeadline({ estimatedWatches: 14 }, 10), 12);
   assert.equal(
-    contractDeadline({ estimatedWatches: 4, estimatedDays: 9 }, 10),
-    13,
+    contractDeadline({ estimatedWatches: 7, estimatedDays: 9 }, 10),
+    12,
     "watch estimates take precedence",
   );
   assert.equal(contractDeadline({ estimatedWatches: -2 }, 10), 11);
@@ -617,7 +618,8 @@ test("urgent dispatches trade a premium for a tighter deadline", () => {
 
 test("contract deadlines tolerate legacy and malformed offers", () => {
   // Saved offers from before the urgent flag take the standard slack.
-  assert.equal(contractDeadline({ estimatedDays: 2 }, 1), 4);
+  // Two days are twelve watches: 9 brisk watches plus 2 slack → 2 days.
+  assert.equal(contractDeadline({ estimatedDays: 2 }, 1), 3);
   assert.equal(contractDeadline({ estimatedDays: "x" }, 1), 2);
   assert.equal(contractDeadline({ estimatedDays: -3 }, 1), 2);
   assert.equal(contractDeadlineSlack(null), STANDARD_DEADLINE_SLACK);
@@ -666,16 +668,16 @@ test("perishable consignments pay a premium for no slack and no grace", () => {
   assert.equal(contractDeadlineSlack(fresh), PERISHABLE_DEADLINE_SLACK);
   assert.equal(lateDeliveryGraceDays(fresh), 0);
   // The window is 40% of the cruising estimate with no slack, rounded up to
-  // the end of a day: 10 watches → 4 → day 12; 5 → 2 → day 11.
+  // the end of a day: 20 watches → 8 → day 12; 5 → 2 → day 11.
   assert.equal(
-    contractDeadline({ estimatedWatches: 10, perishable: true }, 10),
+    contractDeadline({ estimatedWatches: 20, perishable: true }, 10),
     12,
   );
   assert.equal(
     contractDeadline({ estimatedWatches: 5, perishable: true }, 10),
     11,
   );
-  assert.equal(contractDeadline({ estimatedWatches: 4 }, 10), 13);
+  assert.equal(contractDeadline({ estimatedWatches: 20 }, 10), 13);
   // A day late is already too late.
   const accepted = { ...fresh, deadline: 6 };
   assert.equal(isContractLapsed(accepted, 6), false);
@@ -730,12 +732,12 @@ test("the next delivery is the soonest deadline bound elsewhere", () => {
 
 test("delivery deadlines assume a brisker pace than the shown estimate; surveys do not", () => {
   assert.ok(Math.abs(CONTRACT_ESTIMATE_SHARE - 0.5 / 0.7) < 1e-12);
-  // A 10-watch passage: deliveries get ceil(7.14) = 8 watches plus 2 slack
-  // (day 15); survey work keeps all 10 plus 2 (day 16).
-  assert.equal(contractDeadline({ estimatedWatches: 10 }, 10), 15);
+  // A 13-watch passage: deliveries get ceil(9.29) = 10 watches plus 2 slack
+  // (day 12); survey work keeps all 13 plus 2 (day 13).
+  assert.equal(contractDeadline({ estimatedWatches: 13 }, 10), 12);
   assert.equal(
-    contractDeadline({ estimatedWatches: 10, kind: "survey" }, 10),
-    16,
+    contractDeadline({ estimatedWatches: 13, kind: "survey" }, 10),
+    13,
   );
   // Never shorter than a perishable window, never longer than before.
   for (const watches of [1, 2, 3, 6, 9, 20]) {
@@ -744,12 +746,13 @@ test("delivery deadlines assume a brisker pace than the shown estimate; surveys 
       standard >=
         contractDeadline({ estimatedWatches: watches, perishable: true }, 0),
     );
-    assert.ok(standard <= Math.ceil((watches + 2) / 2));
+    assert.ok(standard <= Math.ceil((watches + 2) / 6));
   }
 });
 
-test("a new captain's commissions carry an extra day", () => {
-  const offer = { estimatedWatches: 2, kind: "delivery" };
+test("a new captain's commissions carry two extra watches", () => {
+  // 3 brisk watches plus 2 slack fit in a day; two more watches spill over.
+  const offer = { estimatedWatches: 4, kind: "delivery" };
   const ordinary = contractDeadline(offer, 3);
   assert.equal(contractDeadline(offer, 3, { newCaptain: true }), ordinary + 1);
   assert.equal(contractDeadline(offer, 3, { newCaptain: false }), ordinary);

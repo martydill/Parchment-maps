@@ -121,10 +121,15 @@ export function activeDiscoveryTrade(state) {
 }
 
 // Seasonal cycles are written in one-watch days; count the calendar's
-// watches so a site keeps its season in play time.
+// watches so a site keeps its season in play time. A calendar day spans
+// several watches, so a site is open on any day one of its watches is.
 export function seasonalSiteActive(site, day) {
   if (!site.season) return true;
-  const watch = Math.max(0, Math.floor(Number(day) || 1) - 1) * WATCHES_PER_DAY;
-  const cycleDay = (watch % site.season.cycle) + 1;
-  return cycleDay >= site.season.start && cycleDay <= site.season.end;
+  const first = Math.max(0, Math.floor(Number(day) || 1) - 1) * WATCHES_PER_DAY;
+  for (let watch = first; watch < first + WATCHES_PER_DAY; watch++) {
+    const cycleDay = (watch % site.season.cycle) + 1;
+    if (cycleDay >= site.season.start && cycleDay <= site.season.end)
+      return true;
+  }
+  return false;
 }

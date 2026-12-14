@@ -1,5 +1,5 @@
 import { rivalSchemeModifiers } from "./fortune.js";
-import { watchesToDays } from "./voyage-time.js";
+import { tunedDays, watchesToDays } from "./voyage-time.js";
 import {
   SHIP_NAMES,
   FACTION_NAMES,
@@ -221,7 +221,7 @@ const RIVAL_ARC_STAGES = Object.freeze([
 const ARC_STAGE_BEATS = [0, 2, 5, 8];
 const SCHEME_KINDS = ["undercut", "shadow", "rumor"];
 // Day counts below were tuned when a day was one watch; watchesToDays keeps
-// their length in play time now that a day is two watches.
+// their length in play time now that a day is six watches.
 const SCHEME_DAYS = Object.freeze({
   shadow: watchesToDays(6),
   undercut: watchesToDays(4),
@@ -588,7 +588,10 @@ export function recordRivalDelivery(
       Math.round(units * unitValue * MERGER_DIVIDEND_SHARE),
     );
   next.claims.push({ rivalId, port, goodKey, units, day });
-  next.claims = next.claims.filter((claim) => day - claim.day <= 6).slice(-24);
+  // Rival claims stay current as long as six two-watch days did.
+  next.claims = next.claims
+    .filter((claim) => day - claim.day <= tunedDays(6))
+    .slice(-24);
   return next;
 }
 

@@ -513,7 +513,8 @@ test("treacherous friends betray the player at the reckoning", () => {
   const events = [];
   for (let day = 1; day <= 8; day++) {
     state.captains.serein.lastAidDay = 0;
-    const result = aidRival(state, "serein", 30 + day, 100);
+    // Three aids a day keep the market history within the reliance window.
+    const result = aidRival(state, "serein", 30 + Math.ceil(day / 3), 100);
     state = result.state;
     events.push(...result.events);
   }
@@ -527,8 +528,8 @@ test("treacherous friends betray the player at the reckoning", () => {
   assert.equal(serein.arc.outcome, "betrayed");
   assert.equal(serein.relationship, -70);
   assert.equal(serein.scheme.kind, "undercut");
-  // A betrayal undercut lasts four days (eight one-watch days).
-  assert.equal(serein.scheme.untilDay, 42);
+  // A betrayal undercut lasts eight watches: two six-watch days.
+  assert.equal(serein.scheme.untilDay, 35);
   assert.match(rivalArcSummary(state, "serein").line, /betrayed/);
 
   // Without any market history the betrayal still lands, just without an undercut.
@@ -716,11 +717,15 @@ test("a rich captain's fortune makes rival houses scheme more and tolerate less"
   const countSchemes = (relationship, pressure) => {
     let count = 0;
     for (let day = 2; day < 400; day++) {
-      const result = advanceRivalDay(withHistory(hostileState(relationship)), {
-        day,
-        goodName,
-        pressure,
-      });
+      // Fresh history each day keeps it inside the reliance window.
+      const result = advanceRivalDay(
+        withHistory(hostileState(relationship), day),
+        {
+          day,
+          goodName,
+          pressure,
+        },
+      );
       count += result.events.filter((entry) => entry.type === "scheme").length;
     }
     return count;

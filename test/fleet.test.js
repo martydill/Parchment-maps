@@ -1325,7 +1325,8 @@ test("fleetRenderObject carries damage visuals and a persistent key", () => {
   ship.operations.components.hull = 20;
   ship.operations.components.rigging = 30;
   ship.operations.patchedDay = 4;
-  const render = fleetRenderObject(ship, 6);
+  // A day after the repair the patches are weathering but still show.
+  const render = fleetRenderObject(ship, 5);
   assert.equal(render.damageKey, ship);
   assert.ok(render.damage.heel !== 0, "a holed hull lists");
   assert.ok(render.damage.tear > 0, "worn rigging tears the sails");

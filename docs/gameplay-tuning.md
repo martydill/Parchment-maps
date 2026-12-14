@@ -236,6 +236,7 @@ Presentation, none of it saved: the hull heels to leeward with the wind on the
 beam, hard-driven canvas fills taut, and luffing canvas shivers. The bow throws
 more spray at speed and the wake widens past hull speed. The camera leads the
 bow and swings into turns, and pulls back up to 16% as a storm builds.
-Groundings, struck shoals, storms and enemy hits shake the view, and the harder
-ones hold the action for a few frames. Reduced motion turns off the camera
-lead, shake and hit-stop.
+Every grounding at speed jolts the view (the jolt in `src/core/impact.js`, not
+only the first one announced). Hard groundings, struck shoals, storm damage and
+enemy hits also hold the action for a few frames. Reduced motion turns off the
+camera lead, the jolt and the hit-stop.

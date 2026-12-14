@@ -12,6 +12,7 @@ import {
 test("notices are classed by what they report", () => {
   assert.equal(noticeKind("A squall is building"), "danger");
   assert.equal(noticeKind("COMMISSION LAPSED · x"), "danger");
+  assert.equal(noticeKind("AGROUND · The keel scrapes the shoal"), "danger");
   assert.equal(
     noticeKind("3 contracts delivered. Earned 90 crowns."),
     "delivery",

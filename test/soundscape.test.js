@@ -256,8 +256,9 @@ test("cue recipes are tuned to the season and scale storm severity", () => {
     "cannon",
     "land",
     "storm",
+    "impact",
+    "milestone",
     "sails",
-    "aground",
   ]);
   assert.equal(cueRecipe("missing"), null);
   const spring = cueRecipe("contract", seasonalKey(1));
@@ -278,6 +279,8 @@ test("cue recipes are tuned to the season and scale storm severity", () => {
   assert.ok(severe.voices[0].gain > mild.voices[0].gain);
   assert.equal(bells(cueRecipe("storm", undefined, "x")), 1);
   assert.equal(cueRecipe("storm", undefined, 10).voices.length, 4);
+  assert.ok(cueRecipe("milestone").duration > spring.duration);
+  assert.equal(cueRecipe("impact").voices[0].frequency, undefined);
   // A low bell tolls an octave down.
   assert.equal(severe.voices[1].frequency, midiToFrequency(50));
   for (const name of SOUND_CUES)

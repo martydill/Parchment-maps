@@ -101,7 +101,7 @@ export const FIRST_DAYS_RAID_SHELTER = 0.5;
 export function earlyRaidShelter({
   day = 1,
   completedContracts = 0,
-  graceDays = 6,
+  graceDays = 3,
 } = {}) {
   const today = Number(day) || 1;
   const deliveries = Number(completedContracts) || 0;

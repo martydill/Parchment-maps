@@ -31,6 +31,7 @@ import { detailFacts, detailFactsMarkup } from "./detail-facts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { compassBearingDegrees } from "../core/navigation.js";
+import { helmAdvice } from "../core/helm.js";
 import { renderVoyageLedger, renderMarketNotes } from "./voyage-receipt.js";
 import { updateElementProperty } from "./dom.js";
 import { openExpeditionPanel } from "./expedition-panel.js";
@@ -472,7 +473,9 @@ export function updateHud() {
       nearPort?.name === destination.name
         ? "In docking range · drop sail and dock"
         : `${leaguesText(bearing.distance)} by route · ` +
-            `steer ${compassBearingDegrees(bearing.angle)}°` +
+            // Plain words for the turn, with the bearing for reference.
+            `${sentenceCase(helmAdvice(ship.angle, bearing.angle).text || "steer")} ` +
+            `(${compassBearingDegrees(bearing.angle)}°)` +
             (hazard
               ? ` · ⚠ ${hazard.type === "shoal" ? `${hazard.name} on this leg, slow down or bear away` : "squall water on this leg"}`
               : ""),
@@ -2318,4 +2321,8 @@ export function openExploration() {
     reserve: panelContext.deliveryReserve?.() ?? null,
     returnFocus: ui.explore,
   });
+}
+
+function sentenceCase(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

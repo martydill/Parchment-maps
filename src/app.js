@@ -40,6 +40,7 @@ import {
   encounterCamera,
   encounterFrame,
 } from "./core/encounters.js";
+import { inEarlyVoyageGrace } from "./core/early-voyage.js";
 import { createAlphaPalette } from "./style-palette.js";
 import {
   createRenderCadence,
@@ -231,6 +232,9 @@ import { createChartScreen } from "./ui/chart-screen.js";
 import { createWorldRendering } from "./world-rendering.js";
 import { createSeaWarning } from "./ui/sea-warning.js";
 import { createEncounterIntro } from "./ui/encounter-intro.js";
+import { createImpact, impactOffset, kickImpact } from "./core/impact.js";
+import { createMilestoneBanner } from "./ui/milestone-banner.js";
+import { createHarborPilot } from "./core/helm.js";
 import { createArrival } from "./game/arrival.js";
 import { createSight, createVisibilityState } from "./game/sight.js";
 
@@ -246,6 +250,15 @@ const view = {};
 const automationConfig = automationOptions(window.location.search);
 session.automation = null;
 view.automationTime = 0;
+// The clock the frame draws with; automation runs on its own simulated time.
+function frameClock() {
+  return automationConfig ? view.automationTime * 1000 : performance.now();
+}
+// A blow to the hull (a shoal, a squall) jolts the view for a moment.
+session.impact = createImpact();
+function jolt(strength) {
+  session.impact = kickImpact(session.impact, strength, frameClock());
+}
 
 // Startup builds the whole chart before the opening scene can play, which
 // takes many seconds on a phone. The work is sliced so the page keeps
@@ -1005,6 +1018,11 @@ const {
   updateMilestoneCompletion,
   worldEvents,
 });
+const milestoneBanner = createMilestoneBanner({
+  element: document.getElementById("milestoneBanner"),
+  titleElement: document.getElementById("milestoneTitle"),
+  detailElement: document.getElementById("milestoneDetail"),
+});
 const {
   acceptContract,
   completeSurveyContracts,
@@ -1018,6 +1036,7 @@ const {
   addNews,
   briskPassageDays,
   cargoCount,
+  celebrate: milestoneBanner.celebrate,
   changeStanding,
   game,
   getPortByName,
@@ -2182,6 +2201,8 @@ const {
   onLand,
   openCombatEncounter: (...args) => openCombatEncounter(...args),
   operationalShipStats,
+  playCue,
+  jolt,
   pointCurrentlyVisible,
   reducedMotion,
   seaField,
@@ -2237,6 +2258,7 @@ const sailFeel = createSailFeel({
   currentStormArc,
   currentWeather,
   encounterTitleShowing: () => !encounterOverlay.hidden,
+  jolt: (strength) => jolt(strength),
   playCue,
   reducedMotion,
   restingZoom: () => restingZoom(),
@@ -2263,8 +2285,12 @@ const underway = createUnderway({
   game,
   localCurrent,
   localSeaIce,
-  now: () =>
-    automationConfig ? view.automationTime * 1000 : performance.now(),
+  now: frameClock,
+  jolt,
+  pilotHeading: () => {
+    const destination = getPortByName(game.navigation.destination);
+    return destination ? routeGuidanceTo(destination) : null;
+  },
   onLand,
   playCue,
   readInput,
@@ -2514,6 +2540,7 @@ function openPort() {
   session.selectedTown = null;
   minimapWrap.style.display = "none";
   session.currentPort = session.nearPort;
+  session.harborPilot = null;
   game.dockedPortName = session.currentPort.name;
   // Each visit opens the exchange on all goods, not a filter left from an
   // earlier call at this harbor.
@@ -2890,18 +2917,29 @@ function departPort() {
   game.dockedPortName = null;
   ship.anchored = true;
   game.departedFromPort = leaving ? leaving.name : null;
+  game.calmPassage = inEarlyVoyageGrace(game);
   game.seaRaid = createSeaRaidState();
   encounters.seen.clear();
   game.voyageDistance = 0;
   game.voyageWeather = createVoyageWeather();
   resetVoyageTimeState();
   revealCurrentView(true);
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  const course = getPortByName(game.navigation.destination);
+  // With a course plotted, a harbor pilot sails her out along it; the
+  // captain can take the wheel at any moment.
+  session.harborPilot =
+    course && routeGuidanceTo(course)
+      ? createHarborPilot(ship.x, ship.y)
+      : null;
   // Touch screens have no keyboard to mention; a mouse player can use either.
   showMessage(
-    matchMedia("(pointer: coarse)").matches
-      ? "At anchor. Drag the wheel toward open water to cast off."
-      : "At anchor. Steer toward open water — use WASD / arrow keys or drag the wheel — to cast off.",
-    3,
+    session.harborPilot
+      ? `Cast off for ${course.name}. The harbor pilot takes her out along your course — ${coarse ? "drag the wheel" : "steer"} to take the helm.`
+      : coarse
+        ? "At anchor. Drag the wheel toward open water to cast off."
+        : "At anchor. Steer toward open water — use WASD / arrow keys or drag the wheel — to cast off.",
+    session.harborPilot ? 4 : 3,
   );
   saveGameState();
 }
@@ -3056,11 +3094,11 @@ const { render } = createWorldRendering({
   WORLD,
   activeLighthouses,
   automationConfig,
-  // Broadside recoil and the knocks of groundings and hits share the shake.
+  // A broadside's recoil and a blow to the hull shake the view together.
   screenShake: (time) => {
-    const duel = broadsideShakeOffset(time);
-    const knock = sailFeel.shakeOffset(time);
-    return { x: duel.x + knock.x, y: duel.y + knock.y };
+    const broadside = broadsideShakeOffset(time);
+    const blow = impactOffset(session.impact, time, reducedMotion.matches);
+    return { x: broadside.x + blow.x, y: broadside.y + blow.y };
   },
   sailPresentation: (moving) => sailFeel.presentation(moving),
   cachedShoals,

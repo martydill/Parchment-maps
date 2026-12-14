@@ -127,6 +127,9 @@ export function getTestWorld(overrides = {}) {
     onImpact: () => {},
     onSailEvent: () => {},
     now: () => 0,
+    jolt: () => {},
+    pilotHeading: () => null,
+    celebrate: (milestone) => (effects.log.celebrations ??= []).push(milestone),
     ...uiCalls(effects.log),
     ...overrides,
   };

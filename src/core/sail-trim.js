@@ -251,17 +251,15 @@ export function updateCameraFeel(
   };
 }
 
-// Hits and groundings: trauma drives the screen shake (squared, so small
-// knocks stay small) and hit-stop freezes the action for a few frames.
+// Hits and groundings hold the action still for a few frames (hit-stop).
+// The view's shake itself is the jolt in impact.js.
 export function createImpactState() {
-  return { trauma: 0, hitstop: 0 };
+  return { hitstop: 0 };
 }
 
-export function addImpact(state, strength, { hitstop = 0 } = {}) {
-  const amount = clamp(Number(strength) || 0, 0, 1);
+export function addImpact(state, hitstop = 0) {
   const base = state ?? createImpactState();
   return {
-    trauma: clamp(base.trauma + amount, 0, 1),
     hitstop: Math.max(base.hitstop, clamp(Number(hitstop) || 0, 0, 0.2)),
   };
 }
@@ -270,37 +268,14 @@ export function addImpact(state, strength, { hitstop = 0 } = {}) {
  * action is held this frame. */
 export function tickImpact(state, dt) {
   const seconds = Math.max(0, Number(dt) || 0);
-  const held = state.hitstop > 0;
   return {
-    state: {
-      trauma: Math.max(0, state.trauma - seconds * 1.5),
-      hitstop: Math.max(0, state.hitstop - seconds),
-    },
-    held,
+    state: { hitstop: Math.max(0, state.hitstop - seconds) },
+    held: state.hitstop > 0,
   };
 }
 
-/** Screen-space shake in CSS pixels at `time` milliseconds. */
-export function impactShake(
-  state,
-  time,
-  { reducedMotion = false, max = 14 } = {},
-) {
-  if (reducedMotion || !state || state.trauma <= 0) return { x: 0, y: 0 };
-  const amount = state.trauma * state.trauma * max;
-  const t = Number(time) || 0;
-  return {
-    x: amount * (Math.sin(t * 0.083) * 0.6 + Math.sin(t * 0.191 + 1.3) * 0.4),
-    y: amount * (Math.cos(t * 0.097) * 0.6 + Math.sin(t * 0.173 + 2.1) * 0.4),
-  };
-}
-
-/** How hard a grounding hits, from the speed the hull carried into it. */
-export function groundingImpact(speed, maxSpeed) {
+/** Seconds of hit-stop for a grounding, from the way she carried into it. */
+export function groundingHitstop(speed, maxSpeed) {
   const ratio = maxSpeed > 0 ? clamp(speed / maxSpeed, 0, 1.2) : 0;
-  if (ratio < 0.16) return null;
-  return {
-    trauma: clamp(0.25 + ratio * 0.6, 0, 0.85),
-    hitstop: ratio > 0.4 ? 0.05 + ratio * 0.04 : 0,
-  };
+  return ratio > 0.4 ? 0.05 + ratio * 0.04 : 0;
 }

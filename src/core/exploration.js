@@ -1,6 +1,8 @@
 import { FACTION_NAMES } from "../names.js";
 import { watchesToDays } from "./voyage-time.js";
 import { hashString as hash } from "./math.js";
+// Expedition lengths are whole calendar days, so each heavier approach costs
+// a day more of the deadlines it competes with.
 const APPROACHES = Object.freeze({
   recon: {
     label: "Reconnoiter",
@@ -11,14 +13,14 @@ const APPROACHES = Object.freeze({
   },
   standard: {
     label: "Standard expedition",
-    days: watchesToDays(3),
+    days: 2,
     provisions: 5,
     difficulty: 8,
     rewardScale: 1,
   },
   deep: {
     label: "Deep expedition",
-    days: watchesToDays(6),
+    days: 3,
     provisions: 9,
     difficulty: 18,
     rewardScale: 1.45,

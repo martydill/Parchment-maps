@@ -59,7 +59,7 @@ test("contract completion feeds faction standing, obligations, and rival conflic
   game.operations = obligation.operations;
 
   assert.equal(obligation.obligation.faction, contract.faction);
-  assert.equal(obligation.obligation.dueDay, 5);
+  assert.equal(obligation.obligation.dueDay, 2);
   assert.equal(game.coins, STARTING_COINS + 110);
   assert.equal(
     contractConflict(

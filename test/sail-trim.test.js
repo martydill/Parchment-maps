@@ -6,9 +6,8 @@ import {
   addImpact,
   createImpactState,
   createTackState,
-  groundingImpact,
+  groundingHitstop,
   helmAuthority,
-  impactShake,
   pointOfSail,
   pointOfSailName,
   sailDrive,
@@ -295,27 +294,17 @@ test("the camera leads the bow, swings into turns and pulls back in storms", () 
   );
 });
 
-test("impacts shake the view, hold the action briefly and settle", () => {
+test("impacts hold the action for a few frames, then let go", () => {
   const rest = createImpactState();
-  assert.deepEqual(impactShake(rest, 100), { x: 0, y: 0 });
-  assert.deepEqual(impactShake(null, 100), { x: 0, y: 0 });
-  let state = addImpact(rest, 0.8, { hitstop: 0.08 });
-  assert.equal(state.trauma, 0.8);
+  assert.deepEqual(rest, { hitstop: 0 });
+  let state = addImpact(rest, 0.08);
   assert.equal(state.hitstop, 0.08);
-  const shake = impactShake(state, 1234);
-  assert.ok(Math.hypot(shake.x, shake.y) > 0);
-  assert.ok(Math.abs(shake.x) <= 0.64 * 14 + 1e-9);
-  assert.deepEqual(impactShake(state, 1234, { reducedMotion: true }), {
-    x: 0,
-    y: 0,
-  });
-  assert.deepEqual(impactShake(state, "x"), impactShake(state, 0));
-  // Trauma stacks up to 1; hit-stop keeps the longer hold and is capped.
-  state = addImpact(state, 0.6, { hitstop: 9 });
-  assert.equal(state.trauma, 1);
+  // The longer hold wins, and no hold lasts past a fifth of a second.
+  assert.equal(addImpact(state, 0.02).hitstop, 0.08);
+  state = addImpact(state, 9);
   assert.equal(state.hitstop, 0.2);
-  assert.equal(addImpact(null, "x").trauma, 0);
-  assert.equal(addImpact(rest, 0.1, { hitstop: "x" }).hitstop, 0);
+  assert.equal(addImpact(null, "x").hitstop, 0);
+  assert.equal(addImpact(rest).hitstop, 0);
   let tick = tickImpact(state, 0.1);
   assert.equal(tick.held, true);
   close(tick.state.hitstop, 0.1);
@@ -324,17 +313,13 @@ test("impacts shake the view, hold the action briefly and settle", () => {
   assert.equal(tick.state.hitstop, 0);
   tick = tickImpact(tick.state, 1);
   assert.equal(tick.held, false);
-  assert.equal(tick.state.trauma, 0);
   assert.deepEqual(tickImpact(tick.state, "x").state, tick.state);
 });
 
-test("a grounding hits harder the more way the ship carried into it", () => {
-  assert.equal(groundingImpact(10, 175), null);
-  assert.equal(groundingImpact(50, 0), null);
-  const gentle = groundingImpact(40, 175);
-  assert.equal(gentle.hitstop, 0);
-  const hard = groundingImpact(175, 175);
-  assert.ok(hard.trauma > gentle.trauma);
-  assert.ok(hard.hitstop > 0.05 && hard.hitstop <= 0.1);
-  assert.ok(groundingImpact(9999, 175).trauma <= 0.85);
+test("only a hard grounding holds the action", () => {
+  assert.equal(groundingHitstop(40, 175), 0);
+  assert.equal(groundingHitstop(50, 0), 0);
+  const hard = groundingHitstop(175, 175);
+  assert.ok(hard > 0.05 && hard <= 0.1);
+  assert.ok(groundingHitstop(9999, 175) <= 0.1);
 });

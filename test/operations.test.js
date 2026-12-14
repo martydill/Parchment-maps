@@ -172,7 +172,7 @@ test("voyages consume supplies and convert comfort and weather into consequences
     stormResistance: 1,
   });
   assert.equal(long.watches, 3);
-  assert.equal(long.days, 2);
+  assert.equal(long.days, 1);
   const result = resolveVoyageOperations(createOperationsState(), {
     distance: 2500,
     watches: 2,
@@ -485,18 +485,20 @@ test("combat profiles change ransom, chase, and prize stakes", () => {
 });
 
 test("weekly wages, provisions, and repairs create predictable operating costs", () => {
-  // A week's pay covers fourteen watches (seven days of two watches).
-  const wages = processWages(createOperationsState(), 8, 40);
-  assert.equal(wages.paid, 36);
+  // A wage period's pay covers twelve watches (two days of six watches).
+  assert.equal(createOperationsState().wagesDueDay, 3);
+  const wages = processWages(createOperationsState(), 3, 35);
+  assert.equal(wages.paid, 31);
   assert.equal(wages.coins, 4);
   assert.equal(wages.operations.morale, 83);
-  const missed = processWages(createOperationsState(), 8, 5);
-  assert.equal(missed.missed, 36);
-  assert.equal(missed.operations.wageArrears, 36);
+  const missed = processWages(createOperationsState(), 3, 5);
+  assert.equal(missed.missed, 31);
+  assert.equal(missed.operations.wageArrears, 31);
   assert.equal(missed.operations.morale, 47);
-  const multiple = processWages(createOperationsState(), 22, 200);
-  assert.equal(multiple.paid, 108);
-  assert.equal(multiple.operations.wagesDueDay, 29);
+  // Days 3, 5 and 7 all fall due by day 8.
+  const multiple = processWages(createOperationsState(), 8, 400);
+  assert.equal(multiple.paid, 93);
+  assert.equal(multiple.operations.wagesDueDay, 9);
 
   const provisioned = buyProvisions(
     { ...createOperationsState(), provisions: 10 },
@@ -565,19 +567,20 @@ test("contracts resolve to on-time, late, and defaulted outcomes", () => {
 test("favored factions create obligations that can be fulfilled or failed", () => {
   let result = maybeCreateObligation(createOperationsState(), "Guild", 25, 3);
   assert.equal(result.obligation.dueDay, 3 + OBLIGATION_DAYS);
-  assert.equal(OBLIGATION_DAYS, 4);
+  // One six-watch day: about as long as the four two-watch days it replaced.
+  assert.equal(OBLIGATION_DAYS, 1);
   assert.equal(
     maybeCreateObligation(result.operations, "Guild", 50, 4).obligation,
     null,
   );
-  const fulfilled = fulfillObligationsAtPort(result.operations, ["Guild"], 5);
+  const fulfilled = fulfillObligationsAtPort(result.operations, ["Guild"], 4);
   assert.equal(fulfilled.fulfilled.length, 1);
   assert.equal(
     fulfillObligationsAtPort(result.operations, ["Other"], 12).fulfilled.length,
     0,
   );
   assert.equal(
-    fulfillObligationsAtPort(fulfilled.operations, ["Guild"], 5).fulfilled
+    fulfillObligationsAtPort(fulfilled.operations, ["Guild"], 4).fulfilled
       .length,
     0,
   );

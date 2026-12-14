@@ -1,3 +1,4 @@
+import { WATCHES_PER_DAY } from "./voyage-time.js";
 import { createShipUpgradeState } from "./upgrades.js";
 import { createDiscoveryState } from "./discoveries.js";
 import { createOperationsState } from "./operations.js";
@@ -74,11 +75,15 @@ export function createGameState() {
     // The weather the current passage has crossed, for wear at docking.
     voyageWeather: createVoyageWeather(),
     timeOfDay: 0.5,
-    // The calendar clock: watch 0 runs dawn to dusk, watch 1 dusk to dawn.
-    clock: { watch: 0, progress: 0.5 },
+    // The calendar clock: watches 0–2 run dawn to dusk and 3–5 dusk to dawn.
+    // A new voyage begins mid-morning.
+    clock: { watch: 0, progress: 0.5, watches: WATCHES_PER_DAY },
     voyageDayProgress: 0,
     voyageDaysElapsed: 0,
     firstMeridianCrossed: false,
+    // Fair weather for the passage under way: set at each cast-off while the
+    // captain is still in the opening grace period.
+    calmPassage: true,
     departedFromPort: null,
     discoveries: createDiscoveryState(),
     exploration: createExplorationState(),

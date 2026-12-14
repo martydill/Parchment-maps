@@ -14,6 +14,7 @@ import {
   worldShoals,
 } from "../src/world-data.js";
 import { NOTICE_REARM_SECONDS } from "../src/core/notices.js";
+import { createHarborPilot } from "../src/core/helm.js";
 import { createShip } from "./helpers/game-fixture.js";
 import { getTestWorld, openSea } from "./helpers/test-world.js";
 
@@ -175,7 +176,7 @@ test("running onto land backs her off into open water", () => {
   world.advance(0.1);
   assert.ok(ship.x <= x + 5, "never onto land");
   assert.ok(ship.speed <= 14);
-  assert.match(messages(world)[0], /^Shallows ahead/);
+  assert.match(messages(world)[0], /^AGROUND/);
   // Grinding along the coast does not repeat the warning.
   for (let i = 0; i < 40; i++) {
     ship.angle = 0;
@@ -184,7 +185,33 @@ test("running onto land backs her off into open water", () => {
     world.advance(0.1);
   }
   assert.equal(
-    messages(world).filter((text) => text.startsWith("Shallows")).length,
+    messages(world).filter((text) => text.startsWith("AGROUND")).length,
+    1,
+  );
+});
+
+test("running aground jolts the view and thuds once per incident", () => {
+  let coast = Infinity;
+  const jolts = [];
+  const world = sailing({
+    onLand: (x) => x > coast,
+    jolt: (strength) => jolts.push(strength),
+  });
+  coast = world.ship.x + 5;
+  world.ship.angle = 0;
+  world.ship.speed = 150;
+  world.advance(0.1);
+  assert.equal(jolts.length, 1);
+  assert.ok(jolts[0] > 0 && jolts[0] <= 1);
+  for (let i = 0; i < 10; i++) {
+    world.ship.angle = 0;
+    world.ship.speed = 150;
+    coast = world.ship.x + 5;
+    world.advance(0.1);
+  }
+  assert.equal(jolts.length, 1, "one jolt for one incident");
+  assert.equal(
+    world.effects.log.cues.filter((cue) => cue.name === "impact").length,
     1,
   );
 });
@@ -204,7 +231,7 @@ test("the shallows warning returns after a spell in open water", () => {
   for (let t = 0; t < NOTICE_REARM_SECONDS + 1; t += 0.5) world.advance(0.5);
   runAground();
   assert.equal(
-    messages(world).filter((text) => text.startsWith("Shallows")).length,
+    messages(world).filter((text) => text.startsWith("AGROUND")).length,
     2,
   );
 });
@@ -320,9 +347,25 @@ test("squall waters may bring a storm on the passage", () => {
   Object.assign(world.ship, { x: squall.x, y: squall.y, speed: 150 });
   world.game.voyageDistance = 5000;
   world.game.day = 20;
+  world.game.calmPassage = false;
   world.advance(0.016);
   assert.deepEqual(dangers, ["storm"]);
   assert.equal(world.game.maritimeHazards.lastStormDay, 20);
+});
+
+test("a calm first passage brings no storm through squall waters", () => {
+  const dangers = [];
+  const world = sailing({
+    onLand: () => false,
+    resolveUnderwayDanger: (type) => (dangers.push(type), true),
+  });
+  const squall = roughSeas[0];
+  Object.assign(world.ship, { x: squall.x, y: squall.y, speed: 150 });
+  world.game.voyageDistance = 5000;
+  world.game.day = 20;
+  world.game.calmPassage = true;
+  world.advance(0.016);
+  assert.deepEqual(dangers, []);
 });
 
 test("during an encounter the camera holds unless motion is reduced", () => {
@@ -388,7 +431,7 @@ test("running aground at speed knocks the ship; a gentle touch does not", () => 
   coast = ship.x + 5;
   world.advance(0.05);
   assert.equal(knocks.length, 1);
-  assert.equal(knocks[0][2], "grounding");
+  assert.ok(knocks[0][0] > 0, "the view jolts");
   assert.ok(knocks[0][1] > 0, "a hard grounding holds for a few frames");
   // Recovered at a crawl, nudging the coast again is no hit.
   ship.angle = 0;
@@ -398,31 +441,36 @@ test("running aground at speed knocks the ship; a gentle touch does not", () => 
   assert.equal(knocks.length, 1);
 });
 
-test("shoal and storm hazards that strike shake the view", () => {
+test("shoal and storm hazards that strike hold the action briefly", () => {
   const knocks = [];
   const world = sailing({
     onLand: () => false,
-    onImpact: (...args) => knocks.push(args[2]),
+    onImpact: (...args) => knocks.push(args),
     resolveUnderwayDanger: () => true,
   });
   const [x, y] = worldShoals[0];
   Object.assign(world.ship, { x, y, speed: 120 });
   world.game.voyageDistance = 1000;
   world.advance(0.016);
-  assert.deepEqual(knocks, ["shoal"]);
+  // The hazard's own jolt shakes the view; this adds only the hit-stop.
+  assert.equal(knocks.length, 1);
+  assert.equal(knocks[0][0], 0);
+  assert.ok(knocks[0][1] > 0);
 
   const stormy = [];
   const squallWorld = sailing({
     onLand: () => false,
-    onImpact: (...args) => stormy.push(args[2]),
+    onImpact: (...args) => stormy.push(args),
     resolveUnderwayDanger: () => true,
   });
   const squall = roughSeas[0];
   Object.assign(squallWorld.ship, { x: squall.x, y: squall.y, speed: 150 });
   squallWorld.game.voyageDistance = 5000;
   squallWorld.game.day = 20;
+  squallWorld.game.calmPassage = false;
   squallWorld.advance(0.016);
-  assert.deepEqual(stormy, ["storm"]);
+  assert.equal(stormy.length, 1);
+  assert.ok(stormy[0][1] > 0);
 });
 
 test("the camera follows the lead the sail feel asks for", () => {
@@ -434,4 +482,35 @@ test("the camera follows the lead the sail feel asks for", () => {
   for (let i = 0; i < 120; i++) world.advance(1 / 30);
   assert.ok(Math.abs(camera.x - (ship.x + 100)) < 5);
   assert.ok(Math.abs(camera.y - (ship.y - 40)) < 5);
+});
+
+test("after casting off, the harbor pilot sails her out along the course", () => {
+  const heading = Math.PI / 2;
+  const world = sailing({
+    onLand: () => false,
+    pilotHeading: () => ({ angle: heading, distance: 900 }),
+  });
+  const { ship, session } = world;
+  Object.assign(ship, { anchored: true, speed: 0, angle: heading });
+  session.harborPilot = createHarborPilot(ship.x, ship.y);
+  const y = ship.y;
+  world.advance(0.5);
+  assert.equal(ship.anchored, false, "the pilot weighs anchor");
+  assert.ok(ship.speed > 0);
+  assert.ok(ship.y > y, "she sails along the course");
+  assert.ok(session.harborPilot, "still piloting");
+  for (let i = 0; i < 40 && session.harborPilot; i++) world.advance(0.5);
+  assert.equal(session.harborPilot, null);
+  assert.ok(messages(world).some((text) => /hands you the wheel/.test(text)));
+});
+
+test("the captain's own helm dismisses the harbor pilot", () => {
+  const world = sailing(
+    { pilotHeading: () => ({ angle: 0, distance: 900 }) },
+    { input: helm(Math.PI / 2) },
+  );
+  world.session.harborPilot = createHarborPilot(world.ship.x, world.ship.y);
+  world.advance(0.1);
+  assert.equal(world.session.harborPilot, null);
+  assert.ok(!messages(world).some((text) => /hands you the wheel/.test(text)));
 });

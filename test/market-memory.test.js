@@ -25,14 +25,14 @@ test("market memory filters invalid saved ports, goods, days, and quotes", () =>
 });
 
 test("remembered prices age out and only fresh purchased circulars supersede visits", () => {
-  const notes = { A: { day: 2, prices: { iron: 20 } } };
-  assert.equal(rememberedSellPrice(notes, [], "A", "iron", 2), 20);
-  // Quotes age 2.5% per watch: two days is four watches.
-  assert.equal(rememberedSellPrice(notes, [], "A", "iron", 4), 18);
-  assert.equal(rememberedSellPrice(notes, [], "A", "iron", 5), 17);
-  assert.equal(rememberedSellPrice(notes, [], "A", "iron", 6), null);
+  const notes = { A: { day: 3, prices: { iron: 20 } } };
+  assert.equal(rememberedSellPrice(notes, [], "A", "iron", 3), 20);
+  // Quotes age 2.5% per watch: a day is six watches, and a quote two days
+  // old (twelve watches) is too stale to trust.
+  assert.equal(rememberedSellPrice(notes, [], "A", "iron", 4), 17);
+  assert.equal(rememberedSellPrice(notes, [], "A", "iron", 5), null);
   assert.equal(rememberedSellPrice(notes, [], "A", "iron", 10), null);
-  assert.equal(rememberedSellPrice(notes, [], "A", "iron", 1), null);
+  assert.equal(rememberedSellPrice(notes, [], "A", "iron", 2), null);
   assert.equal(rememberedSellPrice(notes, [], "Hidden", "iron", 2), null);
   assert.equal(
     rememberedSellPrice({ A: { prices: { iron: 0 } } }, [], "A", "iron", 1),
@@ -57,7 +57,7 @@ test("remembered prices age out and only fresh purchased circulars supersede vis
   ])
     assert.equal(
       rememberedSellPrice(notes, [{ ...report, ...invalid }], "A", "iron", 4),
-      18,
+      17,
     );
 });
 
