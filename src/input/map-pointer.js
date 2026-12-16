@@ -33,6 +33,8 @@ export function wireMapPointer(deps) {
     openTownDetails,
     openVesselDetails,
     renderChart,
+    // The captain's chosen zoom, without speed framing's lean.
+    restingZoom = () => camera.zoom,
     screenToWorld,
     session,
     setZoom,
@@ -51,7 +53,7 @@ export function wireMapPointer(deps) {
   const pressPoints = () => [...presses.values()].slice(0, 2);
   function beginPinch() {
     const [a, b] = pressPoints();
-    pinch = { span: touchSpan(a, b), zoom: camera.zoom };
+    pinch = { span: touchSpan(a, b), zoom: restingZoom() };
   }
   function release(event) {
     if (!presses.delete(event.pointerId)) return;

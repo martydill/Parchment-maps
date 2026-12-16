@@ -231,7 +231,7 @@ export function createUnderwaterRendering({
   // The veil ripples slowly, so a cached caller repaints the strips at 30 Hz
   // into one padded image that pans with the chart. Odd render ticks, beside
   // shallow caustics and the fog (see createRenderCadence).
-  const cache = createWorldLayerCache({ padding: 96 });
+  const cache = createWorldLayerCache({ padding: 96, scaleTolerance: 0.1 });
   const cadence = createRenderCadence(1000 / 30, Infinity, 1);
   function visibleSites({ camera, vw, vh, time, ...options }) {
     const halfW = vw / (2 * camera.zoom);

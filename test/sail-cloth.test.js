@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  FORE_AFT_SWING_LIMIT,
+  SQUARE_BRACE_LIMIT,
+  sailFacingBrace,
   updateSailResponse,
   sampleSailPoint,
-  sailBacklight,
-  sailShadowSegment,
 } from "../src/core/sail-cloth.js";
-import { sceneLighting, LIGHT_DIRECTION } from "../src/core/lighting.js";
 
 const close = (actual, expected) =>
   assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} ≈ ${expected}`);
@@ -15,8 +15,14 @@ test("cloth pressure stays bounded and responds to wind in ship space", () => {
   assert.deepEqual(updateSailResponse(), {
     x: 0,
     y: -0.25,
+    brace: -SQUARE_BRACE_LIMIT,
+    swing: 0,
     vx: 0,
     vy: 0,
+    vbrace: 0,
+    vswing: 0,
+    braceTarget: -SQUARE_BRACE_LIMIT,
+    swingTarget: 0,
     time: 0,
   });
   for (const strength of [-1, 0, 0.11, 0.22, 9]) {
@@ -177,51 +183,84 @@ test("reduced motion freezes folds while keeping a rounded sail under pressure",
   );
 });
 
-test("backlighting depends on the visible side, daylight, and cloud cover", () => {
-  const day = sceneLighting(0.5);
-  const back = sailBacklight([0, 1, 0], 1, day);
-  const front = sailBacklight([0, -1, 0], 1, day);
-  assert.ok(back.transmission > front.transmission);
-  assert.ok(back.opacity < front.opacity);
-  assert.deepEqual(sailBacklight([0, -1, 0], -1, day), back);
-  assert.equal(sailBacklight([0, 1, 0], 1, sceneLighting(0)).transmission, 0);
-  assert.ok(
-    sailBacklight([0, 1, 0], 1, sceneLighting(0.5, 1)).transmission <
-      back.transmission,
+// Visible fraction of a vertical sail plane, from its normal's map y.
+const shown = (heading, normalAngle, brace) =>
+  Math.abs(Math.sin(normalAngle + brace + heading));
+
+test("sails turn about the mast to show their face, within the brace limits", () => {
+  for (let step = -16; step <= 16; step++) {
+    const heading = (step * Math.PI) / 8 + 0.01;
+    for (const [normal, limit] of [
+      [Math.PI / 2, SQUARE_BRACE_LIMIT],
+      [0, FORE_AFT_SWING_LIMIT],
+    ]) {
+      const brace = sailFacingBrace(heading, normal, limit);
+      assert.ok(Math.abs(brace) <= limit + 1e-12);
+      // No brace in range shows more canvas than the chosen one.
+      for (let probe = -limit; probe <= limit; probe += limit / 20)
+        assert.ok(
+          shown(heading, normal, brace) >= shown(heading, normal, probe) - 1e-9,
+        );
+      assert.ok(shown(heading, normal, brace) >= Math.sin(limit) - 1e-9);
+    }
+  }
+  // Square sails across a beam that already faces the viewer stay square.
+  close(sailFacingBrace(0, Math.PI / 2, SQUARE_BRACE_LIMIT), 0);
+  close(sailFacingBrace(Math.PI, Math.PI / 2, SQUARE_BRACE_LIMIT), 0);
+  // Full turns of heading give the same brace.
+  close(
+    sailFacingBrace(0.4, 0, FORE_AFT_SWING_LIMIT),
+    sailFacingBrace(0.4 + Math.PI * 4, 0, FORE_AFT_SWING_LIMIT),
   );
-  assert.equal(sailBacklight([0, 0, 0], 0, day).transmission, 0);
 });
 
-test("mast shadows follow light rays onto receiving cloth and reject parallel planes", () => {
-  const plane = [
-      [0, 0, 0],
-      [1, 0, 0],
-      [0, 1, 0],
-    ],
-    normal = [0, 0, 1];
-  const segment = sailShadowSegment(plane, normal, [0, 0, 1], [0, 0, 10]);
-  assert.ok(segment);
-  for (const [index, height] of [1, 10].entries()) {
-    close(segment[index][0], (-LIGHT_DIRECTION.x * height) / LIGHT_DIRECTION.z);
-    close(segment[index][1], (-LIGHT_DIRECTION.y * height) / LIGHT_DIRECTION.z);
-    close(segment[index][2], 0);
-  }
+test("near the crossover the yards keep their side instead of flipping back", () => {
+  const limit = SQUARE_BRACE_LIMIT;
+  const before = sailFacingBrace(Math.PI / 2 - 0.02, Math.PI / 2, limit);
+  const after = sailFacingBrace(Math.PI / 2 + 0.02, Math.PI / 2, limit);
+  assert.equal(before, -limit);
+  assert.equal(after, limit);
+  // Having braced one way, a small wobble across the turn keeps that side.
   assert.equal(
-    sailShadowSegment(
-      plane,
-      [LIGHT_DIRECTION.y, -LIGHT_DIRECTION.x, 0],
-      [0, 0, 1],
-      [0, 0, 10],
-    ),
-    null,
+    sailFacingBrace(Math.PI / 2 + 0.02, Math.PI / 2, limit, before),
+    before,
   );
-  assert.equal(sailShadowSegment(plane, normal, [0, 0, -1], [0, 0, -10]), null);
-  assert.deepEqual(
-    sailShadowSegment(plane, normal, [0, 0, -1], [0, 0, 1])[0],
-    [0, 0, 0],
+  // Well past the turn the better side wins regardless of the history.
+  assert.equal(
+    sailFacingBrace(Math.PI / 2 + 0.6, Math.PI / 2, limit, before),
+    limit,
   );
-  assert.deepEqual(
-    sailShadowSegment(plane, normal, [0, 0, 1], [0, 0, -1])[1],
-    [0, 0, 0],
+  // Unknown history and a same-side history agree with the plain choice.
+  close(sailFacingBrace(0.3, Math.PI / 2, limit, NaN), -0.3);
+  close(sailFacingBrace(0.3, Math.PI / 2, limit, -limit), -0.3);
+});
+
+test("the brace eases round with the cloth spring when the vessel turns", () => {
+  const options = { windStrength: 0.22 };
+  const start = updateSailResponse(null, { ...options, angle: -Math.PI / 2 });
+  close(start.brace, 0);
+  let state = start;
+  const target = updateSailResponse(null, { ...options, angle: -0.6 });
+  state = updateSailResponse(state, { ...options, angle: -0.6, time: 1 / 60 });
+  assert.ok(
+    Math.abs(state.brace) > 0 && Math.abs(state.brace) < Math.abs(target.brace),
   );
+  for (let index = 2; index <= 240; index++)
+    state = updateSailResponse(state, {
+      ...options,
+      angle: -0.6,
+      time: index / 60,
+    });
+  close(
+    Math.round(state.brace * 1e6) / 1e6,
+    Math.round(target.brace * 1e6) / 1e6,
+  );
+  assert.equal(state.braceTarget, target.braceTarget);
+  // Older states without a brace start the spring at its target.
+  const legacy = updateSailResponse(
+    { x: 0, y: -2, vx: 0, vy: 0, time: 0 },
+    { ...options, angle: -0.6, time: 1 / 60 },
+  );
+  assert.equal(legacy.brace, target.brace);
+  assert.equal(legacy.vbrace, 0);
 });

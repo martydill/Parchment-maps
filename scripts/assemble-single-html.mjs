@@ -24,19 +24,14 @@ if (!stylesheetTag.test(html) || !moduleTag.test(html)) {
   throw new Error("Could not find the expected stylesheet and module tags");
 }
 
-// Embed the menu materials and paintings in the downloadable game. Each image
-// is inlined exactly once: JavaScript string literals become a shared variable,
-// and stylesheet url() references read it through a custom property that the
-// script sets, so an asset used in both places is not duplicated.
+// Embed the menu materials and expedition paintings in the downloadable game.
+// Each image is inlined exactly once: JavaScript string literals become a
+// shared variable, and stylesheet url() references read it through a custom
+// property that the script sets, so an asset used in both places is not
+// duplicated.
 const assetPaths = [
   "assets/map-opening/table-weathered.jpg",
   "assets/map-opening/parchment-weathered.jpg",
-  "assets/vessels/cutter.webp",
-  "assets/vessels/sloop.webp",
-  "assets/vessels/carrack.webp",
-  "assets/vessels/barque.webp",
-  "assets/vessels/brig.webp",
-  "assets/vessels/dhow.webp",
   "assets/expeditions/scout.webp",
   "assets/expeditions/expedition.webp",
   "assets/expeditions/deep.webp",

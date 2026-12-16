@@ -82,6 +82,11 @@ export function createWakeSystem(worldWidth) {
           0.25,
           1,
         );
+        // The focal hull's wake fans out further as it ages (spread) and its
+        // foam reads brighter before it fades (brightness).
+        for (const key of ["spread", "brightness"])
+          if (Number.isFinite(vessel[key]) && vessel[key] > 0)
+            point[key] = vessel[key];
         point.breakBefore =
           trail.interrupted ||
           !previous ||

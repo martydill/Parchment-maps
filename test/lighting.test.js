@@ -135,6 +135,12 @@ test("relief lighting preserves transparent ink and bounds bright or degenerate 
 
 function shipFaceFills(lighting) {
   const fills = [];
+  const previous = globalThis.Path2D;
+  globalThis.Path2D = class {
+    moveTo() {}
+    lineTo() {}
+    closePath() {}
+  };
   const context = new Proxy(
     {
       fill() {
@@ -147,82 +153,26 @@ function shipFaceFills(lighting) {
       },
     },
   );
-  drawMerchantShip(
-    context,
-    { x: 30, y: 40, angle: 0.4, vesselClass: "brig", idNum: 3 },
-    1,
-    30,
-    { lighting, reducedMotion: true },
-  );
-  return fills.filter((fill) => String(fill).startsWith("rgb("));
-}
-
-test("ship faces change with sunset, night, and storm lighting", () => {
-  const day = shipFaceFills(sceneLighting());
-  const sunrise = shipFaceFills(sceneLighting(0.25));
-  const dusk = shipFaceFills(sceneLighting(0.75));
-  const night = shipFaceFills(sceneLighting(0));
-  const storm = shipFaceFills(sceneLighting(0.5, 0.5));
-  assert.ok(day.length > 0);
-  assert.notDeepEqual(sunrise, day);
-  assert.notDeepEqual(dusk, day);
-  assert.notDeepEqual(night, day);
-  assert.notDeepEqual(storm, day);
-});
-
-test("vessel contact penumbras follow the sun with bounded offsets and soften in storms", () => {
-  const shadowAt = (lighting) => {
-    const shadows = [];
-    let points = [];
-    const context = new Proxy(
-      {
-        globalAlpha: 1,
-        beginPath() {
-          points = [];
-        },
-        moveTo(x, y) {
-          points.push([x, y]);
-        },
-        lineTo(x, y) {
-          points.push([x, y]);
-        },
-        fill() {
-          if (this.fillStyle === "rgba(21,47,43,0.045)")
-            shadows.push({ points, alpha: this.globalAlpha });
-        },
-      },
-      { get: (target, key) => target[key] ?? (() => {}) },
-    );
+  try {
     drawMerchantShip(
       context,
-      { x: 30, y: 40, angle: 0.4, vesselClass: "brig", idNum: 3 },
+      { x: 30, y: 40, angle: 0.4, vesselClass: "galleon", idNum: 3 },
       1,
-      0,
+      30,
       { lighting, reducedMotion: true },
     );
-    assert.equal(shadows.length, 1);
-    const shadow = shadows[0];
-    return {
-      ...shadow,
-      center: shadow.points.reduce(
-        ([x, y], point) => [
-          x + point[0] / shadow.points.length,
-          y + point[1] / shadow.points.length,
-        ],
-        [0, 0],
-      ),
-    };
-  };
-  const morning = shadowAt(sceneLighting(0.25));
-  const noon = shadowAt(sceneLighting(0.5));
-  const sunset = shadowAt(sceneLighting(0.73));
-  assert.ok(morning.center[0] < noon.center[0]);
-  assert.ok(sunset.center[0] > noon.center[0]);
-  for (const shadow of [morning, noon, sunset])
-    assert.ok(
-      Math.hypot(...shadow.center) < 1,
-      "the penumbra stays near the keel even at low sun",
-    );
-  assert.ok(shadowAt(sceneLighting(0.5, 0.5)).alpha < noon.alpha);
-  assert.ok(shadowAt(sceneLighting(0)).alpha < noon.alpha);
+  } finally {
+    if (previous === undefined) delete globalThis.Path2D;
+    else globalThis.Path2D = previous;
+  }
+  return fills.filter((fill) => /^rgba?\(/.test(String(fill)));
+}
+
+test("ships darken and light their stern lanterns at night", () => {
+  const day = shipFaceFills(sceneLighting());
+  const night = shipFaceFills(sceneLighting(0));
+  assert.ok(day.length > 0);
+  assert.ok(!day.some((fill) => fill.startsWith("rgba(18,24,38,")));
+  assert.ok(night.some((fill) => fill.startsWith("rgba(18,24,38,")));
+  assert.ok(night.some((fill) => fill.startsWith("rgba(255,198,112,")));
 });

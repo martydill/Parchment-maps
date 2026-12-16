@@ -209,7 +209,7 @@ export function createMountainShadowRendering({
   // passes a phase.
   const layers = [0, 1].map(() => ({
     bucket: null,
-    cache: createWorldLayerCache({ padding: 128 }),
+    cache: createWorldLayerCache({ padding: 128, scaleTolerance: 0.1 }),
   }));
   function layerFor(bucket, taken) {
     let layer = layers.find((candidate) => candidate.bucket === bucket);

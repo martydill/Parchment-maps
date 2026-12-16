@@ -255,3 +255,34 @@ test("ribbon breakup is local, wraps and fades without changing the stored path"
   assert.deepEqual(points, original);
   assert.equal(buildWakeRibbon(points, 200, 1000).at(-1).breakBefore, true);
 });
+
+test("a vessel's wake spread is carried on its samples and widens the ribbon", () => {
+  const system = createWakeSystem(1000);
+  for (const [time, x] of [
+    [0, 100],
+    [200, 120],
+  ])
+    system.update(
+      [
+        vessel("wide", x, 100, { spread: 1.45, brightness: 1.5 }),
+        vessel("plain", x, 300),
+        vessel("bad", x, 500, { spread: -2, brightness: Number.NaN }),
+      ],
+      time,
+    );
+  assert.ok(
+    system.trails
+      .get("wide")
+      .points.every((p) => p.spread === 1.45 && p.brightness === 1.5),
+  );
+  for (const id of ["plain", "bad"])
+    assert.ok(
+      system.trails
+        .get(id)
+        .points.every((p) => !("spread" in p) && !("brightness" in p)),
+    );
+  const wide = buildWakeRibbon(system.trails.get("wide").points, 1500, 1000);
+  const plain = buildWakeRibbon(system.trails.get("plain").points, 1500, 1000);
+  assert.ok(wide[1].width > plain[1].width);
+  assert.ok(wide[1].alpha > plain[1].alpha);
+});

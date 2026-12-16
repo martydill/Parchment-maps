@@ -3,6 +3,7 @@ import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
 import { bioluminescentSeas, lands, ports } from "./world-data.js";
 import { compositorGrade, vignetteShape } from "./core/post-grade.js";
 import { createWorldLayerCache } from "./world-layer-cache.js";
+import { drawShipHalo } from "./ship-rendering.js";
 import {
   drawNightAtmosphere,
   drawShipLanterns,
@@ -80,7 +81,11 @@ export function createWorldRendering(deps) {
   } = deps;
   // The baked chart and its sculpted relief are static between season bakes,
   // so they share one padded image instead of a blit plus two plates an island.
-  const chartCache = createWorldLayerCache({ padding: 96 });
+  // Speed framing zooms gently; scale the chart while it moves.
+  const chartCache = createWorldLayerCache({
+    padding: 96,
+    scaleTolerance: 0.1,
+  });
   // Coastal fog sites in world units, rebuilt when a new map replaces the
   // land outlines, and a reused list of the ones on screen in CSS pixels.
   let coastalPolys = [];
@@ -311,6 +316,10 @@ export function createWorldRendering(deps) {
           ...ship,
           id: "player",
           stern: 24,
+          // The focal hull's wake reads brighter at the stern, then fans out
+          // wider than other traffic's as it ages and fades.
+          spread: 1.2,
+          brightness: 1.5,
           active:
             moving &&
             ship.speed > 3 &&
@@ -565,6 +574,7 @@ export function createWorldRendering(deps) {
       });
     }
     const playerDamage = shipDamageState();
+    drawShipHalo(ctx, ship.x, ship.y, lighting);
     seaRendering.drawReflections(ctx, {
       camera,
       vw: view.vw,

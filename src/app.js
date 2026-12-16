@@ -136,6 +136,7 @@ import {
 } from "./core/map-generation.js";
 import { placeTitleCartouche } from "./core/chart-decor.js";
 import { createWakeSystem } from "./core/wake-crossings.js";
+import { updateSpeedZoom } from "./core/ship-presence.js";
 import {
   createMapRendering,
   createRoughSeaParticles,
@@ -426,6 +427,9 @@ const seaRendering = createSeaRendering({
 await yieldToBrowser();
 let viewportZoom = 1;
 let userZoom = 1;
+// The camera's speed framing: eased in toward a drifting hull, out as it
+// gathers way. Presentation only; multiplies the captain's resting zoom.
+let speedZoom = null;
 const keys = new Set();
 let last = performance.now();
 session.gameStarted = false;
@@ -2359,6 +2363,17 @@ function advanceGameFrame(dt, encounterDt, now) {
     !session.selectedMerchant
   )
     checkCreatureEncounters(now);
+  // Encounters and broadsides frame the camera themselves.
+  if (!encounters.active && !session.broadside) {
+    speedZoom = updateSpeedZoom(speedZoom, {
+      speed: ship.anchored ? 0 : ship.speed,
+      maxSpeed: ship.maxSpeed,
+      dt,
+      reducedMotion: reducedMotion.matches,
+      hold: Boolean(session.currentPort),
+    });
+    camera.zoom = restingZoom() * speedZoom.shown;
+  }
   // Observations belong to simulation time, independent of rendering cadence.
   for (const merchant of merchantShips) {
     if (
@@ -2473,17 +2488,18 @@ requestAnimationFrame(loop);
 
 const ZOOM_LIMITS = { min: MIN_ZOOM, max: MAX_ZOOM };
 
-// Sets the zoom the captain has chosen; encounters keep their own framing.
+// Sets the zoom the captain has chosen; encounters keep their own framing,
+// and speed framing leans in or out on top of it.
 function setZoom(zoom) {
   if (encounters.active) return;
   const targetZoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
   userZoom = targetZoom / viewportZoom;
-  camera.zoom = targetZoom;
+  camera.zoom = targetZoom * (speedZoom?.shown ?? 1);
 }
 
 function changeZoom(direction) {
   setZoom(
-    steppedZoom(camera.zoom, direction, { ...ZOOM_LIMITS, step: ZOOM_STEP }),
+    steppedZoom(restingZoom(), direction, { ...ZOOM_LIMITS, step: ZOOM_STEP }),
   );
 }
 
@@ -3164,6 +3180,7 @@ const { cancelTap } = wireMapPointer({
   openTownDetails,
   openVesselDetails,
   renderChart,
+  restingZoom,
   screenToWorld,
   session,
   setZoom,
