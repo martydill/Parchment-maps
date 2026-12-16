@@ -5,7 +5,7 @@ import {
   SCENARIO_LAW_COST,
 } from "../src/core/merchant-scenario.js";
 import { eventTemplates } from "../src/data/world-events.js";
-import { HOME_PORT, ports, worldShoals } from "../src/world-data.js";
+import { HOME_PORT, ports, roughSeas, worldShoals } from "../src/world-data.js";
 import { getTestWorld } from "./helpers/test-world.js";
 
 const portNamed = (name) => ports.find((port) => port.name === name);
@@ -220,4 +220,16 @@ test("the course card's helpers: wages due, guidance and leg hazards", () => {
   const [sx, sy] = worldShoals[0];
   Object.assign(ship, { x: sx - 200, y: sy });
   assert.ok(world.courseLegHazardOn({ angle: 0, distance: 400 }));
+});
+
+test("a calm first passage warns of shoals but not of squall water", () => {
+  const world = getTestWorld();
+  const { game, ship } = world;
+  const [sea] = roughSeas;
+  Object.assign(ship, { x: sea.x - sea.rx - 100, y: sea.y });
+  const leg = { angle: 0, distance: sea.rx + 200 };
+  game.calmPassage = false;
+  assert.equal(world.courseLegHazardOn(leg)?.type, "storm");
+  game.calmPassage = true;
+  assert.notEqual(world.courseLegHazardOn(leg)?.type, "storm");
 });

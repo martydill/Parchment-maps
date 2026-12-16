@@ -1,10 +1,13 @@
 // Taps on the sea and on the chart: a short press picks the fleet ship,
-// merchant, discovery or port under it; a longer drag pans the chart.
+// merchant, discovery or port under it; a longer drag pans the chart. Two
+// fingers on the sea pinch the zoom.
 import {
   CHART_DRAG_SLOP,
   chartPanStep,
   isTap,
+  pinchZoom,
   tapReach,
+  touchSpan,
 } from "../core/gestures.js";
 import {
   chartIsPannable,
@@ -30,8 +33,12 @@ export function wireMapPointer(deps) {
     openTownDetails,
     openVesselDetails,
     renderChart,
+    // The captain's chosen zoom, without speed framing's lean.
+    restingZoom = () => camera.zoom,
     screenToWorld,
     session,
+    setZoom,
+    zoomLimits,
     matchMedia = globalThis.matchMedia,
   } = deps;
 
@@ -39,11 +46,39 @@ export function wireMapPointer(deps) {
   const seaTakesTaps = () =>
     session.gameStarted && !session.selectedTown && !session.currentPort;
 
+  // Every finger or pointer pressed on the sea, by id, and the pinch the
+  // first two of them make: the span and zoom it began at.
+  const presses = new Map();
+  let pinch = null;
+  const pressPoints = () => [...presses.values()].slice(0, 2);
+  function beginPinch() {
+    const [a, b] = pressPoints();
+    pinch = { span: touchSpan(a, b), zoom: restingZoom() };
+  }
+  function release(event) {
+    if (!presses.delete(event.pointerId)) return;
+    // A finger lifted mid-pinch hands the pinch to the two still down, if any.
+    pinch = null;
+    if (presses.size >= 2) beginPinch();
+  }
+
   let tapStart = null;
   canvas.addEventListener("pointerdown", (event) => {
-    if (seaTakesTaps()) tapStart = { x: event.clientX, y: event.clientY };
+    presses.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (presses.size === 1) {
+      if (seaTakesTaps()) tapStart = { x: event.clientX, y: event.clientY };
+      return;
+    }
+    // A second finger makes the press a pinch, never a tap.
+    tapStart = null;
+    if (presses.size === 2) beginPinch();
+  });
+  canvas.addEventListener("pointercancel", (event) => {
+    release(event);
+    tapStart = null;
   });
   canvas.addEventListener("pointerup", (event) => {
+    release(event);
     const start = tapStart;
     tapStart = null;
     if (!start || !seaTakesTaps()) return;
@@ -77,6 +112,16 @@ export function wireMapPointer(deps) {
   });
   // A fine pointer shows when it is over something a tap would open.
   canvas.addEventListener("pointermove", (event) => {
+    const press = presses.get(event.pointerId);
+    if (press) {
+      press.x = event.clientX;
+      press.y = event.clientY;
+      if (pinch) {
+        const [a, b] = pressPoints();
+        setZoom(pinchZoom(pinch.zoom, pinch.span, touchSpan(a, b), zoomLimits));
+        return;
+      }
+    }
     if (!matchMedia("(pointer:fine)").matches || !seaTakesTaps()) return;
     const world = screenToWorld(event.clientX, event.clientY);
     const reach = tapReach(camera.zoom);
@@ -142,6 +187,8 @@ export function wireMapPointer(deps) {
     // An encounter's cinematic cancels a press begun before it.
     cancelTap() {
       tapStart = null;
+      presses.clear();
+      pinch = null;
     },
   };
 }

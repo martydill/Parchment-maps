@@ -37,6 +37,21 @@ export function steppedZoom(zoom, direction, { min, max, step }) {
   return Math.max(min, Math.min(max, zoom * (direction > 0 ? step : 1 / step)));
 }
 
+/** The distance between two touch points (CSS pixels). */
+export function touchSpan(a, b) {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/**
+ * The zoom a pinch gives: the zoom it began at, scaled by how far the
+ * fingers have spread or closed since, kept within the chart's limits.
+ * A pinch that began with both fingers on one spot keeps the zoom.
+ */
+export function pinchZoom(startZoom, startSpan, span, { min, max }) {
+  if (!(startSpan > 0) || !(span > 0)) return startZoom;
+  return Math.max(min, Math.min(max, startZoom * (span / startSpan)));
+}
+
 /** 1 for a zoom-in key, -1 for zoom-out, 0 for any other key. */
 export function zoomKeyDirection({ key, code }) {
   if (key === "+" || key === "=" || code === "NumpadAdd") return 1;

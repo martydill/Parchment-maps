@@ -1,6 +1,10 @@
 import { clamp, normalizeAngle } from "./math.js";
 import { SAILING_SECONDS_PER_DAY } from "./voyage-time.js";
 
+// How far ahead of the hull's centre (in world units) the bow is checked for
+// land; about half of the drawn bow, so narrow channels stay navigable.
+export const SHIP_BOW_CLEARANCE = 14;
+
 const BASE_WORLD_SPEED = 175;
 // The baseline cutter's waterline: BASE_WORLD_SPEED is its hull speed.
 const BASELINE_WATERLINE_FT = 45;

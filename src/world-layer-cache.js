@@ -8,6 +8,8 @@
 // padding, the projection or key changes, or an optional cadence asks for a
 // fresh paint of moving artwork.
 //
+// `opacity` fades the composite without a repaint, so artwork that only
+// crossfades (such as two sun phases) keeps its image while the mix moves.
 // With a `scaleTolerance`, a gentle zoom (such as the camera breathing with
 // the ship's speed) scales the image instead of repainting it every step, as
 // long as it still covers the view. Once the zoom has held still for
@@ -36,6 +38,7 @@ export function createWorldLayerCache({
       c,
       {
         zoom,
+        opacity = 1,
         vw,
         vh,
         resolution = "device",
@@ -149,7 +152,7 @@ export function createWorldLayerCache({
       }
       c.save();
       c.setTransform(1, 0, 0, 1, 0, 0);
-      c.globalAlpha = 1;
+      c.globalAlpha = opacity;
       if (!refresh && covers) {
         c.drawImage(
           canvas,

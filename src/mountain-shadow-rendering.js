@@ -201,46 +201,54 @@ export function createMountainShadowRendering({
     }
     return visible;
   }
-  // The plates change only with the sun, so their overlapping composites are
-  // kept in one padded image that pans with the chart. The crossfade between
-  // sun buckets steps in 1/128 of the shade, far below a visible change.
-  const cache = createWorldLayerCache({ padding: 128, scaleTolerance: 0.1 });
+  // The plates change only with the sun. Each sun bucket keeps its own padded
+  // image that pans with the chart, and the crossfade between the two buckets
+  // of the moment is applied as each image is composited. A day lasts only
+  // seconds, so a single image of the mix would repaint every frame or two.
+  // Two images cover any mix; one is handed to the next bucket as the sun
+  // passes a phase.
+  const layers = [0, 1].map(() => ({
+    bucket: null,
+    cache: createWorldLayerCache({ padding: 128, scaleTolerance: 0.1 }),
+  }));
+  function layerFor(bucket, taken) {
+    let layer = layers.find((candidate) => candidate.bucket === bucket);
+    if (!layer) {
+      layer = layers.find((candidate) => !taken.includes(candidate.bucket));
+      layer.bucket = bucket;
+      layer.cache.invalidate();
+    }
+    return layer;
+  }
   return {
     draw(c, { camera, vw, vh, lighting }) {
       const blend = mountainShadowBlend(
         lighting.time,
         lighting.daylight,
         lighting.storm,
-      )
-        .map(({ bucket, alpha }) => ({
-          bucket,
-          alpha: Math.round(alpha * 128) / 128,
-        }))
-        .filter(({ alpha }) => alpha > 0.001);
+      ).filter(({ alpha }) => alpha > 1 / 256);
       if (!blend.length || !visiblePlates(camera, vw, vh).length) return;
-      cache.draw(c, {
-        zoom: camera.zoom,
-        vw,
-        vh,
-        // Plates are baked at half world resolution; CSS pixels suffice.
-        resolution: 1,
-        key: blend.map(({ bucket, alpha }) => `${bucket}:${alpha}`).join(":"),
-        paint: (layer, view) => {
-          const alpha = layer.globalAlpha;
-          for (const { plate, x } of visiblePlates(camera, view.vw, view.vh))
-            for (const sample of blend) {
-              layer.globalAlpha = alpha * sample.alpha;
+      const buckets = blend.map(({ bucket }) => bucket);
+      for (const { bucket, alpha } of blend)
+        layerFor(bucket, buckets).cache.draw(c, {
+          zoom: camera.zoom,
+          vw,
+          vh,
+          // Plates are baked at half world resolution; CSS pixels suffice.
+          resolution: 1,
+          key: `${bucket}`,
+          opacity: alpha,
+          paint: (layer, view) => {
+            for (const { plate, x } of visiblePlates(camera, view.vw, view.vh))
               layer.drawImage(
-                plate.bucket(sample.bucket),
+                plate.bucket(bucket),
                 x,
                 plate.top,
                 plate.width,
                 plate.height,
               );
-            }
-          layer.globalAlpha = alpha;
-        },
-      });
+          },
+        });
     },
   };
 }

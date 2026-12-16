@@ -177,12 +177,12 @@ export function createArrival(ctx) {
       if (operations.shortage)
         addNews(
           "Provisions exhausted",
-          `The crew went short by ${operations.shortage} provisions. Morale fell sharply.`,
+          `The crew went short by ${operations.shortage} provision${operations.shortage === 1 ? "" : "s"}. Morale fell sharply.`,
         );
       if (operations.damage)
         addNews(
           "Voyage wear",
-          `The passage consumed ${operations.provisionsUsed} provisions and caused ${operations.damage}% wear.`,
+          `The passage consumed ${operations.provisionsUsed} provision${operations.provisionsUsed === 1 ? "" : "s"} and caused ${operations.damage}% wear.`,
         );
       const crewProgress = resolveCrewVoyageEvent(game.operations.crew, {
         origin: game.departedFromPort,

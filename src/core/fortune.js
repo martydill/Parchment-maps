@@ -1,5 +1,6 @@
 import { FACTION_WARS, warsAtPort } from "./faction-wars.js";
 import { clamp, hashString } from "./math.js";
+import { dailyAmount } from "./voyage-time.js";
 import { TRADING_POST_COST, portProjectsAt } from "./port-projects.js";
 
 // A large fortune draws trouble. The captain's fortune (crowns in hand plus
@@ -55,18 +56,19 @@ export const FORTUNE_TIERS = Object.freeze([
 
 // Daily upkeep for each captain-funded work: keepers and oil for a light,
 // maintenance dredging, quay repairs per raised level, a factor's household,
-// and the shipwrights who keep the slipways ready.
+// and the shipwrights who keep the slipways ready. The rates were set for
+// two-watch days and scale to today's longer day.
 export const HARBOR_WORK_UPKEEP = Object.freeze({
-  lighthouse: 8,
-  dredged: 6,
-  raised: 5,
-  tradingPost: 4,
-  shipyard: 14,
+  lighthouse: dailyAmount(8),
+  dredged: dailyAmount(6),
+  raised: dailyAmount(5),
+  tradingPost: dailyAmount(4),
+  shipyard: dailyAmount(14),
 });
 
 // Hiring soldiers to hold a trading post costs this much a day while a war
 // is being fought over its harbor.
-export const GARRISON_DAILY_COST = 18;
+export const GARRISON_DAILY_COST = dailyAmount(18);
 // Rebuilding a sacked post costs this share of founding a new one.
 const TRADING_POST_RESTORE_SHARE = 0.4;
 export const TRADING_POST_RESTORE_COST = Math.round(

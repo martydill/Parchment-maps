@@ -39,3 +39,21 @@ test("nearest-bucket lookup rounds at opacity midpoints", () => {
   assert.equal(style(0.749), "rgba(1,2,3,0.5)");
   assert.equal(style(0.75), "rgba(1,2,3,1)");
 });
+
+test("palettes report the faintest opacity that paints anything", () => {
+  const style = createAlphaPalette("1,2,3", 0, 1, 3);
+  assert.equal(style.visibleFrom, 0.25);
+  assert.equal(style(style.visibleFrom), "rgba(1,2,3,0.5)");
+  assert.equal(style(0.249), "rgba(1,2,3,0)");
+  for (const buckets of [16, 32]) {
+    const glint = createAlphaPalette("247,237,197", 0, 0.48, buckets);
+    assert.notEqual(glint(glint.visibleFrom), glint(0));
+    assert.equal(glint(glint.visibleFrom - 1e-9), glint(0));
+  }
+  // Every bucket of a palette with a visible floor paints.
+  assert.equal(createAlphaPalette("1,2,3", 0.035, 0.1).visibleFrom, -Infinity);
+  // A floor below zero keeps its transparent buckets transparent.
+  const below = createAlphaPalette("1,2,3", -0.1, 0.1, 3);
+  assert.equal(below(below.visibleFrom - 1e-9), "rgba(1,2,3,0)");
+  assert.equal(below(below.visibleFrom), "rgba(1,2,3,0.1)");
+});

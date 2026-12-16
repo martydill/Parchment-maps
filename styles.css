@@ -421,7 +421,7 @@ body.encounter-active #hud {
 .map-opening #hud {
   opacity: 0;
 }
-.map-opening #message {
+.map-opening #notices {
   visibility: hidden;
 }
 @media (max-width: 600px) {
@@ -644,7 +644,7 @@ body.encounter-active #hud {
 #hud :is(#mapButton, #ledgerButton, #shipButton, #menuButton):focus-visible {
   box-shadow: 0 0 0 3px #4a3522;
 }
-#message {
+#notices .notice {
   background:
     linear-gradient(145deg, rgba(48, 42, 34, 0.96), rgba(24, 24, 23, 0.97)),
     repeating-linear-gradient(
@@ -709,16 +709,28 @@ body.encounter-active #hud {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#message {
+/* The one notice stack: passing news on top, standing sea conditions below,
+   all drawn as the same card. */
+#notices {
   position: fixed;
   /* Above harbor, town, report and combat panels so feedback stays visible. */
   z-index: 55;
   pointer-events: none;
   left: 50%;
-  bottom: calc(132px + env(safe-area-inset-bottom));
+  bottom: calc(72px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   width: max-content;
-  max-width: min(86vw, 540px);
+  max-width: min(88vw, 560px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+#notices .notice {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
   text-align: center;
   opacity: 0;
   transition: opacity 0.25s;
@@ -726,7 +738,7 @@ body.encounter-active #hud {
   padding: 9px 14px;
   font-size: 14px;
 }
-#message.event {
+#notices .notice.event {
   padding: 10px 18px 10px 45px;
   border-color: rgba(231, 195, 117, 0.86);
   color: #fff3cd;
@@ -734,7 +746,7 @@ body.encounter-active #hud {
     0 9px 28px rgba(0, 0, 0, 0.45),
     inset 0 0 0 1px rgba(255, 232, 176, 0.15);
 }
-#message.event::before {
+#notices .notice.event::before {
   content: "✦";
   position: absolute;
   left: 10px;
@@ -749,41 +761,49 @@ body.encounter-active #hud {
   color: #f6dc9b;
   font: 700 15px var(--font-display);
 }
-#message.event[data-kind="delivery"]::before {
+#notices .notice.event[data-kind="delivery"]::before {
   content: "✓";
 }
-#message.event[data-kind="danger"] {
+#notices .notice.event[data-kind="danger"] {
   border-color: #cf775c;
 }
-#message.event[data-kind="danger"]::before {
+#notices .notice.event:is([data-kind="danger"], [data-kind="warning"])::before {
   content: "!";
   border-color: #df896b;
   color: #ffe3cd;
 }
-#message.event.show {
+/* A standing sea condition: weather building, a shoal ahead, low stores. */
+#notices .notice.condition {
+  font-size: 13px;
+}
+#notices .notice.condition[data-kind="warning"]::before {
+  border-color: #e8c679;
+  color: #f6dc9b;
+}
+#notices .notice.event.show {
   animation: event-arrival 0.5s ease-out both;
 }
 @keyframes event-arrival {
   from {
     opacity: 0;
-    transform: translate(-50%, -10px) scale(0.96);
+    transform: translateY(-10px) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #message.event.show {
+  #notices .notice.event.show {
     animation: none;
   }
 }
-#message.show {
+#notices .notice.show {
   opacity: 1;
 }
 /* Harbor lists and combat orders fill the lower screen, so notices there sit
    at the top edge instead of covering prices or buttons. */
-body:is(.port-open, .combat-active) #message {
+body:is(.port-open, .combat-active) #notices {
   top: calc(12px + env(safe-area-inset-top));
   bottom: auto;
 }
@@ -791,41 +811,24 @@ body:is(.port-open, .combat-active) #message {
    a notice keeps to the top edge over the port's name, set small enough that
    a two-line notice stays clear of the purse. */
 @media (max-width: 700px) {
-  body.port-open #message {
+  body.port-open #notices .notice {
     padding: 6px 10px;
     font-size: 12px;
   }
-  body.port-open #message.event {
+  body.port-open #notices .notice.event {
     padding-left: 40px;
   }
 }
 #seaWarning {
-  position: absolute;
-  left: 50%;
-  bottom: calc(72px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: min(88vw, 560px);
-  padding: 8px 13px;
-  border: 1px solid rgba(241, 192, 105, 0.84);
-  border-radius: 9px;
-  background: rgba(63, 35, 22, 0.92);
-  color: #fff0c5;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-  font:
-    700 12px Georgia,
-    serif;
-  line-height: 1.35;
-  text-align: center;
-  text-shadow: 0 1px #000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
 }
-#seaWarning[hidden] {
+#seaWarning[hidden],
+body.encounter-active #seaWarning {
   display: none;
-}
-@media (max-width: 520px) {
-  #seaWarning {
-    bottom: calc(210px + env(safe-area-inset-bottom));
-  }
 }
 #dockButton,
 #exploreButton,
@@ -2153,7 +2156,7 @@ button.parchment {
   backdrop-filter: blur(3px);
   mask-image: linear-gradient(to bottom, transparent, #000 30%);
 }
-body.menu-open #message {
+body.menu-open #notices {
   top: calc(max(10px, env(safe-area-inset-top)) + 4px);
   bottom: auto;
 }
@@ -3781,14 +3784,154 @@ body.menu-open #message {
   #hud .badge::before {
     inset: 3px;
   }
-  #message {
-    bottom: calc(190px + env(safe-area-inset-bottom));
+  #notices {
+    bottom: calc(200px + env(safe-area-inset-bottom));
   }
-  #message.event {
+  #notices .notice.event {
     width: min(88vw, 420px);
   }
   #plottedCourse {
     width: 100%;
+  }
+}
+
+/* Phones and short windows: the voyage instruments and the objective slip
+   share one sheet of paper. The objective becomes a one-line footer, its
+   explanation shows for a few seconds when it changes, and the longer
+   readouts (weather line, home port) step aside for the sea. */
+.voyage-hud > .voyage-hud-paper {
+  display: none;
+}
+@media (max-width: 620px), (max-height: 559px) {
+  .voyage-hud {
+    gap: 0;
+    isolation: isolate;
+  }
+  .voyage-hud > .voyage-hud-paper {
+    display: block;
+    --hud-fray: 0.9px;
+  }
+  .voyage-hud::after {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    z-index: -1;
+    border: 15px solid transparent;
+    border-image: var(--hud-corners) 32 / 15px / 0 stretch;
+    pointer-events: none;
+  }
+  #hud .voyage-hud :is(.badge, #courseCard, #plottedCourse) > .hud-paper-edge,
+  #hud .voyage-hud :is(.badge, #courseCard, #plottedCourse)::before,
+  #hud .voyage-hud :is(.badge, #courseCard, #plottedCourse)::after {
+    display: none;
+  }
+  .course-slips {
+    width: 100%;
+    gap: 0;
+  }
+  #hud .course-slips > * {
+    border-top: 1px solid #82613d45;
+    box-shadow: inset 0 1px #fff2d259;
+  }
+  .voyage-summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+    gap: 3px 8px;
+    padding: 7px 12px 6px;
+  }
+  .instrument-heading,
+  #crewReadiness {
+    grid-column: 1 / -1;
+  }
+  .instrument-heading b {
+    font-size: 13px;
+  }
+  .instrument-readouts {
+    justify-content: flex-start;
+    gap: 2px 10px;
+  }
+  .instrument-secondary,
+  .instrument-home {
+    display: none;
+  }
+  .instrument-footer {
+    align-self: baseline;
+  }
+  #courseCard {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 0 10px;
+    padding: 6px 12px 7px 9px;
+  }
+  #hud #courseCard {
+    border-left-color: var(--hud-accent);
+  }
+  #courseTitle,
+  #plottedCourseTitle {
+    font-size: 14px;
+  }
+  #courseTitle {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  #courseAction {
+    grid-row: 1;
+    grid-column: 2;
+    margin-top: 0;
+    white-space: nowrap;
+    letter-spacing: 0.08em;
+  }
+  #courseDetail {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    max-height: 7.5em;
+    padding-top: 3px;
+    overflow: hidden;
+  }
+  #courseCard.fold-a #courseDetail {
+    animation: course-detail-fold-a 8s ease-in forwards;
+  }
+  #courseCard.fold-b #courseDetail {
+    animation: course-detail-fold-b 8s ease-in forwards;
+  }
+  #plottedCourse {
+    width: 100%;
+    gap: 3px;
+    padding: 6px 12px 7px 9px;
+  }
+  #plottedCourseActions {
+    margin-top: 2px;
+  }
+}
+@keyframes course-detail-fold-a {
+  0%,
+  94% {
+    max-height: 7.5em;
+    padding-top: 3px;
+    opacity: 0.9;
+  }
+  100% {
+    max-height: 0;
+    padding-top: 0;
+    opacity: 0;
+  }
+}
+@keyframes course-detail-fold-b {
+  0%,
+  94% {
+    max-height: 7.5em;
+    padding-top: 3px;
+    opacity: 0.9;
+  }
+  100% {
+    max-height: 0;
+    padding-top: 0;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #courseCard:is(.fold-a, .fold-b) #courseDetail {
+    animation-timing-function: step-end;
   }
 }
 
@@ -8445,5 +8588,82 @@ body.broadside-active #debugMenu {
     box-shadow:
       0 -10px 12px -4px #ecdbb7,
       0 3px 8px rgba(58, 32, 14, 0.24);
+  }
+}
+/* New ledger news: a quieter count than an officer's request. */
+.news-badge {
+  min-width: 18px;
+  padding: 2px 4px;
+  border-radius: 9px;
+  background: #5b4327;
+  font: bold 11px/14px var(--font-ui);
+  text-align: center;
+}
+.news-card.news-new {
+  border-left: 3px solid #8d231c;
+}
+
+/* Delivery milestone title card: rises over the harbor for a few seconds
+   and dismisses on a click or tap. */
+#milestoneBanner {
+  position: fixed;
+  z-index: 56;
+  left: 50%;
+  top: clamp(72px, 16vh, 150px);
+  width: min(560px, 92vw);
+  padding: 16px 28px 18px;
+  text-align: center;
+  color: #f4e4bf;
+  cursor: pointer;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #120d08ee 16% 84%,
+    transparent
+  );
+  border-top: 1px solid #d6b06f66;
+  border-bottom: 1px solid #d6b06f66;
+  text-shadow: 0 2px 8px #000;
+  animation: milestone-rise 4.6s ease-out both;
+}
+#milestoneBanner[hidden] {
+  display: none;
+}
+#milestoneBanner .milestone-eyebrow {
+  display: block;
+  font: 700 11px/1.2 var(--font-ui);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #d9b56f;
+}
+#milestoneBanner h2 {
+  margin: 6px 0 4px;
+  font: 700 clamp(24px, 4.4vw, 36px) / 1.1 var(--font-display);
+  letter-spacing: 0.04em;
+}
+#milestoneBanner p {
+  margin: 0;
+  font: 500 14px/1.35 var(--font-display);
+  color: #e6d3a8;
+}
+@keyframes milestone-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 12px) scale(0.96);
+  }
+  10%,
+  82% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -6px) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #milestoneBanner {
+    animation: none;
   }
 }

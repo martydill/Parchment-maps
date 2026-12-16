@@ -12,7 +12,7 @@ import {
 test("upcomingEvents filters started and out-of-window events then sorts them", () => {
   const events = [
     { id: "late", startDay: 20, started: false },
-    { id: "second", startDay: 15, started: false },
+    { id: "second", startDay: 12, started: false },
     { id: "started", startDay: 12, started: true },
     { id: "past", startDay: 10, started: false },
     { id: "first", startDay: 11, started: false },

@@ -70,8 +70,8 @@ const DAILY_NOISE = 0.09 * Math.sqrt(WATCHES_PER_DAY);
 const SUPPORT_RATE = 0.025 * WATCHES_PER_DAY;
 const VICTOR_INFLUENCE = 12;
 
-// Wars were written for one-watch days. On the two-watch calendar each war
-// runs half as many days, so its daily drift doubles (and its noise grows
+// Wars were written for one-watch days. On the six-watch calendar each war
+// runs a sixth as many days, so its daily drift grows six-fold (and its noise
 // by the square root, keeping the spread of outcomes).
 function war(data) {
   return Object.freeze({

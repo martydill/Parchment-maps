@@ -1,6 +1,6 @@
 import { MAP_TILT_COS, visibleWorldCopies } from "./core/projection.js";
 import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
-import { bioluminescentSeas, ports } from "./world-data.js";
+import { bioluminescentSeas, lands, ports } from "./world-data.js";
 import { compositorGrade, vignetteShape } from "./core/post-grade.js";
 import { createWorldLayerCache } from "./world-layer-cache.js";
 import { drawShipHalo } from "./ship-rendering.js";
@@ -11,7 +11,9 @@ import {
 import { fleetRenderObject } from "./core/fleet.js";
 import { inkRelief, paperLight } from "./core/paper-relief.js";
 import { sceneLighting } from "./core/lighting.js";
+import { coastalFogSites } from "./core/weather-light.js";
 import { vesselBioluminescence } from "./core/bioluminescence.js";
+import { tiltShiftLayout } from "./core/tilt-shift.js";
 
 export function createWorldRendering(deps) {
   const {
@@ -69,6 +71,7 @@ export function createWorldRendering(deps) {
     session,
     ship,
     shipDamageState,
+    tiltShift,
     shipScreen,
     updateSeason,
     view,
@@ -83,6 +86,42 @@ export function createWorldRendering(deps) {
     padding: 96,
     scaleTolerance: 0.1,
   });
+  // Coastal fog sites in world units, rebuilt when a new map replaces the
+  // land outlines, and a reused list of the ones on screen in CSS pixels.
+  let coastalPolys = [];
+  let coastalSites = [];
+  const coastalOnScreen = [];
+  function visibleCoastalFog(z) {
+    if (
+      coastalPolys.length !== lands.length ||
+      lands.some((land, index) => land.poly !== coastalPolys[index])
+    ) {
+      coastalPolys = lands.map((land) => land.poly);
+      coastalSites = coastalFogSites(coastalPolys);
+    }
+    let count = 0;
+    for (const site of coastalSites) {
+      const radius = site.radius * z;
+      const x =
+        view.vw / 2 + (nearestWrappedX(site.x, camera.x) - camera.x) * z;
+      const y = view.vh / 2 + (site.y - camera.y) * z * MAP_TILT_COS;
+      if (
+        x + radius < 0 ||
+        x - radius > view.vw ||
+        y + radius < 0 ||
+        y - radius > view.vh
+      )
+        continue;
+      const entry = (coastalOnScreen[count++] ||= {});
+      entry.x = x;
+      entry.y = y;
+      entry.radius = radius;
+      entry.phase = site.phase;
+      entry.density = site.density;
+    }
+    coastalOnScreen.length = count;
+    return coastalOnScreen;
+  }
 
   // Blits the baked chart's visible slice of each nearby world copy.
   function drawChartSlice(c, viewWidth, viewHeight) {
@@ -386,10 +425,12 @@ export function createWorldRendering(deps) {
       top: camera.y - halfH,
       bottom: camera.y + halfH,
     };
-    mapTypography.draw(ctx, {
+    mapTypography.drawCached(ctx, {
       zoom: view.typographyZoom,
+      camera,
+      vw: view.vw,
+      vh: view.vh,
       copies: worldCopiesNear(camera.x),
-      bounds: viewBounds,
       relief: sheetLight ? inkRelief(sheetLight, z) : null,
     });
     if (sheetLight)
@@ -620,6 +661,11 @@ export function createWorldRendering(deps) {
         front: weather.front,
         arc,
         daylight: lighting.daylight,
+        lighting,
+        ship: shipScreen,
+        sightRadius: visibility.radius * z,
+        coastalFog: visibleCoastalFog(z),
+        fogAnchor: `${Math.round(camera.x * z)}:${Math.round(camera.y * z)}`,
         roughness: weather.roughness,
         visibilityKm: weather.visibilityKm,
         aheadVisibilityKm: currentWeather(ship.angle).visibilityKm,
@@ -655,6 +701,18 @@ export function createWorldRendering(deps) {
     }
     ctx.restore();
 
+    // Tilt-shift focus (Graphics menu): blurs the world above and below the
+    // ship's row; port labels are drawn after it so they stay legible.
+    if (tiltShift?.options)
+      tiltShift.apply(
+        ctx,
+        ctx.canvas,
+        tiltShiftLayout(tiltShift.options, {
+          focusY: shipScreen.y,
+          vh: view.vh,
+        }),
+        { vw: view.vw, vh: view.vh },
+      );
     drawPortLabels(ctx, z, view.typographyZoom);
 
     compositor.present(

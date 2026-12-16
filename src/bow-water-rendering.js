@@ -26,6 +26,14 @@ function oval(c, x, y, rx, ry, angle = 0) {
   c.fill();
 }
 
+// Fills an oval only when its opacity picks a style that paints anything: a
+// moving ship sheds hundreds of these a frame, many at the ends of their life.
+function shade(c, style, alpha, x, y, rx, ry, angle) {
+  if (alpha < style.visibleFrom) return;
+  c.fillStyle = style(alpha);
+  oval(c, x, y, rx, ry, angle);
+}
+
 // Local water-plane coordinates: the bow faces -Y. Water spreads around the
 // entry, then leaves the hull in a widening shoulder, rather than a solid arc.
 function shoulderPoint(beam, length, age, strength, side) {
@@ -51,10 +59,25 @@ export function drawBowWater(c, profile, motion, windX, windY, seed = 0) {
       const age = (index + 0.5) / 10;
       const [x, y] = shoulderPoint(beam, length, age, strength, side);
       const width = beam * (0.07 + age * 0.14) * (0.5 + strength);
-      c.fillStyle = troughStyle(strength * (1 - age) * 0.1);
-      oval(c, x + side * width * 0.8, y + 0.9, width * 1.6, length * 0.09);
-      c.fillStyle = washStyle(strength * (1 - age) * 0.13);
-      oval(c, x, y, width * 1.3, length * 0.075, -side * 0.35);
+      shade(
+        c,
+        troughStyle,
+        strength * (1 - age) * 0.1,
+        x + side * width * 0.8,
+        y + 0.9,
+        width * 1.6,
+        length * 0.09,
+      );
+      shade(
+        c,
+        washStyle,
+        strength * (1 - age) * 0.13,
+        x,
+        y,
+        width * 1.3,
+        length * 0.075,
+        -side * 0.35,
+      );
     }
 
     // Foam is born at the bow, travels aft, spreads, and dissolves. Different
@@ -70,9 +93,10 @@ export function drawBowWater(c, profile, motion, windX, windY, seed = 0) {
       const radius =
         (0.22 + particle.size * 0.38 + age * 0.23) * (0.55 + strength * 0.65);
 
-      c.fillStyle = foamStyle(strength * fade * (0.3 + particle.size * 0.3));
-      oval(
+      shade(
         c,
+        foamStyle,
+        strength * fade * (0.3 + particle.size * 0.3),
         x,
         y,
         radius * 1.3,
@@ -80,21 +104,31 @@ export function drawBowWater(c, profile, motion, windX, windY, seed = 0) {
         -side * 0.4,
       );
       // Small bright cells over a softer body read as bubbles and torn foam.
-      c.fillStyle = crestStyle(strength * fade * (0.38 + particle.size * 0.3));
-      oval(
-        c,
+      // The two cells never touch, so one fill paints both as two would.
+      const crest = strength * fade * (0.38 + particle.size * 0.3);
+      if (crest < crestStyle.visibleFrom) continue;
+      c.fillStyle = crestStyle(crest);
+      c.beginPath();
+      c.ellipse(
         x - side * radius * 0.3,
         y - radius * 0.4,
         radius * 0.45,
         radius * 0.7,
+        0,
+        0,
+        Math.PI * 2,
       );
-      oval(
-        c,
+      c.moveTo(x + side * radius * 0.65 + radius * 0.3, y + radius * 0.6);
+      c.ellipse(
         x + side * radius * 0.65,
         y + radius * 0.6,
         radius * 0.3,
         radius * 0.42,
+        0,
+        0,
+        Math.PI * 2,
       );
+      c.fill();
     }
 
     // Detached pressure ripples expand outside the churn, with broken crests
@@ -126,9 +160,10 @@ export function drawBowWater(c, profile, motion, windX, windY, seed = 0) {
         (0.55 + motion.spray * 0.45);
       const drift = (0.15 + age * age * 3) * motion.spray * strength;
       const radius = (0.2 + particle.size * 0.38) * (0.5 + strength * 0.7);
-      c.fillStyle = sprayStyle(strength * fade * 0.65);
-      oval(
+      shade(
         c,
+        sprayStyle,
+        strength * fade * 0.65,
         px + side * age * strength * 2.5 + windX * drift,
         py - lift * MAP_TILT_TAN + windY * drift,
         radius,

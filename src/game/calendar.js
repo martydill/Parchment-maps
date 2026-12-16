@@ -61,6 +61,7 @@ import { isContractLapsed } from "../core/contracts.js";
 import { processObligations, processWages } from "../core/operations.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { resolveCrewIncident } from "../core/crew.js";
+import { WIND_VEER_PER_WATCH } from "../core/wind.js";
 import { runFleetDay } from "../core/fleet.js";
 import {
   scenarioDailyTransfer,
@@ -96,7 +97,7 @@ export function createCalendar(ctx) {
   } = ctx;
   function initializeWorldSchedule() {
     // Event timings are written in one-watch days; watchesToDays keeps their
-    // spacing and length in play time on the two-watch calendar.
+    // spacing and length in play time on the six-watch calendar.
     const plan = [
       ["spiceAuction", 4],
       ["marchMobilization", 7],
@@ -183,7 +184,6 @@ export function createCalendar(ctx) {
           t.port +
           ".",
       );
-      showMessage("BREAKING PORT NEWS · " + t.title + " in " + t.port, 4.5);
     }
     ensureFutureEvents();
   }
@@ -338,7 +338,6 @@ export function createCalendar(ctx) {
     const risen = recordFortuneTier(game.fortune, tier);
     if (!risen) return;
     addNews(`Your fortune is ${risen.name.toLowerCase()}`, risen.effect);
-    showMessage(`FORTUNE · ${risen.name} · ${risen.effect}`, 5);
   }
 
   function runEconomyDay() {
@@ -478,7 +477,8 @@ export function createCalendar(ctx) {
   }
 
   // Rate processes (spoilage, markets, industry) run once per watch, at the
-  // pace they were tuned for; a calendar day holds two watches.
+  // pace they were tuned for; a calendar day holds WATCHES_PER_DAY watches,
+  // the last of which is run by runCalendarDay at dawn.
   function runWatchProcesses() {
     ageCargo(game.cargoLots, 1);
     ageWarehouseCargo(game.warehouses, 1);
@@ -490,13 +490,13 @@ export function createCalendar(ctx) {
   function advanceDays(days) {
     days = Math.max(0, Math.floor(days));
     for (let i = 0; i < days; i++) {
-      runWatchProcesses();
+      for (let watch = 1; watch < WATCHES_PER_DAY; watch++) runWatchProcesses();
       runCalendarDay();
     }
     settleElapsedTime(days, days * WATCHES_PER_DAY);
   }
 
-  // Apply the dusk and dawn boundaries the clock crossed while underway.
+  // Apply the watch and dawn boundaries the clock crossed while underway.
   function passClockBoundaries(boundaries) {
     let days = 0;
     for (const boundary of boundaries) {
@@ -526,10 +526,7 @@ export function createCalendar(ctx) {
           session.currentPort?.name,
         );
       if (wages.paid)
-        addNews(
-          "Crew paid",
-          `${formatCrowns(wages.paid)} paid in weekly wages.`,
-        );
+        addNews("Crew paid", `${formatCrowns(wages.paid)} paid in crew wages.`);
       if (wages.missed)
         addNews(
           "Wages missed",
@@ -572,7 +569,13 @@ export function createCalendar(ctx) {
           0,
           100,
         );
-        addNews(specialistEvent.event.title, specialistEvent.event.body);
+        // Say what the event did, not only the officer's standing trait.
+        const { body, morale, coins } = specialistEvent.event;
+        const effects = [
+          `morale ${morale > 0 ? "+" : "−"}${Math.abs(morale)}`,
+          coins && `${coins > 0 ? "+" : "−"}${Math.abs(coins)} crowns`,
+        ].filter(Boolean);
+        addNews(specialistEvent.event.title, `${body} (${effects.join(", ")})`);
       }
       processOfficerAmbitions();
       processWorldEventsForDay();
@@ -616,7 +619,7 @@ export function createCalendar(ctx) {
     }
     if (watches) {
       // The wind veers gradually each watch rather than swinging round.
-      game.windAngle += 0.45 * watches;
+      game.windAngle += WIND_VEER_PER_WATCH * watches;
       game.windStrength =
         0.1 +
         (((game.day * WATCHES_PER_DAY + game.clock.watch) * 41) % 10) / 100;
@@ -689,19 +692,23 @@ export function createCalendar(ctx) {
     game.voyageDayProgress -= fullWatches;
     game.voyageDaysElapsed += fullWatches;
     const clock = advanceClock(game.clock, dt);
-    game.clock = { watch: clock.watch, progress: clock.progress };
+    game.clock = {
+      watch: clock.watch,
+      progress: clock.progress,
+      watches: clock.watches,
+    };
     if (clock.boundaries.length) passClockBoundaries(clock.boundaries);
   }
 
   // Docking finishes the watch in progress, as a passage is reckoned in whole
-  // watches; the sun moves on to the following dusk or dawn.
+  // watches; the sun moves on to the end of that watch.
   function settleClockAtDocking() {
     if (game.clock.progress <= 0) return;
     const clock = advanceClock(
       game.clock,
       (1 - game.clock.progress) * WATCH_SECONDS,
     );
-    game.clock = { watch: clock.watch, progress: 0 };
+    game.clock = { watch: clock.watch, progress: 0, watches: clock.watches };
     if (clock.boundaries.length) passClockBoundaries(clock.boundaries);
   }
 
@@ -728,15 +735,12 @@ export function createCalendar(ctx) {
             dominantFaction(rumorPort).name,
             -event.standingPenalty,
           );
-        showMessage(`BETRAYAL · ${event.title}`, 5);
       } else if (event.type === "arc" && event.path === "duel") {
         trackRivalShips(event.rivalId, game.day + watchesToDays(10));
         showMessage(
           `CHALLENGE · ${event.title}. Their ship is marked on your chart.`,
           5,
         );
-      } else if (event.type === "arc" && event.path === "merger") {
-        showMessage(`PROPOSAL · ${event.title}. See Ledger → Relations.`, 5);
       }
       addNews(event.title, event.body);
     }

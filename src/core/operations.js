@@ -5,8 +5,13 @@ import {
   crewVoyageModifiers,
   crewWeeklyWage,
   normalizeCrewState,
+  WAGE_PERIOD_DAYS,
 } from "./crew.js";
-import { estimateVoyageWatches, watchesToDays } from "./voyage-time.js";
+import {
+  estimateVoyageWatches,
+  tunedDays,
+  watchesToDays,
+} from "./voyage-time.js";
 import { lateDeliveryGraceDays } from "./contracts.js";
 
 const FACTION_PRIVILEGES = Object.freeze([
@@ -215,7 +220,7 @@ export function createOperationsState() {
     condition: 100,
     components: freshComponentCondition(),
     morale: 75,
-    wagesDueDay: 8,
+    wagesDueDay: 1 + WAGE_PERIOD_DAYS,
     wageArrears: 0,
     crew: createCrewState(),
     obligations: [],
@@ -600,25 +605,43 @@ export function resolveCombatAction({
   }
 
   if (action === "parley") {
-    const demand = Math.min(
-      availableCoins,
-      Math.max(1, Math.round((10 + strength * 8) * raiders.parleyMultiplier)),
+    const ransom = Math.max(
+      1,
+      Math.round((10 + strength * 8) * raiders.parleyMultiplier),
     );
+    const demand = Math.min(availableCoins, ransom);
+    // A short purse buys no discount: what the strongbox cannot cover, the
+    // raiders strip from the ship, in proportion to the shortfall.
+    const shortfall = (ransom - demand) / ransom;
+    const stripped = {
+      componentDamage: {
+        fittings: Math.max(1, Math.round((5 + strength * 2) * shortfall)),
+      },
+      cargoLossRisk: cargoValue ? Math.round(55 * shortfall) / 100 : 0,
+    };
+    if (!demand)
+      return combatResult(
+        "parleyed",
+        "Finding no coin aboard, the raiders took their payment from the ship.",
+        { ...stripped, moraleChange: -5 },
+        "With no coin aboard, the raiders would take their payment from the ship.",
+      );
+    if (shortfall)
+      return combatResult(
+        "parleyed",
+        `The raiders took all ${demand} crowns aboard and stripped the ship for the rest of their ${ransom}-crown ransom.`,
+        {
+          ...stripped,
+          coinsLost: demand,
+          moraleChange: -1 - Math.round(4 * shortfall),
+        },
+        `The raiders want ${ransom} crowns: they would take all ${demand} aboard and strip the ship for the rest.`,
+      );
     return combatResult(
       "parleyed",
-      demand
-        ? `The raiders accepted ${demand} crowns and sheered away.`
-        : "Finding no coin aboard, the raiders took their payment from the ship.",
-      demand
-        ? { coinsLost: demand, moraleChange: -1 }
-        : {
-            componentDamage: { fittings: 5 + strength * 2 },
-            moraleChange: -5,
-            cargoLossRisk: cargoValue ? 0.55 : 0,
-          },
-      demand
-        ? `The raiders would take ${demand} crowns and sheer away.`
-        : "With no coin aboard, the raiders would take their payment from the ship.",
+      `The raiders accepted ${demand} crowns and sheered away.`,
+      { coinsLost: demand, moraleChange: -1 },
+      `The raiders would take ${demand} crowns and sheer away.`,
     );
   }
 
@@ -830,10 +853,10 @@ export function resolveVoyageOperations(
 
 // A faction favor must be repaid with a call at one of its ports within this
 // many days.
-export const OBLIGATION_DAYS = 4;
+export const OBLIGATION_DAYS = tunedDays(4);
 
-// Wages fall due every seven days. A day spans two watches, so a week's pay
-// (and the morale and loyalty it buys or costs) covers fourteen watches.
+// Wages fall due every seven days. A week's pay (and the morale and loyalty it
+// buys or costs) covers seven days of WATCHES_PER_DAY watches.
 export function processWages(operations, day, coins, wage) {
   const next = normalizeOperationsState(operations);
   wage ??= crewWeeklyWage(next.crew);
@@ -853,7 +876,7 @@ export function processWages(operations, day, coins, wage) {
       for (const group of Object.values(next.crew.groups))
         group.loyalty = clamp(group.loyalty - 18, 0, 100);
     }
-    next.wagesDueDay += 7;
+    next.wagesDueDay += WAGE_PERIOD_DAYS;
   }
   return { operations: next, coins, paid, missed };
 }
