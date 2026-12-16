@@ -532,13 +532,15 @@ function washLayers(s, palette, details) {
       : null;
   const hulls = [polygon(s.farHull), polygon(s.hull)];
   if (s.transomFacing) hulls.push(polygon(s.transom));
+  // The sails go on last and cover the hull colour behind them, as their
+  // engraving covers the hull's.
   return [
-    [palette.sail, 0.55, s.items.map((item) => polygon(item.points))],
     [palette.hull, 0.42, hulls],
     [palette.bottom, 0.4, bottomBand ? [bottomBand] : []],
     [palette.castle, 0.35, s.castles.map(polygon)],
     [palette.rail, 0.75, [polygon(s.band)]],
     [palette.cap, details.gilded ? 0.85 : 0.5, [railRibbon(s.capRail)]],
+    [palette.sail, 0.55, s.items.map((item) => polygon(item.points)), true],
   ];
 }
 
@@ -556,7 +558,9 @@ function paintWashes(g, s, palette, details, size, transform) {
   layer.height = size[1];
   const w = layer.getContext("2d");
   w.setTransform(...transform);
-  for (const [color, alpha, paths] of washLayers(s, palette, details)) {
+  w.canErase = true;
+  for (const [color, alpha, paths, covers] of washLayers(s, palette, details)) {
+    if (covers) for (const path of paths) erase(w, path);
     w.fillStyle = rgba(color, alpha);
     for (const path of paths) w.fill(path);
   }
@@ -682,7 +686,7 @@ function renderSprite(shapes, palette, details, scale) {
     width: width / pixels,
     height: height / pixels,
     mastheads: shapes.mastheads,
-    ensign: shapes.ensign.top,
+    ensign: shapes.ensign,
   };
 }
 
@@ -783,6 +787,7 @@ function drawFlags(c, sprite, options, px) {
   const time = motion?.time ?? 0;
   const reach = (isPlayer ? 1.15 : 1) * (0.92 + gust * 0.08);
   for (const [index, head] of sprite.mastheads.entries()) {
+    if (head.hidden) continue;
     drawFlag(
       c,
       flagRibbon(head.top, direction, {
@@ -795,23 +800,28 @@ function drawFlags(c, sprite, options, px) {
       px,
     );
   }
-  drawFlag(
-    c,
-    flagRibbon(
-      [sprite.ensign[0], sprite.ensign[1] + 0.6],
-      [direction[0], direction[1] * 0.5],
-      {
-        length: 4 * reach,
-        width: 2.2,
-        wave: 0.4,
-        phase: time * 4,
-        steps: 6,
-      },
-    ),
-    palette.flag,
-    px,
-  );
-  const heads = sprite.mastheads;
+  if (!sprite.ensign.hidden)
+    drawFlag(
+      c,
+      flagRibbon(
+        [sprite.ensign.top[0], sprite.ensign.top[1] + 0.6],
+        [direction[0], direction[1] * 0.5],
+        {
+          length: 4 * reach,
+          width: 2.2,
+          wave: 0.4,
+          phase: time * 4,
+          steps: 6,
+        },
+      ),
+      palette.flag,
+      px,
+    );
+  // Honors fly from mastheads in sight; the tall main is never hidden.
+  const shown = sprite.mastheads.filter((head) => !head.hidden);
+  const heads = shown.length
+    ? shown
+    : sprite.mastheads.filter((head) => head.main);
   if (honors?.pennant)
     drawFlag(
       c,
@@ -925,7 +935,7 @@ export function drawPrintShip(c, options) {
     nightShade(c, shapes, details, () => {
       for (const path of vellumPaths(shapes)) c.fill(path);
     });
-    sprite = { mastheads: shapes.mastheads, ensign: shapes.ensign.top };
+    sprite = { mastheads: shapes.mastheads, ensign: shapes.ensign };
   }
   drawFlags(c, sprite, options, 1 / scale);
   c.restore();

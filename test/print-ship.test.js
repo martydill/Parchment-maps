@@ -7,6 +7,7 @@ import {
   bucketHeading,
   flagRibbon,
   headingBucket,
+  insidePolygon,
   hullPatchSpots,
   hullStarSpots,
   printFlagDirection,
@@ -300,4 +301,40 @@ test("flag ribbons taper from the hoist and can be swallow-tailed", () => {
     phase: 1.3,
   });
   assert.notDeepEqual(waved, plain);
+});
+
+test("points inside a polygon are found, including concave ones", () => {
+  const notch = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [5, 4],
+    [0, 10],
+  ];
+  assert.equal(insidePolygon([2, 2], notch), true);
+  assert.equal(insidePolygon([5, 8], notch), false);
+  assert.equal(insidePolygon([12, 2], notch), false);
+  assert.equal(insidePolygon([1, 1], []), false);
+});
+
+test("flags hoisted behind a nearer sail are hidden, the main never", () => {
+  const profile = getShipModelProfile("galleon");
+  let hiddenSeen = false;
+  for (const heading of headings) {
+    const shapes = printShipShapes(profile, heading);
+    for (const flag of [...shapes.mastheads, shapes.ensign]) {
+      const covered = shapes.items.some(
+        (item) =>
+          item.depth > flag.depth + 0.5 && insidePolygon(flag.top, item.points),
+      );
+      assert.equal(flag.hidden, covered);
+      hiddenSeen ||= flag.hidden;
+    }
+    assert.ok(shapes.mastheads.some((head) => head.main && !head.hidden));
+  }
+  assert.ok(hiddenSeen, "an end-on galleon hides a far pennant");
+  // Sailing toward the viewer, the stern ensign is behind the sails.
+  assert.equal(printShipShapes(profile, Math.PI / 2).ensign.hidden, true);
+  // Sailing away, it flies in front of them.
+  assert.equal(printShipShapes(profile, -Math.PI / 2).ensign.hidden, false);
 });

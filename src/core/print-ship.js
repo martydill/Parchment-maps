@@ -380,7 +380,11 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
             ],
       });
     }
-    mastheads.push({ top: T([mast.x, head, 0]), main: mast === main });
+    mastheads.push({
+      top: T([mast.x, head, 0]),
+      main: mast === main,
+      depth: depth(mast.x),
+    });
     rigging.push([T([mast.x, head - 0.5, 0]), T([sternX, topZ(sternX), 0])]);
   }
   if (profile.rig !== "lateen") {
@@ -406,7 +410,15 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
       [-0.56 * L, sternTop + 5.5],
     ]),
     top: T([-0.56 * L, sternTop + 5.5, 0]),
+    depth: depth(-0.56 * L),
   };
+  // A flag whose hoist is behind a nearer sail is hidden by it; flags are
+  // drawn live over the cached print, so they must be left out instead.
+  for (const flag of [...mastheads, s.ensign])
+    flag.hidden = s.items.some(
+      (item) =>
+        item.depth > flag.depth + 0.5 && insidePolygon(flag.top, item.points),
+    );
   s.bounds = boundsOf([
     ...s.hull,
     ...s.farHull,
@@ -420,6 +432,17 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
     ...s.waterline,
   ]);
   return s;
+}
+
+export function insidePolygon([x, y], points) {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i];
+    const [xj, yj] = points[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
+      inside = !inside;
+  }
+  return inside;
 }
 
 export function boundsOf(points) {
