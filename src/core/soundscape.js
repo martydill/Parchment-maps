@@ -371,32 +371,36 @@ const CUES = {
 
 export const SOUND_CUES = Object.keys(CUES);
 
-export function cueRecipe(name, key = seasonalKey(1), severity = 1) {
+// `thunder: false` leaves the thunder out of a cue, so a storm warning under a
+// sky with no lightning tolls only its bells.
+export function cueRecipe(
+  name,
+  key = seasonalKey(1),
+  severity = 1,
+  { thunder = true } = {},
+) {
   const recipe = CUES[name];
   if (!recipe) return null;
   const strength = clamp(Number(severity) || 1, 1, 3);
+  const voices = recipe.voices
+    // Milder storm warnings toll fewer bells.
+    .filter(
+      (voice, index) =>
+        name !== "storm" || voice.type !== "bell" || index <= strength,
+    )
+    .filter((voice) => thunder || voice.type !== "thunder");
   return {
     channel: recipe.channel,
-    duration: Math.max(
-      ...recipe.voices.map((voice) => voice.time + voice.length),
-    ),
-    voices: recipe.voices
-      // Milder storm warnings toll fewer bells.
-      .filter(
-        (voice, index) =>
-          name !== "storm" || voice.type !== "bell" || index <= strength,
-      )
-      .map((voice) => ({
-        ...voice,
-        gain: Number(
-          (voice.gain * (name === "storm" ? 0.7 + strength * 0.1 : 1)).toFixed(
-            4,
-          ),
-        ),
-        frequency:
-          voice.degree === undefined
-            ? undefined
-            : midiToFrequency(scaleNote(key, voice.degree, voice.octave ?? 0)),
-      })),
+    duration: Math.max(...voices.map((voice) => voice.time + voice.length)),
+    voices: voices.map((voice) => ({
+      ...voice,
+      gain: Number(
+        (voice.gain * (name === "storm" ? 0.7 + strength * 0.1 : 1)).toFixed(4),
+      ),
+      frequency:
+        voice.degree === undefined
+          ? undefined
+          : midiToFrequency(scaleNote(key, voice.degree, voice.octave ?? 0)),
+    })),
   };
 }

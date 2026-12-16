@@ -2215,6 +2215,7 @@ const { updateSeaWarning } = createSeaWarning({
   HULL_CRITICAL,
   WORLD,
   currentStormArc,
+  currentWeather,
   encounterOverlay,
   game,
   hazardSpeedAdvice,

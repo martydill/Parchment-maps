@@ -293,6 +293,16 @@ test("cue recipes are tuned to the season and scale storm severity", () => {
   assert.equal(cueRecipe("impact").voices[0].frequency, undefined);
   // A low bell tolls an octave down.
   assert.equal(severe.voices[1].frequency, midiToFrequency(50));
+  // Without lightning on screen a storm warning tolls its bells, no thunder.
+  const quiet = cueRecipe("storm", seasonalKey(1), 2, { thunder: false });
+  assert.ok(quiet.voices.every((voice) => voice.type === "bell"));
+  assert.equal(bells(quiet), 2);
+  assert.ok(Math.abs(quiet.duration - 2.05) < 1e-9);
+  assert.equal(cueRecipe("storm", seasonalKey(1), 2).voices[0].type, "thunder");
+  assert.deepEqual(
+    cueRecipe("cannon", seasonalKey(1), 1, { thunder: false }),
+    cannon,
+  );
   for (const name of SOUND_CUES)
     for (const voice of cueRecipe(name).voices)
       assert.ok(voice.gain > 0 && voice.length > 0);

@@ -524,9 +524,9 @@ export function createAudioEngine({ settings: initialSettings } = {}) {
         nextGull += mix.gullInterval * (0.6 + Math.random() * 0.8);
       }
     },
-    play(name, { severity } = {}) {
+    play(name, { severity, thunder } = {}) {
       if (!running()) return false;
-      const recipe = cueRecipe(name, key, severity);
+      const recipe = cueRecipe(name, key, severity, { thunder });
       if (!recipe) return false;
       const start = now() + 0.02;
       for (const part of recipe.voices)
