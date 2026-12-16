@@ -202,3 +202,29 @@ test("detail raster scales bound both layers while retaining full resolution for
   assert.equal(terrainDetailRasterScale(1000, 8000, 0), 0);
   assert.ok(terrainDetailRasterScale(5000, 4000, 1) <= 1);
 });
+
+test("detail raster scales come in steps that keep the budget and ignore small working-set changes", async () => {
+  const { terrainDetailRasterScale, terrainDetailScaleStep } =
+    await import("../src/core/terrain-detail.js");
+  const near = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) < 1e-12, `${actual} ≈ ${expected}`);
+  assert.equal(terrainDetailScaleStep(1.5), 1.5);
+  assert.equal(terrainDetailScaleStep(2), 1.5);
+  near(terrainDetailScaleStep(1.5 / Math.SQRT2), 1.5 / Math.SQRT2);
+  near(terrainDetailScaleStep(1.4), 1.5 / Math.SQRT2);
+  assert.equal(terrainDetailScaleStep(0.75), 0.75);
+  near(terrainDetailScaleStep(0.74), 0.75 / Math.SQRT2);
+  assert.equal(terrainDetailScaleStep(1, 1), 1);
+  for (const invalid of [0, -1, NaN])
+    assert.equal(terrainDetailScaleStep(invalid), 0);
+  assert.equal(terrainDetailScaleStep(1, 0), 0);
+  for (const area of [2_000_000, 3_000_000, 20_000_000, 200_000_000]) {
+    const step = terrainDetailScaleStep(terrainDetailRasterScale(area));
+    assert.ok(step > 0 && step <= terrainDetailRasterScale(area));
+    assert.ok(area * step * step * 2 <= 8_000_000);
+  }
+  // Another island coming into view (a fifth more land) keeps the step.
+  const before = terrainDetailScaleStep(terrainDetailRasterScale(2_400_000));
+  const after = terrainDetailScaleStep(terrainDetailRasterScale(2_880_000));
+  assert.equal(after, before);
+});

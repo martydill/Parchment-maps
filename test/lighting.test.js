@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   LIGHT_DIRECTION,
+  litChannels,
   litPigment,
   lightingHierarchy,
   nightSightLimit,
@@ -225,4 +226,54 @@ test("vessel contact penumbras follow the sun with bounded offsets and soften in
     );
   assert.ok(shadowAt(sceneLighting(0.5, 0.5)).alpha < noon.alpha);
   assert.ok(shadowAt(sceneLighting(0)).alpha < noon.alpha);
+});
+
+test("lit channels are the numbers a lit pigment paints, for hex pigments only", () => {
+  const dusk = sceneLighting(0.73, 0.2, 3);
+  for (const color of ["#aabbcc", "#A0B1C2", "#000000", "#ffffff"])
+    for (const normal of [
+      [0, 0, 1],
+      [-0.4, 0.2, 0.9],
+      [3, -2, 1],
+      [0, 0, 0],
+    ]) {
+      const channels = litChannels(color, normal, dusk);
+      assert.equal(
+        litPigment(color, normal, dusk),
+        `rgb(${channels.join(",")})`,
+      );
+      assert.ok(channels.every((value) => Number.isInteger(value)));
+    }
+  // Without a scene, both light the pigment at noon.
+  assert.equal(
+    `rgb(${litChannels("#aabbcc", [0, 0, 1]).join(",")})`,
+    litPigment("#aabbcc", [0, 0, 1], sceneLighting()),
+  );
+  // Colors other than #rrggbb pass through litPigment untouched.
+  for (const color of [
+    "#abc",
+    "red",
+    "rgb(1,2,3)",
+    "#12345g",
+    "",
+    undefined,
+    7,
+  ]) {
+    assert.equal(litChannels(color, [0, 0, 1], dusk), null);
+    assert.equal(litPigment(color, [0, 0, 1], dusk), color);
+  }
+  // A normal of another length is measured over all its components.
+  assert.deepEqual(
+    litChannels("#aabbcc", [0, 0, 1, 0], dusk),
+    litChannels("#aabbcc", [0, 0, 1], dusk),
+  );
+  assert.notDeepEqual(
+    litChannels("#aabbcc", [0, 0, 1, 3], dusk),
+    litChannels("#aabbcc", [0, 0, 1], dusk),
+  );
+  // The parsed pigments are bounded and keep lighting the same after a refill.
+  const first = litPigment("#123456", [0.2, 0.1, 1], dusk);
+  for (let index = 0; index < 1100; index++)
+    litPigment(`#${index.toString(16).padStart(6, "0")}`, [0, 0, 1], dusk);
+  assert.equal(litPigment("#123456", [0.2, 0.1, 1], dusk), first);
 });

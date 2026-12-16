@@ -127,6 +127,13 @@ export function createAutomationSession(options, adapter) {
         throw new TypeError("autoplay must be boolean");
       autoplay = value;
     },
+    // Simulation seconds plus the part of the next tick that real time has
+    // already covered. Rules advance only on whole ticks; demo rendering
+    // animates on this so water and sails move on every display frame, as in
+    // ordinary play, instead of in 30 Hz steps.
+    elapsed() {
+      return ticks * AUTOMATION_DT + accumulator;
+    },
     frame(seconds) {
       if (!running || !Number.isFinite(seconds) || seconds <= 0) return;
       accumulator += Math.min(seconds, 0.25) * options.speed;

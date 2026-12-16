@@ -136,6 +136,31 @@ test("currents blend nearby vectors and wrap across the world seam", () => {
   });
 });
 
+test("currents act to the edge of their reach on either axis, and no further", () => {
+  const currents = [[500, 500, 0, "Stream"]];
+  const at = (x, y) => currentAtPosition({ x, y }, currents, 1000, 100);
+  // Just inside the reach along each axis, and across the seam.
+  assert.ok(at(500, 400.001).strength > 0);
+  assert.ok(at(599.999, 500).strength > 0);
+  assert.ok(at(500, 599.999).label === "Stream");
+  const seam = currentAtPosition(
+    { x: 50, y: 500 },
+    [[960, 500, 0, "Seam"]],
+    1000,
+    100,
+  );
+  assert.equal(seam.label, "Seam");
+  // At the reach and past it, on one axis or diagonally inside the box.
+  for (const [x, y] of [
+    [500, 400],
+    [600, 500],
+    [500, 601.5],
+    [398, 500],
+    [575, 575],
+  ])
+    assert.deepEqual(at(x, y), { x: 0, y: 0, strength: 0, label: null });
+});
+
 test("shoal exposure uses elliptical bounds and wrapped longitude", () => {
   const shoals = [
     [990, 100, 40, 20, "Seam Bank"],

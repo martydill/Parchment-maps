@@ -4,7 +4,12 @@ import {
   sampleWaterReflection,
 } from "./core/seascape.js";
 import { getShipModelProfile, timberShades } from "./core/ship-models.js";
-import { parchmentGrade, sailStitchLines } from "./core/ship-materials.js";
+import {
+  gradedLitPigment,
+  parchmentGrade,
+  parchmentGradeChannels,
+  sailStitchLines,
+} from "./core/ship-materials.js";
 import {
   updateSailResponse,
   sampleSailPoint,
@@ -12,7 +17,7 @@ import {
   sailShadowSegment,
 } from "./core/sail-cloth.js";
 import { MAP_TILT_COS, MAP_TILT_SIN, MAP_TILT_TAN } from "./core/projection.js";
-import { litPigment, sceneLighting } from "./core/lighting.js";
+import { litChannels, litPigment, sceneLighting } from "./core/lighting.js";
 import {
   SAIL_TEAR_GRID,
   damageNoise,
@@ -24,6 +29,7 @@ import {
   updateSmokeTrail,
 } from "./core/ship-damage.js";
 import { clamp, wrappedDelta } from "./core/math.js";
+import { eachClippedStroke } from "./core/geometry.js";
 import { isHonorPatchCell } from "./core/ship-identity.js";
 import {
   BIOLUMINESCENT_RGB,
@@ -55,6 +61,21 @@ const sailResponses = new WeakMap();
 const clothCells = new Map(
   [2, 3, 4].map((grid) => [grid, sailClothCells(grid)]),
 );
+
+// Torn cloth layouts by sail and tear; a damaged ship redraws the same rips
+// every frame until its next hit or repair.
+const tearLayouts = new Map();
+
+function tearLayout(seed, tear) {
+  const key = `${seed}|${tear}`;
+  let layout = tearLayouts.get(key);
+  if (!layout) {
+    if (tearLayouts.size >= 256) tearLayouts.clear();
+    layout = sailTearLayout(seed, tear);
+    tearLayouts.set(key, layout);
+  }
+  return layout;
+}
 
 function vesselSailResponse(key, options) {
   const response = updateSailResponse(sailResponses.get(key), options);
@@ -174,9 +195,12 @@ function shipTransform(heading, motion) {
   };
 }
 
-function rotatePoint([x, y, z], motion) {
+function rotatePoint(point, motion) {
   // Roll around the keel, then pitch around the beam, before heading and
   // orthographic projection. Rigging and cloth use this same transform.
+  let x = point[0],
+    y = point[1],
+    z = point[2];
   const rolledX = x * motion.cosRoll + z * motion.sinRoll;
   const rolledZ = z * motion.cosRoll - x * motion.sinRoll;
   const pitchedY = y * motion.cosPitch - rolledZ * motion.sinPitch;
@@ -444,36 +468,44 @@ export function drawHullReflection(c, profile, heading, environment = {}) {
   const time = environment.reducedMotion ? 0 : (environment.time ?? 0);
   const roughness = environment.roughness ?? 0;
   const daylight = environment.lighting?.daylight ?? 1;
-  const polygons = hullFaces(profile).map(({ vertices }) => {
-    const points = vertices.map((vertex) => {
-      const point = rotatePoint(vertex, motion);
-      return [point.x, point.y + Math.max(0, point.z) * MAP_TILT_TAN];
-    });
-    // Matching winding makes one ink silhouette, without dark seams where
-    // adjacent or overlapping hull faces meet in the mirrored projection.
-    const area = points.reduce((sum, [x, y], index) => {
-      const next = points[(index + 1) % points.length];
-      return sum + x * next[1] - next[0] * y;
-    }, 0);
-    return area < 0 ? points.toReversed() : points;
-  });
-  const points = polygons.flat();
-  const left = Math.min(...points.map(([x]) => x)) - 6;
-  const right = Math.max(...points.map(([x]) => x)) + 6;
-  const top = Math.min(...points.map(([, y]) => y));
-  const bottom = Math.max(...points.map(([, y]) => y));
-  const sliceHeight = (bottom - top) / 8;
-  const phase = (environment.seed ?? 0) * 2.399963;
   // Every slice fills the same silhouette, so trace it once. A Path2D keeps
   // its coordinates in user space, so each slice's ripple shift still applies.
   const silhouette = new Path2D();
-  for (const polygon of polygons) {
-    polygon.forEach(([x, y], index) => {
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  for (const { vertices } of hullFaces(profile)) {
+    const points = [];
+    for (const vertex of vertices) {
+      const point = rotatePoint(vertex, motion);
+      points.push([point.x, point.y + Math.max(0, point.z) * MAP_TILT_TAN]);
+    }
+    // Matching winding makes one ink silhouette, without dark seams where
+    // adjacent or overlapping hull faces meet in the mirrored projection.
+    let area = 0;
+    for (let index = 0; index < points.length; index++) {
+      const next = points[(index + 1) % points.length];
+      area = area + points[index][0] * next[1] - next[0] * points[index][1];
+    }
+    if (area < 0) points.reverse();
+    // The silhouette is only filled, and a fill closes every subpath itself.
+    // An explicit closePath would cost more each time: Chromium measures the
+    // whole path so far on every call.
+    for (let index = 0; index < points.length; index++) {
+      const [x, y] = points[index];
       if (index) silhouette.lineTo(x, y);
       else silhouette.moveTo(x, y);
-    });
-    silhouette.closePath();
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
   }
+  left -= 6;
+  right += 6;
+  const sliceHeight = (bottom - top) / 8;
+  const phase = (environment.seed ?? 0) * 2.399963;
 
   for (let row = 0; row < 8; row++) {
     const ripple = sampleWaterReflection(time + phase, row, roughness);
@@ -549,20 +581,89 @@ function lanternGlass(fill, lighting) {
     .join(",")})`;
 }
 
+// A face's average depth into the tilted chart, which orders its painting.
+function meanDepth(vertices) {
+  let total = 0;
+  for (const point of vertices)
+    total = total + point.y * MAP_TILT_SIN + point.z * MAP_TILT_COS;
+  return total / vertices.length;
+}
+
+const screenPoint = (point) => [point.x, point.y - point.z * MAP_TILT_TAN];
+// The normal of a flat, upward face such as a rail cap or a deck line.
+const UP = Object.freeze([0, 0, 1]);
+const SAIL_GLOW = [255, 237, 188];
+
+// Cloth lit from its visible side, then warmed by the light passing through.
+function clothFill(face, normal, facing, transmission, lighting) {
+  const sign = facing < 0 ? -1 : 1;
+  const visibleNormal = [normal[0] * sign, normal[1] * sign, normal[2] * sign];
+  const lit = litChannels(face.fill, visibleNormal, lighting);
+  if (lit && lit[0] >= 0 && lit[1] >= 0 && lit[2] >= 0) {
+    const glow = (axis) =>
+      Math.round(
+        lit[axis] + (SAIL_GLOW[axis] - lit[axis]) * transmission * 0.65,
+      );
+    return parchmentGradeChannels(glow(0), glow(1), glow(2));
+  }
+  const channels = litPigment(face.fill, visibleNormal, lighting)
+    .match(/\d+/g)
+    .map(Number);
+  return parchmentGrade(
+    `rgb(${channels.map((value, axis) => Math.round(value + (SAIL_GLOW[axis] - value) * transmission * 0.65)).join(",")})`,
+  );
+}
+
+// The spar shadows that fall across a sail face and come near it on screen.
+function clothShadows(vertices, normal, spars) {
+  const plane = vertices.map(({ x, y, z }) => [x, y, z]);
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  for (const point of vertices) {
+    const y = point.y - point.z * MAP_TILT_TAN;
+    left = Math.min(left, point.x);
+    right = Math.max(right, point.x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  left -= 1.5;
+  right += 1.5;
+  top -= 1.5;
+  bottom += 1.5;
+  const shadows = [];
+  for (const [a, b] of spars) {
+    const segment = sailShadowSegment(plane, normal, a, b);
+    if (!segment) continue;
+    const points = [
+      [segment[0][0], segment[0][1] - segment[0][2] * MAP_TILT_TAN],
+      [segment[1][0], segment[1][1] - segment[1][2] * MAP_TILT_TAN],
+    ];
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
+    for (const [x, y] of points) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    if (maxX < left || minX > right || maxY < top || minY > bottom) continue;
+    shadows.push(points);
+  }
+  return shadows;
+}
+
 function worldFace(face, heading, order, motion, lighting, spars) {
   const vertices = face.vertices.map((vertex) => rotatePoint(vertex, motion));
   if (face.line)
     return {
       ...face,
-      fill: parchmentGrade(litPigment(face.fill, [0, 0, 1], lighting)),
-      projected: vertices.map(({ x, y, z }) => [x, y - z * MAP_TILT_TAN]),
-      depth:
-        vertices.reduce(
-          (sum, point) => sum + point.y * MAP_TILT_SIN + point.z * MAP_TILT_COS,
-          0,
-        ) /
-          vertices.length +
-        (face.depthBias ?? 0),
+      fill: gradedLitPigment(face.fill, UP, lighting),
+      projected: vertices.map(screenPoint),
+      depth: meanDepth(vertices) + (face.depthBias ?? 0),
       order,
     };
   const first = vertices[0];
@@ -570,28 +671,24 @@ function worldFace(face, heading, order, motion, lighting, spars) {
   // Deck station edges curve along the keel. Cross an actual plank width to
   // find its upward normal, rather than three points on that curved edge.
   const third = face.deck ? vertices.at(-1) : vertices[2];
-  const ab = [second.x - first.x, second.y - first.y, second.z - first.z];
-  const ac = [third.x - first.x, third.y - first.y, third.z - first.z];
-  let normal = [
-    ab[1] * ac[2] - ab[2] * ac[1],
-    ab[2] * ac[0] - ab[0] * ac[2],
-    ab[0] * ac[1] - ab[1] * ac[0],
-  ];
-  const length = Math.hypot(...normal) || 1;
-  normal = normal.map((component) => component / length);
+  const abX = second.x - first.x,
+    abY = second.y - first.y,
+    abZ = second.z - first.z;
+  const acX = third.x - first.x,
+    acY = third.y - first.y,
+    acZ = third.z - first.z;
+  const normalX = abY * acZ - abZ * acY,
+    normalY = abZ * acX - abX * acZ,
+    normalZ = abX * acY - abY * acX;
+  const length = Math.hypot(normalX, normalY, normalZ) || 1;
+  const normal = [normalX / length, normalY / length, normalZ / length];
   const facing = normal[1] * MAP_TILT_SIN + normal[2] * MAP_TILT_COS;
   if (!face.doubleSided && facing <= 0.001) return null;
   // Deck planks are painted before everything standing on or around them;
   // their averaged depth would otherwise hide the far bulwark and rail.
   const depth =
-    vertices.reduce(
-      (total, point) => total + point.y * MAP_TILT_SIN + point.z * MAP_TILT_COS,
-      0,
-    ) /
-      vertices.length +
-    (face.deck ? -1000 : 0) +
-    (face.depthBias ?? 0);
-  let fill = parchmentGrade(litPigment(face.fill, normal, lighting));
+    meanDepth(vertices) + (face.deck ? -1000 : 0) + (face.depthBias ?? 0);
+  let fill = gradedLitPigment(face.fill, normal, lighting);
   // Lit glazing keeps its warmth; it is the one emissive accent on a hull.
   if (face.glow) fill = lanternGlass(fill, lighting);
   let opacity = 1;
@@ -599,46 +696,15 @@ function worldFace(face, heading, order, motion, lighting, spars) {
   let transmission = 0;
   if (face.cloth) {
     ({ opacity, transmission } = sailBacklight(normal, facing, lighting));
-    const visibleNormal = normal.map((value) => value * (facing < 0 ? -1 : 1));
-    fill = litPigment(face.fill, visibleNormal, lighting);
-    const channels = fill.match(/\d+/g).map(Number);
-    const glow = [255, 237, 188];
-    fill = parchmentGrade(
-      `rgb(${channels.map((value, axis) => Math.round(value + (glow[axis] - value) * transmission * 0.65)).join(",")})`,
-    );
-    if (lighting.daylight > 0.02 && lighting.storm < 0.95) {
-      const plane = vertices.map(({ x, y, z }) => [x, y, z]);
-      const projected = vertices.map((point) => [
-        point.x,
-        point.y - point.z * MAP_TILT_TAN,
-      ]);
-      const left = Math.min(...projected.map(([x]) => x)) - 1.5;
-      const right = Math.max(...projected.map(([x]) => x)) + 1.5;
-      const top = Math.min(...projected.map(([, y]) => y)) - 1.5;
-      const bottom = Math.max(...projected.map(([, y]) => y)) + 1.5;
-      shadows = spars.flatMap(([a, b]) => {
-        const segment = sailShadowSegment(plane, normal, a, b);
-        if (!segment) return [];
-        const points = segment.map(([x, y, z]) => [x, y - z * MAP_TILT_TAN]);
-        if (
-          Math.max(...points.map(([x]) => x)) < left ||
-          Math.min(...points.map(([x]) => x)) > right ||
-          Math.max(...points.map(([, y]) => y)) < top ||
-          Math.min(...points.map(([, y]) => y)) > bottom
-        )
-          return [];
-        return [points];
-      });
-    }
+    fill = clothFill(face, normal, facing, transmission, lighting);
+    if (lighting.daylight > 0.02 && lighting.storm < 0.95)
+      shadows = clothShadows(vertices, normal, spars);
   }
   return {
     ...face,
     fill,
     world: face.cloth ? vertices : undefined,
-    projected: vertices.map((point) => [
-      point.x,
-      point.y - point.z * MAP_TILT_TAN,
-    ]),
+    projected: vertices.map(screenPoint),
     grain: face.grain?.map((point) => projectedPoint(point, heading, motion)),
     stitches: face.stitches?.map((line) =>
       line.map((point) => projectedPoint(point, heading, motion)),
@@ -660,20 +726,135 @@ function worldFace(face, heading, order, motion, lighting, spars) {
   };
 }
 
+const GRAIN_INK = "rgba(48,31,19,.2)";
+const GRAIN_WIDTH = 0.35;
+const STITCH_INK = "rgba(104,81,48,.32)";
+const STITCH_DOTS = "rgba(255,243,207,.65)";
+const SPAR_SHADOW = "#594930";
+
+// The strokes a face clips to itself, in painting order: its hem, the spar
+// shadows across it, then its grain or stitches and their dashes. `cap` is
+// the line cap the face starts from.
+function faceDecorations(face, z, cap) {
+  const passes = [];
+  if (face.hem)
+    // The warm, translucent selvedge stays on the cloth. It follows the
+    // bowed silhouette and cannot glow across a torn cell or the hull.
+    passes.push({
+      lines: [face.hem],
+      style: "#ffdda6",
+      alpha: face.edgeLight * 0.4,
+      width: 1.2 + 0.6 / z,
+      cap,
+    });
+  const shaded = face.shadows?.length > 0;
+  if (shaded) {
+    cap = "round";
+    passes.push(
+      {
+        lines: face.shadows,
+        style: SPAR_SHADOW,
+        alpha: face.shadowAlpha * 0.3,
+        width: 1.8 + 0.8 / z,
+        cap,
+      },
+      {
+        lines: face.shadows,
+        style: SPAR_SHADOW,
+        alpha: face.shadowAlpha,
+        width: 0.8 + 0.4 / z,
+        cap,
+      },
+    );
+  }
+  if (face.grain)
+    passes.push({
+      lines: [face.grain],
+      style: GRAIN_INK,
+      alpha: 1,
+      width: GRAIN_WIDTH / z,
+      cap,
+    });
+  else if (face.stitches?.length)
+    passes.push(
+      {
+        lines: face.stitches,
+        style: STITCH_INK,
+        alpha: 1,
+        width: 0.45 / z,
+        cap,
+      },
+      {
+        lines: face.stitches,
+        style: STITCH_DOTS,
+        alpha: 1,
+        width: 0.45 / z,
+        cap,
+        dash: [0.55 / z, 1.25 / z],
+      },
+    );
+  return passes;
+}
+
+// Enough sides for a round cap of this many screen pixels to stay within a
+// small fraction of a pixel of a true circle.
+const capSteps = (width, z) =>
+  Math.max(2, Math.min(8, Math.ceil(width * z * 2)));
+
 // Most faces only fill and outline, so they set their own style instead of
-// saving the context: only a face that clips needs save() and restore(), and
-// the cap and dash it changes end with it. Lines and outlines leave a round
-// join behind, but every other stroke here is a lone segment with no join, so
-// each face paints just as it would from the caller's state.
+// saving the context. Grain, stitches, hems, and spar shadows stay inside
+// their face: on a convex face, the part of each stroke inside it is filled
+// directly, which is what clipping that stroke to the face would leave, so
+// no clip is needed. Only a face that is not convex saves the context and
+// clips; the cap and dash it changes end with it. Lines and outlines leave a
+// round join behind, but every other stroke here is a lone segment with no
+// join, so each face paints just as it would from the caller's state.
+// Each decoration pass with any stroke left inside its face is one path of
+// clipped stroke outlines, filled in the pass's style once its last outline
+// is traced.
+const decoration = { c: null, passes: null, open: -1 };
+
+function traceDecoration(pass, points, count) {
+  const { c } = decoration;
+  if (pass !== decoration.open) {
+    fillDecoration();
+    c.beginPath();
+    decoration.open = pass;
+  }
+  c.moveTo(points[0], points[1]);
+  for (let index = 1; index < count; index++)
+    c.lineTo(points[index * 2], points[index * 2 + 1]);
+}
+
+function fillDecoration() {
+  const { c, passes, open } = decoration;
+  if (open < 0) return;
+  c.fillStyle = passes[open].style;
+  c.globalAlpha = passes[open].alpha;
+  c.fill();
+  decoration.open = -1;
+}
+
+// Move to a polygon's first point and draw lines through the rest.
+function tracePolygon(c, points) {
+  for (let index = 0; index < points.length; index++)
+    if (index) c.lineTo(points[index][0], points[index][1]);
+    else c.moveTo(points[index][0], points[index][1]);
+}
+
 function paintFaces(c, faces, z) {
   faces.sort((a, b) => a.depth - b.depth || a.order - b.order);
   c.save();
+  const cap = c.lineCap;
+  // Strokes the caller dashes cannot be filled as plain outlines.
+  const fillable = !c.getLineDash?.()?.length;
   for (const face of faces) {
     if (face.line) {
+      const points = face.projected;
       c.beginPath();
-      c.moveTo(...face.projected[0]);
-      for (let index = 1; index < face.projected.length; index++)
-        c.lineTo(...face.projected[index]);
+      c.moveTo(points[0][0], points[0][1]);
+      for (let index = 1; index < points.length; index++)
+        c.lineTo(points[index][0], points[index][1]);
       c.strokeStyle = face.fill;
       c.lineJoin = "round";
       c.lineWidth = face.width / z;
@@ -682,10 +863,7 @@ function paintFaces(c, faces, z) {
       continue;
     }
     c.beginPath();
-    face.projected.forEach(([x, y], index) => {
-      if (index) c.lineTo(x, y);
-      else c.moveTo(x, y);
-    });
+    tracePolygon(c, face.projected);
     c.closePath();
     c.fillStyle = face.fill;
     c.globalAlpha = face.opacity;
@@ -697,53 +875,36 @@ function paintFaces(c, faces, z) {
       c.lineJoin = "round";
       c.stroke();
     }
-    const clips =
-      face.shadows?.length || face.grain || face.stitches?.length || face.hem;
-    if (!clips) continue;
+    const passes = faceDecorations(face, z, cap);
+    if (!passes.length) continue;
+    for (const pass of passes) pass.arcSteps = capSteps(pass.width, z);
+    if (fillable) {
+      decoration.c = c;
+      decoration.passes = passes;
+      decoration.open = -1;
+      const filled = eachClippedStroke(passes, face.projected, traceDecoration);
+      fillDecoration();
+      decoration.c = decoration.passes = null;
+      if (filled) {
+        c.globalAlpha = 1;
+        continue;
+      }
+    }
+    // A face twisted out of convex shape clips its strokes instead.
     c.save();
     c.clip();
-    if (face.hem) {
-      // Clip the warm, translucent selvedge to the cloth. It follows the
-      // bowed silhouette and cannot glow across a torn cell or the hull.
+    for (const { lines, style, alpha, width, cap, dash } of passes) {
       c.beginPath();
-      c.moveTo(...face.hem[0]);
-      c.lineTo(...face.hem[1]);
-      c.strokeStyle = "#ffdda6";
-      c.globalAlpha = face.edgeLight * 0.4;
-      c.lineWidth = 1.2 + 0.6 / z;
-      c.stroke();
-      c.globalAlpha = 1;
-    }
-    if (face.shadows?.length) {
-      c.lineCap = "round";
-      c.beginPath();
-      for (const [a, b] of face.shadows) {
+      for (const [a, b] of lines) {
         c.moveTo(...a);
         c.lineTo(...b);
       }
-      c.strokeStyle = "#594930";
-      c.globalAlpha = face.shadowAlpha * 0.3;
-      c.lineWidth = 1.8 + 0.8 / z;
+      c.strokeStyle = style;
+      c.globalAlpha = alpha;
+      c.lineWidth = width;
+      c.lineCap = cap;
+      if (dash) c.setLineDash(dash);
       c.stroke();
-      c.globalAlpha = face.shadowAlpha;
-      c.lineWidth = 0.8 + 0.4 / z;
-      c.stroke();
-      c.globalAlpha = 1;
-    }
-    if (face.grain || face.stitches?.length) {
-      c.strokeStyle = face.grain ? "rgba(48,31,19,.2)" : "rgba(104,81,48,.32)";
-      c.lineWidth = (face.grain ? 0.35 : 0.45) / z;
-      c.beginPath();
-      for (const [a, b] of face.grain ? [face.grain] : face.stitches) {
-        c.moveTo(...a);
-        c.lineTo(...b);
-      }
-      c.stroke();
-      if (face.stitches?.length) {
-        c.setLineDash([0.55 / z, 1.25 / z]);
-        c.strokeStyle = "rgba(255,243,207,.65)";
-        c.stroke();
-      }
     }
     c.restore();
   }
@@ -751,9 +912,16 @@ function paintFaces(c, faces, z) {
 }
 
 function drawLine3d(c, a, b, heading, color, width, z, motion, alpha = 1) {
+  c.save();
+  strokeLine3d(c, a, b, heading, color, width, z, motion, alpha);
+  c.restore();
+}
+
+// drawLine3d without a save and restore of its own, for runs of lines that
+// the caller wraps in one: each line sets every property it strokes with.
+function strokeLine3d(c, a, b, heading, color, width, z, motion, alpha = 1) {
   const pa = projectedPoint(a, heading, motion);
   const pb = projectedPoint(b, heading, motion);
-  c.save();
   c.globalAlpha = alpha;
   c.strokeStyle = parchmentGrade(color);
   c.lineWidth = width / z;
@@ -762,7 +930,6 @@ function drawLine3d(c, a, b, heading, color, width, z, motion, alpha = 1) {
   c.moveTo(pa[0], pa[1]);
   c.lineTo(pb[0], pb[1]);
   c.stroke();
-  c.restore();
 }
 
 function sailFaces(
@@ -791,7 +958,7 @@ function sailFaces(
     );
     const layout =
       tear > 0
-        ? sailTearLayout(seed * 7 + mastIndex * 131 + panel * 29, tear)
+        ? tearLayout(seed * 7 + mastIndex * 131 + panel * 29, tear)
         : null;
     const size = layout ? SAIL_TEAR_GRID : cellGrid;
     const cells = layout ? layout.cells : clothCells.get(size);
@@ -799,24 +966,34 @@ function sailFaces(
     for (let index = 0; index < vertices.length; index++) {
       const a = vertices[index];
       const b = vertices[(index + 1) % vertices.length];
+      const wind = {
+        x: response.x * (1 + motion.gust * 0.14),
+        y: response.y * (1 + motion.gust * 0.14),
+        time: motion.time,
+        seed,
+        panel,
+        freeEdge: index > 0 && Math.min(a[2], b[2]) < top - 1,
+        reducedMotion: motion.reducedMotion,
+      };
+      // Where each lattice point of this fan billows to, sampled once and
+      // shared by the cells, hem, and seams that meet there.
+      const lattice = [];
       const corner = (u, v) =>
-        sampleSailPoint(a, b, center, u, v, {
-          ...response,
-          x: response.x * (1 + motion.gust * 0.14),
-          y: response.y * (1 + motion.gust * 0.14),
-          time: motion.time,
-          seed,
-          panel,
-          freeEdge: index > 0 && Math.min(a[2], b[2]) < top - 1,
-          reducedMotion: motion.reducedMotion,
-        });
+        (lattice[u * (size + 1) + v] ??= sampleSailPoint(
+          a,
+          b,
+          center,
+          u / size,
+          v / size,
+          wind,
+        ));
       cells.forEach((cell, cellIndex) => {
         if (layout?.torn.has(cellIndex)) return;
         // Carry the undeformed cloth's seam station as a vertex attribute.
         // Interpolating it keeps stitches sewn to the fabric as it billows.
         const material = cell.points.map(([u, v]) => [
           a[0] + (b[0] - a[0]) * (u / size) + (center[0] - a[0]) * (v / size),
-          ...corner(u / size, v / size),
+          ...corner(u, v),
         ]);
         const patched =
           cloth?.patches > 0 &&
@@ -834,7 +1011,7 @@ function sailFaces(
             cell.points.filter(([, v]) => v === 0).length === 2
               ? cell.points
                   .filter(([, v]) => v === 0)
-                  .map(([u]) => corner(u / size, 0))
+                  .map(([u]) => corner(u, 0))
               : null,
           stitches: sailStitchLines(material).map((line) =>
             line.map((point) => point.slice(1)),
@@ -844,16 +1021,10 @@ function sailFaces(
       });
       // A segmented hem follows the moving foot without exposing mesh edges.
       for (let station = 0; station < size; station++)
-        seams.push([
-          corner(station / size, 0),
-          corner((station + 1) / size, 0),
-        ]);
+        seams.push([corner(station, 0), corner(station + 1, 0)]);
       if (layout) {
         for (const [start, end] of layout.fringes)
-          fringes.push([
-            corner(start[0] / size, start[1] / size),
-            corner(end[0] / size, end[1] / size),
-          ]);
+          fringes.push([corner(start[0], start[1]), corner(end[0], end[1])]);
       }
     }
   };
@@ -1602,15 +1773,20 @@ function drawCastShadow(c, faces, sheer, spars, heading, motion, lighting) {
   c.fillStyle = `rgba(42,52,40,${(0.075 * strength).toFixed(3)})`;
   c.beginPath();
   for (const polygon of polygons) {
-    const area = polygon.reduce((sum, [x, y], index) => {
+    let area = 0;
+    for (let index = 0; index < polygon.length; index++) {
       const next = polygon[(index + 1) % polygon.length];
-      return sum + x * next[1] - next[0] * y;
-    }, 0);
-    const points = area < 0 ? polygon.toReversed() : polygon;
-    points.forEach(([x, y], index) =>
-      index ? c.lineTo(x, y) : c.moveTo(x, y),
-    );
-    c.closePath();
+      area = area + polygon[index][0] * next[1] - next[0] * polygon[index][1];
+    }
+    if (area < 0) polygon.reverse();
+    // This path is only filled, and a fill closes every subpath itself. An
+    // explicit closePath would cost more each time: Chromium measures the
+    // whole path so far on every call.
+    for (let index = 0; index < polygon.length; index++) {
+      const [x, y] = polygon[index];
+      if (index) c.lineTo(x, y);
+      else c.moveTo(x, y);
+    }
   }
   c.fill();
   c.strokeStyle = `rgba(42,52,40,${(0.06 * strength).toFixed(3)})`;
@@ -1780,13 +1956,15 @@ function drawShipModel(
   // Moving hems hold the silhouette together; ragged threads border the real
   // gaps in damaged cloth without filling those holes back in.
   {
+    c.save();
     for (const sail of sails) {
       for (const [a, b] of sail.seams)
         if (livery?.bordered)
-          drawLine3d(c, a, b, heading, color, 0.95, z, motion, 0.92);
-        else drawLine3d(c, a, b, heading, "rgba(70,49,29,.75)", 0.3, z, motion);
+          strokeLine3d(c, a, b, heading, color, 0.95, z, motion, 0.92);
+        else
+          strokeLine3d(c, a, b, heading, "rgba(70,49,29,.75)", 0.3, z, motion);
       for (const [a, b] of sail.fringes)
-        drawLine3d(
+        strokeLine3d(
           c,
           a,
           b,
@@ -1798,6 +1976,7 @@ function drawShipModel(
           0.9,
         );
     }
+    c.restore();
   }
 
   if (honors) drawHonorMarks(c, profile, heading, z, motion, honors);
@@ -1818,7 +1997,8 @@ function drawShipModel(
   // the larger merchant hulls read clearly even at chart scale.
   const railY = profile.length * 0.39;
   const railZ = deckHeight(profile, 0.39) + cabinHeight + 0.45;
-  drawLine3d(
+  c.save();
+  strokeLine3d(
     c,
     [-cabinWidth, railY, railZ],
     [cabinWidth, railY, railZ],
@@ -1831,7 +2011,7 @@ function drawShipModel(
   for (const side of [-1, 1]) {
     const xSide = side * cabinWidth * 0.74;
     for (const yWindow of [profile.length * 0.23, profile.length * 0.32]) {
-      drawLine3d(
+      strokeLine3d(
         c,
         [xSide, yWindow, deckHeight(profile, 0.3) + cabinHeight * 0.43],
         [xSide, yWindow, deckHeight(profile, 0.3) + cabinHeight * 0.64],
@@ -1843,7 +2023,7 @@ function drawShipModel(
       );
     }
     // Small rail caps catch the shared scene light, without metallic outlines.
-    drawLine3d(
+    strokeLine3d(
       c,
       [side * cabinWidth, railY - 0.6, railZ + 0.12],
       [side * cabinWidth, railY + 0.6, railZ + 0.12],
@@ -1855,6 +2035,7 @@ function drawShipModel(
       0.85,
     );
   }
+  c.restore();
   shipDeckLines(c, profile, heading, z, motion);
   if (isPlayer && crew > 0.02)
     drawDeckCrew(c, profile, heading, z, motion, crew);
@@ -1868,10 +2049,11 @@ function drawShipModel(
 
   // Standing rigging and bowsprit give the model a readable three dimensional
   // silhouette. Cloth and its seams share a curved, wind-driven surface.
+  c.save();
   if (hasBowsprit(profile)) {
     const [heel, tip] = bowsprit(profile);
-    drawLine3d(c, heel, tip, heading, "#3a2618", 1.1, z, motion);
-    drawLine3d(
+    strokeLine3d(c, heel, tip, heading, "#3a2618", 1.1, z, motion);
+    strokeLine3d(
       c,
       heel.map((v, axis) => v + (axis === 2 ? 0.3 : 0)),
       tip.map((v, axis) => v + (axis === 2 ? 0.3 : 0)),
@@ -1888,9 +2070,18 @@ function drawShipModel(
     const top = [0, mast.y, mast.height];
     const cap = [0, mast.y, mast.height * 0.62];
     // Lower masts are stout; the topmasts above the cap taper to the truck.
-    drawLine3d(c, [0, mast.y, base], cap, heading, "#2f2015", 1.45, z, motion);
-    drawLine3d(c, cap, top, heading, "#352519", 0.85, z, motion);
-    drawLine3d(
+    strokeLine3d(
+      c,
+      [0, mast.y, base],
+      cap,
+      heading,
+      "#2f2015",
+      1.45,
+      z,
+      motion,
+    );
+    strokeLine3d(c, cap, top, heading, "#352519", 0.85, z, motion);
+    strokeLine3d(
       c,
       [-0.75, mast.y, base + 1.3],
       [0.75, mast.y, base + 1.3],
@@ -1901,7 +2092,7 @@ function drawShipModel(
       motion,
       0.8,
     );
-    drawLine3d(
+    strokeLine3d(
       c,
       [-0.35, mast.y, base + 1],
       [-0.25, mast.y, mast.height - 1],
@@ -1913,8 +2104,8 @@ function drawShipModel(
       0.85,
     );
     for (const [a, b] of mastSpars(mast, profile, index)) {
-      drawLine3d(c, a, b, heading, "#3b2819", 0.95, z, motion);
-      drawLine3d(
+      strokeLine3d(c, a, b, heading, "#3b2819", 0.95, z, motion);
+      strokeLine3d(
         c,
         a.map((v, axis) => v + (axis === 2 ? 0.25 : 0)),
         b.map((v, axis) => v + (axis === 2 ? 0.25 : 0)),
@@ -1927,6 +2118,7 @@ function drawShipModel(
       );
     }
   }
+  c.restore();
 
   // A tiny two-tone pennant is the only bright color on the timber model.
   const leadMast = profile.masts[Math.floor(profile.masts.length / 2)];

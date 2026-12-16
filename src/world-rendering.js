@@ -14,6 +14,10 @@ import { coastalFogSites } from "./core/weather-light.js";
 import { vesselBioluminescence } from "./core/bioluminescence.js";
 import { tiltShiftLayout } from "./core/tilt-shift.js";
 
+// Main-thread time a frame may spend on each deferred bake: the next season's
+// chart, and island detail plates that are missing or out of date.
+const BAKE_BUDGET_MS = 4;
+
 export function createWorldRendering(deps) {
   const {
     WORLD,
@@ -156,18 +160,38 @@ export function createWorldRendering(deps) {
     }
   }
 
-  function render() {
-    view.renderTick++;
-    ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
-    ctx.clearRect(0, 0, view.vw, view.vh);
-    if (updateSeason(session.debugSeasonDay ?? game.day)) {
+  // Large bakes are spread over frames a few milliseconds at a time. Step
+  // automation bakes at once, so a screenshot taken after render() is whole.
+  const bakeBudgetMs = () =>
+    automationConfig?.mode === "step" ? Infinity : BAKE_BUDGET_MS;
+
+  // A new season's chart is painted onto a spare sheet and swapped in whole.
+  // Frames whose world is out of sight (behind the harbor screen) draw
+  // nothing but still call this, so a bake under way keeps moving and the
+  // chart shows the current season as soon as the world is drawn again.
+  function advanceSeason() {
+    if (
+      updateSeason(session.debugSeasonDay ?? game.day, {
+        budgetMs: bakeBudgetMs(),
+      })
+    ) {
       chartCache.invalidate();
       if (minimapWrap.style.display === "grid") renderChart();
       else minimapCtx.drawImage(mapLayer, 0, 0, minimap.width, minimap.height);
     }
+  }
+
+  function render() {
+    view.renderTick++;
+    ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
+    ctx.clearRect(0, 0, view.vw, view.vh);
+    const bakeBudget = bakeBudgetMs();
+    advanceSeason();
     const z = camera.zoom;
+    // Automated runs animate on simulation time, including the part of the
+    // next fixed tick that demo playback has already covered.
     const time = automationConfig
-      ? view.automationTime * 1000
+      ? (session.automation?.elapsed() ?? view.automationTime) * 1000
       : performance.now();
     const labelElapsed =
       view.typographyFrameTime === null
@@ -222,11 +246,13 @@ export function createWorldRendering(deps) {
         Math.round(terrainLevels.sculpting * 256),
         Math.round(terrainLevels.engraving * 256),
       ].join(":"),
+      // Until every visible island's detail plate is painted, the cache
+      // paints again on the next frame (see createWorldLayerCache).
       paint: (layer, area) => {
         drawChartSlice(layer, area.vw, area.vh);
-        drawTerrainDetails(
+        return drawTerrainDetails(
           layer,
-          { ...terrainOptions, ...area },
+          { ...terrainOptions, ...area, budgetMs: bakeBudget },
           terrainLevels,
         );
       },
@@ -720,5 +746,5 @@ export function createWorldRendering(deps) {
     );
   }
 
-  return { render };
+  return { render, advanceHidden: advanceSeason };
 }

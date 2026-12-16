@@ -16,6 +16,7 @@ import {
   rhumbInk,
   rhumbRayAngles,
   tatteredEdge,
+  tidelineRingOffsets,
   tidelineRingPoints,
   tidelines,
   waxDrops,
@@ -199,6 +200,33 @@ test("tideline ring points close their contour", () => {
     const radius = Math.hypot(x - 100, y - 100);
     assert.ok(radius > 50 * 0.8 && radius < 50 * 1.2);
   }
+});
+
+test("tideline rings are their centre plus offsets that keep their shape", () => {
+  for (const [radius, lobes, wobble, rotation] of [
+    [50, 8, 0.1, 1.2],
+    [9.1, 7, 0.075, 39],
+    [12, 3.1, 0.2, -3],
+    [12, 7.5, 0.05, 0],
+  ]) {
+    const offsets = tidelineRingOffsets(radius, lobes, wobble, rotation);
+    for (const [x, y] of [
+      [0, 0],
+      [1600.25, -37.5],
+    ]) {
+      const points = tidelineRingPoints(x, y, radius, lobes, wobble, rotation);
+      assert.equal(offsets.length, points.length * 2);
+      points.forEach(([px, py], index) => {
+        assert.ok(Object.is(px, x + offsets[index * 2]));
+        assert.ok(Object.is(py, y + offsets[index * 2 + 1]));
+      });
+    }
+  }
+  // Fractional steps keep Array.from's count; invalid rings have no points.
+  assert.equal(tidelineRingOffsets(12, 3.1, 0.2, 0).length, 25 * 2);
+  assert.equal(tidelineRingOffsets(0, 8, 0.1, 0).length, 0);
+  assert.equal(tidelineRingOffsets(50, 2, 0.1, 0).length, 0);
+  assert.equal(tidelineRingOffsets(50, NaN, 0.1, 0).length, 0);
 });
 
 test("wax drops land inside the sheet", () => {

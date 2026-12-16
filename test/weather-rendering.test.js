@@ -126,6 +126,17 @@ const puffs = ({ draws }) =>
     stamp.rects.some(({ operation }) => operation === "multiply"),
   );
 
+// Clouds get their stamps a few at a time; renders until every cloud has.
+function settle(overrides = {}) {
+  let recording;
+  let count;
+  do {
+    count = stampCanvases.length;
+    recording = render(overrides);
+  } while (stampCanvases.length > count);
+  return recording;
+}
+
 test("reduced motion retains storm atmosphere without a frozen lightning flash", () => {
   const fills = [];
   const c = new Proxy(
@@ -166,7 +177,7 @@ test("reduced motion retains storm atmosphere without a frozen lightning flash",
 });
 
 test("cloud stamps reuse colors and opacity during motion and refresh when weather changes", () => {
-  const first = puffs(render());
+  const first = puffs(settle());
   const colors = (draws) =>
     draws.map(({ stamp, alpha }) => [stamp.context.fillStyle, alpha]);
   const originalColors = colors(first);
@@ -199,6 +210,114 @@ test("cloud stamps reuse colors and opacity during motion and refresh when weath
     );
     assert.deepEqual(alphas, [1, 0.85, 0.35, 0]);
   }
+});
+
+// A fresh copy of the module, whose clouds have no stamps yet.
+async function freshWeather(name) {
+  const { drawWeatherEffects: draw } = await import(
+    `../src/rendering.js?${name}`
+  );
+  return (overrides = {}) => {
+    const recording = recordingContext();
+    draw(recording.context, {
+      name: "Overcast",
+      roughness: 0.5,
+      visibilityKm: 12,
+      vw: 800,
+      vh: 600,
+      time: 0,
+      reducedMotion: true,
+      ...overrides,
+    });
+    return recording;
+  };
+}
+
+test("start-up paints the cloud masses, so the first cloudy sky only tints copies of them", async () => {
+  const { prepareWeatherArt } = await import("../src/rendering.js?prepared");
+  const draw = await freshWeather("prepared");
+  const before = stampCanvases.length;
+  prepareWeatherArt();
+  const made = stampCanvases.slice(before);
+  const masses = made.filter((canvas) => canvas.gradients.length > 40);
+  assert.equal(masses.length, 8);
+  // Each is read once, onto one scratch pixel, so the browser paints it now.
+  const scratch = made.filter((canvas) => canvas.width === 1);
+  assert.equal(scratch.length, 1);
+  assert.deepEqual(
+    scratch[0].draws.map(({ stamp, geometry }) => [stamp, geometry]),
+    masses.map((mass) => [mass, [0, 0, 1, 1]]),
+  );
+  const again = stampCanvases.length;
+  prepareWeatherArt();
+  assert.ok(
+    stampCanvases.slice(again).every(({ gradients }) => !gradients.length),
+    "a second call paints no new mass",
+  );
+  const sky = stampCanvases.length;
+  const drawn = puffs(
+    draw({ front: { storm: 1, cloud: 1, rain: 0, fog: 0, lightning: 0 } }),
+  );
+  assert.equal(drawn.length, 13);
+  assert.ok(
+    drawn.every(({ stamp }) => masses.includes(stamp.draws.at(-1).stamp)),
+  );
+  assert.ok(
+    stampCanvases.slice(sky).every(({ gradients }) => gradients.length < 40),
+    "the sky paints no mass of its own",
+  );
+});
+
+test("a sky that clouds over gives four clouds their stamps a frame and shows only whole clouds", async () => {
+  const draw = await freshWeather("clouding-over");
+  const front = { storm: 1, cloud: 1, rain: 0, fog: 0, lightning: 0 };
+  const shown = [];
+  const made = [];
+  let stamps = new Set();
+  for (let frame = 0; frame < 9; frame++) {
+    const drawn = puffs(draw({ front }));
+    const now = new Set(drawn.map(({ stamp }) => stamp));
+    made.push([...now].filter((stamp) => !stamps.has(stamp)).length);
+    shown.push(drawn.length);
+    stamps = now;
+  }
+  // Clouds alternate three- and four-puff banks (every third is near), so
+  // each frame adds four whole clouds: 13 or 14 puffs.
+  assert.deepEqual(shown, [13, 26, 40, 53, 66, 80, 93, 93, 93]);
+  assert.deepEqual(made, [13, 13, 14, 13, 13, 14, 13, 0, 0]);
+  // Once every cloud has its stamps, the sky matches one that never waited.
+  const settled = puffs(settle({ front }));
+  const look = (draws) =>
+    draws.map(({ stamp, geometry, alpha }) => [
+      stamp.rects.at(-1).color,
+      geometry,
+      alpha,
+    ]);
+  assert.deepEqual(look(puffs(draw({ front }))), look(settled));
+});
+
+test("on a still clock the soft weather layer repaints until no cloud waits for stamps", async () => {
+  const draw = await freshWeather("still-clock");
+  const options = {
+    softLayerScale: 0.5,
+    front: { storm: 1, cloud: 1, rain: 0, fog: 0, lightning: 0 },
+  };
+  const paints = [];
+  const shown = [];
+  let layer;
+  for (let frame = 0; frame < 9; frame++) {
+    if (layer) layer.draws.length = 0;
+    layer = draw(options).draws[0].stamp;
+    paints.push(layer.clears.length);
+    shown.push(puffs(layer).length);
+  }
+  // Seven paints make the 28 clouds' stamps, and then the image holds.
+  assert.deepEqual(paints, [1, 2, 3, 4, 5, 6, 7, 7, 7]);
+  assert.ok(shown[5] < shown[6]);
+  assert.deepEqual(shown.slice(7), [0, 0]);
+  // A change in the weather finds nothing more to add.
+  draw({ ...options, headingAngle: 0.2 });
+  assert.equal(puffs(layer).length, shown[6]);
 });
 
 test("cloud, shadow, and fog bank motion creates no new radial gradients after warming", () => {
@@ -599,7 +718,7 @@ test("sheet lightning flickers inside the cloud while the squall brews", () => {
 
 test("graphics tiers thin clouds, rain, and fog banks while stamps stay cached", () => {
   const overcast = { name: "Overcast", roughness: 0.5, visibilityKm: 12 };
-  const full = render(overcast);
+  const full = settle(overcast);
   const before = stampCanvases.length;
   assert.equal(puffs(full).length, 93);
   // 28 clouds at full scale become 14 at half: ten 3-puff banks plus four

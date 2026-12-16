@@ -293,46 +293,92 @@ export function createPortMiniatureCache(resolution = 2) {
   };
 }
 
-function point(u, v, height = 0) {
-  const cos = Math.cos(localFrame.angle),
-    sin = Math.sin(localFrame.angle);
-  const x = localFrame.u + (u * cos - v * sin) * localFrame.scale;
-  v = localFrame.v + (u * sin + v * cos) * localFrame.scale;
+// Faces and lines project thousands of corners while a plate bakes, almost
+// always in one frame. Remember the last angle's cosine and sine; Object.is
+// keeps negative zero, whose sine differs in sign, from reusing zero's.
+let frameAngle = 0,
+  frameCos = 1,
+  frameSin = 0;
+let normalAngle = 0,
+  normalCos = 1,
+  normalSin = 0;
+let projectedX = 0,
+  projectedY = 0;
+
+// Projects a corner into projectedX and projectedY without allocating.
+function project(u, v, height = 0) {
+  if (!Object.is(localFrame.angle, frameAngle)) {
+    frameAngle = localFrame.angle;
+    frameCos = Math.cos(frameAngle);
+    frameSin = Math.sin(frameAngle);
+  }
+  const x = localFrame.u + (u * frameCos - v * frameSin) * localFrame.scale;
+  v = localFrame.v + (u * frameSin + v * frameCos) * localFrame.scale;
   u = x;
   height = localFrame.z + height * localFrame.scale;
-  return [
-    u * gridCos - v * gridSin,
-    u * gridSin + v * gridCos - height * MAP_TILT_TAN,
-  ];
+  projectedX = u * gridCos - v * gridSin;
+  projectedY = u * gridSin + v * gridCos - height * MAP_TILT_TAN;
 }
 
+function point(u, v, height = 0) {
+  project(u, v, height);
+  return [projectedX, projectedY];
+}
+
+// Reused projected corners for face(); it never runs inside another face.
+let faceX = new Float64Array(32);
+let faceY = new Float64Array(32);
+
 function face(c, vertices, fill, stroke = INK, width = 0.48) {
-  const points = vertices.map((vertex) => point(...vertex));
+  const count = vertices.length;
+  if (faceX.length < count) {
+    faceX = new Float64Array(count * 2);
+    faceY = new Float64Array(count * 2);
+  }
   c.beginPath();
-  points.forEach(([x, y], index) => {
+  for (let index = 0; index < count; index++) {
+    const vertex = vertices[index];
+    project(vertex[0], vertex[1], vertex[2]);
+    const x = projectedX,
+      y = projectedY;
+    faceX[index] = x;
+    faceY[index] = y;
     if (!index) c.moveTo(x, y);
     else {
-      const [px, py] = points[index - 1];
+      const px = faceX[index - 1],
+        py = faceY[index - 1];
       const bend = (variation(x, y) - 0.5) * 0.48;
       c.quadraticCurveTo((px + x) / 2 + bend, (py + y) / 2 - bend, x, y);
     }
-  });
+  }
   c.closePath();
-  const [a, b, d] = vertices;
-  const ab = b.map((value, index) => value - a[index]);
-  const ad = d.map((value, index) => value - a[index]);
-  const normal = [
-    ab[1] * ad[2] - ab[2] * ad[1],
-    ab[2] * ad[0] - ab[0] * ad[2],
-    ab[0] * ad[1] - ab[1] * ad[0],
-  ];
-  if (normal[2] < 0)
-    for (let index = 0; index < 3; index++) normal[index] *= -1;
+  const a = vertices[0],
+    b = vertices[1],
+    d = vertices[2];
+  const ab0 = b[0] - a[0],
+    ab1 = b[1] - a[1],
+    ab2 = b[2] - a[2];
+  const ad0 = d[0] - a[0],
+    ad1 = d[1] - a[1],
+    ad2 = d[2] - a[2];
+  let normal0 = ab1 * ad2 - ab2 * ad1,
+    normal1 = ab2 * ad0 - ab0 * ad2,
+    normal2 = ab0 * ad1 - ab1 * ad0;
+  if (normal2 < 0) {
+    normal0 *= -1;
+    normal1 *= -1;
+    normal2 *= -1;
+  }
   const angle = gridHeading + localFrame.angle;
+  if (!Object.is(angle, normalAngle)) {
+    normalAngle = angle;
+    normalCos = Math.cos(angle);
+    normalSin = Math.sin(angle);
+  }
   const worldNormal = [
-    normal[0] * Math.cos(angle) - normal[1] * Math.sin(angle),
-    normal[0] * Math.sin(angle) + normal[1] * Math.cos(angle),
-    normal[2],
+    normal0 * normalCos - normal1 * normalSin,
+    normal0 * normalSin + normal1 * normalCos,
+    normal2,
   ];
   // Visible vertical walls face the camera from the south; authored polygons
   // use mixed winding, so orient their normals after rotating the town grid.
@@ -349,17 +395,21 @@ function face(c, vertices, fill, stroke = INK, width = 0.48) {
   if (
     stroke &&
     /^#/.test(fill) &&
-    points.length >= 4 &&
+    count >= 4 &&
     vertices.some((vertex) => vertex[2] !== vertices[0][2])
   ) {
     c.save();
     c.clip();
-    const xs = points.map(([x]) => x),
-      ys = points.map(([, y]) => y);
-    const left = Math.min(...xs),
-      right = Math.max(...xs);
-    const top = Math.min(...ys),
-      bottom = Math.max(...ys);
+    let left = Infinity,
+      right = -Infinity,
+      top = Infinity,
+      bottom = -Infinity;
+    for (let index = 0; index < count; index++) {
+      left = Math.min(left, faceX[index]);
+      right = Math.max(right, faceX[index]);
+      top = Math.min(top, faceY[index]);
+      bottom = Math.max(bottom, faceY[index]);
+    }
     c.strokeStyle = "rgba(78,57,36,.16)";
     c.lineWidth = 0.28;
     c.beginPath();
@@ -374,8 +424,12 @@ function face(c, vertices, fill, stroke = INK, width = 0.48) {
 }
 
 function line(c, a, b, color = "rgba(76,53,33,.5)", width = 0.55) {
-  const [ax, ay] = point(...a);
-  const [bx, by] = point(...b);
+  project(a[0], a[1], a[2]);
+  const ax = projectedX,
+    ay = projectedY;
+  project(b[0], b[1], b[2]);
+  const bx = projectedX,
+    by = projectedY;
   c.strokeStyle = color;
   c.lineWidth = width;
   c.beginPath();
@@ -456,15 +510,13 @@ function landform(c, outline, base, top, color, edge) {
       ],
     ];
   });
-  const walls = outline.map((first, index) => ({
-    first,
-    second: outline[(index + 1) % outline.length],
-  }));
-  walls.sort(
-    (a, b) =>
-      point((a.first[0] + a.second[0]) / 2, (a.first[1] + a.second[1]) / 2)[1] -
-      point((b.first[0] + b.second[0]) / 2, (b.first[1] + b.second[1]) / 2)[1],
-  );
+  // Sort walls back to front by their projected midpoints, projected once.
+  const walls = outline.map((first, index) => {
+    const second = outline[(index + 1) % outline.length];
+    project((first[0] + second[0]) / 2, (first[1] + second[1]) / 2);
+    return { first, second, depth: projectedY };
+  });
+  walls.sort((a, b) => a.depth - b.depth);
   for (const { first, second } of walls)
     face(
       c,

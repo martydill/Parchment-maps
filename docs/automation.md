@@ -121,6 +121,9 @@ does not advance time. `snapshot()` also returns a detached copy; editing it
 cannot change the simulation. Reload the page to reset the run or change its seed.
 Seed strings accept up to 128 characters.
 
+`elapsed()` returns the simulation seconds played so far, including the unfinished
+part of the current tick; demo rendering animates on it between ticks.
+
 `command(action)` returns `{ ok: true, ... }` or `{ ok: false, reason }` and records
 the result. Commands act immediately; pausing playback does not prevent them.
 
@@ -169,6 +172,51 @@ under `.context/harbor-ui-tests/`.
 Run `npm run test:gameplay` for crew warning and shore-leave previews, deadline
 warnings, contextual ship suggestions, legacy save migration, and real voyage
 receipt updates after trading and resting. Artifacts go to `.context/gameplay-tests/`.
+
+## Profile rendering
+
+```sh
+npm run profile:render
+npm run profile:render -- --hz 144 --frames 300
+npm run profile:render -- --season --frames 600
+npm run profile:render -- --tasks
+npm run profile:render -- --warmup 66 --frames 50 # docked at Orvessa Quay
+```
+
+The profiler starts a seeded demo voyage in Chromium, sails `--warmup`
+simulation seconds (190 by default), and then renders `--frames` display frames
+on a virtual clock at `--hz`. The page's `performance.now()` and
+`requestAnimationFrame` follow that clock, so every run asks the renderer for
+the same frames whatever the machine's speed, and the game animates on the
+interpolated simulation clock (`elapsed()` on the demo session) rather than on
+whole 30 Hz ticks. `--season` sails instead to just before the next
+seasonal pigment change and records through the change.
+
+By default every frame runs in one browser task, which measures drawing calls
+steadily. Chromium then finishes the drawing queued on off-screen canvases
+only when they are next read, and delivers no messages until the run ends.
+`--tasks` ends a task after each frame, as the browser does between animation
+frames: drawing queued on every canvas finishes, and messages arrive, before
+the next frame, and each frame's time includes that. `--season` always runs
+this way, because the season worker (`src/season-sheet-worker.js`) paints the
+new season's chart sheet on its own thread and sends it as a message; the
+report's frames show the main thread's share, a single copy of the finished
+sheet, while the worker's painting runs alongside.
+
+The report first names the scene at the start and end of recording (at sea,
+or docked at a named harbor) and counts the frames recorded behind the harbor
+screen, which hides the world, so those frames draw almost nothing. With the
+default seed, 190 seconds starts some 20 seconds of open water among islands.
+The merchant calls at a harbor every 5 to 30 seconds and stays one or two, so
+other warmups can land in port or reach one during recording.
+
+It reports, per frame, the Canvas 2D calls (fills, strokes, image draws, text,
+and clips), main-thread milliseconds, frames over 2.5 times the median, canvas
+reallocations, and copies of chart-sized images, followed by the slowest
+frames. The full per-frame record goes to `--output`
+(`.context/profile-render.json` by default). Headless Chromium usually
+rasterizes in software, so milliseconds compare runs on one machine only; call
+counts and the shape of the spikes carry over to real hardware.
 
 See [gameplay tuning suggestions](./gameplay-tuning.md) for findings from longer
 merchant voyages and proposed crew, economy, and progression experiments.

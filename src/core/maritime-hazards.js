@@ -38,8 +38,12 @@ export function currentAtPosition(
   let strength = 0;
   let label = null;
   for (const [currentX, currentY, angle, name] of currents) {
-    const dx = wrappedDelta(currentX, position.x, worldWidth);
+    // A current clearly out of reach on either axis is skipped before its
+    // distance: the hypotenuse is never shorter than either side.
     const dy = currentY - position.y;
+    if (Math.abs(dy) > radius + 1) continue;
+    const dx = wrappedDelta(currentX, position.x, worldWidth);
+    if (Math.abs(dx) > radius + 1) continue;
     const distance = Math.hypot(dx, dy);
     if (distance >= radius) continue;
     const influence = 1 - distance / radius;

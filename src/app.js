@@ -42,9 +42,11 @@ import {
 } from "./core/encounters.js";
 import { inEarlyVoyageGrace } from "./core/early-voyage.js";
 import { createAlphaPalette } from "./style-palette.js";
+import { createSeasonSheetBaker } from "./season-sheet-baker.js";
 import {
   createRenderCadence,
   createRenderQuality,
+  RENDER_LANES,
   renderPixelRatio,
 } from "./core/render-quality.js";
 import {
@@ -146,6 +148,7 @@ import {
   drawWeatherEffects,
   lightningFlashLevel,
   portAccentColor,
+  prepareWeatherArt,
   wrappedCircleIntersectsViewport,
 } from "./rendering.js";
 import {
@@ -328,12 +331,12 @@ vignetteLayer.setAttribute("aria-hidden", "true");
 compositor.overlay.after(vignetteLayer);
 view.DPR = 1;
 let renderQuality = createRenderQuality();
-// At 60 FPS the 30 Hz soft layers share out display frames (see
-// createRenderCadence): the sea surface and depth wash refresh on even render
-// ticks; shallow caustics, sea glitter, and the fog on odd ones.
+// The 30 Hz soft layers share out display frames (see createRenderCadence
+// and RENDER_LANES): at 60 FPS the sea surface and depth wash refresh on even
+// render ticks and the other layers, the fog among them, on odd ones.
 // Panning only moves the fog's padded image (see renderFog), so the cadence
 // ignores camera motion and a pan past the padding repaints at once.
-const fogCadence = createRenderCadence(1000 / 30, Infinity, 1);
+const fogCadence = createRenderCadence(1000 / 30, Infinity, RENDER_LANES.fog);
 // Graphics quality: a user setting (auto/low/medium/high) persisted next to
 // the map seed, with "auto" tracking a frame-time detector. The resolved
 // profile scales particles, screen-space masks, grain, and lightning.
@@ -695,6 +698,50 @@ const titleCartouche = placeTitleCartouche(
   WORLD.w,
   WORLD.h,
 );
+// Wait for the weathered-skin photograph so the chart is baked once. Baking
+// the full sheet takes seconds on a phone; re-baking it when the photograph
+// arrived used to double the startup time. A missing or slow photograph
+// falls back to the procedural parchment after the loader's timeout.
+const parchmentTexture = await loadParchmentTexture(
+  "./assets/map-opening/parchment-weathered.jpg",
+);
+const chartScale = chartBakeScale(preferences.graphics, startupProfile);
+// Season changes repaint the whole chart sheet. Where the browser can draw
+// in a worker, the worker rebuilds this seeded world from the same inputs and
+// paints them there; a single-file copy of the game, which has no worker
+// script beside it, paints them on this thread instead.
+function createSeasonWorker() {
+  if (
+    typeof Worker !== "function" ||
+    typeof OffscreenCanvas !== "function" ||
+    typeof OffscreenCanvas.prototype.transferToImageBitmap !== "function"
+  )
+    return null;
+  return createSeasonSheetBaker({
+    createWorker: () =>
+      new Worker(new URL("./season-sheet-worker.js", import.meta.url), {
+        type: "module",
+      }),
+    init: async () => {
+      const texture = parchmentTexture
+        ? await createImageBitmap(parchmentTexture)
+        : null;
+      return {
+        message: {
+          seed: mapSeed,
+          merchantRoutePaths,
+          portMiniaturePlacements: [...portMiniaturePlacements],
+          titleCartouche,
+          chartScale,
+          parchmentTexture: texture,
+        },
+        transfer: texture ? [texture] : [],
+      };
+    },
+    onFailure: (error) =>
+      console.warn(`Painting seasons on the page: ${error.message}`),
+  });
+}
 const {
   exploredCtx,
   exploredMask,
@@ -717,17 +764,15 @@ const {
   titleCartouche,
   merchantRoutePaths,
   portMiniaturePlacements,
-  // Wait for the weathered-skin photograph so the chart is baked once. Baking
-  // the full sheet takes seconds on a phone; re-baking it when the photograph
-  // arrived used to double the startup time. A missing or slow photograph
-  // falls back to the procedural parchment after the loader's timeout.
-  parchmentTexture: await loadParchmentTexture(
-    "./assets/map-opening/parchment-weathered.jpg",
-  ),
-  chartScale: chartBakeScale(preferences.graphics, startupProfile),
+  parchmentTexture,
+  chartScale,
   yieldToBrowser,
   onProgress: showChartProgress,
+  seasonSheetBaker: createSeasonWorker(),
 });
+// While the chart's progress is still on screen, so the first cloudy sky
+// does not paint the cloud masses mid-voyage.
+prepareWeatherArt();
 
 const mapTypography = createCartographicRendering({
   lands,
@@ -2407,6 +2452,36 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) soundscape.suspend();
   else soundscape.resume();
 });
+// The harbor screen is a fixed, full-window panel with an opaque background:
+// while it is shown no pixel of the world can be seen, so frames skip
+// drawing it (see advanceHidden).
+const portPanel = document.getElementById("portPanel");
+let worldWasCovered = false;
+function worldCovered() {
+  const covered = portPanel.style.display === "grid";
+  // Frame times while nothing is drawn describe an idle page, and the first
+  // frame drawn after them may repaint caches: neither may move the
+  // resolution or graphics tier, so both controllers start over.
+  if (covered !== worldWasCovered) {
+    worldWasCovered = covered;
+    renderQuality.reset();
+    autoGraphicsTier.reset();
+  }
+  return covered;
+}
+// The first world drawn in a session allocates and paints its caches, a
+// frame of several hundred milliseconds. A session that opens in port draws
+// that frame once behind the screen, where it cannot be seen, instead of on
+// the first frame at sea.
+let worldDrawn = false;
+function renderWorld() {
+  if (worldCovered() && worldDrawn) advanceHidden();
+  else {
+    render();
+    worldDrawn = true;
+  }
+}
+
 function loop(now) {
   if (!fpsSampleStart || now - fpsSampleStart > 2000) {
     fpsSampleStart = now;
@@ -2431,7 +2506,7 @@ function loop(now) {
     } catch (error) {
       console.error("Automation stopped:", error);
     }
-    render();
+    renderWorld();
     animatePortPanels(now, view.automationTime * 1000);
     requestAnimationFrame(loop);
     return;
@@ -2446,7 +2521,12 @@ function loop(now) {
   }
   if (mapOpening.active) mapOpening.render(now);
   else {
-    if (preferences.adaptiveResolution && renderQuality.sample(frameMs)) {
+    const covered = worldCovered();
+    if (
+      !covered &&
+      preferences.adaptiveResolution &&
+      renderQuality.sample(frameMs)
+    ) {
       const ratio = renderPixelRatio(
         view.vw,
         view.vh,
@@ -2456,6 +2536,7 @@ function loop(now) {
       if (Math.abs(ratio - view.DPR) > 0.01) resize();
     }
     if (
+      !covered &&
       preferences.graphics === "auto" &&
       autoGraphicsTier.sample(
         frameMs,
@@ -2467,7 +2548,7 @@ function loop(now) {
     }
     advanceGameFrame(dt, Math.max(0, frameMs / 1000), now);
     updateSoundscape(dt);
-    render();
+    renderWorld();
     animatePortPanels(now);
   }
   requestAnimationFrame(loop);
@@ -3078,7 +3159,7 @@ const { openChart, renderChart } = createChartScreen({
   ship,
   wrapX,
 });
-const { render } = createWorldRendering({
+const { render, advanceHidden } = createWorldRendering({
   WORLD,
   activeLighthouses,
   automationConfig,

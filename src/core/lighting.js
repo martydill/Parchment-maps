@@ -62,11 +62,31 @@ export function sceneLighting(timeOfDay = 0.5, roughness = 0, day = 1) {
   };
 }
 
-// Shared relief lighting for ship faces, masonry, and raised coastlines. A
-// stronger diffuse response separates sunlit planes from their shaded sides.
-export function litPigment(color, normal, lighting = sceneLighting()) {
-  if (!/^#[0-9a-f]{6}$/i.test(color)) return color;
-  const length = Math.hypot(...normal);
+// The channels of each #rrggbb pigment lit so far, or null for a color that
+// is not one: a ship lights the same few dozen pigments every frame.
+const PIGMENT_CACHE_LIMIT = 1024;
+const pigmentChannels = new Map();
+
+function hexChannels(color) {
+  let channels = pigmentChannels.get(color);
+  if (channels !== undefined) return channels;
+  channels = /^#[0-9a-f]{6}$/i.test(color)
+    ? [1, 3, 5].map((offset) => parseInt(color.slice(offset, offset + 2), 16))
+    : null;
+  if (pigmentChannels.size >= PIGMENT_CACHE_LIMIT) pigmentChannels.clear();
+  pigmentChannels.set(color, channels);
+  return channels;
+}
+
+// The red, green, and blue values litPigment paints a #rrggbb pigment with,
+// or null for a color it leaves as it is.
+export function litChannels(color, normal, lighting = sceneLighting()) {
+  const channels = typeof color === "string" ? hexChannels(color) : null;
+  if (!channels) return null;
+  const length =
+    normal.length === 3
+      ? Math.hypot(normal[0], normal[1], normal[2])
+      : Math.hypot(...normal);
   const direction = lighting.sunDirection ?? LIGHT_DIRECTION;
   const diffuse =
     Number.isFinite(length) && length > 0
@@ -81,28 +101,46 @@ export function litPigment(color, normal, lighting = sceneLighting()) {
     0.68 - lighting.night * 0.16 + diffuse * 0.62 * lighting.strength;
   const warm = lighting.dusk * diffuse * (1 - lighting.storm);
   const cool = lighting.dusk * (1 - diffuse) * (1 - lighting.storm * 0.5);
-  const tint = [
-    1 +
-      warm * 0.28 -
-      cool * 0.13 -
-      lighting.storm * 0.08 -
-      lighting.night * 0.08,
-    1 + warm * 0.04 - cool * 0.03 - lighting.storm * 0.04,
-    1 -
-      warm * 0.24 +
-      cool * 0.2 +
-      lighting.storm * 0.06 +
-      lighting.night * 0.08,
-  ];
-  const channels = [1, 3, 5].map((offset, index) =>
-    Math.min(
-      255,
-      Math.round(
-        parseInt(color.slice(offset, offset + 2), 16) * light * tint[index],
-      ),
+  const red = Math.min(
+    255,
+    Math.round(
+      channels[0] *
+        light *
+        (1 +
+          warm * 0.28 -
+          cool * 0.13 -
+          lighting.storm * 0.08 -
+          lighting.night * 0.08),
     ),
   );
-  return `rgb(${channels.join(",")})`;
+  const green = Math.min(
+    255,
+    Math.round(
+      channels[1] *
+        light *
+        (1 + warm * 0.04 - cool * 0.03 - lighting.storm * 0.04),
+    ),
+  );
+  const blue = Math.min(
+    255,
+    Math.round(
+      channels[2] *
+        light *
+        (1 -
+          warm * 0.24 +
+          cool * 0.2 +
+          lighting.storm * 0.06 +
+          lighting.night * 0.08),
+    ),
+  );
+  return [red, green, blue];
+}
+
+// Shared relief lighting for ship faces, masonry, and raised coastlines. A
+// stronger diffuse response separates sunlit planes from their shaded sides.
+export function litPigment(color, normal, lighting = sceneLighting()) {
+  const lit = litChannels(color, normal, lighting);
+  return lit ? `rgb(${lit[0]},${lit[1]},${lit[2]})` : color;
 }
 
 export function nightSightLimit(lighting, weatherVisibilityKm) {

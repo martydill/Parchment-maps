@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  gradedLitPigment,
   parchmentGrade,
+  parchmentGradeChannels,
   PARCHMENT_PAPER,
   sailStitchLines,
 } from "../src/core/ship-materials.js";
+import { litPigment, sceneLighting } from "../src/core/lighting.js";
 
 test("seams follow a bowed cloth surface at fixed model-space intervals", () => {
   const triangle = [
@@ -147,4 +150,56 @@ test("parchment grade washes ship pigments toward the chart's sepia paper", () =
   for (let index = 0; index < 2100; index++)
     parchmentGrade(`rgb(${index % 256},${(index >> 8) % 256},7)`);
   assert.equal(parchmentGrade("#123456"), first);
+});
+
+test("graded channels and lit pigments match grading the colors they spell", () => {
+  for (const [red, green, blue] of [
+    [0, 0, 0],
+    [255, 255, 255],
+    [176, 48, 32],
+    [12, 200, 99],
+  ])
+    assert.equal(
+      parchmentGradeChannels(red, green, blue),
+      parchmentGrade(`rgb(${red},${green},${blue})`),
+    );
+  // Channels that are not whole 0-255 values are graded as the colors they
+  // spell: a negative or fractional one passes through, a large one clamps.
+  for (const [red, green, blue] of [
+    [-3, 2, 1],
+    [256, 0, 0],
+    [1.5, 2, 3],
+    [NaN, 0, 0],
+    [0, 0, Infinity],
+  ])
+    assert.equal(
+      parchmentGradeChannels(red, green, blue),
+      parchmentGrade(`rgb(${red},${green},${blue})`),
+    );
+  assert.equal(parchmentGradeChannels(-3, 2, 1), "rgb(-3,2,1)");
+  assert.notEqual(parchmentGradeChannels(256, 0, 0), "rgb(256,0,0)");
+  const dusk = sceneLighting(0.74, 0.1, 2);
+  for (const color of ["#aabbcc", "#5a3e22", "rgba(70,49,29,.75)", "#abc"])
+    for (const normal of [
+      [0, 0, 1],
+      [0.5, -0.3, 0.8],
+    ])
+      assert.equal(
+        gradedLitPigment(color, normal, dusk),
+        parchmentGrade(litPigment(color, normal, dusk)),
+      );
+  // Both caches refill without changing a result.
+  const first = parchmentGradeChannels(10, 20, 30);
+  const flag = { desaturate: 0.2, sepia: 0.12, paper: 0.06 };
+  const flagged = parchmentGrade("#a3241c", flag);
+  for (let index = 0; index < 2100; index++) {
+    parchmentGradeChannels(index % 256, (index >> 8) % 256, 9);
+    parchmentGrade(`rgb(${index % 256},${(index >> 8) % 256},9)`, flag);
+  }
+  assert.equal(parchmentGradeChannels(10, 20, 30), first);
+  assert.equal(parchmentGrade("#a3241c", flag), flagged);
+  // Other grades also pass strokes through and remember them as they are.
+  assert.equal(parchmentGrade("rgba(1,2,3,.5)", flag), "rgba(1,2,3,.5)");
+  assert.equal(parchmentGrade("rgba(1,2,3,.5)", flag), "rgba(1,2,3,.5)");
+  assert.throws(() => parchmentGrade("#123456", null));
 });

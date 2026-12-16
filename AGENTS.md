@@ -42,7 +42,8 @@ Then open `http://localhost:8000`.
 
 Run a self-playing headless voyage with `npm run automate -- --seconds 180`.
 See [automated voyages](./docs/automation.md) for setup, reproducible tuning
-runs, the browser control API, and demo recording.
+runs, the browser control API, demo recording, and `npm run profile:render`,
+which measures the Canvas work and frame times of a rendered voyage.
 
 Developer tools (encounter spawning, weather, time of day, ship type) are hidden
 during ordinary play. Open the game with `?debug` to show the Debug button; the

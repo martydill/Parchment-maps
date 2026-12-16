@@ -185,17 +185,33 @@ export function tidelineRingPoints(
   wobble,
   rotation,
 ) {
-  if (radius <= 0 || lobes < 3) return [];
+  const offsets = tidelineRingOffsets(radius, lobes, wobble, rotation);
+  return Array.from({ length: offsets.length / 2 }, (_, index) => [
+    centerX + offsets[index * 2],
+    centerY + offsets[index * 2 + 1],
+  ]);
+}
+
+// tidelineRingPoints about the origin, as x, y pairs. Each point is its
+// centre plus these offsets, so a ring that keeps its shape is placed at a
+// new centre without working its trigonometry out again.
+export function tidelineRingOffsets(radius, lobes, wobble, rotation) {
+  if (radius <= 0 || lobes < 3) return new Float64Array(0);
   const steps = Math.max(24, lobes * 8);
-  return Array.from({ length: steps + 1 }, (_, index) => {
+  // As many points as Array.from({ length: steps + 1 }) would make.
+  const count = Math.floor(steps + 1) || 0;
+  const offsets = new Float64Array(count * 2);
+  for (let index = 0; index < count; index++) {
     const angle = rotation + (index / steps) * TAU;
     const r =
       radius *
       (1 +
         wobble * Math.sin(angle * lobes) +
         wobble * 0.5 * Math.cos(angle * (lobes + 3)));
-    return [centerX + Math.cos(angle) * r, centerY + Math.sin(angle) * r];
-  });
+    offsets[index * 2] = Math.cos(angle) * r;
+    offsets[index * 2 + 1] = Math.sin(angle) * r;
+  }
+  return offsets;
 }
 
 // Candle wax fell on the chart at some point in its life.

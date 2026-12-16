@@ -66,6 +66,26 @@ test("shallow illumination responds to cloud and moon phase without going dark a
   assert.ok(shallowLightStrength(sceneLighting(0.5, 1)) < 0.1);
 });
 
+test("caustic junctions take their longitude from the exact world remainder", () => {
+  for (const x of [
+    -4800, -2400.5, -1e-9, -0, 0, 1e-9, 4799.999999, 4800, 9600.25, 1e7,
+  ]) {
+    const phase = ((((x % 4800) + 4800) % 4800) / 4800) * Math.PI * 2;
+    const y = 731.5,
+      time = 88.25;
+    assert.deepStrictEqual(causticPoint(x, y, time, 4800), {
+      x:
+        x +
+        Math.sin(phase * 37 + y * 0.047 + time * 0.7) * 4 +
+        Math.cos(phase * 53 - y * 0.031 - time * 0.43) * 2,
+      y:
+        y +
+        Math.cos(phase * 29 + y * 0.053 - time * 0.61) * 4 +
+        Math.sin(phase * 43 + y * 0.027 + time * 0.37) * 2,
+    });
+  }
+});
+
 test("caustic junctions animate deterministically and match across wrapped copies", () => {
   const first = causticPoint(140, 290, 0, 1000);
   assert.deepEqual(causticPoint(140, 290, 0, 1000), first);

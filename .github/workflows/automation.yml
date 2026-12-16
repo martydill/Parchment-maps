@@ -17,7 +17,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # Usually 15-40 s. A stalled apt mirror download once held this step
+      # for many minutes; fail fast so the run can be retried instead.
       - run: npx playwright install --with-deps chromium
+        timeout-minutes: 1
       - run: npm run test:automation
       - name: Save screenshots and demo recording
         if: always()

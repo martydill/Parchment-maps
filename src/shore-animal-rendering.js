@@ -1,13 +1,21 @@
 // Small painted miniatures: warm upper planes, cool undersides and articulated
 // limbs. Geometry is reused across frames and world copies.
+//
+// Several figures are painted every frame, so shapes that share one paint and
+// never overlap are filled together: legs with their hooves, both flanks, a
+// goat's horns with its beard, the muzzle with the eye.
+const HAUNCH = "M-10-15 C-5-17-3-12-6-8 C-9-7-13-11-10-15Z";
+const SHOULDER = "M5-15 C9-15 10-11 7-8 C5-9 4-12 5-15Z";
+const GOAT_HORNS = "M3-13 Q-1-23-6-20 Q-2-20 1-13 M6-13 Q3-23-2-23 Q2-21 4-12";
+const GOAT_BEARD = "M6-8 L9-7 L7-2 L6-4 L4-2Z";
+
 export function createShoreAnimalRendering() {
   const paths = {
     body: new Path2D(
       "M-12-12 C-13-17-7-17-3-16 C1-16 4-17 7-16 C11-15 12-10 8-7 C5-6 1-8-3-7 C-7-6-12-7-12-12Z",
     ),
     belly: new Path2D("M-11-11 C-6-8 2-11 10-11 C10-8 8-6 5-7 C0-9-6-5-10-8Z"),
-    shoulder: new Path2D("M5-15 C9-15 10-11 7-8 C5-9 4-12 5-15Z"),
-    haunch: new Path2D("M-10-15 C-5-17-3-12-6-8 C-9-7-13-11-10-15Z"),
+    flanks: new Path2D(`${HAUNCH} ${SHOULDER}`),
     deerNeck: new Path2D("M-3 2 C0-3 2-9 4-14 L7-15 C7-9 5-3 3 1Z"),
     horseNeck: new Path2D(
       "M-4 2 C0-2-1-10 3-15 C5-18 8-16 9-13 L8-9 C5-8 5-2 4 2Z",
@@ -38,10 +46,7 @@ export function createShoreAnimalRendering() {
     goatEars: new Path2D(
       "M3-10 Q-3-10-4-14 Q0-15 5-11 M6-12 Q10-17 13-14 L8-11",
     ),
-    goatHorns: new Path2D(
-      "M3-13 Q-1-23-6-20 Q-2-20 1-13 M6-13 Q3-23-2-23 Q2-21 4-12",
-    ),
-    goatBeard: new Path2D("M6-8 L9-7 L7-2 L6-4 L4-2Z"),
+    goatHornsAndBeard: new Path2D(`${GOAT_HORNS} ${GOAT_BEARD}`),
     goatTail: new Path2D("M-11-12 Q-17-15-15-18 Q-12-17-10-13Z"),
     boarBody: new Path2D(
       "M-13-11 C-15-19-9-22-3-21 C4-23 11-18 12-13 L12-9 Q6-7 0-7 Q-9-5-13-11Z",
@@ -169,9 +174,24 @@ export function createShoreAnimalRendering() {
     cream,
   }));
 
+  // A gradient's points are read in the transform current when it paints, so
+  // each coat's two gradients serve every figure, position and head angle.
+  const gradients = new WeakMap();
+  function coatPaints(c, coat) {
+    let paints = gradients.get(c);
+    if (!paints) gradients.set(c, (paints = new Map()));
+    let paint = paints.get(coat);
+    if (!paint) {
+      paint = {
+        body: coatGradient(c, coat, -18, -5),
+        neck: coatGradient(c, coat, -17, 2),
+      };
+      paints.set(coat, paint);
+    }
+    return paint;
+  }
+
   function coatGradient(c, coat, top, bottom) {
-    // Canvas gradients capture the current transform. Create them in the
-    // figure's local frame so shading follows its position and head rotation.
     const gradient = c.createLinearGradient(-5, top, 4, bottom);
     gradient.addColorStop(0, coat.light);
     gradient.addColorStop(0.38, coat.mid);
@@ -179,15 +199,14 @@ export function createShoreAnimalRendering() {
     return gradient;
   }
 
-  function leg(c, motion, hip, far, rear, pose, coat, hipY) {
+  // Legs and hooves are traced into the current path, both turning the same
+  // way, so that legs and hooves of one paint fill as a single shape.
+  function traceLeg(c, motion, hip, far, rear, pose, hipY) {
     hip -= far ? 1.6 : 0;
-    const ground = far ? -1.1 : 0;
     const footX = hip + motion.swing;
-    const footY = ground - motion.lift;
+    const footY = (far ? -1.1 : 0) - motion.lift;
     const jointX = hip + motion.swing * 0.45 + (rear ? -1.3 : 0.8);
     const jointY = hipY * 0.47 + pose.bob * 0.4;
-    c.fillStyle = far ? coat.dark : coat.shade;
-    c.beginPath();
     c.moveTo(hip - 1.3, hipY + pose.bob);
     c.quadraticCurveTo(hip - 1.4, hipY * 0.73, jointX - 0.55, jointY);
     c.lineTo(footX - 0.4, footY);
@@ -195,15 +214,16 @@ export function createShoreAnimalRendering() {
     c.lineTo(jointX + 0.65, jointY);
     c.quadraticCurveTo(hip + 2, hipY * 0.73, hip + 1.5, hipY + pose.bob);
     c.closePath();
-    c.fill();
-    c.fillStyle = coat.dark;
-    c.beginPath();
+  }
+
+  function traceHoof(c, motion, hip, far) {
+    const footX = hip - (far ? 1.6 : 0) + motion.swing;
+    const footY = (far ? -1.1 : 0) - motion.lift;
     c.moveTo(footX - 0.5, footY - 0.9);
-    c.lineTo(footX + 0.7, footY - 0.8);
-    c.lineTo(footX + 1.2, footY + 0.25);
     c.lineTo(footX - 0.6, footY + 0.25);
+    c.lineTo(footX + 1.2, footY + 0.25);
+    c.lineTo(footX + 0.7, footY - 0.8);
     c.closePath();
-    c.fill();
   }
 
   return function drawShoreAnimal(
@@ -217,6 +237,8 @@ export function createShoreAnimalRendering() {
     const boar = species === "boar";
     const goat = species === "goat";
     const coat = coats[profile.coat + (variant % profile.colors)];
+    const paints = coatPaints(c, coat);
+    const [rear, front, nearRear, nearFront] = pose.legs;
     c.save();
     c.lineCap = "round";
     c.lineJoin = "round";
@@ -230,8 +252,14 @@ export function createShoreAnimalRendering() {
     c.beginPath();
     c.ellipse(0, 0, 10, 1.2, 0, 0, Math.PI * 2);
     c.fill();
-    leg(c, pose.legs[0], -8, true, true, pose, coat, profile.hipY);
-    leg(c, pose.legs[1], 6, true, false, pose, coat, profile.hipY);
+    // The far legs stand in shadow, hooves and all.
+    c.fillStyle = coat.dark;
+    c.beginPath();
+    traceLeg(c, rear, -8, true, true, pose, profile.hipY);
+    traceHoof(c, rear, -8, true);
+    traceLeg(c, front, 6, true, false, pose, profile.hipY);
+    traceHoof(c, front, 6, true);
+    c.fill();
 
     c.save();
     c.translate(0, profile.bodyY + pose.bob + pose.breath);
@@ -251,7 +279,7 @@ export function createShoreAnimalRendering() {
     }
     c.restore();
 
-    c.fillStyle = coatGradient(c, coat, -18, -5);
+    c.fillStyle = paints.body;
     c.fill(profile.body);
     if (boar) {
       c.fillStyle = coat.shade;
@@ -262,16 +290,25 @@ export function createShoreAnimalRendering() {
     c.fill(paths.belly);
     c.restore();
 
-    leg(c, pose.legs[2], -8, false, true, pose, coat, profile.hipY);
-    leg(c, pose.legs[3], 6, false, false, pose, coat, profile.hipY);
+    // The near legs stand apart even in full stride, so painting both legs
+    // before both hooves leaves every hoof over its own leg.
+    c.fillStyle = coat.shade;
+    c.beginPath();
+    traceLeg(c, nearRear, -8, false, true, pose, profile.hipY);
+    traceLeg(c, nearFront, 6, false, false, pose, profile.hipY);
+    c.fill();
+    c.fillStyle = coat.dark;
+    c.beginPath();
+    traceHoof(c, nearRear, -8, false);
+    traceHoof(c, nearFront, 6, false);
+    c.fill();
     c.save();
     c.translate(0, profile.bodyY + pose.bob + pose.breath);
     if (detail) {
       c.save();
       c.globalAlpha *= 0.2;
       c.fillStyle = coat.light;
-      c.fill(paths.haunch);
-      c.fill(paths.shoulder);
+      c.fill(paths.flanks);
       c.restore();
       c.strokeStyle = coat.light;
       c.lineWidth = 0.45;
@@ -288,8 +325,7 @@ export function createShoreAnimalRendering() {
       profile.headX + pose.graze * 0.35,
       profile.headY + pose.graze * 0.2,
     );
-    const neckPaint = coatGradient(c, coat, -17, 2);
-    c.fillStyle = neckPaint;
+    c.fillStyle = paints.neck;
     c.fill(profile.neck);
     if (horse) {
       c.fillStyle = coat.dark;
@@ -299,8 +335,7 @@ export function createShoreAnimalRendering() {
     c.fill(profile.ears);
     if (goat) {
       c.fillStyle = coat.dark;
-      c.fill(paths.goatHorns);
-      c.fill(paths.goatBeard);
+      c.fill(paths.goatHornsAndBeard);
     }
     if (antlers && species === "deer") {
       c.strokeStyle = coat.dark;
@@ -312,7 +347,7 @@ export function createShoreAnimalRendering() {
         c.stroke(paths.antlers);
       }
     }
-    c.fillStyle = neckPaint;
+    c.fillStyle = paints.neck;
     c.fill(profile.head);
     if (fox || boar) {
       c.fillStyle = coat.cream;
@@ -321,11 +356,12 @@ export function createShoreAnimalRendering() {
     c.fillStyle = coat.dark;
     c.beginPath();
     c.ellipse(...profile.muzzle, 1.1, 0.65, 0.3, 0, Math.PI * 2);
+    if (detail) {
+      c.moveTo(profile.eye[0] + 0.4, profile.eye[1]);
+      c.arc(...profile.eye, 0.4, 0, Math.PI * 2);
+    }
     c.fill();
     if (detail) {
-      c.beginPath();
-      c.arc(...profile.eye, 0.4, 0, Math.PI * 2);
-      c.fill();
       c.strokeStyle = coat.cream;
       c.lineWidth = 0.5;
       c.beginPath();

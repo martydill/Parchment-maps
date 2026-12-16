@@ -1,4 +1,4 @@
-import { clamp } from "./math.js";
+import { clamp, wrap } from "./math.js";
 
 // Screen fractions shared by the sky disc and its reflection on the chart.
 export function celestialPosition(kind, lighting = {}) {
@@ -57,8 +57,7 @@ export function shallowLightStrength(lighting = {}) {
 // Gentle domain distortion shared by the light field. Integer longitude waves
 // keep the caustics continuous across the atlas seam while the water moves.
 export function causticPoint(x, y, time, worldWidth, point = {}) {
-  const phase =
-    ((((x % worldWidth) + worldWidth) % worldWidth) / worldWidth) * Math.PI * 2;
+  const phase = (wrap(x, worldWidth) / worldWidth) * Math.PI * 2;
   point.x =
     x +
     Math.sin(phase * 37 + y * 0.047 + time * 0.7) * 4 +

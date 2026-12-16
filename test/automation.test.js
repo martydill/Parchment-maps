@@ -105,10 +105,14 @@ test("manual stepping uses exact fixed ticks, independent of render calls", () =
 
 test("real-time playback accumulates fixed ticks and drops paused elapsed time", () => {
   const { api } = session("demo");
+  assert.equal(api.elapsed(), 0);
   api.frame(AUTOMATION_DT / 2);
   assert.equal(api.snapshot().ticks, 0);
+  // Rendering sees the half tick that has passed; the rules do not.
+  assert.ok(Math.abs(api.elapsed() - AUTOMATION_DT / 2) < 1e-12);
   api.frame(AUTOMATION_DT / 2);
   assert.equal(api.snapshot().ticks, 1);
+  assert.ok(Math.abs(api.elapsed() - AUTOMATION_DT) < 1e-9);
   api.pause();
   api.frame(10);
   api.resume();

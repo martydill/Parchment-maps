@@ -5,8 +5,11 @@ import {
 import { nearestWrapped, clamp } from "./core/math.js";
 import { createAlphaPalette } from "./style-palette.js";
 
-const foamInk = createAlphaPalette("250,247,221", 0, 0.65, 48);
-const waterInk = createAlphaPalette("30,90,91", 0, 0.14, 24);
+// Every opacity step is one more stroke per pass. Steps this coarse move no
+// pixel of a rendered frame more than 2 of 255 from two or three times as
+// many: the filaments are thin and the troughs faint.
+const foamInk = createAlphaPalette("250,247,221", 0, 0.65, 24);
+const waterInk = createAlphaPalette("30,90,91", 0, 0.14, 8);
 
 export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
   const coastObstacles = coasts.flatMap(({ poly, depth, shoreline }) => [
@@ -46,8 +49,42 @@ export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
         index ? mask.lineTo(x, y) : mask.moveTo(x, y),
       );
       mask.closePath();
-      return { mask, x: poly[0][0], y: poly[0][1] };
+      const xs = poly.map(([x]) => x),
+        ys = poly.map(([, y]) => y);
+      return {
+        mask,
+        x: poly[0][0],
+        y: poly[0][1],
+        left: Math.min(...xs),
+        right: Math.max(...xs),
+        top: Math.min(...ys),
+        bottom: Math.max(...ys),
+      };
     });
+  }
+  // Drawn bounds of every filament, four numbers each, reused between frames.
+  const reaches = [];
+  function filamentBounds(particles, camera) {
+    let count = 0;
+    for (const p of particles) {
+      if (p.trail.length < 2) continue;
+      const offset = nearestWrapped(p.x, camera.x, WORLD.w) - p.x;
+      let left = p.x,
+        right = p.x,
+        top = p.y,
+        bottom = p.y;
+      for (const point of p.trail) {
+        if (point.x < left) left = point.x;
+        else if (point.x > right) right = point.x;
+        if (point.y < top) top = point.y;
+        else if (point.y > bottom) bottom = point.y;
+      }
+      reaches[count++] = left + offset;
+      reaches[count++] = right + offset;
+      reaches[count++] = top;
+      reaches[count++] = bottom;
+    }
+    return count;
   }
   return {
     setHarbors,
@@ -66,7 +103,13 @@ export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
         detail,
       });
       c.save();
-      for (const { mask, x, y } of masks) {
+      // Each clip costs a mask the size of the layer, yet a footprint that no
+      // filament comes near masks nothing, so clip only with those some
+      // filament's bounds reach, widened by the widest stroke and a generous
+      // antialiasing fringe.
+      const bounded = filamentBounds(particles, camera);
+      const fringe = 2.4 + 8 / (camera.zoom > 0.05 ? camera.zoom : 0.05);
+      for (const { mask, x, y, left, right, top, bottom } of masks) {
         const offset = nearestWrapped(x, camera.x, WORLD.w) - x;
         if (
           x + offset < view.left - 100 ||
@@ -75,6 +118,14 @@ export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
           y > view.bottom + 100
         )
           continue;
+        let reached = false;
+        for (let i = 0; i < bounded && !reached; i += 4)
+          reached =
+            reaches[i] <= right + offset + fringe &&
+            reaches[i + 1] >= left + offset - fringe &&
+            reaches[i + 2] <= bottom + fringe &&
+            reaches[i + 3] >= top - fringe;
+        if (!reached) continue;
         c.translate(offset, 0);
         c.clip(mask, "evenodd");
         c.translate(-offset, 0);
@@ -93,9 +144,12 @@ export function createObstacleFoamRendering({ WORLD, coasts, currents }) {
         for (const p of particles) {
           if (p.trail.length < 2) continue;
           const fade = Math.min(1, p.age / 0.6) * (1 - p.age / p.life) ** 1.4;
-          const style = underpaint
-            ? waterInk(fade * 0.12)
-            : foamInk(fade * (0.35 + p.grain * 0.3));
+          const ink = underpaint ? waterInk : foamInk;
+          const alpha = fade * (underpaint ? 0.12 : 0.35 + p.grain * 0.3);
+          // A parcel just born or nearly spent rounds to a style that
+          // paints nothing; leave it out rather than stroke it invisibly.
+          if (alpha < ink.visibleFrom) continue;
+          const style = ink(alpha);
           let shade = shades.get(style);
           if (!shade) shades.set(style, (shade = []));
           shade.push(p);

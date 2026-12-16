@@ -1,4 +1,4 @@
-import { createRenderCadence } from "./core/render-quality.js";
+import { createRenderCadence, RENDER_LANES } from "./core/render-quality.js";
 import { lightingHierarchy } from "./core/lighting.js";
 import { MAP_TILT_COS } from "./core/projection.js";
 
@@ -11,8 +11,8 @@ export function createDepthRendering() {
   const base = baseLayer.getContext("2d");
   const layer = document.createElement("canvas");
   const wash = layer.getContext("2d");
-  // Even render ticks, beside the sea surface (see createRenderCadence).
-  const cadence = createRenderCadence(1000 / 30, 0, 0);
+  // Shares the sea surface's frames at 60 Hz (see RENDER_LANES).
+  const cadence = createRenderCadence(1000 / 30, 0, RENDER_LANES.depthWash);
   // Screen pixels the camera may pan before the wash is painted again at once.
   // Between paints the image is shifted to stay on the chart, and the strip a
   // shift uncovers at the screen edge is filled from the unshifted image.
