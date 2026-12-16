@@ -24,6 +24,7 @@ import {
   cartoucheInscription,
   createRhumbWeb,
   edgeDepthAt,
+  fitLetteringSize,
   foldCreases,
   foxingClusters,
   islandTint,
@@ -2449,18 +2450,31 @@ export async function createMapRendering({
     const gilt = TITLE_CARTOUCHE.gilt;
     roundedRectPath(m, gilt.x, gilt.y, gilt.width, gilt.height, gilt.radius);
     m.stroke();
+    // Each line shrinks to sit inside the gilt rule, since Georgia's metrics
+    // vary by platform and the inscription carries the home port's name.
+    const letteringWidth = gilt.width - 24;
+    const fitLine = (text, style, size, y) => {
+      const sized = fitLetteringSize(
+        (s) => {
+          m.font = `${style} ${s}px Georgia`;
+          return m.measureText(text)?.width ?? 0;
+        },
+        size,
+        letteringWidth,
+      );
+      m.font = `${style} ${sized}px Georgia`;
+      m.fillText(text, 0, y);
+    };
     m.fillStyle = "rgba(47,29,15,.78)";
-    m.font = "700 24px Georgia";
     m.textAlign = "center";
-    m.fillText("THE ENCIRCLING WORLD", 0, -8);
-    m.font = "italic 15px Georgia";
-    m.fillText("East and west meet beyond the First Meridian", 0, 17);
+    fitLine("THE ENCIRCLING WORLD", "700", 24, -8);
+    fitLine("East and west meet beyond the First Meridian", "italic", 15, 17);
     const homePort = ports.find((port) => port.home);
-    m.font = "italic 12.5px Georgia";
     m.fillStyle = "rgba(84,60,32,.78)";
-    m.fillText(
+    fitLine(
       cartoucheInscription(homePort?.name || PORT_NAMES.orvessaQuay, 17),
-      0,
+      "italic",
+      12.5,
       40,
     );
     m.restore();

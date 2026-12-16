@@ -10,6 +10,7 @@ import {
   cartoucheInscription,
   createRhumbWeb,
   edgeDepthAt,
+  fitLetteringSize,
   foldCreases,
   foxingClusters,
   islandTint,
@@ -297,5 +298,39 @@ test("the title cartouche keeps its corner on open water and moves off land", ()
   assert.deepEqual(
     placeTitleCartouche(() => false, width, height),
     corner,
+  );
+});
+
+test("cartouche lettering keeps its size when it already fits", () => {
+  assert.equal(
+    fitLetteringSize((size) => size * 10, 24, 300),
+    24,
+  );
+  assert.equal(
+    fitLetteringSize((size) => size * 10, 24, 240),
+    24,
+  );
+});
+
+test("cartouche lettering shrinks to fit the gilt rule", () => {
+  const measure = (size) => size * 13;
+  const size = fitLetteringSize(measure, 24, 274);
+  assert.ok(size < 24);
+  assert.ok(measure(size) <= 274);
+  assert.ok(measure(size + 0.2) > 274);
+});
+
+test("cartouche lettering never shrinks below its floor", () => {
+  assert.equal(
+    fitLetteringSize((size) => size * 100, 24, 274),
+    12,
+  );
+  assert.equal(
+    fitLetteringSize((size) => size * 100, 24, 274, 16),
+    16,
+  );
+  assert.equal(
+    fitLetteringSize((size) => size * 10, 24, 0),
+    24,
   );
 });
