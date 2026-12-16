@@ -1,13 +1,20 @@
 import { pointInPolygon, polygonCentroid } from "./geometry.js";
 import { wrap } from "./math.js";
 
+// Called for every coastline edge of every placement attempt, so it walks the
+// points once instead of building four temporary arrays.
 function bounds(poly) {
-  return {
-    left: Math.min(...poly.map(([x]) => x)),
-    right: Math.max(...poly.map(([x]) => x)),
-    top: Math.min(...poly.map(([, y]) => y)),
-    bottom: Math.max(...poly.map(([, y]) => y)),
-  };
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  for (const [x, y] of poly) {
+    if (x < left) left = x;
+    if (x > right) right = x;
+    if (y < top) top = y;
+    if (y > bottom) bottom = y;
+  }
+  return { left, right, top, bottom };
 }
 
 function nearbyBounds(a, b, gap, offset = 0) {

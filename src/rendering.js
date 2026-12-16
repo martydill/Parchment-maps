@@ -1899,12 +1899,14 @@ export async function createMapRendering({
       c.ellipse(x, y, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
       c.fill();
     }
-    c.globalAlpha = 0.2;
+    // Each fleck's opacity goes through globalAlpha: parsing a fresh colour
+    // string for every one of these 26,000 flecks dominated the paper's cost.
+    c.fillStyle = "rgb(70,42,20)";
     for (let i = 0; i < 26000; i++) {
       const x = rnd() * WORLD.w,
         y = rnd() * WORLD.h,
         a = 0.08 + rnd() * 0.34;
-      c.fillStyle = `rgba(70,42,20,${a})`;
+      c.globalAlpha = 0.2 * a;
       c.fillRect(x, y, 0.5 + rnd() * 1.7, 0.5 + rnd() * 1.7);
     }
     c.globalAlpha = 0.13;

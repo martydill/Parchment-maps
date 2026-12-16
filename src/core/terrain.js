@@ -1,4 +1,4 @@
-import { pointInPolygon } from "./geometry.js";
+import { createPolygonContainment, pointInPolygon } from "./geometry.js";
 import { lcgRandom } from "./math.js";
 import { LAND_NAMES } from "../names.js";
 import { sculptedRidgeLayers } from "./terrain-detail.js";
@@ -94,6 +94,71 @@ function closestCoast(poly, point) {
   return { point: closest, distance: best };
 }
 
+// Answers whether some coastline edge lies closer than `radius` to a point,
+// with the same per-edge distance as closestCoast. Terrain planning asks this
+// for thousands of candidate marks per island, so edges are bucketed into
+// horizontal bands once and a query only measures the edges whose bounds,
+// widened by the radius, reach the point. The slack of one unit keeps float
+// rounding from skipping an edge that the full scan would have counted.
+function createCoastProximity(poly, bandHeight = 32) {
+  const edges = poly.map((a, i) => {
+    const b = poly[(i + 1) % poly.length];
+    return {
+      a,
+      b,
+      left: Math.min(a[0], b[0]),
+      right: Math.max(a[0], b[0]),
+      top: Math.min(a[1], b[1]),
+      bottom: Math.max(a[1], b[1]),
+    };
+  });
+  const top = Math.min(...edges.map((edge) => edge.top));
+  const bottom = Math.max(...edges.map((edge) => edge.bottom));
+  const bandCount = Math.max(1, Math.floor((bottom - top) / bandHeight) + 1);
+  const bands = Array.from({ length: bandCount }, () => []);
+  const bandOf = (y) =>
+    Math.min(bandCount - 1, Math.max(0, Math.floor((y - top) / bandHeight)));
+  for (const edge of edges) {
+    for (let band = bandOf(edge.top); band <= bandOf(edge.bottom); band++)
+      bands[band].push(edge);
+  }
+  return (point, radius) => {
+    const reach = radius + 1;
+    const first = Math.floor((point.y - reach - top) / bandHeight);
+    const last = Math.floor((point.y + reach - top) / bandHeight);
+    for (
+      let band = Math.max(0, first);
+      band <= Math.min(bandCount - 1, last);
+      band++
+    ) {
+      for (const edge of bands[band]) {
+        if (
+          point.x < edge.left - reach ||
+          point.x > edge.right + reach ||
+          point.y < edge.top - reach ||
+          point.y > edge.bottom + reach
+        )
+          continue;
+        const { a, b } = edge;
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const lengthSquared = dx * dx + dy * dy || 1;
+        const t = Math.max(
+          0,
+          Math.min(
+            1,
+            ((point.x - a[0]) * dx + (point.y - a[1]) * dy) / lengthSquared,
+          ),
+        );
+        const x = a[0] + dx * t;
+        const y = a[1] + dy * t;
+        if (Math.hypot(x - point.x, y - point.y) < radius) return true;
+      }
+    }
+    return false;
+  };
+}
+
 export function planLandTerrain(poly, seed, mountainous = false) {
   const empty = {
     ranges: [],
@@ -111,12 +176,14 @@ export function planLandTerrain(poly, seed, mountainous = false) {
   const width = Math.max(...xs) - left;
   const height = Math.max(...ys) - top;
   const area = polygonArea(poly);
+  const contains = createPolygonContainment(poly);
+  const coastWithin = createCoastProximity(poly);
   const sample = (margin) => {
     for (let attempt = 0; attempt < 100; attempt++) {
       const x = left + random() * width;
       const y = top + random() * height;
-      if (!pointInPolygon(x, y, poly)) continue;
-      if (closestCoast(poly, { x, y }).distance < margin) continue;
+      if (!contains(x, y)) continue;
+      if (coastWithin({ x, y }, margin)) continue;
       return { x, y };
     }
     return null;
@@ -270,9 +337,11 @@ export function planTerrainIllustration(
           ((point.y - zone.y) / (zone.ry + radius)) ** 2 >
         1,
     );
+  const contains = createPolygonContainment(poly);
+  const coastWithin = createCoastProximity(poly);
   const inland = (point, radius) =>
-    pointInPolygon(point.x, point.y, poly) &&
-    closestCoast(poly, point).distance >= radius &&
+    contains(point.x, point.y) &&
+    !coastWithin(point, radius) &&
     clear(point, radius);
 
   // Preserve the geographic relief, but leave cartographic lettering and
