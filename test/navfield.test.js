@@ -546,3 +546,59 @@ test("dilated sea fields grow blocked cells and are cached", () => {
   assert.equal(isBlocked(wide, 455, 385), false);
   assert.notEqual(dilateSeaField(field, 2), wide);
 });
+
+test("a padded segment check reads the same cells as the widened field", () => {
+  // Islands across the seam and along the top and bottom rows, so padding
+  // reaches past the sheet's edges in every direction.
+  const field = fieldFrom([
+    rectangle(-20, 300, 30, 340),
+    rectangle(400, 0, 460, 25),
+    rectangle(600, 770, 650, 800),
+    rectangle(200, 500, 215, 560),
+  ]);
+  let seed = 3;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const point = () => [random() * 1200 - 100, random() * 860 - 30];
+  for (const padding of [1, 2]) {
+    const wide = dilateSeaField(field, padding);
+    let clear = 0;
+    for (let index = 0; index < 400; index++) {
+      const [ax, ay] = point();
+      const [bx, by] =
+        index % 5
+          ? [ax + random() * 300 - 150, ay + random() * 300 - 150]
+          : [ax, ay];
+      const padded = segmentClear(field, ax, ay, bx, by, { padding });
+      assert.equal(segmentClear(wide, ax, ay, bx, by), padded);
+      if (padded) clear++;
+    }
+    // Both answers occur, so the comparison means something.
+    assert.ok(clear > 20 && clear < 380, `clear ${clear}`);
+    const points = Array.from({ length: 30 }, point);
+    assert.deepEqual(
+      smoothSeaPath(wide, points),
+      smoothSeaPath(field, points, { padding }),
+    );
+  }
+});
+
+test("searches on different fields share no state", () => {
+  const large = fieldFrom([rectangle(450, 300, 550, 500)]);
+  const small = fieldFrom([rectangle(40, 20, 60, 80)], {
+    width: 100,
+    height: 100,
+  });
+  const acrossSeam = fieldFrom([rectangle(-30, 380, 30, 420)]);
+  const first = findSeaPath(large, 300, 400, 700, 400);
+  const tiny = findSeaPath(small, 20, 50, 80, 50);
+  const seam = findSeaPath(acrossSeam, 960, 400, 40, 400);
+  assert.ok(first && tiny && seam);
+  // Each repeated search finds exactly its first answer, whichever field
+  // was searched in between.
+  assert.deepEqual(findSeaPath(large, 300, 400, 700, 400), first);
+  assert.deepEqual(findSeaPath(small, 20, 50, 80, 50), tiny);
+  assert.deepEqual(findSeaPath(acrossSeam, 960, 400, 40, 400), seam);
+  for (const [x, y] of seam) assert.equal(isBlocked(acrossSeam, x, y), false);
+  // The route around the seam island steps across the seam itself.
+  assert.ok(seam.some(([x]) => x > 900) && seam.some(([x]) => x < 100));
+});

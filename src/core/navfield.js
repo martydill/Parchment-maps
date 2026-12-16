@@ -13,17 +13,10 @@ import { wrap, wrappedDelta } from "./math.js";
 const EPS = 0.00001;
 const SQRT2 = Math.SQRT2;
 
-// [dCol, dRow, isDiagonal]
-const DIRECTIONS = [
-  [1, 0, false],
-  [-1, 0, false],
-  [0, 1, false],
-  [0, -1, false],
-  [1, 1, true],
-  [1, -1, true],
-  [-1, 1, true],
-  [-1, -1, true],
-];
+// The eight neighbor steps, orthogonal first, as column and row offsets.
+const DIRECTION_COLS = [1, -1, 0, 0, 1, 1, -1, -1];
+const DIRECTION_ROWS = [0, 0, 1, -1, 1, -1, 1, -1];
+const DIRECTION_DIAGONAL = [false, false, false, false, true, true, true, true];
 
 // Rasterize every land polygon into a blocked-cell grid. The grid wraps in x,
 // so polygons that straddle the world seam are filled at x-offsets -W, 0, +W
@@ -173,16 +166,34 @@ function isCellBlocked(field, col, row) {
 // True when no land cell lies under (or, with padding, near) the segment. The
 // segment is walked in the wrapped-x direction at half-cell spacing so a thin
 // spur between samples can't slip through.
-export function segmentClear(field, ax, ay, bx, by, { padding = 0 } = {}) {
+export function segmentClear(field, ax, ay, bx, by, options) {
+  const padding = options?.padding ?? 0;
   const dx = wrappedDelta(bx, ax, field.width);
   const dy = by - ay;
   const dist = Math.hypot(dx, dy);
   if (dist < 1e-9) return cellOpenAt(field, ax, ay, padding);
   const step = field.cellSize / 2;
   const count = Math.max(1, Math.ceil(dist / step));
+  if (padding !== 0) {
+    for (let i = 0; i <= count; i += 1) {
+      const t = i / count;
+      if (!cellOpenAt(field, ax + dx * t, ay + dy * t, padding)) return false;
+    }
+    return true;
+  }
+  // Without padding each sample reads one cell, and half-cell steps read
+  // most cells twice: skip a sample that lands in the cell just found open.
+  const { cols, rows, grid, cellSize, width } = field;
+  let previous = -1;
   for (let i = 0; i <= count; i += 1) {
     const t = i / count;
-    if (!cellOpenAt(field, ax + dx * t, ay + dy * t, padding)) return false;
+    const col = Math.floor(wrap(ax + dx * t, width) / cellSize);
+    const row = Math.floor((ay + dy * t) / cellSize);
+    if (row < 0 || row >= rows) return false;
+    const cell = row * cols + wrapCol(field, col);
+    if (cell === previous) continue;
+    if (grid[cell]) return false;
+    previous = cell;
   }
   return true;
 }
@@ -315,10 +326,14 @@ export function findSeaPath(
   if (startKey === goalKey) return null;
 
   const heap = createHeap();
-  const gScore = new Map();
-  const cameFrom = new Map();
-  const closed = new Set();
-  gScore.set(startKey, 0);
+  const stamp = beginSearch(field.grid.length);
+  const grid = field.grid;
+  // Neighbors lie at most one column off the sheet: wrap them back.
+  const wrapNear = (col) =>
+    col < 0 ? col + cols : col >= cols ? col - cols : col;
+  reached[startKey] = stamp;
+  scores[startKey] = 0;
+  parents[startKey] = -1;
   heap.push(
     startKey,
     heuristic(field, start.col, start.row, goal.col, goal.row),
@@ -327,31 +342,36 @@ export function findSeaPath(
   let expanded = 0;
   let current;
   while ((current = heap.pop()) !== -1) {
-    if (closed.has(current)) continue;
-    closed.add(current);
+    if (closedAt[current] === stamp) continue;
+    closedAt[current] = stamp;
     expanded += 1;
     if (expanded > maxNodes) return null;
     if (current === goalKey) {
-      return reconstructPath(field, cameFrom, current, startKey);
+      return reconstructPath(field, stamp, current, startKey);
     }
     const cRow = Math.floor(current / cols);
     const cCol = current - cRow * cols;
-    const g = gScore.get(current);
-    for (const [dc, dr, diagonal] of DIRECTIONS) {
+    const g = scores[current];
+    for (let direction = 0; direction < 8; direction += 1) {
+      const dc = DIRECTION_COLS[direction];
+      const dr = DIRECTION_ROWS[direction];
+      const diagonal = DIRECTION_DIAGONAL[direction];
       const nRow = cRow + dr;
       if (nRow < 0 || nRow >= rows) continue;
       const nCol = cCol + dc;
-      if (isCellBlocked(field, nCol, nRow)) continue;
+      const nKey = nRow * cols + wrapNear(nCol);
+      if (grid[nKey] === 1) continue;
+      // A diagonal step may not cut between two blocked orthogonal cells.
       if (diagonal) {
-        if (isCellBlocked(field, cCol + dc, cRow)) continue;
-        if (isCellBlocked(field, cCol, cRow + dr)) continue;
+        if (grid[cRow * cols + wrapNear(nCol)] === 1) continue;
+        if (grid[nRow * cols + cCol] === 1) continue;
       }
-      const nKey = nRow * cols + wrapCol(field, nCol);
-      if (closed.has(nKey)) continue;
+      if (closedAt[nKey] === stamp) continue;
       const tentative = g + (diagonal ? SQRT2 : 1);
-      if (tentative < (gScore.get(nKey) ?? Infinity)) {
-        gScore.set(nKey, tentative);
-        cameFrom.set(nKey, current);
+      if (tentative < (reached[nKey] === stamp ? scores[nKey] : Infinity)) {
+        reached[nKey] = stamp;
+        scores[nKey] = tentative;
+        parents[nKey] = current;
         heap.push(
           nKey,
           tentative + heuristic(field, nCol, nRow, goal.col, goal.row),
@@ -362,15 +382,36 @@ export function findSeaPath(
   return null;
 }
 
-function reconstructPath(field, cameFrom, current, startKey) {
+// Per-cell search bookkeeping shared by every search: a cell's entries count
+// only when its stamp is the current search's, so nothing is cleared between
+// searches. Searches never nest, so one set of arrays serves them all.
+let searchStamp = 0;
+let reached = new Uint32Array(0);
+let closedAt = new Uint32Array(0);
+let scores = new Float64Array(0);
+let parents = new Int32Array(0);
+
+// Readies the arrays for a field of `cells` cells and returns the new stamp.
+function beginSearch(cells) {
+  if (reached.length < cells || searchStamp >= 0xffffffff) {
+    reached = new Uint32Array(cells);
+    closedAt = new Uint32Array(cells);
+    scores = new Float64Array(cells);
+    parents = new Int32Array(cells);
+    searchStamp = 0;
+  }
+  return ++searchStamp;
+}
+
+function reconstructPath(field, stamp, current, startKey) {
   const path = [];
   let key = current;
-  while (key !== undefined) {
+  while (key !== -1) {
     const row = Math.floor(key / field.cols);
     const col = key - row * field.cols;
     path.push(cellCenterWorld(field, col, row));
     if (key === startKey) break;
-    key = cameFrom.get(key);
+    key = reached[key] === stamp ? parents[key] : -1;
   }
   path.reverse();
   return path;
@@ -502,9 +543,11 @@ function courseWithClearance(field, start, goal, clearance) {
         snapRing: 0,
       });
   if (!middle) return null;
+  // A padded check on the field reads exactly the cells the widened field
+  // folds into one, so smooth against that and read one cell per sample.
   const path = withoutRepeats(
     field,
-    smoothSeaPath(field, [start, ...middle, goal], { padding: clearance }),
+    smoothSeaPath(wide, [start, ...middle, goal]),
   );
   // An endpoint already inside the margin needs no jog out to it first:
   // drop a turn within reach of either end where plain water joins past it.
