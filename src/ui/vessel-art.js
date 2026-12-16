@@ -1,4 +1,9 @@
-// One painted vessel plate is shared by the catalog and dock inspection.
+import { getShipModelProfile } from "../core/ship-models.js";
+import { platePins } from "../core/ship-plate.js";
+import { shipPlateUrl } from "../ship-plate-rendering.js";
+
+// One engraved vessel plate is shared by the catalog and dock inspection.
+// The painted images remain the fallback where no canvas can engrave one.
 const VESSEL_ART = {
   cutter: "./assets/vessels/cutter.webp",
   sloop: "./assets/vessels/sloop.webp",
@@ -11,36 +16,28 @@ const VESSEL_ART = {
 };
 
 function vesselArtworkUrl(id = "cutter") {
-  return VESSEL_ART[id] || VESSEL_ART.cutter;
+  return shipPlateUrl(id) || VESSEL_ART[id] || VESSEL_ART.cutter;
 }
 
 export function vesselIllustration(id = "cutter") {
   return `<img class="vessel-art" src="${vesselArtworkUrl(id)}" width="1536" height="1024" alt="" aria-hidden="true" decoding="sync" draggable="false">`;
 }
 
-// Editorial coordinates refer to each painting, rather than the sailing model.
-const PLATE_POINTS = {
-  cutter: { rigging: [650, 400], fittings: [735, 750], weapons: [1085, 780] },
-  sloop: { rigging: [680, 395], fittings: [635, 795], weapons: [1085, 830] },
-  carrack: { rigging: [745, 370], fittings: [750, 775], weapons: [1010, 845] },
-  barque: { rigging: [705, 360], fittings: [785, 800], weapons: [1070, 840] },
-  brig: { rigging: [685, 380], fittings: [710, 765], weapons: [1010, 860] },
-  dhow: { rigging: [585, 400], fittings: [870, 785], weapons: [1100, 830] },
-  galleon: {
-    rigging: [745, 370],
-    fittings: [750, 775],
-    weapons: [1010, 845],
-  },
-};
+// Hit areas are boxes around each pin, in plate pixels.
+const box = ([x, y], w, h) => `M${x - w / 2} ${y - h / 2}h${w}v${h}h${-w}Z`;
 
 export function vesselInspectionArtwork(id = "cutter") {
-  const points = PLATE_POINTS[id] || PLATE_POINTS.cutter;
+  const pins = platePins(getShipModelProfile(id));
   const parts = [
-    { key: "hull", point: [690, 930], area: "M140 850H1250L1140 995H140Z" },
-    { key: "rigging", point: points.rigging, area: "M190 40H1240V680H190Z" },
-    { key: "rudder", point: [95, 925], area: "M25 820H145V1000H25Z" },
-    { key: "fittings", point: points.fittings, area: "M440 710H940V825H440Z" },
-    { key: "weapons", point: points.weapons, area: "M965 770H1180V885H965Z" },
+    { key: "hull", point: pins.hull, area: box(pins.hull, 700, 150) },
+    { key: "rigging", point: pins.rigging, area: box(pins.rigging, 620, 420) },
+    { key: "rudder", point: pins.rudder, area: box(pins.rudder, 180, 200) },
+    {
+      key: "fittings",
+      point: pins.fittings,
+      area: box(pins.fittings, 360, 120),
+    },
+    { key: "weapons", point: pins.weapons, area: box(pins.weapons, 240, 120) },
   ];
   const targets = parts
     .map(
