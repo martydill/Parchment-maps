@@ -33,6 +33,16 @@ export function weatherAppearance({
   };
 }
 
+// The rainfall the weather layer actually draws: the voyage front's rain, with
+// a named squall zone forcing its own downpour over a fairer front. Rain
+// sounds follow this so nothing is heard falling that is not seen falling.
+export function weatherRainfall({ name, roughness, visibilityKm, front } = {}) {
+  const local = () => weatherAppearance({ name, roughness, visibilityKm }).rain;
+  if (!front) return local();
+  const rain = clamp(Number.isFinite(front.rain) ? front.rain : 0, 0, 1);
+  return name === "Squall waters" ? Math.max(rain, local()) : rain;
+}
+
 // Visual fronts follow the voyage's existing weather cycle. Clouds lead the
 // rain on approach, rain stops first on departure, and sunlight breaks through
 // lingering cloud. All channels meet continuously at pattern boundaries.

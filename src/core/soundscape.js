@@ -59,6 +59,7 @@ export function ambientMix({
   roughness = 0,
   windStrength = 0,
   stormBuild = 0,
+  rain = 0,
   birds = 1,
   speed = 0,
   maxSpeed = 1,
@@ -91,7 +92,8 @@ export function ambientMix({
       (clamp01(birds) * (0.08 + harbor * 0.72) * (1 - storm * 0.9)).toFixed(4),
     ),
     gullInterval: Number((harbor > 0.5 ? 3.2 : 14 - harbor * 9).toFixed(3)),
-    rain: Number(clamp01(storm * 1.3 - 0.35).toFixed(4)),
+    // Rain on deck only while rain is actually falling, never from cloud alone.
+    rain: Number((rain > 0.01 ? clamp01(rain) : 0).toFixed(4)),
   };
 }
 

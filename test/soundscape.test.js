@@ -63,6 +63,7 @@ test("ambience rises with weather, roughness, and the storm build", () => {
     roughness: 0.55,
     windStrength: 0.22,
     stormBuild: 0.9,
+    rain: 0.8,
     birds: 0,
     speed: 90,
     maxSpeed: 100,
@@ -73,9 +74,19 @@ test("ambience rises with weather, roughness, and the storm build", () => {
   assert.ok(gale.swellPeriod < calm.swellPeriod);
   assert.ok(gale.creakGain > calm.creakGain);
   assert.ok(gale.creakInterval < calm.creakInterval);
-  assert.ok(gale.rain > 0.5);
+  assert.equal(gale.rain, 0.8);
   assert.equal(calm.rain, 0);
   assert.equal(gale.gullGain, 0);
+});
+
+test("rain is only heard while rain is falling", () => {
+  // Heavy cloud ahead of a squall builds the storm arc but drops no rain.
+  const gathering = ambientMix({ roughness: 0.3, stormBuild: 0.9 });
+  assert.equal(gathering.rain, 0);
+  assert.equal(ambientMix({ stormBuild: 1, rain: 0.01 }).rain, 0);
+  assert.equal(ambientMix({ rain: 0.02 }).rain, 0.02);
+  assert.equal(ambientMix({ rain: 1.7 }).rain, 1);
+  assert.equal(ambientMix({ rain: -0.5 }).rain, 0);
 });
 
 test("gulls crowd around harbors and fall silent in a storm", () => {

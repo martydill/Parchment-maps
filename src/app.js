@@ -22,6 +22,7 @@ import {
 } from "./game/world-setup.js";
 import { beginVoyageReceipt } from "./core/voyage-ledger.js";
 import { createVoyageWeather } from "./core/voyage-weather.js";
+import { weatherRainfall } from "./core/weather.js";
 import { harborFoamObstacles } from "./core/obstacle-foam.js";
 import { createCartographicRendering } from "./cartographic-rendering.js";
 import { createPaperReliefRendering } from "./paper-relief-rendering.js";
@@ -2388,6 +2389,7 @@ function updateSoundscape(dt) {
         roughness: weather.roughness,
         windStrength: game.windStrength,
         stormBuild: arc.build,
+        rain: weatherRainfall(weather),
         birds: arc.birds,
         speed: ship.anchored ? 0 : ship.speed,
         maxSpeed: ship.maxSpeed,
