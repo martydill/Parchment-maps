@@ -370,6 +370,9 @@ const starts = [];
 const slopes = [];
 const nearEdges = [];
 const sides = [];
+// convexWinding's points, reused from call to call.
+const windingX = [];
+const windingY = [];
 
 // clipStrokeToConvexPolygon for several strokes inside one polygon, each
 // `{ lines, width, cap, dash, arcSteps }`: their polygons in the same order,
@@ -569,17 +572,32 @@ function outlineHasArea(count) {
 // y-down screen terms, the sign of its cross products), 0 for one that is not
 // convex, not simple, or has no area. Repeated points are allowed.
 export function convexWinding(polygon) {
+  // The polygon's points less each repeat of the point before it.
+  const total = polygon.length;
+  let count = 0;
+  for (let index = 0; index < total; index++) {
+    const point = polygon[index];
+    const previous = polygon[(index + total - 1) % total];
+    const x = point[0],
+      y = point[1];
+    if (x !== previous[0] || y !== previous[1]) {
+      windingX[count] = x;
+      windingY[count] = y;
+      count++;
+    }
+  }
+  if (count < 3) return 0;
   let sign = 0;
   let turning = 0;
-  const points = polygon.filter(([x, y], index) => {
-    const [px, py] = polygon[(index + polygon.length - 1) % polygon.length];
-    return x !== px || y !== py;
-  });
-  if (points.length < 3) return 0;
-  for (let index = 0; index < points.length; index++) {
-    const [ax, ay] = points[index];
-    const [bx, by] = points[(index + 1) % points.length];
-    const [cx, cy] = points[(index + 2) % points.length];
+  for (let index = 0; index < count; index++) {
+    const next = index + 1 === count ? 0 : index + 1;
+    const after = next + 1 === count ? 0 : next + 1;
+    const ax = windingX[index],
+      ay = windingY[index],
+      bx = windingX[next],
+      by = windingY[next],
+      cx = windingX[after],
+      cy = windingY[after];
     const turn = cross(bx - ax, by - ay, cx - bx, cy - by);
     if (!Number.isFinite(turn)) return 0;
     if (turn) {

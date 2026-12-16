@@ -110,20 +110,30 @@ export function sampleWeatherFront(patterns, progress = 0) {
   };
 }
 
-function weatherPatch(position, angle, day = 1, voyageDistance = 0) {
+// Where and when a weather patch is read: the parts of it that do not turn
+// with the bearing.
+function patchSite(position, day = 1, voyageDistance = 0) {
   const x = position?.x || 0;
   const y = position?.y || 0;
   // Weather patches drift each watch as they once did each day.
   const phase = day * 0.37 * WATCHES_PER_DAY + voyageDistance * 0.0011;
   const drift = x * 0.0027 - y * 0.0034 + phase;
-  const bandA = Math.sin(drift + Math.cos(angle * 1.7 + phase) * 1.2);
-  const bandB = Math.cos(x * 0.0015 + y * 0.0021 - angle * 2.4 + phase * 1.6);
   const bankAngle = Math.atan2(
     Math.sin(y * 0.004 + phase * 1.9),
     Math.cos(x * 0.003 - phase * 1.3),
   );
+  return { x, y, phase, drift, bankAngle };
+}
+
+function patchAt({ x, y, phase, drift, bankAngle }, angle) {
+  const bandA = Math.sin(drift + Math.cos(angle * 1.7 + phase) * 1.2);
+  const bandB = Math.cos(x * 0.0015 + y * 0.0021 - angle * 2.4 + phase * 1.6);
   const bank = Math.cos(angularDifference(angle, bankAngle));
   return clamp(bandA * 0.48 + bandB * 0.32 + bank * 0.55, -1, 1);
+}
+
+function weatherPatch(position, angle, day = 1, voyageDistance = 0) {
+  return patchAt(patchSite(position, day, voyageDistance), angle);
 }
 
 export function localWeatherAtBearing({
@@ -169,6 +179,35 @@ export function directionalVisibilityRadius({
       horizonKm,
     }).visibilityKm * worldUnitsPerKm
   );
+}
+
+// directionalVisibilityRadius at many bearings from one place and moment, as
+// `radiusAt(angle)`. What does not turn with the bearing is worked out once;
+// each radius is the same, bit for bit.
+export function visibilityRadiusByBearing({
+  baseWeather,
+  position,
+  day = 1,
+  voyageDistance = 0,
+  horizonKm = Infinity,
+  worldUnitsPerKm,
+}) {
+  const site = patchSite(position, day, voyageDistance);
+  const baseVisibilityKm = Math.max(
+    0.5,
+    baseWeather?.visibilityKm ?? horizonKm,
+  );
+  const patchy = clamp((10 - baseVisibilityKm) / 8, 0.15, 1);
+  return (angle) => {
+    const visibilityScale = clamp(
+      1 + patchAt(site, angle) * patchy * 0.42,
+      0.45,
+      1.45,
+    );
+    return (
+      Math.min(horizonKm, baseVisibilityKm * visibilityScale) * worldUnitsPerKm
+    );
+  };
 }
 
 // The weather as the HUD names it. A pattern's name describes the sky by day,

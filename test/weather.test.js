@@ -5,6 +5,7 @@ import {
   CALM_PASSAGE_WEATHER,
   calmPassageWeather,
   directionalVisibilityRadius,
+  visibilityRadiusByBearing,
   localWeatherAtBearing,
   sampleWeatherFront,
   WEATHER_DAY_DRIFT,
@@ -52,6 +53,36 @@ test("directional visibility respects weather and horizon bounds", () => {
 
   assert.ok(radius > 0);
   assert.ok(radius <= 100);
+});
+
+test("radii by bearing equal directional visibility bit for bit, with defaults", () => {
+  const cases = [
+    {
+      baseWeather,
+      position,
+      day: 4,
+      voyageDistance: 1200,
+      horizonKm: 5,
+      worldUnitsPerKm: 20,
+    },
+    { baseWeather: { visibilityKm: 3 }, position: { x: -931.5, y: 77 } },
+    { baseWeather: { visibilityKm: 14 }, position, day: 2.75, horizonKm: 30 },
+    { baseWeather: {}, position: null, voyageDistance: 98765.4321 },
+    { position: { x: 4800, y: 0 }, day: 0, horizonKm: 12, worldUnitsPerKm: 3 },
+  ];
+  for (const options of cases) {
+    const options20 = { worldUnitsPerKm: 20, ...options };
+    const radiusAt = visibilityRadiusByBearing(options20);
+    for (let ray = -3; ray <= 200; ray++) {
+      const angle = (ray / 192) * Math.PI * 2;
+      assert.ok(
+        Object.is(
+          radiusAt(angle),
+          directionalVisibilityRadius({ ...options20, angle }),
+        ),
+      );
+    }
+  }
 });
 
 test("local weather defaults and clamps malformed inputs", () => {

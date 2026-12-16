@@ -1,4 +1,4 @@
-import { directionalVisibilityRadius } from "../core/weather.js";
+import { visibilityRadiusByBearing } from "../core/weather.js";
 import { nightSightLimit, sceneLighting } from "../core/lighting.js";
 import { rayIntersectsBounds, raySegmentDistance } from "../core/geometry.js";
 
@@ -62,19 +62,19 @@ export function createSight(ctx) {
     visibility.terrainPolygon.length = 0;
     const nearShoreLandIndices = new Set();
     let landInSight = false;
+    const weatherRadiusAt = visibilityRadiusByBearing({
+      baseWeather,
+      position: ship,
+      day: game.day,
+      voyageDistance: game.voyageDistance,
+      horizonKm: visibility.horizonKm,
+      worldUnitsPerKm: visibility.worldUnitsPerKm,
+    });
     for (let i = 0; i < visibility.rays; i++) {
       const a = (i / visibility.rays) * Math.PI * 2;
       const dx = Math.cos(a),
         dy = Math.sin(a);
-      const weatherRadius = directionalVisibilityRadius({
-        baseWeather,
-        position: ship,
-        angle: a,
-        day: game.day,
-        voyageDistance: game.voyageDistance,
-        horizonKm: visibility.horizonKm,
-        worldUnitsPerKm: visibility.worldUnitsPerKm,
-      });
+      const weatherRadius = weatherRadiusAt(a);
       const localRadius =
         nightSightLimit(lighting, weatherRadius / visibility.worldUnitsPerKm) *
         visibility.worldUnitsPerKm;
