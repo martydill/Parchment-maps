@@ -351,3 +351,32 @@ test("only stone gets engraved relief; sand stays stippled and marsh pigment sta
     assert.deepEqual(target.calls, []);
   }
 });
+
+test("coastal washes reuse one gradient per pigment on a canvas", () => {
+  const shoreline = planShoreline(poly, 811, "tropical");
+  const target = recordingContext();
+  const gradients = () =>
+    target.calls.filter(([method]) => method === "createRadialGradient").length;
+  drawCoastalWater(target.context, poly, shoreline, 12);
+  const first = gradients();
+  const washes = target.calls.filter(
+    ([method, value]) => method === "fillStyle" && value === "gradient",
+  ).length;
+  assert.ok(first > 0);
+  assert.ok(washes > first);
+  drawCoastalWater(target.context, poly, shoreline, 12);
+  assert.equal(gradients(), first);
+  assert.equal(
+    target.calls.filter(
+      ([method, value]) => method === "fillStyle" && value === "gradient",
+    ).length,
+    washes * 2,
+  );
+  // Another canvas builds its own gradients.
+  const other = recordingContext();
+  drawCoastalWater(other.context, poly, shoreline, 12);
+  assert.equal(
+    other.calls.filter(([method]) => method === "createRadialGradient").length,
+    first,
+  );
+});

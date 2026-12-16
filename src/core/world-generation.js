@@ -1,13 +1,20 @@
 import { pointInPolygon, polygonCentroid } from "./geometry.js";
 import { wrap } from "./math.js";
 
+// Called for every coastline edge of every placement attempt, so it walks the
+// points once instead of building four temporary arrays.
 function bounds(poly) {
-  return {
-    left: Math.min(...poly.map(([x]) => x)),
-    right: Math.max(...poly.map(([x]) => x)),
-    top: Math.min(...poly.map(([, y]) => y)),
-    bottom: Math.max(...poly.map(([, y]) => y)),
-  };
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  for (const [x, y] of poly) {
+    if (x < left) left = x;
+    if (x > right) right = x;
+    if (y < top) top = y;
+    if (y > bottom) bottom = y;
+  }
+  return { left, right, top, bottom };
 }
 
 function nearbyBounds(a, b, gap, offset = 0) {
@@ -53,15 +60,42 @@ function segmentsTooClose(a, b, c, d, gapSquared) {
   );
 }
 
+// Edges are listed only when a collision test first needs them: most
+// placement candidates are rejected, or accepted, on their bounds alone.
 function preparePolygon(poly) {
+  let edges = null;
   return {
     poly,
     bounds: bounds(poly),
-    edges: poly.map((a, index) => {
-      const b = poly[(index + 1) % poly.length];
-      return { a, b, bounds: bounds([a, b]) };
-    }),
+    get edges() {
+      edges ??= poly.map((a, index) => {
+        const b = poly[(index + 1) % poly.length];
+        return {
+          a,
+          b,
+          bounds: {
+            left: Math.min(a[0], b[0]),
+            right: Math.max(a[0], b[0]),
+            top: Math.min(a[1], b[1]),
+            bottom: Math.max(a[1], b[1]),
+          },
+        };
+      });
+      return edges;
+    },
   };
+}
+
+// A placed coast is tested against thousands of candidates, mostly at the
+// same few wrapped offsets, so each shifted copy is made once.
+function shiftedPolygon(prepared, offset) {
+  prepared.shifted ??= new Map();
+  let shifted = prepared.shifted.get(offset);
+  if (!shifted) {
+    shifted = prepared.poly.map(([x, y]) => [x + offset, y]);
+    prepared.shifted.set(offset, shifted);
+  }
+  return shifted;
 }
 
 function polygonsTooClose(a, b, width, gap) {
@@ -77,14 +111,23 @@ function polygonsTooClose(a, b, width, gap) {
     nearestOffset + width,
   ]) {
     if (!nearbyBounds(a.bounds, b.bounds, gap, offset)) continue;
-    const shifted = b.poly.map(([x, y]) => [x + offset, y]);
+    const shifted = shiftedPolygon(b, offset);
     if (
       pointInPolygon(a.poly[0][0], a.poly[0][1], shifted) ||
       pointInPolygon(shifted[0][0], shifted[0][1], a.poly)
     )
       return true;
-    for (const edgeA of a.edges) {
-      for (const edgeB of b.edges) {
+    // An edge pair can only be close when each edge is near the other
+    // polygon's bounds, so edges far from the other coast are dropped first.
+    const edgesA = a.edges.filter((edge) =>
+      nearbyBounds(edge.bounds, b.bounds, gap, offset),
+    );
+    if (edgesA.length === 0) continue;
+    const edgesB = b.edges.filter((edge) =>
+      nearbyBounds(a.bounds, edge.bounds, gap, offset),
+    );
+    for (const edgeA of edgesA) {
+      for (const edgeB of edgesB) {
         if (!nearbyBounds(edgeA.bounds, edgeB.bounds, gap, offset)) continue;
         if (
           segmentsTooClose(

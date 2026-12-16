@@ -174,7 +174,7 @@ import {
   configurePortPanels,
   renderShipyard,
 } from "./ui/port-panels.js";
-import { createMapOpening } from "./map-opening.js";
+import { createMapOpening, preloadMapOpeningTextures } from "./map-opening.js";
 import {
   MAP_OPENING_SEEN,
   MAP_OPENING_SEEN_KEY,
@@ -416,6 +416,8 @@ view.vw = 0;
 view.vh = 0;
 const camera = { x: 0, y: 0, zoom: 1 };
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+// Fetch the opening's photographs while the chart bakes, when it will play.
+if (playMapOpening && !reducedMotion.matches) preloadMapOpeningTextures();
 const wakeSystem = createWakeSystem(WORLD.w);
 const seaRendering = createSeaRendering({
   WORLD,
@@ -2506,7 +2508,15 @@ function loop(now) {
     requestAnimationFrame(loop);
     return;
   }
-  if (mapOpening?.active) mapOpening.render(now);
+  // Until startup has captured the first view and built the opening, the
+  // chart is hidden beneath the opening screen. Drawing it there only slowed
+  // startup down (seconds on a phone), and sailing on unseen let the voyage
+  // begin from a state that depended on how fast the device started.
+  if (!mapOpening) {
+    requestAnimationFrame(loop);
+    return;
+  }
+  if (mapOpening.active) mapOpening.render(now);
   else {
     const covered = worldCovered();
     if (
