@@ -55,7 +55,6 @@ export function encounterFrame(
         ? 1
         : smoothstep(0, 1, (t - 0.12) / 0.3) * (1 - exit),
     focus,
-    zoom: 1 + focus * 0.9,
     timeScale: reducedMotion || complete ? 1 : 1 - entrance * (1 - exit) * 0.88,
   };
 }
@@ -74,6 +73,7 @@ export function advanceEncounter(state, dt, reducedMotion = false) {
   return frame;
 }
 
+// The camera pans to the sighting and back but keeps the captain's own zoom.
 export function encounterCamera(active, frame, home, worldWidth) {
   const returning =
     active.kind !== "raider" && active.elapsed > ENCOUNTER_DURATION - 0.55;
@@ -82,8 +82,7 @@ export function encounterCamera(active, frame, home, worldWidth) {
   return {
     x: origin.x + (targetX - origin.x) * frame.focus,
     y: origin.y + (active.y - origin.y) * frame.focus,
-    zoom:
-      (active.kind === "raider" ? active.origin.zoom : home.zoom) * frame.zoom,
+    zoom: home.zoom,
   };
 }
 

@@ -68,17 +68,16 @@ test("danger preempts a sighting and bypasses its cooldown; sightings wait", () 
   );
 });
 
-test("timeline opens bars, punches in, slows play, and restores the frame", () => {
+test("timeline opens bars, focuses, slows play, and restores the frame", () => {
   assert.deepEqual(encounterFrame(-1), encounterFrame(0));
   const beginning = encounterFrame(0);
   assert.equal(beginning.bars, 0);
-  assert.equal(beginning.zoom, 1);
+  assert.equal("zoom" in beginning, false);
   assert.equal(beginning.timeScale, 1);
   const held = encounterFrame(1);
   assert.equal(held.bars, 1);
   assert.equal(held.banner, 1);
   assert.equal(held.focus, 1);
-  assert.equal(held.zoom, 1.9);
   assert.ok(held.timeScale < 0.15);
   const exit = encounterFrame(2.35);
   assert.ok(exit.focus > 0 && exit.focus < 1);
@@ -120,7 +119,7 @@ test("camera focuses on the nearest wrapped threat and returns to the moving shi
   assert.deepEqual(encounterCamera(state.active, held, camera, 1000), {
     x: 1010,
     y: 240,
-    zoom: 1.9,
+    zoom: 1,
   });
   state.active.elapsed = 2.4;
   const home = { x: 1005, y: 210, zoom: 0.8 };
@@ -140,11 +139,10 @@ test("camera focuses on the nearest wrapped threat and returns to the moving shi
   assert.equal(encounterCamera(west, held, camera, 1000).x, -5);
 });
 
-test("raider camera zoom only increases and holds the wrapped threat through completion", () => {
+test("raider camera keeps the captain's zoom and holds the wrapped threat through completion", () => {
   const state = createEncounterState();
   beginEncounter(state, raider, camera);
   const home = { x: 1005, y: 210, zoom: 0.8 };
-  let previousZoom = camera.zoom;
   for (const elapsed of [
     0,
     0.2,
@@ -159,11 +157,10 @@ test("raider camera zoom only increases and holds the wrapped threat through com
     state.active.elapsed = elapsed;
     const frame = encounterFrame(elapsed, false, "raider");
     const view = encounterCamera(state.active, frame, home, 1000);
-    assert.ok(view.zoom >= previousZoom);
-    previousZoom = view.zoom;
+    assert.equal(view.zoom, home.zoom);
     if (elapsed >= 0.65) {
       assert.equal(frame.focus, 1);
-      assert.deepEqual(view, { x: 1010, y: 240, zoom: 1.9 });
+      assert.deepEqual(view, { x: 1010, y: 240, zoom: 0.8 });
     }
   }
   const west = { ...state.active, x: 995, origin: { ...camera, x: 10 } };
@@ -173,16 +170,14 @@ test("raider camera zoom only increases and holds the wrapped threat through com
   );
   const ending = advanceEncounter(state, ENCOUNTER_DURATION);
   assert.equal(ending.complete, true);
-  assert.equal(ending.zoom, 1.9);
   assert.equal(ending.bars, 0);
   assert.equal(ending.banner, 0);
   assert.equal(state.active, null);
 });
 
-test("reduced motion keeps the title briefly with no zoom or slow motion", () => {
+test("reduced motion keeps the title briefly with no pan or slow motion", () => {
   const frame = encounterFrame(0.3, true);
   assert.equal(frame.focus, 0);
-  assert.equal(frame.zoom, 1);
   assert.equal(frame.bars, 1);
   assert.ok(frame.banner > 0);
   assert.equal(frame.timeScale, 1);
@@ -194,7 +189,6 @@ test("reduced motion keeps the title briefly with no zoom or slow motion", () =>
   for (const elapsed of [0, 0.5, 0.9, 2.6]) {
     const reduced = encounterFrame(elapsed, true, "raider");
     assert.equal(reduced.focus, 0);
-    assert.equal(reduced.zoom, 1);
     assert.equal(reduced.timeScale, 1);
   }
 });
