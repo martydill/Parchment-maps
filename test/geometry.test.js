@@ -11,6 +11,7 @@ import {
   dashIntervals,
   segmentBand,
   createWrappedPolygonLookup,
+  eachClippedStroke,
   expandPolygon,
   isLandPoint,
   pointInPolygon,
@@ -898,4 +899,89 @@ test("strokes clipped together give each stroke's polygons, point for point as c
     ),
     null,
   );
+});
+
+test("clipped strokes stream one polygon at a time through a reused buffer, as clipping them together lists them", () => {
+  const convex = [
+    [0, 0],
+    [12, 1],
+    [13, 9],
+    [2, 11],
+  ];
+  const lines = [
+    [
+      [-3, 4],
+      [16, 6],
+    ],
+    [
+      [5, -2],
+      [7, 14],
+    ],
+    [
+      [4, 5],
+      [8, 6],
+    ],
+    [
+      [20, 20],
+      [30, 25],
+    ],
+    // Its round start crosses the near edge, so its cap is clipped.
+    [
+      [1.2, 5],
+      [6, 5.5],
+    ],
+  ];
+  const strokes = [
+    { lines, width: 1.2, cap: "round", arcSteps: 3 },
+    { lines, width: 0.4, dash: [0.8, 0.6] },
+    // Fine round caps outgrow the clipping buffers.
+    { lines, width: 2, cap: "round", arcSteps: 120 },
+    { lines: [], width: 1 },
+  ];
+  const streamed = strokes.map(() => []);
+  const buffers = new Set();
+  let previous = -1;
+  assert.equal(
+    eachClippedStroke(strokes, convex, (stroke, points, count) => {
+      assert.ok(stroke >= previous, "strokes arrive in order");
+      previous = stroke;
+      buffers.add(points);
+      assert.ok(points.length >= count * 2);
+      const polygon = [];
+      for (let index = 0; index < count; index++)
+        polygon.push([points[index * 2], points[index * 2 + 1]]);
+      streamed[stroke].push(polygon);
+    }),
+    true,
+  );
+  assert.deepEqual(streamed, clipStrokesToConvexPolygon(strokes, convex));
+  assert.equal(streamed[0].length, 4);
+  assert.ok(streamed[1].length > 20);
+  // A whole fine band, and one whose clipped cap keeps over a hundred points.
+  assert.deepEqual(
+    streamed[2].map((polygon) => polygon.length),
+    [4, 4, 242, 146],
+  );
+  assert.deepEqual(streamed[3], []);
+  // Two buffers trade places as polygons are clipped, never one per polygon.
+  assert.ok(buffers.size <= 4, `${buffers.size} buffers`);
+  // A polygon that is not convex emits nothing.
+  const emitted = [];
+  assert.equal(
+    eachClippedStroke(
+      strokes,
+      [
+        [0, 0],
+        [10, 0],
+        [5, 2],
+        [10, 10],
+        [0, 10],
+      ],
+      (...args) => emitted.push(args),
+    ),
+    false,
+  );
+  assert.deepEqual(emitted, []);
+  // Bands laid out after a clip are unaffected by the shared buffers.
+  assert.deepEqual(segmentBand([0, 0], [4, 0], 2, "round", 2).length, 6);
 });

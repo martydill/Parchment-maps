@@ -54,9 +54,11 @@ export function sampleSailPoint(
     reducedMotion = false,
   },
 ) {
-  const point = a.map(
-    (value, axis) => value + (b[axis] - value) * u + (center[axis] - value) * v,
-  );
+  const point = [
+    a[0] + (b[0] - a[0]) * u + (center[0] - a[0]) * v,
+    a[1] + (b[1] - a[1]) * u + (center[1] - a[1]) * v,
+    a[2] + (b[2] - a[2]) * u + (center[2] - a[2]) * v,
+  ];
   const pressure = Math.hypot(x, y);
   const bow = Math.sin((v * Math.PI) / 2);
   const edge = v < 1 ? Math.sin((Math.PI * u) / (1 - v)) * (1 - v) : 0;
@@ -96,35 +98,39 @@ export function sailBacklight(normal, facing, lighting) {
 
 // Project a spar's shadow onto the receiving cloth plane along the shared
 // sunlight direction. Parallel rays and cloth on the sunward side receive none.
+// Points and normals are [x, y, z].
 export function sailShadowSegment(vertices, normal, a, b) {
-  const light = [LIGHT_DIRECTION.x, LIGHT_DIRECTION.y, LIGHT_DIRECTION.z];
-  const denominator = normal.reduce(
-    (sum, value, axis) => sum + value * light[axis],
-    0,
-  );
+  const lx = LIGHT_DIRECTION.x,
+    ly = LIGHT_DIRECTION.y,
+    lz = LIGHT_DIRECTION.z;
+  const denominator = 0 + normal[0] * lx + normal[1] * ly + normal[2] * lz;
   if (Math.abs(denominator) < 0.08) return null;
-  const project = (point) => {
-    const distance =
-      normal.reduce(
-        (sum, value, axis) => sum + value * (point[axis] - vertices[0][axis]),
-        0,
-      ) / denominator;
-    return {
-      distance,
-      point: point.map(
-        (value, axis) => value - light[axis] * Math.max(0, distance),
-      ),
-    };
+  const origin = vertices[0];
+  // How far each end stands off the cloth along the light.
+  const offset = (point) =>
+    (0 +
+      normal[0] * (point[0] - origin[0]) +
+      normal[1] * (point[1] - origin[1]) +
+      normal[2] * (point[2] - origin[2])) /
+    denominator;
+  const cast = (point, distance) => {
+    const drop = Math.max(0, distance);
+    return [point[0] - lx * drop, point[1] - ly * drop, point[2] - lz * drop];
   };
-  const start = project(a);
-  const end = project(b);
-  if (start.distance <= 0 && end.distance <= 0) return null;
+  const startDistance = offset(a);
+  const endDistance = offset(b);
+  if (startDistance <= 0 && endDistance <= 0) return null;
   // Clip the segment at the receiver before Canvas clips to its triangle.
-  if (start.distance < 0 || end.distance < 0) {
-    const t = start.distance / (start.distance - end.distance);
-    const crossing = a.map((value, axis) => value + (b[axis] - value) * t);
-    if (start.distance < 0) start.point = crossing;
-    else end.point = crossing;
+  if (startDistance < 0 || endDistance < 0) {
+    const t = startDistance / (startDistance - endDistance);
+    const crossing = [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+    return startDistance < 0
+      ? [crossing, cast(b, endDistance)]
+      : [cast(a, startDistance), crossing];
   }
-  return [start.point, end.point];
+  return [cast(a, startDistance), cast(b, endDistance)];
 }
