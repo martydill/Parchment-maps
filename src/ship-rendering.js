@@ -912,9 +912,16 @@ function paintFaces(c, faces, z) {
 }
 
 function drawLine3d(c, a, b, heading, color, width, z, motion, alpha = 1) {
+  c.save();
+  strokeLine3d(c, a, b, heading, color, width, z, motion, alpha);
+  c.restore();
+}
+
+// drawLine3d without a save and restore of its own, for runs of lines that
+// the caller wraps in one: each line sets every property it strokes with.
+function strokeLine3d(c, a, b, heading, color, width, z, motion, alpha = 1) {
   const pa = projectedPoint(a, heading, motion);
   const pb = projectedPoint(b, heading, motion);
-  c.save();
   c.globalAlpha = alpha;
   c.strokeStyle = parchmentGrade(color);
   c.lineWidth = width / z;
@@ -923,7 +930,6 @@ function drawLine3d(c, a, b, heading, color, width, z, motion, alpha = 1) {
   c.moveTo(pa[0], pa[1]);
   c.lineTo(pb[0], pb[1]);
   c.stroke();
-  c.restore();
 }
 
 function sailFaces(
@@ -1950,13 +1956,15 @@ function drawShipModel(
   // Moving hems hold the silhouette together; ragged threads border the real
   // gaps in damaged cloth without filling those holes back in.
   {
+    c.save();
     for (const sail of sails) {
       for (const [a, b] of sail.seams)
         if (livery?.bordered)
-          drawLine3d(c, a, b, heading, color, 0.95, z, motion, 0.92);
-        else drawLine3d(c, a, b, heading, "rgba(70,49,29,.75)", 0.3, z, motion);
+          strokeLine3d(c, a, b, heading, color, 0.95, z, motion, 0.92);
+        else
+          strokeLine3d(c, a, b, heading, "rgba(70,49,29,.75)", 0.3, z, motion);
       for (const [a, b] of sail.fringes)
-        drawLine3d(
+        strokeLine3d(
           c,
           a,
           b,
@@ -1968,6 +1976,7 @@ function drawShipModel(
           0.9,
         );
     }
+    c.restore();
   }
 
   if (honors) drawHonorMarks(c, profile, heading, z, motion, honors);
@@ -1988,7 +1997,8 @@ function drawShipModel(
   // the larger merchant hulls read clearly even at chart scale.
   const railY = profile.length * 0.39;
   const railZ = deckHeight(profile, 0.39) + cabinHeight + 0.45;
-  drawLine3d(
+  c.save();
+  strokeLine3d(
     c,
     [-cabinWidth, railY, railZ],
     [cabinWidth, railY, railZ],
@@ -2001,7 +2011,7 @@ function drawShipModel(
   for (const side of [-1, 1]) {
     const xSide = side * cabinWidth * 0.74;
     for (const yWindow of [profile.length * 0.23, profile.length * 0.32]) {
-      drawLine3d(
+      strokeLine3d(
         c,
         [xSide, yWindow, deckHeight(profile, 0.3) + cabinHeight * 0.43],
         [xSide, yWindow, deckHeight(profile, 0.3) + cabinHeight * 0.64],
@@ -2013,7 +2023,7 @@ function drawShipModel(
       );
     }
     // Small rail caps catch the shared scene light, without metallic outlines.
-    drawLine3d(
+    strokeLine3d(
       c,
       [side * cabinWidth, railY - 0.6, railZ + 0.12],
       [side * cabinWidth, railY + 0.6, railZ + 0.12],
@@ -2025,6 +2035,7 @@ function drawShipModel(
       0.85,
     );
   }
+  c.restore();
   shipDeckLines(c, profile, heading, z, motion);
   if (isPlayer && crew > 0.02)
     drawDeckCrew(c, profile, heading, z, motion, crew);
@@ -2038,10 +2049,11 @@ function drawShipModel(
 
   // Standing rigging and bowsprit give the model a readable three dimensional
   // silhouette. Cloth and its seams share a curved, wind-driven surface.
+  c.save();
   if (hasBowsprit(profile)) {
     const [heel, tip] = bowsprit(profile);
-    drawLine3d(c, heel, tip, heading, "#3a2618", 1.1, z, motion);
-    drawLine3d(
+    strokeLine3d(c, heel, tip, heading, "#3a2618", 1.1, z, motion);
+    strokeLine3d(
       c,
       heel.map((v, axis) => v + (axis === 2 ? 0.3 : 0)),
       tip.map((v, axis) => v + (axis === 2 ? 0.3 : 0)),
@@ -2058,9 +2070,18 @@ function drawShipModel(
     const top = [0, mast.y, mast.height];
     const cap = [0, mast.y, mast.height * 0.62];
     // Lower masts are stout; the topmasts above the cap taper to the truck.
-    drawLine3d(c, [0, mast.y, base], cap, heading, "#2f2015", 1.45, z, motion);
-    drawLine3d(c, cap, top, heading, "#352519", 0.85, z, motion);
-    drawLine3d(
+    strokeLine3d(
+      c,
+      [0, mast.y, base],
+      cap,
+      heading,
+      "#2f2015",
+      1.45,
+      z,
+      motion,
+    );
+    strokeLine3d(c, cap, top, heading, "#352519", 0.85, z, motion);
+    strokeLine3d(
       c,
       [-0.75, mast.y, base + 1.3],
       [0.75, mast.y, base + 1.3],
@@ -2071,7 +2092,7 @@ function drawShipModel(
       motion,
       0.8,
     );
-    drawLine3d(
+    strokeLine3d(
       c,
       [-0.35, mast.y, base + 1],
       [-0.25, mast.y, mast.height - 1],
@@ -2083,8 +2104,8 @@ function drawShipModel(
       0.85,
     );
     for (const [a, b] of mastSpars(mast, profile, index)) {
-      drawLine3d(c, a, b, heading, "#3b2819", 0.95, z, motion);
-      drawLine3d(
+      strokeLine3d(c, a, b, heading, "#3b2819", 0.95, z, motion);
+      strokeLine3d(
         c,
         a.map((v, axis) => v + (axis === 2 ? 0.25 : 0)),
         b.map((v, axis) => v + (axis === 2 ? 0.25 : 0)),
@@ -2097,6 +2118,7 @@ function drawShipModel(
       );
     }
   }
+  c.restore();
 
   // A tiny two-tone pennant is the only bright color on the timber model.
   const leadMast = profile.masts[Math.floor(profile.masts.length / 2)];
