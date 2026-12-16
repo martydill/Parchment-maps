@@ -468,36 +468,44 @@ export function drawHullReflection(c, profile, heading, environment = {}) {
   const time = environment.reducedMotion ? 0 : (environment.time ?? 0);
   const roughness = environment.roughness ?? 0;
   const daylight = environment.lighting?.daylight ?? 1;
-  const polygons = hullFaces(profile).map(({ vertices }) => {
-    const points = vertices.map((vertex) => {
-      const point = rotatePoint(vertex, motion);
-      return [point.x, point.y + Math.max(0, point.z) * MAP_TILT_TAN];
-    });
-    // Matching winding makes one ink silhouette, without dark seams where
-    // adjacent or overlapping hull faces meet in the mirrored projection.
-    const area = points.reduce((sum, [x, y], index) => {
-      const next = points[(index + 1) % points.length];
-      return sum + x * next[1] - next[0] * y;
-    }, 0);
-    return area < 0 ? points.toReversed() : points;
-  });
-  const points = polygons.flat();
-  const left = Math.min(...points.map(([x]) => x)) - 6;
-  const right = Math.max(...points.map(([x]) => x)) + 6;
-  const top = Math.min(...points.map(([, y]) => y));
-  const bottom = Math.max(...points.map(([, y]) => y));
-  const sliceHeight = (bottom - top) / 8;
-  const phase = (environment.seed ?? 0) * 2.399963;
   // Every slice fills the same silhouette, so trace it once. A Path2D keeps
   // its coordinates in user space, so each slice's ripple shift still applies.
   const silhouette = new Path2D();
-  for (const polygon of polygons) {
-    polygon.forEach(([x, y], index) => {
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  for (const { vertices } of hullFaces(profile)) {
+    const points = [];
+    for (const vertex of vertices) {
+      const point = rotatePoint(vertex, motion);
+      points.push([point.x, point.y + Math.max(0, point.z) * MAP_TILT_TAN]);
+    }
+    // Matching winding makes one ink silhouette, without dark seams where
+    // adjacent or overlapping hull faces meet in the mirrored projection.
+    let area = 0;
+    for (let index = 0; index < points.length; index++) {
+      const next = points[(index + 1) % points.length];
+      area = area + points[index][0] * next[1] - next[0] * points[index][1];
+    }
+    if (area < 0) points.reverse();
+    // The silhouette is only filled, and a fill closes every subpath itself.
+    // An explicit closePath would cost more each time: Chromium measures the
+    // whole path so far on every call.
+    for (let index = 0; index < points.length; index++) {
+      const [x, y] = points[index];
       if (index) silhouette.lineTo(x, y);
       else silhouette.moveTo(x, y);
-    });
-    silhouette.closePath();
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
   }
+  left -= 6;
+  right += 6;
+  const sliceHeight = (bottom - top) / 8;
+  const phase = (environment.seed ?? 0) * 2.399963;
 
   for (let row = 0; row < 8; row++) {
     const ripple = sampleWaterReflection(time + phase, row, roughness);
@@ -1759,15 +1767,20 @@ function drawCastShadow(c, faces, sheer, spars, heading, motion, lighting) {
   c.fillStyle = `rgba(42,52,40,${(0.075 * strength).toFixed(3)})`;
   c.beginPath();
   for (const polygon of polygons) {
-    const area = polygon.reduce((sum, [x, y], index) => {
+    let area = 0;
+    for (let index = 0; index < polygon.length; index++) {
       const next = polygon[(index + 1) % polygon.length];
-      return sum + x * next[1] - next[0] * y;
-    }, 0);
-    const points = area < 0 ? polygon.toReversed() : polygon;
-    points.forEach(([x, y], index) =>
-      index ? c.lineTo(x, y) : c.moveTo(x, y),
-    );
-    c.closePath();
+      area = area + polygon[index][0] * next[1] - next[0] * polygon[index][1];
+    }
+    if (area < 0) polygon.reverse();
+    // This path is only filled, and a fill closes every subpath itself. An
+    // explicit closePath would cost more each time: Chromium measures the
+    // whole path so far on every call.
+    for (let index = 0; index < polygon.length; index++) {
+      const [x, y] = polygon[index];
+      if (index) c.lineTo(x, y);
+      else c.moveTo(x, y);
+    }
   }
   c.fill();
   c.strokeStyle = `rgba(42,52,40,${(0.06 * strength).toFixed(3)})`;
