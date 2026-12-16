@@ -11,12 +11,6 @@ const run = promisify(execFile);
 const paths = [
   "assets/map-opening/table-weathered.jpg",
   "assets/map-opening/parchment-weathered.jpg",
-  "assets/vessels/cutter.webp",
-  "assets/vessels/sloop.webp",
-  "assets/vessels/carrack.webp",
-  "assets/vessels/barque.webp",
-  "assets/vessels/brig.webp",
-  "assets/vessels/dhow.webp",
   "assets/expeditions/scout.webp",
   "assets/expeditions/expedition.webp",
   "assets/expeditions/deep.webp",
@@ -99,21 +93,21 @@ test("single-file packaging inlines stylesheet-only images directly", async () =
 });
 
 test("single-file packaging rejects images the game never references", async () => {
-  const referenced = paths.filter((path) => !path.endsWith("dhow.webp"));
+  const referenced = paths.filter((path) => !path.endsWith("deep.webp"));
   await assert.rejects(
     assemble(
       `const materials = ${JSON.stringify(referenced.map((path) => `./${path}`))};`,
     ),
-    /Asset is not referenced by the game: assets\/vessels\/dhow\.webp/,
+    /Asset is not referenced by the game: assets\/expeditions\/deep\.webp/,
   );
 });
 
 test("single-file packaging rejects references it cannot replace", async () => {
   await assert.rejects(
     assemble(
-      `const materials = ${JSON.stringify(paths.map((path) => `./${path}`))}; const stray = './assets/vessels/brig.webp';`,
+      `const materials = ${JSON.stringify(paths.map((path) => `./${path}`))}; const stray = './assets/expeditions/scout.webp';`,
     ),
-    /Asset has a reference that cannot be embedded: assets\/vessels\/brig\.webp/,
+    /Asset has a reference that cannot be embedded: assets\/expeditions\/scout\.webp/,
   );
 });
 

@@ -3,20 +3,8 @@ import { platePins } from "../core/ship-plate.js";
 import { shipPlateUrl } from "../ship-plate-rendering.js";
 
 // One engraved vessel plate is shared by the catalog and dock inspection.
-// The painted images remain the fallback where no canvas can engrave one.
-const VESSEL_ART = {
-  cutter: "./assets/vessels/cutter.webp",
-  sloop: "./assets/vessels/sloop.webp",
-  carrack: "./assets/vessels/carrack.webp",
-  barque: "./assets/vessels/barque.webp",
-  brig: "./assets/vessels/brig.webp",
-  dhow: "./assets/vessels/dhow.webp",
-  // No plate of her own yet: the galleon borrows the carrack's painting.
-  galleon: "./assets/vessels/carrack.webp",
-};
-
 function vesselArtworkUrl(id = "cutter") {
-  return shipPlateUrl(id) || VESSEL_ART[id] || VESSEL_ART.cutter;
+  return shipPlateUrl(id) ?? "";
 }
 
 export function vesselIllustration(id = "cutter") {
