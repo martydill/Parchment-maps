@@ -18,7 +18,7 @@ import {
   repairOperations,
   resolveHostileEncounter,
 } from "./operations.js";
-import { crewWeeklyWage } from "./crew.js";
+import { crewWeeklyWage, WAGE_PERIOD_DAYS } from "./crew.js";
 import { fleetPirateModifiers } from "./fortune.js";
 import { SPECIALIST_ROSTER, specialistPower } from "./specialists.js";
 import {
@@ -47,7 +47,7 @@ const FLEET_TRIANGLE_SUGGEST_LIMIT = 4;
 const FLEET_STORM_CHANCE = 0.18;
 const FLEET_PIRATE_RISK = 0.5;
 const FLEET_REPAIR_CONDITION = 45;
-// A day in the yard (two watches) mends a fleet vessel.
+// A day in the yard mends a fleet vessel.
 const FLEET_REPAIR_DAYS = 1;
 export const FLEET_REPAIR_COST_PER_POINT = 2;
 const FLEET_LAYUP_WAGE_MULTIPLIER = 0.5;
@@ -369,9 +369,9 @@ export function commissionFleetShip(game, classId, name, options = {}) {
     ship.origin = options.homePort;
   }
   // A vessel commissioned mid-game must not be back-charged wages for the weeks
-  // before it was launched: align its first wage day to one week from today.
+  // before it was launched: align its first wage day to one wage period on.
   const today = Math.max(0, Math.floor(Number(game.day) || 0));
-  ship.operations.wagesDueDay = today + 7;
+  ship.operations.wagesDueDay = today + WAGE_PERIOD_DAYS;
   state.ships.push(ship);
   return { ok: true, ship, cost };
 }
@@ -480,7 +480,9 @@ export function assignRoute(game, shipId, routeSpec, ctx) {
   if (!built.ok) return built;
   // Elsewhere, she first sails empty-handed from her berth to join it.
   if (berth && !ports.includes(berth)) {
-    const approach = buildLeg(berth, ports[0], ctx);
+    // Off the merchant lanes, she follows the charted passage instead.
+    const approach =
+      buildLeg(berth, ports[0], ctx) ?? buildPassageLeg(berth, ports[0], ctx);
     if (!approach)
       return {
         ok: false,
@@ -636,6 +638,17 @@ function buildLeg(origin, destination, ctx) {
     pathLength(points) > pathLength(passage) * FLEET_LANE_DETOUR_LIMIT
   )
     points = passage;
+  return {
+    a: origin,
+    b: destination,
+    points,
+    routeLength: pathLength(points),
+  };
+}
+
+function buildPassageLeg(origin, destination, ctx) {
+  const points = ctx?.planPassage?.(origin, destination);
+  if (!Array.isArray(points) || points.length < 2) return null;
   return {
     a: origin,
     b: destination,

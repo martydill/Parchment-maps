@@ -14,9 +14,19 @@ import {
   stepBroadside,
 } from "../core/broadside.js";
 import { clamp, wrappedDelta } from "../core/math.js";
+import {
+  createNoticeGates,
+  fireNoticeGate,
+  tickNoticeGate,
+} from "../core/notices.js";
 import { combatEnemyProfile } from "../core/operations.js";
 import { segmentClear } from "../core/navfield.js";
-import { specialistCombatBonus, specialistPower } from "../core/specialists.js";
+import { SHIP_BOW_CLEARANCE } from "../core/sailing.js";
+import {
+  specialistCombatBonus,
+  specialistPower,
+  specialistsAboard,
+} from "../core/specialists.js";
 
 // Effects older than this many are dropped, oldest first.
 export const MAX_BROADSIDE_EFFECTS = 160;
@@ -75,6 +85,8 @@ export function createBroadsideSession(ctx) {
         : { x: ship.x + 220, y: ship.y, angle: Math.PI },
       worldWidth: WORLD.w,
       isOpen: raiderOpenWater,
+      clearPath: (from, to) =>
+        segmentClear(seaField, from.x, from.y, to.x, to.y),
     });
     const weather = currentWeather();
     session.broadside = createBroadsideState({
@@ -86,11 +98,11 @@ export function createBroadsideSession(ctx) {
       profile,
       playerStats: {
         ...stats,
-        defense: stats.defense + specialistCombatBonus(game.specialists),
+        defense: stats.defense + specialistCombatBonus(specialistsAboard(game)),
       },
       morale: game.operations.morale,
       components: game.operations.components,
-      gunnery: specialistPower(game.specialists, "gunner"),
+      gunnery: specialistPower(specialistsAboard(game), "gunner"),
       player: { x: ship.x, y: ship.y, angle: ship.angle },
       enemy,
     });
@@ -245,10 +257,11 @@ export function createBroadsideSession(ctx) {
         showMessage("Grapnels cut · the ships drift apart.", 2);
         announceBroadside("Cut free. The ships are no longer grappled.");
       } else if (event.type === "aground") {
-        if (session.edgeMessageCooldown <= 0 && !encounterTitleShowing()) {
+        const gates = (session.noticeGates ??= createNoticeGates());
+        const shoal = fireNoticeGate(gates.shoal, !encounterTitleShowing());
+        gates.shoal = shoal.gate;
+        if (shoal.show)
           showMessage("Shoal water — bear away from the coast.", 1.8);
-          session.edgeMessageCooldown = 2;
-        }
       }
     }
   }
@@ -258,7 +271,8 @@ export function createBroadsideSession(ctx) {
    * the camera framing both ships, and the wake. Returns the duel readout.
    */
   function stepDuel(dt, helm) {
-    session.edgeMessageCooldown = Math.max(0, session.edgeMessageCooldown - dt);
+    const gates = (session.noticeGates ??= createNoticeGates());
+    gates.shoal = tickNoticeGate(gates.shoal, dt);
     const command = {
       active: helm.active,
       desiredAngle: helm.active
@@ -277,6 +291,8 @@ export function createBroadsideSession(ctx) {
       routeToward: raiderRouteToward,
       clearPath: (from, to) =>
         segmentClear(seaField, from.x, from.y, to.x, to.y),
+      // The player's hull meets the coast at the bow, as on the open chart.
+      bowClearance: SHIP_BOW_CLEARANCE,
     });
     syncBroadsideWorld();
     handleBroadsideEvents(events);

@@ -5,7 +5,9 @@ import { createPreferences } from "../src/game/preferences.js";
 import {
   ADAPTIVE_RESOLUTION_KEY,
   AUDIO_KEY,
+  FPS_COUNTER_KEY,
   GRAPHICS_KEY,
+  TILT_SHIFT_KEY,
   WEBGL_EFFECTS_KEY,
 } from "../src/storage-keys.js";
 import { createMemoryStorage } from "./helpers/test-world.js";
@@ -15,7 +17,57 @@ test("a fresh install starts on Auto, full resolution, plain canvas", () => {
   assert.equal(preferences.graphics, "auto");
   assert.equal(preferences.adaptiveResolution, false);
   assert.equal(preferences.webglEffects, false);
+  assert.equal(preferences.fpsCounter, false);
+  assert.equal(preferences.tiltShift, false);
   assert.equal(typeof preferences.audio.enabled, "boolean");
+});
+
+test("the frame-rate readout is shown only when stored as on", () => {
+  for (const [stored, expected] of [
+    ["true", true],
+    ["false", false],
+    ["yes", false],
+    [null, false],
+  ]) {
+    const storage = createMemoryStorage();
+    if (stored !== null) storage.setItem(FPS_COUNTER_KEY, stored);
+    assert.equal(createPreferences({ storage }).fpsCounter, expected);
+  }
+  const storage = createMemoryStorage();
+  const preferences = createPreferences({ storage });
+  preferences.setFpsCounter(true);
+  assert.equal(preferences.fpsCounter, true);
+  assert.equal(storage.getItem(FPS_COUNTER_KEY), "true");
+  preferences.setFpsCounter(0);
+  assert.equal(storage.getItem(FPS_COUNTER_KEY), "false");
+  const automated = createMemoryStorage();
+  createPreferences({ storage: automated, automated: true }).setFpsCounter(
+    true,
+  );
+  assert.equal(automated.getItem(FPS_COUNTER_KEY), null);
+});
+
+test("tilt-shift focus is on only when stored as on, and saves its toggle", () => {
+  for (const [stored, expected] of [
+    ["true", true],
+    ["false", false],
+    ["1", false],
+    [null, false],
+  ]) {
+    const storage = createMemoryStorage();
+    if (stored !== null) storage.setItem(TILT_SHIFT_KEY, stored);
+    assert.equal(createPreferences({ storage }).tiltShift, expected);
+  }
+  const storage = createMemoryStorage();
+  const preferences = createPreferences({ storage });
+  preferences.setTiltShift("yes");
+  assert.equal(preferences.tiltShift, true);
+  assert.equal(storage.getItem(TILT_SHIFT_KEY), "true");
+  preferences.setTiltShift(null);
+  assert.equal(storage.getItem(TILT_SHIFT_KEY), "false");
+  const automated = createMemoryStorage();
+  createPreferences({ storage: automated, automated: true }).setTiltShift(true);
+  assert.equal(automated.getItem(TILT_SHIFT_KEY), null);
 });
 
 test("stored preferences are read back, and bad ones fall back", () => {

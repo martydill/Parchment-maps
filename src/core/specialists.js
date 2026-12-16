@@ -31,8 +31,8 @@ export const SPECIALIST_ROSTER = Object.freeze(
       "Boatswain",
       "Mara Flint",
       "⚓",
-      "Blackcliff",
-      "Free Captains' Brotherhood",
+      PORT_NAMES.drazhOvek,
+      FACTION_NAMES.freeKeelBrotherhood,
       "Reduces hull and rigging wear.",
       "Harsh discipline can cost morale.",
       "Command a ship rebuilt by her own hands.",
@@ -42,8 +42,8 @@ export const SPECIALIST_ROSTER = Object.freeze(
       "Gunner",
       "Bram Calder",
       "✹",
-      "Emberward",
-      "Emberward Naval Office",
+      PORT_NAMES.cindervaleStrand,
+      FACTION_NAMES.blackHammerCompact,
       "Adds combat power and intimidation.",
       "Despises surrender.",
       "Defeat the corsair called the Pale Jackal.",
@@ -54,7 +54,7 @@ export const SPECIALIST_ROSTER = Object.freeze(
       "Dr. Ilyan Sable",
       "✚",
       PORT_NAMES.mirravel,
-      "Communion of the Drowned Bell",
+      FACTION_NAMES.diversCommunion,
       "Mitigates voyage morale loss.",
       "Demands costly medicines.",
       "Publish a cure for red-tide fever.",
@@ -64,7 +64,7 @@ export const SPECIALIST_ROSTER = Object.freeze(
       "Factor",
       "Nadiya Vale",
       "§",
-      "Pearlstrand",
+      PORT_NAMES.pearlspirel,
       FACTION_NAMES.pearlSenate,
       "Improves contract rewards.",
       "Proud patrons expect success.",
@@ -75,7 +75,7 @@ export const SPECIALIST_ROSTER = Object.freeze(
       "Smuggler",
       "Kestrel Rook",
       "☾",
-      "Miremouth",
+      PORT_NAMES.mirelune,
       FACTION_NAMES.knivesOfOrraVey,
       "Improves forged papers and concealed cargo.",
       "Old debts attract attention.",
@@ -86,8 +86,8 @@ export const SPECIALIST_ROSTER = Object.freeze(
       "Naturalist",
       "Tomas Reed",
       "❧",
-      "Verdant Reach",
-      "League of the Hooded Lantern",
+      PORT_NAMES.verdigate,
+      FACTION_NAMES.lanternLeague,
       "Improves exploration outcomes.",
       "Takes risks for rare specimens.",
       "Complete a living atlas.",
@@ -276,10 +276,39 @@ export function normalizeSpecialistState(value) {
     }),
     lastEventDay: nonnegativeInteger(value?.lastEventDay),
     lastAmbitionDay: nonnegativeInteger(value?.lastAmbitionDay),
+    ...awayField(value?.away),
   };
 }
 
+// Officers who command another vessel of the fleet are not aboard the
+// flagship, so their skills and unlocked abilities serve that ship alone.
+// `away` is transient: it marks a view of the state, never a saved field.
+function awayField(value) {
+  if (!Array.isArray(value)) return {};
+  const away = SPECIALIST_ROSTER.map(({ id }) => id).filter((id) =>
+    value.includes(id),
+  );
+  return away.length ? { away } : {};
+}
+
+const officerAway = (state, id) =>
+  Array.isArray(state?.away) && state.away.includes(id);
+
+// The specialists serving aboard the flagship: the saved state, with the
+// officers given a fleet command marked away.
+export function specialistsAboard(game) {
+  const assignments = game?.fleet?.captainAssignments;
+  return normalizeSpecialistState({
+    ...game?.specialists,
+    away:
+      assignments && typeof assignments === "object"
+        ? Object.keys(assignments)
+        : [],
+  });
+}
+
 export function officerAbilityUnlocked(state, id) {
+  if (officerAway(state, id)) return false;
   return normalizeSpecialistState(state).officers.some(
     (officer) => officer.id === id && officer.ambition.status === "completed",
   );
@@ -408,6 +437,7 @@ export function resolveOfficerAmbition(
 }
 
 export function specialistPower(state, id) {
+  if (officerAway(state, id)) return 0;
   const officer = normalizeSpecialistState(state).officers.find(
     (item) => item.id === id,
   );

@@ -216,10 +216,15 @@ export function voyageWarnings(operations, estimate, contracts = []) {
     )
       continue;
     const earliest = estimate.earliestArrivalDay ?? estimate.arrivalDay;
+    // Past the grace days a late delivery is refused, so say whether the
+    // passage still earns the reduced fee or nothing at all.
+    const lastPaidDay = contract.deadline + lateDeliveryGraceDays(contract);
     warnings.push(
-      earliest > contract.deadline
-        ? `${contract.title} is due Day ${contract.deadline}; this passage arrives after it.`
-        : `${contract.title} is due Day ${contract.deadline}; only a brisk passage makes it.`,
+      earliest > lastPaidDay
+        ? `${contract.title} is due Day ${contract.deadline}; this passage arrives too late to be paid.`
+        : earliest > contract.deadline
+          ? `${contract.title} is due Day ${contract.deadline}; this passage arrives after it, for about half the pay.`
+          : `${contract.title} is due Day ${contract.deadline}; only a brisk passage makes it.`,
     );
   }
   if (operations.provisions < estimate.provisionsNeeded) {

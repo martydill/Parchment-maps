@@ -172,17 +172,26 @@ test("purchase failures do not mutate coins or equipment", () => {
 test("ships are purchased once and owned classes can be selected freely", () => {
   const game = createGameState();
   game.coins = 5700;
+  game.operations.components.hull = 57;
+  game.operations.components.rudder = 40;
+  game.operations.condition = 79;
   const purchase = buyOrSelectShipClass(game, "sloop");
+  assert.equal(game.operations.components.hull, 100);
+  assert.equal(game.operations.components.rudder, 100);
+  assert.equal(game.operations.condition, 100);
   assert.equal(purchase.ok, true);
   assert.equal(purchase.purchased, true);
   assert.equal(game.coins, 240);
   assert.equal(game.shipUpgrades.activeClass, "sloop");
   assert.ok(game.shipUpgrades.ownedClasses.includes("sloop"));
 
+  game.operations.components.hull = 64;
   buyOrSelectShipClass(game, "cutter");
   const selected = buyOrSelectShipClass(game, "sloop");
   assert.equal(selected.ok, true);
   assert.equal(selected.purchased, false);
+  // Changing between owned vessels repairs nothing.
+  assert.equal(game.operations.components.hull, 64);
   assert.equal(game.coins, 240);
 });
 

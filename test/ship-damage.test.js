@@ -106,12 +106,15 @@ test("fresh repair patches decay day by day and older saves show none", () => {
   );
   assert.equal(visuals.patch, 1);
   assert.equal(visuals.patchedDay, 40);
-  assert.equal(
-    shipDamageVisuals(
-      operationsWith({ hull: 100, rigging: 100 }, { patchedDay: 40 }),
-      { day: 40 + Math.floor(REPAIR_PATCH_DAYS / 2) },
-    ).patch,
-    0.5,
+  // Patches weather over four two-watch days: a little over one of today's.
+  assert.ok(
+    Math.abs(
+      shipDamageVisuals(
+        operationsWith({ hull: 100, rigging: 100 }, { patchedDay: 40 }),
+        { day: 41 },
+      ).patch -
+        (1 - 1 / REPAIR_PATCH_DAYS),
+    ) < 1e-9,
   );
   assert.equal(
     shipDamageVisuals(

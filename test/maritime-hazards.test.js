@@ -188,7 +188,9 @@ test("shoal exposure uses elliptical bounds and wrapped longitude", () => {
 
 test("storms trigger once per sufficiently rough weather cycle", () => {
   assert.equal(stormCycle(1, 0), 0);
-  assert.equal(stormCycle(4, 400), 1);
+  // A six-watch day advances the cycle as six of the original days did.
+  assert.equal(stormCycle(2, 400), 1);
+  assert.equal(stormCycle(4, 400), 5);
   assert.equal(
     shouldTriggerStorm(createMaritimeHazardState(), {
       day: 1,
@@ -212,8 +214,8 @@ test("storms trigger once per sufficiently rough weather cycle", () => {
     shouldTriggerStorm(
       { lastStormCycle: -1, lastStormDay: 1 },
       {
-        // Within the two-day cooldown.
-        day: 2,
+        // Within the one-day cooldown (three watches, rounded up).
+        day: 1,
         voyageDistance: 0,
         roughness: 0.6,
       },

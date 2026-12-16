@@ -15,7 +15,7 @@ import {
   surveyMatchingSites,
 } from "../core/contracts.js";
 import { contractCargoNames, contractRoutes } from "../data/contract-routes.js";
-import { contractConflict } from "../core/factions.js";
+import { contractAcceptBlocker } from "../core/factions.js";
 import {
   contractOutcome,
   maybeCreateObligation,
@@ -26,7 +26,12 @@ import { formatCrowns } from "../core/economy.js";
 import { inEarlyVoyageGrace } from "../core/early-voyage.js";
 import { leaguesText } from "../core/sailing.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
-import { specialistRewardMultiplier } from "../core/specialists.js";
+import {
+  specialistRewardMultiplier,
+  specialistsAboard,
+} from "../core/specialists.js";
+
+import { deliveryMilestone } from "../core/impact.js";
 
 export function createContractsFlow(ctx) {
   const {
@@ -34,6 +39,7 @@ export function createContractsFlow(ctx) {
     addNews,
     briskPassageDays,
     cargoCount,
+    celebrate = () => {},
     changeStanding,
     game,
     getPortByName,
@@ -73,12 +79,33 @@ export function createContractsFlow(ctx) {
     return result.offer;
   }
 
+  // A site counts toward a survey only once: a discovery whose fate is
+  // decided, or a landing already surveyed, is spent.
+  function surveySiteHandled(site, target) {
+    return target === "exploration"
+      ? game.exploration?.sites?.[site.id]?.status === "surveyed"
+      : Boolean(game.discoveries?.found?.[site.id]?.disposition);
+  }
+
+  function openSurveySites(contract) {
+    return surveyMatchingSites(
+      contract,
+      { discovery: discoverySites, exploration: explorationSites },
+      { handled: surveySiteHandled },
+    );
+  }
+
   function makeSurveyContractOffer(origin, index) {
     const result = createSurveyContractOffer({
       origin,
       index,
       day: game.day,
       serial: game.contractSerial,
+      hasSites: (survey) =>
+        openSurveySites({
+          kind: "survey",
+          survey: { ...survey, completed: [] },
+        }).length >= survey.required,
     });
     game.contractSerial = result.nextSerial;
     return result.offer;
@@ -118,18 +145,13 @@ export function createContractsFlow(ctx) {
       index = offers.findIndex((c) => c.id === id);
     if (index < 0) return;
     const contract = offers[index];
-    const conflict = contractConflict(
-      contract,
-      game.activeContracts,
-      game.factionCharter,
-    );
-    if (conflict) return showMessage(conflict);
-    if (game.activeContracts.length >= 3)
-      return showMessage("You can manage at most three active contracts.");
-    if (cargoCount() + contract.cargoUnits > game.holdMax)
-      return showMessage(
-        "Not enough hold space for the sealed contract cargo.",
-      );
+    const blocker = contractAcceptBlocker(contract, {
+      activeContracts: game.activeContracts,
+      charter: game.factionCharter,
+      holdUsed: cargoCount(),
+      holdMax: game.holdMax,
+    });
+    if (blocker) return showMessage(blocker.reason);
     contract.acceptedDay = game.day;
     contract.deadline = contractDeadline(contract, game.day, {
       newCaptain: inEarlyVoyageGrace(game),
@@ -183,6 +205,7 @@ export function createContractsFlow(ctx) {
 
   function completeSurveyContracts(event) {
     const remaining = [];
+    const deliveredBefore = game.completedContracts;
     for (const contract of game.activeContracts) {
       const progress = surveyContractProgress(contract, event);
       if (!progress?.complete) {
@@ -204,22 +227,29 @@ export function createContractsFlow(ctx) {
       );
       changeStanding(contract.faction, rewards.standing);
       game.completedContracts++;
-      playCue("contract");
+      if (!deliveryMilestone(deliveredBefore, game.completedContracts))
+        playCue("contract");
       addNews(
         "Survey contract fulfilled",
         `${contract.title} earned ${formatCrowns(rewards.coins)}, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
       );
     }
     game.activeContracts = remaining;
+    announceDeliveryMilestone(deliveredBefore);
+  }
+
+  // A title card and fanfare when deliveries since `before` cross a milestone.
+  function announceDeliveryMilestone(before) {
+    const milestone = deliveryMilestone(before, game.completedContracts);
+    if (!milestone) return;
+    playCue("milestone");
+    celebrate(milestone);
   }
 
   // A pointer to the nearest site that would count toward a survey commission:
   // its distance and direction from the ship and the harbor it lies nearest.
   function surveyLeadFor(contract) {
-    const sites = surveyMatchingSites(contract, {
-      discovery: discoverySites,
-      exploration: explorationSites,
-    });
+    const sites = openSurveySites(contract);
     let nearest = null;
     let best = Infinity;
     for (const site of sites) {
@@ -247,7 +277,7 @@ export function createContractsFlow(ctx) {
     return promisedContractReward(
       contract,
       game.factionStanding[contract.faction] || 0,
-      specialistRewardMultiplier(game.specialists),
+      specialistRewardMultiplier(specialistsAboard(game)),
     );
   }
 
@@ -264,15 +294,18 @@ export function createContractsFlow(ctx) {
 
     if (resolved.length === 0) return;
 
+    const deliveredBefore = game.completedContracts;
     let rewardTotal = 0;
     const influenceGains = {};
+    const outcomes = [];
 
     for (const contract of resolved) {
       const standing = game.factionStanding[contract.faction] || 0;
       const outcome = contractOutcome(contract, arrivalDay, standing);
       outcome.reward = Math.round(
-        outcome.reward * specialistRewardMultiplier(game.specialists),
+        outcome.reward * specialistRewardMultiplier(specialistsAboard(game)),
       );
+      outcomes.push(outcome);
       game.coins += outcome.reward;
       recordVoyageEntry(
         game.voyageLedger,
@@ -289,7 +322,9 @@ export function createContractsFlow(ctx) {
 
       if (outcome.completed) {
         game.completedContracts++;
-        playCue("contract");
+        // A milestone's fanfare stands in for the usual call.
+        if (!deliveryMilestone(deliveredBefore, game.completedContracts))
+          playCue("contract");
         const patron = scenario().faction;
         if (
           (contract.origin === scenario().port ||
@@ -348,17 +383,36 @@ export function createContractsFlow(ctx) {
           .join(", ");
     }
 
+    // A late or refused delivery must not read like a success.
+    const late = outcomes.filter((outcome) => outcome.grade === "Late").length;
+    const refused = outcomes.filter((outcome) => outcome.reward === 0).length;
     if (resolved.length === 1) {
+      const [contract] = resolved;
+      const [outcome] = outcomes;
       showMessage(
-        `${resolved[0].title} delivered. Earned ${rewardTotal} crowns.${influenceText}`,
+        outcome.completed
+          ? `${contract.title} delivered. Earned ${rewardTotal} crowns.${influenceText}`
+          : outcome.reward > 0
+            ? `${contract.title} delivered late. Paid ${rewardTotal} crowns, a reduced fee.${influenceText}`
+            : `${contract.title} ${contract.perishable ? "spoiled in the hold" : "arrived too late"} and was refused without payment.${influenceText}`,
         4.5,
       );
     } else {
+      const shortfall = [
+        late ? `${late} late` : "",
+        refused ? `${refused} refused` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
       showMessage(
-        `${resolved.length} contracts delivered. Earned ${rewardTotal} crowns.${influenceText}`,
+        `${resolved.length} contracts delivered${shortfall ? ` (${shortfall})` : ""}. Earned ${rewardTotal} crowns.${influenceText}`,
         5,
       );
     }
+
+    // The first paid commission (and each later milestone) earns a title
+    // card and a fanfare, not only a passing notice.
+    announceDeliveryMilestone(deliveredBefore);
 
     maybeStartShortage();
     updateMilestoneCompletion();

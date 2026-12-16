@@ -10,8 +10,13 @@ export const NOTICE_PRIORITY = Object.freeze({
 
 export function noticeKind(text) {
   const value = String(text ?? "");
-  if (/\b(storm|squall)\b|^COMMISSIONS? LAPSED/i.test(value)) return "danger";
-  if (/\bcontracts? delivered\b|\bdelivered\. Earned\b/i.test(value))
+  if (/\b(storm|squall)\b|^(COMMISSIONS? LAPSED|AGROUND)/i.test(value))
+    return "danger";
+  if (
+    /\bcontracts? delivered\b|\bdelivered(?: late)?\. (?:Earned|Paid)\b|\brefused without payment\b/i.test(
+      value,
+    )
+  )
     return "delivery";
   if (/^(DISCOVERY|EXPEDITION|STORY ARC RESOLVED|Course complete)/i.test(value))
     return "discovery";
@@ -87,4 +92,35 @@ export function dialogBandTop({ paperTop, paperBottom, height, viewHeight }) {
   if (viewHeight - paperBottom >= room)
     return paperBottom + (viewHeight - paperBottom - height) / 2;
   return NOTICE_MARGIN;
+}
+
+// A warning about a standing condition (pressed against the coast, the
+// chart's edge, a duel ship in shoal water) shows once per incident. It
+// rearms only after the condition has stayed clear for this long, so
+// grinding along a shore does not repeat it every few seconds.
+export const NOTICE_REARM_SECONDS = 8;
+
+/** One gate per repeating warning, each ready to show. */
+export function createNoticeGates() {
+  return {
+    edge: { armed: true, quietFor: 0 },
+    shallows: { armed: true, quietFor: 0 },
+    shoal: { armed: true, quietFor: 0 },
+  };
+}
+
+/** Advances a gate by a frame in which its warning did not fire. */
+export function tickNoticeGate(gate, dt, rearmAfter = NOTICE_REARM_SECONDS) {
+  const quietFor = gate.quietFor + Math.max(0, dt);
+  return { armed: gate.armed || quietFor >= rearmAfter, quietFor };
+}
+
+/**
+ * The condition happened this frame. Shows the warning if the gate is armed
+ * and the screen can take it; either way the quiet spell starts over. A
+ * warning held back (by a title card) stays armed for the next frame.
+ */
+export function fireNoticeGate(gate, canShow = true) {
+  const show = gate.armed && canShow;
+  return { gate: { armed: gate.armed && !show, quietFor: 0 }, show };
 }

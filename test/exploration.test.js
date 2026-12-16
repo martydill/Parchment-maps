@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  expeditionCostSummary,
   createExplorationState,
   explorationHazardProfile,
   expeditionRequirements,
@@ -105,6 +106,13 @@ test("successful expeditions consume resources and persist site progress", () =>
   assert.equal(result.ok, true);
   assert.equal(result.days, 1);
   assert.equal(result.provisionsUsed, 2);
+  // Each heavier approach costs a day more.
+  assert.deepEqual(
+    ["recon", "standard", "deep"].map(
+      (approach) => EXPLORATION_APPROACHES[approach].days,
+    ),
+    [1, 2, 3],
+  );
   assert.equal(result.discoveryId, "ore");
   assert.equal(result.record.success, true);
   assert.equal(state.sites.cliffs.status, "surveyed");
@@ -635,8 +643,8 @@ test("aftermath resolver covers fallback text and alternate branch conditions", 
     (event) => event.type === "crew-treatment",
   );
   assert.match(treatment.summary, /hand needs treatment/);
-  // Treatment is due within three days (five one-watch days).
-  assert.equal(treatment.dueDay, 3);
+  // Treatment is due within five watches: by the end of the next day.
+  assert.equal(treatment.dueDay, 1);
   assert.equal(
     injuryEvents.find((event) => event.type === "stranded-party").provisions,
     1,
@@ -703,7 +711,14 @@ test("an expedition default leaves an active delivery stocked and on time", () =
     expeditionDeliveryWarning(EXPLORATION_APPROACHES.recon, 5, reserve),
     "",
   );
-  // A tight deadline: only the one-day scout keeps Day 4.
+  // Scout, standard and deep take one, two and three days ashore. With Day 5
+  // in reach the standard expedition keeps it; a day closer and only the
+  // one-day scout does.
+  const roomy = { ...reserve, provisions: 1, deadline: 5 };
+  assert.equal(
+    recommendExpeditionApproach(EXPLORATION_APPROACHES, 30, roomy),
+    "standard",
+  );
   const tight = { ...reserve, provisions: 1, deadline: 4 };
   assert.equal(
     recommendExpeditionApproach(EXPLORATION_APPROACHES, 30, tight),
@@ -748,4 +763,26 @@ test("with no safe approach the cheapest affordable one is chosen", () => {
     "deep",
   );
   assert.equal(recommendExpeditionApproach(EXPLORATION_APPROACHES, 3), "recon");
+});
+
+test("expeditionCostSummary lists what a shore party spent", () => {
+  assert.equal(
+    expeditionCostSummary(3, 12, 40, 2),
+    "3 days, 12 provisions, 40 crowns in wages and dues, 2 crew injured",
+  );
+  assert.equal(
+    expeditionCostSummary(1, 1, 1, 1),
+    "1 day, 1 provision, 1 crown in wages and dues, 1 crew injured",
+  );
+  assert.equal(
+    expeditionCostSummary(0, 0),
+    "0 days, 0 provisions",
+    "free parts are left out, days and stores always shown",
+  );
+  assert.equal(
+    expeditionCostSummary(-2, Number.NaN, -5, undefined),
+    "0 days, 0 provisions",
+    "nonsense never goes negative",
+  );
+  assert.equal(expeditionCostSummary(2.6, 7.4), "3 days, 7 provisions");
 });

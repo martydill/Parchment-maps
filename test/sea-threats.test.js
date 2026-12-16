@@ -224,7 +224,12 @@ test("a storm or shoal taken too fast damages the ship", () => {
   assert.equal(world.resolveUnderwayDanger("storm", 1, 200, "A squall"), true);
   assert.ok(world.game.operations.components.hull < hull);
   assert.ok(world.ship.speed < 200);
-  assert.match(world.game.news[0].body, /^A squall: .*lot was lost\./);
+  assert.match(
+    world.game.news[0].body,
+    /^A squall: .*A lot of Crown Grain was lost overboard\./,
+  );
+  // The toast names the lost cargo, not only the ledger's news.
+  assert.match(messages(world).at(-1), /lost overboard/);
   assert.ok(uiNames(world).includes("updateHud"));
 
   world.ship.speed = 100;
@@ -233,6 +238,18 @@ test("a storm or shoal taken too fast damages the ship", () => {
     world.resolveUnderwayDanger("shoal", 0.1, 100, "Sandbar"),
     false,
   );
+});
+
+test("a hazard's blow jolts the view and thuds", () => {
+  const jolts = [];
+  const world = getTestWorld({ jolt: (strength) => jolts.push(strength) });
+  world.ship.speed = 200;
+  world.resolveUnderwayDanger("storm", 1, 200, "A squall");
+  assert.equal(jolts.length, 1);
+  assert.ok(jolts[0] >= 0.35 && jolts[0] <= 1);
+  assert.ok(world.effects.log.cues.some((cue) => cue.name === "impact"));
+  world.resolveUnderwayDanger("shoal", 0.1, 100, "Sandbar");
+  assert.equal(jolts.length, 1, "a harmless pass does not jolt");
 });
 
 test("a hull stove in by a hazard sinks the flagship", () => {

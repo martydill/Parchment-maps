@@ -1,4 +1,5 @@
 import { clamp } from "../core/math.js";
+import { hazardImpactStrength } from "../core/impact.js";
 import { EARLY_GRACE_DAYS } from "../core/early-voyage.js";
 import {
   SHIP_COMPONENTS,
@@ -43,6 +44,8 @@ export function createSeaThreats(ctx) {
     onLand,
     openCombatEncounter,
     operationalShipStats,
+    playCue = () => {},
+    jolt = () => {},
     pointCurrentlyVisible,
     reducedMotion,
     seaField,
@@ -238,6 +241,9 @@ export function createSeaThreats(ctx) {
       100,
     );
     ship.speed *= result.speedMultiplier;
+    // The blow lands on screen and in the ear as well as in the ledger.
+    jolt(hazardImpactStrength(result.componentDamage));
+    playCue("impact");
     let cargoText = "";
     if (
       game.cargoLots.length &&
@@ -246,14 +252,19 @@ export function createSeaThreats(ctx) {
     ) {
       const lost = game.cargoLots.shift();
       syncCargoCounts(game, goods);
-      cargoText = ` A ${goods[lost.key].name} lot was lost.`;
+      cargoText = ` A lot of ${goods[lost.key].name} was lost overboard.`;
     }
     const damage = Object.entries(result.componentDamage)
       .filter(([, amount]) => amount > 0)
       .map(([key, amount]) => `${SHIP_COMPONENTS[key].label} -${amount}`)
       .join(", ");
     addNews(result.outcome, `${label}: ${damage}.${cargoText}`);
-    showMessage(`${result.outcome.toUpperCase()} · ${damage}`, 4);
+    // Lost cargo is a real cost, so say it where the captain is looking,
+    // not only in the ledger's news.
+    showMessage(
+      `${result.outcome.toUpperCase()} · ${damage}${cargoText ? ` ·${cargoText}` : ""}`,
+      cargoText ? 5 : 4,
+    );
     if (checkFlagshipFoundering(`${label} stove in her hull.`)) return true;
     if (type === "storm")
       announceHonors(

@@ -174,6 +174,10 @@ export function openingEnemyStation({
   enemy,
   worldWidth = Infinity,
   isOpen = () => true,
+  // Whether open water joins the two ships in a straight line. A station
+  // across a headland is open water too, but the duel would open with the
+  // raider out of reach behind the land.
+  clearPath = () => true,
   minDistance = 200,
   reaches = [240, 200, 160, 120],
   bearingSteps = 12,
@@ -186,16 +190,28 @@ export function openingEnemyStation({
   if (distance >= minDistance) return { ...enemy };
   const base = distance > 1 ? Math.atan2(dy, dx) : player.angle + 1;
   const step = (Math.PI * 2) / Math.max(1, bearingSteps);
-  for (const reach of reaches) {
-    for (let index = 0; index < bearingSteps; index++) {
-      // 0, +1, -1, +2, -2, ... steps away from the original bearing.
-      const offset = Math.ceil(index / 2) * (index % 2 ? 1 : -1) * step;
-      const bearing = base + offset;
-      const x = player.x + Math.cos(bearing) * reach;
-      const y = player.y + Math.sin(bearing) * reach;
-      if (isOpen(x, y)) return { x, y, angle: bearing + Math.PI / 2 };
-    }
-  }
+  const station = (reach, index) => {
+    // 0, +1, -1, +2, -2, ... steps away from the original bearing.
+    const offset = Math.ceil(index / 2) * (index % 2 ? 1 : -1) * step;
+    const bearing = base + offset;
+    return {
+      x: player.x + Math.cos(bearing) * reach,
+      y: player.y + Math.sin(bearing) * reach,
+      angle: bearing + Math.PI / 2,
+    };
+  };
+  // Prefer water in plain sight; only a coast hemmed in on every side falls
+  // back to any open water at all.
+  for (const reachable of [true, false])
+    for (const reach of reaches)
+      for (let index = 0; index < bearingSteps; index++) {
+        const candidate = station(reach, index);
+        if (
+          isOpen(candidate.x, candidate.y) &&
+          (!reachable || clearPath(player, candidate))
+        )
+          return candidate;
+      }
   return { ...enemy };
 }
 
@@ -289,7 +305,10 @@ export function effectiveSpeedLimit(ship, windAngle) {
   return ship.maxSpeed * pointOfSailFactor(ship.angle, windAngle) * rig;
 }
 
-function steerShip(ship, desiredAngle, power, dt, windAngle, isOpen) {
+// `bow` is how far ahead of the hull's centre the bow is probed for land, as
+// on the open chart: without it a ship sailing head-on into a coast parks
+// half its drawn length on the land before its centre touches it.
+function steerShip(ship, desiredAngle, power, dt, windAngle, isOpen, bow = 0) {
   const diff = normalizeAngle(desiredAngle - ship.angle);
   const maxTurn = ship.turnRate * dt;
   ship.angle = normalizeAngle(ship.angle + clamp(diff, -maxTurn, maxTurn));
@@ -299,12 +318,16 @@ function steerShip(ship, desiredAngle, power, dt, windAngle, isOpen) {
   const nx = ship.x + Math.cos(ship.angle) * ship.speed * dt;
   const ny = ship.y + Math.sin(ship.angle) * ship.speed * dt;
   if (!isOpen(ship.x, ship.y)) return workFree(ship, nx, ny, dt, isOpen);
-  if (isOpen(nx, ny)) {
+  const clear = (x, y, heading) =>
+    isOpen(x, y) &&
+    (bow <= 0 ||
+      isOpen(x + Math.cos(heading) * bow, y + Math.sin(heading) * bow));
+  if (clear(nx, ny, ship.angle)) {
     ship.x = nx;
     ship.y = ny;
     return false;
   }
-  if (!slideAlongCoast(ship, desiredAngle, dt, isOpen)) ship.speed *= 0.25;
+  if (!slideAlongCoast(ship, desiredAngle, dt, clear)) ship.speed *= 0.25;
   return true;
 }
 
@@ -390,7 +413,7 @@ function slideAlongCoast(ship, desiredAngle, dt, isOpen) {
       const heading = ship.angle + sign * offset;
       const x = ship.x + Math.cos(heading) * distance * share;
       const y = ship.y + Math.sin(heading) * distance * share;
-      if (!isOpen(x, y)) continue;
+      if (!isOpen(x, y, ship.angle)) continue;
       ship.x = x;
       ship.y = y;
       ship.speed *= Math.max(0.25, 1 - (1 - share) * 6 * dt);
@@ -736,7 +759,17 @@ export function stepBroadside(state, command = {}, dt = 0, options = {}) {
     0,
     1,
   );
-  if (steerShip(state.player, helm, power, step, state.windAngle, isOpen))
+  if (
+    steerShip(
+      state.player,
+      helm,
+      power,
+      step,
+      state.windAngle,
+      isOpen,
+      Math.max(0, Number(options.bowClearance) || 0),
+    )
+  )
     events.push({ type: "aground", owner: "player" });
   const plan = enemyPlan(state, isOpen, step, options);
   const enemyBlocked = steerShip(

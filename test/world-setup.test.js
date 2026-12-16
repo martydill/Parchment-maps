@@ -66,7 +66,8 @@ test("the same seed builds the same world and different seeds differ", async () 
 });
 
 test("seeded worlds keep ports in bounds and baked lanes off land", async () => {
-  for (const seed of ["alpha", "baseline"]) {
+  // crises-6b has a lane whose detour outgrew the ordinary search budget.
+  for (const seed of ["alpha", "baseline", "crises-6b"]) {
     const built = await buildInWorker(seed);
     assert.equal(built.landCrossings, 0, `${seed}: lane crosses land`);
     for (const port of built.ports) {

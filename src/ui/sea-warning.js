@@ -22,6 +22,27 @@ export function createSeaWarning(ctx) {
 
   let lastSquallAhead = false;
 
+  // Each standing condition is a card in the notice stack, styled like a
+  // passing notice. A card already showing is kept, so only a new
+  // condition plays the arrival animation.
+  function renderConditions(warning, lines) {
+    const cards = new Map(
+      [...warning.children].map((card) => [card.textContent, card]),
+    );
+    const next = lines.map(({ text, kind }) => {
+      const card = cards.get(text) ?? document.createElement("p");
+      card.className = "notice event show condition";
+      card.dataset.kind = kind;
+      card.textContent = text;
+      return card;
+    });
+    if (
+      next.length !== warning.children.length ||
+      next.some((card, index) => warning.children[index] !== card)
+    )
+      warning.replaceChildren(...next);
+  }
+
   function updateSeaWarning() {
     const warning = document.getElementById("seaWarning");
     // Sea notices wait until a cinematic has finished.
@@ -30,6 +51,7 @@ export function createSeaWarning(ctx) {
       return;
     }
     const lines = [];
+    const warn = (text, kind = "warning") => lines.push({ text, kind });
     // The storm arc keeps its own line in the warning rail so the build-up is
     // readable even before any squall zone is actually ahead of the bow. Only
     // the stages that call for seamanship get a line; the break and afterglow
@@ -41,7 +63,8 @@ export function createSeaWarning(ctx) {
       tempest: "SQUALL OVERHEAD · all hands, shorten sail",
     };
     const arcWarning = arcWarnings[arc.stage];
-    if (arcWarning && arc.grade >= 1) lines.push(arcWarning);
+    if (arcWarning && arc.grade >= 1)
+      warn(arcWarning, arc.stage === "tempest" ? "danger" : "warning");
     const stormCue = stormWarningCue(lastStormStage, arc.stage);
     lastStormStage = arc.stage;
     const ahead = hazardAhead({
@@ -53,13 +76,17 @@ export function createSeaWarning(ctx) {
       worldWidth: WORLD.w,
       iceAt: localSeaIce,
     });
+    const close = ahead && ahead.distance < 60;
+    const closeKind = close ? "danger" : "warning";
     if (ahead?.type === "ice")
-      lines.push(
-        `SEA ICE ${ahead.distance < 60 ? "UNDER KEEL" : "AHEAD"} · floes slow the ship; steer for open water`,
+      warn(
+        `SEA ICE ${close ? "UNDER KEEL" : "AHEAD"} · floes slow the ship; steer for open water`,
+        closeKind,
       );
     else if (ahead?.type === "shoal")
-      lines.push(
-        `${ahead.name.toUpperCase()} ${ahead.distance < 60 ? "UNDER KEEL" : "AHEAD"} · ${hazardSpeedAdvice(45)}`,
+      warn(
+        `${ahead.name.toUpperCase()} ${close ? "UNDER KEEL" : "AHEAD"} · ${hazardSpeedAdvice(45)}`,
+        closeKind,
       );
     const squallAhead = ahead?.type === "storm";
     if (stormCue) playCue(stormCue.cue, { severity: stormCue.severity });
@@ -67,22 +94,25 @@ export function createSeaWarning(ctx) {
       playCue("storm", { severity: 1 });
     lastSquallAhead = squallAhead;
     if (ahead?.type === "storm")
-      lines.push(
-        `SQUALL ${ahead.distance < 60 ? "AROUND YOU" : "AHEAD"} · ${hazardSpeedAdvice(95)}`,
+      warn(
+        `SQUALL ${close ? "AROUND YOU" : "AHEAD"} · ${hazardSpeedAdvice(95)}`,
+        closeKind,
       );
     const stores = seaProvisionStatus();
     if (stores?.shortage)
-      lines.push(
+      warn(
         `STORES EXHAUSTED · short rations cost about ${stores.moralePenalty} morale at landfall; make port`,
+        "danger",
       );
     else if (stores && stores.watchesLeft <= 1)
-      lines.push(
+      warn(
         `STORES RUNNING LOW · rations for about ${stores.watchesLeft} more watch${stores.watchesLeft === 1 ? "" : "es"}`,
       );
     const hullReading = hullConditionReadout();
     if (!session.currentPort && hullReading <= HULL_CRITICAL)
-      lines.push(
+      warn(
         `HULL CRITICAL · ${hullReading}% · she will founder if the hull gives out; make port for repairs`,
+        "danger",
       );
     const raider = game.seaRaid.raider;
     if (raider) {
@@ -90,15 +120,15 @@ export function createSeaWarning(ctx) {
         wrappedDistance(ship.x, ship.y, raider.x, raider.y),
       );
       if (distance < 850)
-        lines.push(
+        warn(
           raider.mode === "chase"
             ? "RAIDER PURSUING · turn or outrun them"
             : "UNKNOWN SAIL AHEAD · alter course to avoid",
+          raider.mode === "chase" ? "danger" : "warning",
         );
     }
     warning.hidden = lines.length === 0 || ship.anchored;
-    const text = lines.join("  ·  ");
-    if (warning.textContent !== text) warning.textContent = text;
+    renderConditions(warning, lines);
   }
 
   return { updateSeaWarning };

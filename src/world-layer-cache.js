@@ -8,6 +8,9 @@
 // padding, the projection or key changes, or an optional cadence asks for a
 // fresh paint of moving artwork.
 //
+// `opacity` fades the composite without a repaint, so artwork that only
+// crossfades (such as two sun phases) keeps its image while the mix moves.
+//
 // Sparse artwork can name a `tile` size in device pixels. Its paint then
 // reports the world rectangles it draws in through `cover`, and at device
 // resolution only the tiles those touch are copied: whole-pixel copies of the
@@ -184,9 +187,9 @@ export function createWorldLayerCache({ padding = 96, tile = 0 } = {}) {
     // build also starts ahead of a pan: once what is left of the padding
     // would last less than one and a half builds at the pan's speed, and at
     // the latest once three quarters of it is used. A pan past the padding
-    // finishes the build at once, and a change of projection, size
-    // or opacity, a key the shown image may not stand in for, or a cadence
-    // repaints at once as before. The paint must snapshot what it reads from
+    // finishes the build at once, and a change of projection, size or the
+    // target's alpha, a key the shown image may not stand in for, or a
+    // cadence repaints at once as before. The paint must snapshot what it reads from
     // outside before its first yield, and hold no saved context state across
     // a yield, because a build may be dropped for a newer one.
     //
@@ -195,6 +198,7 @@ export function createWorldLayerCache({ padding = 96, tile = 0 } = {}) {
       c,
       {
         zoom,
+        opacity = 1,
         vw,
         vh,
         resolution = "device",
@@ -323,7 +327,7 @@ export function createWorldLayerCache({ padding = 96, tile = 0 } = {}) {
         return refresh || replaced;
       c.save();
       c.setTransform(1, 0, 0, 1, 0, 0);
-      c.globalAlpha = 1;
+      c.globalAlpha = opacity;
       if (image.covered) copyCovered(c, image, x, y, width, height);
       else c.drawImage(image.canvas, x, y, width / scale, height / scale);
       c.restore();

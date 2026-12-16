@@ -6,6 +6,8 @@ import { drawSculptedRidge } from "./sculpted-terrain-rendering.js";
 import { drawPigmentGranulation } from "./shoreline-rendering.js";
 import { grainTileCell, planGrainTile } from "./core/shoreline.js";
 import { terrainSilhouettes } from "./core/terrain.js";
+import { biomeTraits, treeStyle } from "./core/biomes.js";
+import { drawLandCover } from "./land-cover-rendering.js";
 
 // Tree crowns share one pre-granulated tile per pigment pair. A world holds
 // thousands of trees; painting 65 grains under two clips for every crown
@@ -126,6 +128,48 @@ const palettes = {
     leafLight: "#adb88a",
     ground: "58,94,77",
     wash: "184,210,171",
+  },
+  woodland: {
+    paper: "#a3a872",
+    leaf: "#4f6a3c",
+    leafLight: "#98ad68",
+    ground: "48,78,40",
+    wash: "206,210,140",
+  },
+  boreal: {
+    paper: "#a2ab8f",
+    leaf: "#3f5e4a",
+    leafLight: "#8ea58a",
+    ground: "44,70,58",
+    wash: "196,208,180",
+  },
+  tundra: {
+    paper: "#bdbca8",
+    leaf: "#5f6e5c",
+    leafLight: "#bcc4ad",
+    ground: "92,98,82",
+    wash: "226,226,212",
+  },
+  savanna: {
+    paper: "#c9b874",
+    leaf: "#6f723c",
+    leafLight: "#c0b86c",
+    ground: "118,102,50",
+    wash: "232,206,120",
+  },
+  mediterranean: {
+    paper: "#c2b682",
+    leaf: "#5c6c46",
+    leafLight: "#aeb582",
+    ground: "92,92,58",
+    wash: "232,212,150",
+  },
+  moorland: {
+    paper: "#ae9f86",
+    leaf: "#5b6347",
+    leafLight: "#a59e7c",
+    ground: "84,70,68",
+    wash: "205,184,172",
   },
 };
 
@@ -258,10 +302,11 @@ function granulateTree(c, size, variant, palette) {
 
 function drawTree(c, tree, biome, season) {
   const { x, y, size: s, variant } = tree;
+  const style = treeStyle(biome, variant);
   const palette = terrainPalette(biome, season);
   if (season && season.autumn) {
     palette.leaf =
-      biome === "alpine" || variant < 0.22
+      style === "conifer"
         ? (palettes[biome] || palettes.temperate).leaf
         : mixSeasonColor(
             palette.leaf,
@@ -303,7 +348,7 @@ function drawTree(c, tree, biome, season) {
   foliage.addColorStop(0, palette.leafLight);
   foliage.addColorStop(0.38, palette.leaf);
   foliage.addColorStop(1, hexFromRgb(palette.ground));
-  if (biome === "tropical") {
+  if (style === "palm") {
     const top = -s * (0.85 + variant * 0.2);
     for (let side = -2; side <= 2; side++) {
       c.beginPath();
@@ -320,7 +365,74 @@ function drawTree(c, tree, biome, season) {
       c.stroke();
       granulateTree(c, s, variant, palette);
     }
-  } else if (biome === "alpine" || variant < 0.22) {
+  } else if (style === "acacia") {
+    // Flat-topped savanna crowns over a forked trunk.
+    c.beginPath();
+    c.moveTo(s * 0.08, -s * 0.55);
+    c.lineTo(-s * 0.35, -s * 0.82);
+    c.moveTo(s * 0.08, -s * 0.6);
+    c.lineTo(s * 0.45, -s * 0.84);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(-s * 0.8, -s * 0.8);
+    c.bezierCurveTo(
+      -s * 0.62,
+      -s * 1.12,
+      s * 0.62,
+      -s * 1.14,
+      s * 0.85,
+      -s * 0.82,
+    );
+    c.bezierCurveTo(
+      s * 0.42,
+      -s * 0.7,
+      -s * 0.42,
+      -s * 0.68,
+      -s * 0.8,
+      -s * 0.8,
+    );
+    c.closePath();
+    c.fillStyle = foliage;
+    c.fill();
+    c.stroke();
+    granulateTree(c, s, variant, palette);
+    c.beginPath();
+    c.moveTo(-s * 0.55, -s * 0.92);
+    c.quadraticCurveTo(0, -s * 1.08, s * 0.5, -s * 0.95);
+    c.strokeStyle = palette.leafLight;
+    c.stroke();
+  } else if (style === "cypress") {
+    // Tall, narrow flame-shaped evergreens of the wine coasts.
+    c.beginPath();
+    c.moveTo(s * 0.06, -s * 1.5);
+    c.bezierCurveTo(
+      s * 0.34,
+      -s * 1.05,
+      s * 0.3,
+      -s * 0.38,
+      s * 0.13,
+      -s * 0.12,
+    );
+    c.lineTo(-s * 0.08, -s * 0.12);
+    c.bezierCurveTo(
+      -s * 0.26,
+      -s * 0.4,
+      -s * 0.24,
+      -s * 1.05,
+      s * 0.06,
+      -s * 1.5,
+    );
+    c.closePath();
+    c.fillStyle = foliage;
+    c.fill();
+    c.stroke();
+    granulateTree(c, s, variant, palette);
+    c.beginPath();
+    c.moveTo(s * 0.02, -s * 1.38);
+    c.quadraticCurveTo(-s * 0.16, -s * 0.8, -s * 0.04, -s * 0.22);
+    c.strokeStyle = palette.leafLight;
+    c.stroke();
+  } else if (style === "conifer") {
     for (let tier = 2; tier >= 0; tier--) {
       const yy = -s + tier * s * 0.29;
       const half = s * (0.28 + tier * 0.1);
@@ -371,14 +483,9 @@ function drawTree(c, tree, biome, season) {
     c.strokeStyle = "rgba(40,49,29,.38)";
     c.stroke();
   }
-  if (
-    season &&
-    biome !== "tropical" &&
-    biome !== "arid" &&
-    biome !== "volcanic"
-  ) {
+  if (season && biomeTraits(biome).climate !== "warm") {
     // Stable tree variants keep flowering crowns in the same grove each year.
-    if (season.blossoms > 0 && variant > 0.35 && biome !== "alpine") {
+    if (season.blossoms > 0 && variant > 0.35 && style === "broadleaf") {
       c.save();
       c.globalAlpha *= season.blossoms;
       for (let flower = 0; flower < 7; flower++) {
@@ -402,7 +509,7 @@ function drawTree(c, tree, biome, season) {
       c.strokeStyle = "#edf3ef";
       c.lineWidth = s * 0.18;
       c.beginPath();
-      if (biome === "alpine" || variant < 0.22) {
+      if (style === "conifer") {
         for (let tier = 0; tier < 3; tier++) {
           const yy = -s + tier * s * 0.29;
           c.moveTo(-s * (0.23 + tier * 0.08), yy + s * 0.22);
@@ -520,9 +627,10 @@ function drawMountain(c, x, y, s, biome, season) {
     c.lineTo(s * (0.45 + i * 0.12), s * (0.16 + i * 0.12));
     c.stroke();
   }
-  if (biome === "alpine" || season?.snow > 0) {
+  const snowcaps = biomeTraits(biome).snowcaps;
+  if (snowcaps || season?.snow > 0) {
     c.save();
-    c.globalAlpha *= biome === "alpine" ? 1 : season.snow;
+    c.globalAlpha *= snowcaps ? 1 : season.snow;
     c.beginPath();
     c.moveTo(summit, -s);
     c.lineTo(s * 0.3, -s * 0.42);
@@ -570,6 +678,8 @@ export function drawTerrainIllustration(c, terrain, season) {
   c.save();
   c.lineJoin = "round";
   const palette = terrainPalette(terrain.biome, season);
+  const plainsStyle = biomeTraits(terrain.biome).plains;
+  drawLandCover(c, terrain.cover, season);
   for (const ridge of terrain.ridges) drawRidge(c, ridge, palette);
   for (const plain of terrain.plains) {
     terrainWash(c, plain.x, plain.y, 60, 35, plain.angle, palette.wash, 0.22);
@@ -580,17 +690,17 @@ export function drawTerrainIllustration(c, terrain, season) {
     c.lineWidth = 0.9;
     for (let i = -1; i <= 1; i++) {
       c.beginPath();
-      if (terrain.biome === "arid") {
+      if (plainsStyle === "dune") {
         c.moveTo(-17 + i * 3, i * 7);
         c.bezierCurveTo(-5, i * 7 - 12, 7, i * 7 - 8, 20, i * 7 + 2);
-      } else if (terrain.biome === "marsh") {
+      } else if (plainsStyle === "reed") {
         c.moveTo(-17, i * 6 + 4);
         c.lineTo(18, i * 6 + 4);
         c.moveTo(i * 6, 0);
         c.lineTo(i * 6 - 2, -10);
         c.moveTo(i * 6, 0);
         c.lineTo(i * 6 + 3, -7);
-      } else if (terrain.biome === "volcanic") {
+      } else if (plainsStyle === "scree") {
         c.moveTo(i * 6 - 3, 4);
         c.lineTo(i * 6, -2);
         c.lineTo(i * 6 + 4, 3);

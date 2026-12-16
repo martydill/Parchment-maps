@@ -331,7 +331,8 @@ test("a trading post pays its daily share, keeps a warehouse, and lists its port
 
   const economy = { [PORT]: regional() };
   const daily = tradingPostIncome(economy[PORT]);
-  assert.equal(daily, 6 + 4 + 3);
+  // The base was set for two-watch days; a six-watch day pays three times it.
+  assert.equal(daily, 3 * (6 + 4 + 3));
   const payout = collectTradingPostIncome(state, economy);
   assert.equal(payout.total, daily);
   assert.deepEqual(payout.payouts, [{ portName: PORT, amount: daily }]);
@@ -346,10 +347,10 @@ test("a trading post pays its daily share, keeps a warehouse, and lists its port
   );
   assert.equal(
     tradingPostIncome(regional({ unrest: 60 })),
-    Math.floor(daily / 2),
+    3 * Math.floor((6 + 4 + 3) / 2),
   );
   assert.equal(tradingPostIncome(null), 0);
-  assert.equal(tradingPostIncome({ infrastructure: 0 }), 6);
+  assert.equal(tradingPostIncome({ infrastructure: 0 }), 18);
   assert.deepEqual(collectTradingPostIncome(null, {}), {
     total: 0,
     payouts: [],
@@ -466,7 +467,7 @@ test("each work states its effect in plain numbers", () => {
   );
   assert.match(
     projectEffect("tradingPost", regional()),
-    /Pays you 13 crowns a day.*36-unit warehouse/,
+    /Pays you 39 crowns a day.*36-unit warehouse/,
   );
   assert.match(projectEffect("shipyard"), /at 50% of the usual cost/);
   const options = portProjectOptions({

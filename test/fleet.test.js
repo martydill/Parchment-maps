@@ -1325,7 +1325,8 @@ test("fleetRenderObject carries damage visuals and a persistent key", () => {
   ship.operations.components.hull = 20;
   ship.operations.components.rigging = 30;
   ship.operations.patchedDay = 4;
-  const render = fleetRenderObject(ship, 6);
+  // A day after the repair the patches are weathering but still show.
+  const render = fleetRenderObject(ship, 5);
   assert.equal(render.damageKey, ship);
   assert.ok(render.damage.heel !== 0, "a holed hull lists");
   assert.ok(render.damage.tear > 0, "worn rigging tears the sails");
@@ -1487,6 +1488,33 @@ test("assignRoute sails a vessel from her berth to join a distant route", () => 
   });
   assert.equal(stranded.route, null);
   assert.equal(currentFleetLeg(null), null);
+
+  // A harbor off the merchant lanes still joins along the charted passage.
+  const passageCtx = {
+    ...ctx,
+    planPassage: (from, to) =>
+      from === "D" && to === "A"
+        ? [
+            [700, 0],
+            [100, 0],
+          ]
+        : null,
+  };
+  assert.equal(assignRoute(game, stranded.id, ["A", "B"], passageCtx).ok, true);
+  assert.equal(stranded.route.approach.a, "D");
+  assert.equal(stranded.route.approach.b, "A");
+  assert.equal(stranded.x, 700);
+  // A passage too short to sail is no approach.
+  const short = commissionFleetShip(game, "cutter", "Skua", {
+    homePort: "D",
+  }).ship;
+  assert.equal(
+    assignRoute(game, short.id, ["A", "B"], {
+      ...ctx,
+      planPassage: () => [[700, 0]],
+    }).ok,
+    false,
+  );
 });
 
 test("a vessel already under way changes route without a teleport leg", () => {

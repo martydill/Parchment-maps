@@ -54,7 +54,10 @@ test("port labels appear only for charted harbors in view", () => {
   const markings = createChartMarkingsRendering(deps);
   const c = recordingContext();
   markings.drawPortLabels(c, 1, 1);
-  const labelled = named(c, "fillText").map(([, text]) => text);
+  // Names are inked a glyph at a time, a vermilion capital first.
+  const labelled = named(c, "fillText")
+    .map(([, text]) => text)
+    .join("");
   assert.ok(labelled.includes(HOME_PORT.name), "the home port, at the ship");
 
   sight.explored = false;
@@ -131,6 +134,7 @@ test("the trade world draws traffic the captain can see", () => {
     seasonalWorldRendering: { biomeAt: () => "temperate" },
     siteMarkerRendering: { draw() {} },
     merchantVisible: () => true,
+    placedPortLabels: () => [],
   });
   world.initializeMerchantShips();
   deps.merchantShips = world.merchantShips;
@@ -138,4 +142,61 @@ test("the trade world draws traffic the captain can see", () => {
   const lighting = { night: 0, storm: 0, ambient: 1 };
   rendering.drawDynamicTradeWorld(recordingContext(), 1, 0, lighting);
   assert.ok(merchants.length > 0, "merchants drawn");
+});
+
+test("port labels are laid out once a frame and shared with captions", () => {
+  const { deps, sight } = chartWorld();
+  deps.view.renderTick = 7;
+  const markings = createChartMarkingsRendering(deps);
+  const c = recordingContext();
+  const placed = markings.placedPortLabels(c, 1);
+  assert.ok(placed.some((label) => label.id === HOME_PORT.name));
+  // Within the frame the same layout is reused, even if sight changes.
+  sight.explored = false;
+  assert.equal(markings.placedPortLabels(c, 1), placed);
+  deps.view.renderTick = 8;
+  assert.deepEqual(markings.placedPortLabels(c, 1), []);
+});
+
+test("a passing ship's name gives way to a port label", () => {
+  const { world, deps } = chartWorld({
+    chartPortArt: { beginFrame() {}, draw() {} },
+    portMiniaturePlacements: new Map(),
+    seaField: getTestWorld().seaField,
+    offshoreFleetPlans: new Map(),
+    fishingGrounds: [],
+    drawMerchantShip: () => {},
+    drawTradingPostFlag: () => {},
+    getInterpolatedWeather: () => world.currentWeather(),
+    harborEvolution: () => ({ stage: 0 }),
+    portSeason: () => "spring",
+    planCourse: () => null,
+    seasonalWorldRendering: { biomeAt: () => "temperate" },
+    siteMarkerRendering: { draw() {} },
+    merchantVisible: () => true,
+  });
+  world.initializeMerchantShips();
+  const merchant = world.merchantShips[0];
+  // Well clear of the captain's own ship, which captions also avoid.
+  merchant.x = world.camera.x + 300;
+  merchant.y = world.camera.y;
+  deps.merchantShips = [merchant];
+  deps.session.selectedMerchant = merchant;
+  const draw = (labels) => {
+    const c = recordingContext();
+    createTradeWorldRendering({
+      ...deps,
+      placedPortLabels: () => labels,
+    }).drawDynamicTradeWorld(c, 1, 0, { night: 0, storm: 0, ambient: 1 });
+    return named(c, "fillText").filter(([, text]) => text === merchant.name);
+  };
+  const centre = { x: deps.view.vw / 2 + 300, y: deps.view.vh / 2 };
+  const above = { x: centre.x - 200, y: centre.y - 45, width: 400, height: 30 };
+  const below = { x: centre.x - 200, y: centre.y + 10, width: 400, height: 30 };
+  assert.equal(draw([])[0][3], merchant.y - 26, "above the hull when clear");
+  assert.equal(draw([above])[0][3], merchant.y + 26, "below when crowded");
+  assert.deepEqual(draw([above, below]), [], "left off when both are taken");
+  // Nor is a name written under the captain's own ship.
+  merchant.x = world.camera.x;
+  assert.deepEqual(draw([]), [], "never under the player's hull");
 });

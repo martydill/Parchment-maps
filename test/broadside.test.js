@@ -435,6 +435,24 @@ test("land blocks movement and reports grounding", () => {
   assert.ok(state.player.speed < 80);
 });
 
+test("with a bow clearance the hull stops short of the coast", () => {
+  // The player starts at the origin heading east; land begins at x = 100.
+  const isOpen = (x) => x < 100;
+  const run = (bowClearance) => {
+    const state = duel();
+    state.player.speed = 80;
+    for (let frame = 0; frame < 60 * 4; frame++)
+      stepBroadside(state, { desiredAngle: 0, power: 1 }, STEP, {
+        isOpen,
+        bowClearance,
+      });
+    return state.player.x;
+  };
+  // The centre alone runs right up to the land; the bow holds it off.
+  assert.ok(run(0) > 95, `centre-only hull reached ${run(0)}`);
+  assert.ok(run(14) <= 86, `bow stopped the hull at ${run(14)}`);
+});
+
 test("a head-on grounding all but stops the ship", () => {
   const state = duel();
   state.player.speed = 80;
@@ -764,6 +782,26 @@ test("openingEnemyStation sweeps other bearings in a narrow channel", () => {
   });
   assert.ok(Math.hypot(station.x, station.y) >= 120);
   assert.ok(station.y > 0 && Math.abs(station.x) < 40);
+});
+
+test("openingEnemyStation skips open water hidden behind a headland", () => {
+  // Open water lies east beyond a headland (x > 100) and south in plain
+  // sight; only the southern station has a clear line to the player.
+  const behindHeadland = (to) => to.x > 100;
+  const station = openingEnemyStation({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: 10, y: 0, angle: 0 },
+    clearPath: (from, to) => !behindHeadland(to),
+  });
+  assert.ok(!behindHeadland(station));
+  assert.ok(Math.hypot(station.x, station.y) >= 200);
+  // With no water in sight at all, any open water still beats the rail.
+  const hemmed = openingEnemyStation({
+    player: { x: 0, y: 0, angle: 0 },
+    enemy: { x: 10, y: 0, angle: 0 },
+    clearPath: () => false,
+  });
+  assert.ok(Math.abs(hemmed.x - 240) < 1e-9);
 });
 
 test("openingEnemyStation uses the player's heading when hulls overlap and wraps the world", () => {

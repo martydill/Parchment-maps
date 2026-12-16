@@ -1,3 +1,4 @@
+import { biomeTraits } from "./biomes.js";
 import {
   clipToConvexPolygon,
   convexWinding,
@@ -169,6 +170,7 @@ export function planShoreline(poly, seed, biome = "temperate") {
     area += x * next[1] - next[0] * y;
   });
   const facing = Math.sign(area) || 1;
+  const { shore } = biomeTraits(biome);
   const random = lcgRandom(seed);
   const segments = [];
   let distance = 0;
@@ -189,10 +191,10 @@ export function planShoreline(poly, seed, biome = "temperate") {
     // Broad stretches stay coherent; tight concave coves favor broken stone.
     const variation = Math.sin((distance + length / 2) / 115 + seed * 0.73);
     let kind;
-    if (biome === "marsh") kind = "marsh";
-    else if (biome === "volcanic") kind = variation > 0.72 ? "rock" : "basalt";
-    else if (biome === "alpine") kind = variation < -0.8 ? "sand" : "rock";
-    else if (biome === "arid" || biome === "tropical")
+    if (shore === "marsh") kind = "marsh";
+    else if (shore === "volcanic") kind = variation > 0.72 ? "rock" : "basalt";
+    else if (shore === "alpine") kind = variation < -0.8 ? "sand" : "rock";
+    else if (shore === "sandy")
       kind = variation < -0.72 && turn < 0 ? "rock" : "sand";
     else kind = variation > 0.56 && turn > -length * 7 ? "sand" : "rock";
     const samples = Math.max(1, Math.ceil(length / 18));

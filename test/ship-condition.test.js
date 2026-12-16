@@ -93,6 +93,22 @@ test("the hull readout previews the passage's wear only while underway", () => {
   assert.equal(condition.hullConditionReadout(), 80, "docked: settled already");
 });
 
+test("damage taken mid-sample refreshes the passage projection at once", () => {
+  const { condition, game } = setup({ roughness: 1 });
+  game.operations.components.hull = 100;
+  game.departedFromPort = "Somewhere";
+  game.voyageDistance = 40000;
+  const before = condition.hullConditionReadout();
+  // A duel settles its damage onto the hull; the HUD must not keep showing
+  // the cached pre-fight projection for the rest of the sample window.
+  game.operations.components.hull = 70;
+  const after = condition.hullConditionReadout();
+  assert.ok(
+    after < before - 20,
+    `expected the drop to show (${before} → ${after})`,
+  );
+});
+
 test("hull lost in a duel shows before it is applied", () => {
   const { condition, game, session } = setup();
   game.operations.components.hull = 90;

@@ -1,6 +1,8 @@
 import { FACTION_NAMES } from "../names.js";
 import { watchesToDays } from "./voyage-time.js";
 import { hashString as hash } from "./math.js";
+// Expedition lengths are whole calendar days, so each heavier approach costs
+// a day more of the deadlines it competes with.
 const APPROACHES = Object.freeze({
   recon: {
     label: "Reconnoiter",
@@ -11,14 +13,14 @@ const APPROACHES = Object.freeze({
   },
   standard: {
     label: "Standard expedition",
-    days: watchesToDays(3),
+    days: 2,
     provisions: 5,
     difficulty: 8,
     rewardScale: 1,
   },
   deep: {
     label: "Deep expedition",
-    days: watchesToDays(6),
+    days: 3,
     provisions: 9,
     difficulty: 18,
     rewardScale: 1.45,
@@ -480,4 +482,26 @@ export function resolveExpedition({
     moraleChange,
     discoveryId: success ? site.discoveryId : null,
   };
+}
+
+// What a shore expedition spent, as one short list for notices and news:
+// "3 days, 12 provisions, 40 crowns in wages and dues, 2 crew injured".
+// Parts that cost nothing are left out.
+export function expeditionCostSummary(
+  days,
+  provisions,
+  crowns = 0,
+  injured = 0,
+) {
+  const whole = (value) => Math.max(0, Math.round(Number(value) || 0));
+  const plural = (count, one, many = `${one}s`) =>
+    `${count} ${count === 1 ? one : many}`;
+  const parts = [
+    plural(whole(days), "day"),
+    plural(whole(provisions), "provision"),
+  ];
+  if (whole(crowns) > 0)
+    parts.push(`${plural(whole(crowns), "crown")} in wages and dues`);
+  if (whole(injured) > 0) parts.push(`${whole(injured)} crew injured`);
+  return parts.join(", ");
 }

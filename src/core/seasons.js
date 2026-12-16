@@ -1,9 +1,11 @@
+import { biomeTraits } from "./biomes.js";
 import { wrap, wrappedDistance } from "./math.js";
 
 // A short sailing year makes return visits change within a campaign. Derive
 // everything from the saved day, so older voyages need no calendar migration.
-// Seasons last twelve two-watch days (the same play time as the original
-// twenty-four one-watch days).
+// Seasons last twelve calendar days. Since a day grew to six watches that is
+// about fourteen minutes of sailing, so the coasts keep a season long enough
+// to be seen, and saves keep the season they were in.
 export const SEASON_LENGTH = 12;
 export const YEAR_LENGTH = SEASON_LENGTH * 4;
 const SEASONS = ["spring", "summer", "autumn", "winter"];
@@ -57,9 +59,10 @@ export function mixSeasonColor(base, tint, amount) {
 export function seasonalAppearance(day = 1, biome = "temperate") {
   const calendar = seasonAtDay(day);
   const [spring, summer, autumn, winter] = calendar.weights;
-  const mild = biome === "tropical" || biome === "arid" || biome === "volcanic";
-  const deciduous = !mild && biome !== "alpine";
-  const snow = mild ? 0 : winter * (biome === "marsh" ? 0.65 : 1);
+  const traits = biomeTraits(biome);
+  const mild = traits.climate === "warm";
+  const deciduous = !mild && traits.deciduous;
+  const snow = mild ? 0 : winter * traits.snow;
   return {
     key: `${biome}:${calendar.key}`,
     snow,

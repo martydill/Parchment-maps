@@ -4,7 +4,10 @@ import {
   expeditionOdds,
   recommendExpeditionApproach,
 } from "../core/exploration.js";
-import { specialistExplorationBonus } from "../core/specialists.js";
+import {
+  specialistExplorationBonus,
+  specialistsAboard,
+} from "../core/specialists.js";
 
 const CARD_ART = {
   recon: { label: "Scout", image: "./assets/expeditions/scout.webp" },
@@ -78,7 +81,7 @@ export function openExpeditionPanel({
       site,
       approach,
       morale: game.operations.morale,
-      specialistBonus: specialistExplorationBonus(game.specialists),
+      specialistBonus: specialistExplorationBonus(specialistsAboard(game)),
     });
     return odds
       ? `~${Math.round(odds.success * 100)}% success · ~${Math.round(odds.injury * 100)}% injury risk · hazards may add days and stores`
@@ -114,7 +117,7 @@ export function openExpeditionPanel({
       `<span class="expedition-art"><img src="${art.image}" alt="" width="960" height="720" draggable="false" /></span>` +
       `<span class="expedition-selection" aria-hidden="true">✓</span>` +
       `<span class="expedition-card-body"><b>${art.label}</b>` +
-      `<span class="expedition-cost">${plan.days} day${plan.days === 1 ? "" : "s"} · ${plan.provisions} provisions</span>` +
+      `<span class="expedition-cost">${plan.days} day${plan.days === 1 ? "" : "s"} · ${plan.provisions} provision${plan.provisions === 1 ? "" : "s"}</span>` +
       `<span class="expedition-reward">${Math.round(plan.rewardScale * 100)}% reward potential</span>` +
       `<span class="expedition-odds">${oddsText(approach)}</span>` +
       `<span class="expedition-shortage">${unavailable}</span></span>`;

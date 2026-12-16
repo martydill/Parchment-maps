@@ -6,8 +6,14 @@
 // stays with the caller, which reads the outcome advance() returns.
 import { calculateShipStats } from "../core/upgrades.js";
 import { clamp, normalizeAngle } from "../core/math.js";
+import {
+  createNoticeGates,
+  fireNoticeGate,
+  tickNoticeGate,
+} from "../core/notices.js";
 import { clockTimeOfDay } from "../core/voyage-time.js";
 import {
+  SHIP_BOW_CLEARANCE,
   edgeInwardVector,
   limitOutwardWind,
   recoverFromShallows,
@@ -25,6 +31,9 @@ import { seaIceSpeed } from "../core/sea-ice.js";
 import { recordVoyageWeather } from "../core/voyage-weather.js";
 import { recordMilestone } from "../core/ship-identity.js";
 import { landSighting } from "../core/soundscape.js";
+import { windStrengthAt, windVeer } from "../core/wind.js";
+import { groundingImpactStrength } from "../core/impact.js";
+import { pilotStep } from "../core/helm.js";
 import { expeditionConcluded } from "../core/exploration.js";
 import {
   discoverySites,
@@ -34,9 +43,6 @@ import {
   worldShoals,
 } from "../world-data.js";
 
-// How far ahead of the hull's centre (in world units) the bow is checked for
-// land; about half of the drawn bow, so narrow channels stay navigable.
-const SHIP_BOW_CLEARANCE = 14;
 // A ship within this many world units of a harbor can dock; once in range it
 // stays in range until it passes the wider release radius.
 export const DOCK_RADIUS = 78;
@@ -113,6 +119,10 @@ export function createUnderway(ctx) {
   } = ctx;
   // Milliseconds for the wind's slow swing; automation passes its own clock.
   const clock = ctx.now ?? (() => performance.now());
+  // Shakes the view for a blow to the hull.
+  const jolt = ctx.jolt ?? (() => {});
+  // The bearing of the plotted course's next leg, or null without one.
+  const pilotHeading = ctx.pilotHeading ?? (() => null);
   let sightingState = {};
 
   /**
@@ -147,8 +157,28 @@ export function createUnderway(ctx) {
     )
       return "idle";
     updateMerchantShips(dt);
-    session.edgeMessageCooldown = Math.max(0, session.edgeMessageCooldown - dt);
-    const inp = readInput();
+    const gates = (session.noticeGates ??= createNoticeGates());
+    gates.edge = tickNoticeGate(gates.edge, dt);
+    gates.shallows = tickNoticeGate(gates.shallows, dt);
+    let inp = readInput();
+    // After "Cast off" a harbor pilot takes her out along the plotted course
+    // until she clears the harbor or the captain takes the wheel.
+    if (session.harborPilot) {
+      const pilot = session.harborPilot;
+      const step = pilotStep(pilot, inp, {
+        heading: pilotHeading()?.angle,
+        shipAngle: ship.angle,
+        distance: wrappedDistance(ship.x, ship.y, pilot.fromX, pilot.fromY),
+        dt,
+      });
+      session.harborPilot = step.pilot;
+      inp = step.input;
+      if (step.released === "clear")
+        showMessage(
+          "The pilot hands you the wheel. Follow the red course line; the course card says which way to turn.",
+          4,
+        );
+    }
     const edge = edgeInwardVector(ship.y, WORLD.h, EDGE_RECOVERY_ZONE);
     session.edgeRecoveryActive = edge.strength > 0.56;
     if (ship.anchored) {
@@ -232,13 +262,14 @@ export function createUnderway(ctx) {
         WORLD.h - MAP_MARGIN,
       );
       session.edgeRecoveryActive = true;
-      if (session.edgeMessageCooldown <= 0 && !encounterTitleShowing()) {
+      // Once per incident: it rearms after a spell clear of the edge.
+      const edgeNotice = fireNoticeGate(gates.edge, !encounterTitleShowing());
+      gates.edge = edgeNotice.gate;
+      if (edgeNotice.show)
         showMessage(
           "The chart ends here. Point the wheel back toward open water — the crew is pushing the bow inward.",
           2.5,
         );
-        session.edgeMessageCooldown = 2.8;
-      }
     } else if (hitLand) {
       // Back the bow off the shallows. A hard stop here pins the ship against
       // the coast — wind drift keeps biasing the next proposed step back onto
@@ -252,19 +283,28 @@ export function createUnderway(ctx) {
         blockedY: bowAground ? bowY : ny,
         isOpen: (px, py) => !onLand(px, py),
       });
+      const strikeSpeed = ship.speed;
       const diff = normalizeAngle(recovered.heading - ship.angle);
       const maxTurn = ship.turnRate * 4 * dt;
       ship.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
       ship.speed = Math.min(14, ship.speed * 0.18);
       ship.x = recovered.x;
       ship.y = clamp(recovered.y, MAP_MARGIN, WORLD.h - MAP_MARGIN);
-      // Hold the notice back while a cinematic title is on screen.
-      if (session.edgeMessageCooldown <= 0 && !encounterTitleShowing()) {
+      // Once per incident, and held back while a cinematic title is on
+      // screen; it rearms after a spell in open water.
+      const shallowsNotice = fireNoticeGate(
+        gates.shallows,
+        !encounterTitleShowing(),
+      );
+      gates.shallows = shallowsNotice.gate;
+      if (shallowsNotice.show) {
+        // The keel touching bottom should be felt, not only read.
+        jolt(groundingImpactStrength(strikeSpeed, ship.maxSpeed));
+        playCue("impact");
         showMessage(
-          "Shallows ahead — the crew is dragging the bow toward open water.",
-          1.8,
+          "AGROUND · The keel scrapes the shoal — the crew is dragging the bow toward open water.",
+          2.4,
         );
-        session.edgeMessageCooldown = 2;
       }
     } else {
       const oldCycle = Math.floor(ship.x / WORLD.w),
@@ -276,11 +316,13 @@ export function createUnderway(ctx) {
       ship.x = nx;
       ship.y = ny;
 
-      // Wind and weather change continuously with distance and time
-      game.windAngle += 0.003 * dt + 0.25 * (d / 620);
-      const windPhase =
-        (game.day * 620 + game.voyageDistance) / 250 + clock() / 15000;
-      game.windStrength = 0.08 + (Math.sin(windPhase) + 1) * 0.07;
+      // Wind and weather change slowly with distance and time.
+      game.windAngle += windVeer(dt, d);
+      game.windStrength = windStrengthAt({
+        day: game.day,
+        voyageDistance: game.voyageDistance,
+        timeMs: clock(),
+      });
 
       const weather = currentWeather();
       game.weatherName = weather.name;
@@ -305,7 +347,9 @@ export function createUnderway(ctx) {
         });
         saveGameState();
       } else {
-        const squall = roughSeaAtPosition(ship, roughSeas, WORLD.w);
+        // A calm opening passage sails through squall water unharmed.
+        const squall =
+          !game.calmPassage && roughSeaAtPosition(ship, roughSeas, WORLD.w);
         if (
           squall &&
           shouldTriggerStorm(game.maritimeHazards, {

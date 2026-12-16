@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   applyStandingChange,
   chooseFactionCharter,
+  contractAcceptBlocker,
   contractConflict,
   factionLore,
   factionRivals,
@@ -144,4 +145,37 @@ test("a single high-standing charter closes rival doors", () => {
       .changes["Free Keel Brotherhood"],
     -25,
   );
+});
+
+test("contractAcceptBlocker explains why the board cannot take a contract", () => {
+  const contract = { faction: "Nobody", cargoUnits: 4 };
+  assert.equal(contractAcceptBlocker(contract), null, "defaults accept");
+  assert.equal(
+    contractAcceptBlocker(contract, { holdUsed: 6, holdMax: 10 }),
+    null,
+    "exactly fills the hold",
+  );
+  const full = contractAcceptBlocker(contract, { holdUsed: 7, holdMax: 10 });
+  assert.equal(full.label, "Not enough hold space");
+  assert.match(full.reason, /needs 4, 3 free/);
+  assert.match(
+    contractAcceptBlocker(contract, { holdUsed: 12, holdMax: 10 }).reason,
+    /0 free/,
+  );
+  assert.equal(
+    contractAcceptBlocker({ faction: "Nobody" }, { holdUsed: 10, holdMax: 10 }),
+    null,
+    "survey work carries no cargo",
+  );
+  const busy = contractAcceptBlocker(contract, {
+    activeContracts: [{ faction: "A" }, { faction: "B" }, { faction: "C" }],
+  });
+  assert.equal(busy.label, "Contract limit reached");
+  const charter = FACTION_NAMES.syrrelwakeOarwrightPact;
+  const rival = factionRivals(charter)[0];
+  const barred = contractAcceptBlocker(
+    { faction: rival, cargoUnits: 1 },
+    { charter, activeContracts: [1, 2, 3].map(() => ({ faction: "X" })) },
+  );
+  assert.equal(barred.label, "Conflicting allegiance", "allegiance first");
 });

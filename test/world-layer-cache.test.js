@@ -140,6 +140,16 @@ test("a cached layer repaints for pans past its margin and for any change of pro
   assert.equal(env.canvases.length, 1, "the canvas is reused");
 });
 
+test("opacity fades the composite without repainting the image", (t) => {
+  const env = setup(t);
+  env.target.globalAlpha = 0.6;
+  env.draw({ opacity: 0.25 });
+  const faded = env.draw({ opacity: 0.75 });
+  assert.equal(faded.repainted, false);
+  assert.equal(faded.blit.at(-1), 0.75);
+  assert.equal(env.target.globalAlpha, 0.6, "the target's alpha is restored");
+});
+
 test("soft layers use fewer pixels and scale up without snapping", (t) => {
   const env = setup(t);
   env.target.transform = { a: 2, b: 0, c: 0, d: 1.5, e: 400.25, f: 300 };

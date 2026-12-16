@@ -1,4 +1,5 @@
 import test from "node:test";
+import { BIOME_IDS } from "../src/core/biomes.js";
 import assert from "node:assert/strict";
 import {
   sampleDeckCrew,
@@ -294,14 +295,7 @@ test("shore group members trail their leader and bound the figures they paint", 
 
 test("wildlife habitats include five species with solitary foxes and different paces", () => {
   const species = new Set();
-  for (const biome of [
-    "temperate",
-    "alpine",
-    "tropical",
-    "arid",
-    "marsh",
-    "volcanic",
-  ]) {
+  for (const biome of BIOME_IDS) {
     for (let index = 0; index < 12; index++) {
       const profile = shoreAnimalProfile(biome, index);
       species.add(profile.species);

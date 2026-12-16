@@ -1,4 +1,5 @@
 import { renderVesselInspection } from "./vessel-inspection.js";
+import { escapeText } from "./dom.js";
 import { productionPreview } from "../core/production-preview.js";
 import { SCENARIO_LAW_COST, scenarioOf } from "../core/merchant-scenario.js";
 import {
@@ -21,16 +22,15 @@ import { recordMilestone } from "../core/ship-identity.js";
 import {
   factionPrivilege,
   routePlanEffects,
-  ROUTE_PLANS,
   PROVISION_PRICE,
   buyProvisions,
   repairOperations,
   repairShipComponent,
-  SHIP_COMPONENTS,
   adjustedIntelCost,
 } from "../core/operations.js";
 import {
   crewWeeklyWage,
+  WAGE_PERIOD_DAYS,
   portRecruitmentPool,
   recruitCrew,
   CREW_ROLES,
@@ -956,14 +956,20 @@ function renderPassage(preview) {
         ops.wagesDueDay <= (bound?.arrivalDay ?? game.day + 2) ||
         game.coins < wages,
     },
+    // Condition shows as a whole percent, so wear that still reads 100% needs
+    // no repair button, and a repair always shows at least a point gained
+    // rather than "100% → 100%".
     repair: {
-      sound: ops.condition >= 100,
+      sound: Math.round(ops.condition) >= 100,
       ok: repairPreview.repaired > 0,
       cost: repairCost,
       conditionBefore: Math.round(ops.condition),
-      conditionAfter: Math.round(repairPreview.operations.condition),
+      conditionAfter: Math.max(
+        Math.round(ops.condition) + 1,
+        Math.round(repairPreview.operations.condition),
+      ),
       reason:
-        ops.condition >= 100
+        Math.round(ops.condition) >= 100
           ? "Ship in full repair"
           : "Not enough crowns to repair",
     },
@@ -977,7 +983,6 @@ function renderPassage(preview) {
       passageAction(`plan:${id}`, () => {
         if (id === selectedPlan) return false;
         game.operations.routePlan = id;
-        showMessage(`${ROUTE_PLANS[id].label} set for the next passage.`);
       })(),
     onDestination: (name) =>
       passageAction(`destination:${name}`, () => {
@@ -995,7 +1000,6 @@ function renderPassage(preview) {
           result.purchased * PROVISION_PRICE,
           currentPort.name,
         );
-        showMessage(`Loaded ${result.purchased} provisions.`);
       })(),
     onRepair: passageAction("repair", () => {
       const result = repairOperations(game.operations, game.coins);
@@ -1005,9 +1009,6 @@ function renderPassage(preview) {
       recordVoyageEntry(game.voyageLedger, "repairs", spent, currentPort.name);
       if (result.repaired > 0) game.operations.patchedDay = game.day;
       applyShipUpgrades();
-      showMessage(
-        `Repaired ${result.repaired} component point${result.repaired === 1 ? "" : "s"}.`,
-      );
     }),
     onLeave: grantLeave,
   });
@@ -1026,7 +1027,7 @@ export function renderReadiness() {
   const ops = game.operations;
   const routePlan = routePlanEffects(ops.routePlan);
   root.innerHTML =
-    `<div class="ship-stats">Plan: ${routePlan.label} · ${ops.provisions}/30 provisions · ${Math.round(ops.condition)}% overall condition · ${Math.round(ops.morale)} morale · ${Math.round(ops.crew.mutinyPressure)}% mutiny pressure · wages ${crewWeeklyWage(ops.crew)} crowns every 7 days</div>` +
+    `<div class="ship-stats">Plan: ${routePlan.label} · ${ops.provisions}/30 provisions · ${Math.round(ops.condition)}% overall condition · ${Math.round(ops.morale)} morale · ${Math.round(ops.crew.mutinyPressure)}% mutiny pressure · wages ${crewWeeklyWage(ops.crew)} crowns every ${WAGE_PERIOD_DAYS} days</div>` +
     `<div class="crew-grid">${Object.entries(ops.crew.groups)
       .map(
         ([role, group]) =>
@@ -1055,9 +1056,6 @@ export function renderReadiness() {
       // Fresh canvas patches show on the hull at sea after a yard repair.
       game.operations.patchedDay = game.day;
       applyShipUpgrades();
-      showMessage(
-        `Repaired ${SHIP_COMPONENTS[key].label.toLowerCase()} by ${Number(result.repaired.toFixed(2))} points.`,
-      );
       renderPortSystems();
       updateHud();
       saveGameState();
@@ -1104,9 +1102,6 @@ export function renderReadiness() {
       game.operations.crew = result.crew;
       game.coins = result.coins;
       offer.available -= 1;
-      showMessage(
-        `Recruited one ${CREW_ROLES[offer.role].label.toLowerCase()}.`,
-      );
       renderPortSystems();
       updateHud();
       saveGameState();
@@ -1243,9 +1238,6 @@ export function renderProductionChains() {
           ? `Your capital reopened ${currentPort.name}'s ruined ${chain.name.toLowerCase()} under ${result.magnate}.`
           : `Your capital raised ${currentPort.name}'s ${chain.name.toLowerCase()} industry to level ${result.level}, creating a new local power in ${result.magnate}.`,
       );
-      showMessage(
-        `${chain.name} expanded to investment level ${result.level}.`,
-      );
       renderPortSystems();
       updateHud();
       saveGameState();
@@ -1374,7 +1366,6 @@ export function renderPortProjects() {
         title: `${option.title} at ${currentPort.name}`,
         detail: `Funded with ${result.cost.toLocaleString()} crowns.`,
       });
-      showMessage(`${option.title}: funded.`, 4);
       renderPortSystems();
       updateHud();
       saveGameState();
@@ -1448,7 +1439,6 @@ function appendTradingPostDefense(card) {
         `Trading post rebuilt at ${currentPort.name}`,
         `Your factor reopens the house at ${currentPort.name}. Its daily share resumes.`,
       );
-      showMessage("Trading post rebuilt.", 4);
       refresh();
     };
     card.append(rebuild);
@@ -1478,7 +1468,6 @@ function appendTradingPostDefense(card) {
       !post.garrison,
     );
     if (!result.ok) return showMessage(result.reason);
-    showMessage(result.garrison ? "Garrison hired." : "Garrison dismissed.", 3);
     refresh();
   };
   card.append(toggle);
@@ -1545,7 +1534,7 @@ export function renderShipyard() {
           : `${formatCrowns(item.cost)} · built only at your shipyard`;
     const details = document.createElement("div");
     details.innerHTML =
-      `<b>${item.name}</b><span class="ship-name">${active ? "" : "Would sail as "}${game.flagship?.name || item.vesselName}</span>` +
+      `<b>${item.name}</b><span class="ship-name">${active ? "" : "Would sail as "}${escapeText(game.flagship?.name || item.vesselName)}</span>` +
       `<span class="small">${item.description}</span>`;
     if (!active)
       details.append(
@@ -1575,11 +1564,6 @@ export function renderShipyard() {
           title: `Colors shifted to a new ${item.name.toLowerCase()}`,
           detail: `${game.flagship.name} keeps her name and honors in a new hull.`,
         });
-      showMessage(
-        result.purchased
-          ? `Purchased a ${item.name.toLowerCase()}; ${game.flagship.name} carries her colors aboard.`
-          : `${game.flagship.name} now sails as your ${item.name.toLowerCase()}.`,
-      );
       renderPortSystems();
       updateHud();
       saveGameState();
@@ -1710,11 +1694,6 @@ export function renderShipyard() {
         if (!result.ok) return showMessage(result.reason);
         applyShipUpgrades();
         normalizeCargoCompartments(game.cargoLots, cargoCapacities());
-        showMessage(
-          (result.purchased ? "Purchased and fitted " : "Fitted ") +
-            item.name +
-            ".",
-        );
         renderPortSystems();
         updateHud();
         saveGameState();
@@ -1725,18 +1704,4 @@ export function renderShipyard() {
     }
     root.append(section);
   }
-}
-
-function escapeText(value) {
-  return String(value).replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      })[character],
-  );
 }

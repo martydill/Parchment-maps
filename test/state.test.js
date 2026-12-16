@@ -8,6 +8,7 @@ import {
   createGameState,
   normalizeCampaignCounters,
   STARTING_COINS,
+  unreadNewsBadge,
 } from "../src/core/state.js";
 import {
   createSaveData,
@@ -153,4 +154,27 @@ test("savedMapSeed reads the world seed a save was made on", () => {
   assert.equal(savedMapSeed(save({ mapSeed: 7 })), null);
   assert.equal(savedMapSeed("not json"), null);
   assert.equal(savedMapSeed(null), null);
+});
+
+test("news counts as unread until the ledger clears it, capped by the history", () => {
+  const game = createGameState();
+  assert.equal(game.unreadNews, 0);
+  assert.equal(unreadNewsBadge(game.unreadNews), "");
+  addNews(game, "One", "Body", 3);
+  assert.equal(game.unreadNews, 1);
+  assert.equal(unreadNewsBadge(game.unreadNews), "1");
+  for (let index = 0; index < 5; index++) addNews(game, "More", "Body", 3);
+  assert.equal(game.unreadNews, 3, "no more unread than the news held");
+  assert.equal(unreadNewsBadge(12), "9+");
+  assert.equal(unreadNewsBadge(-2), "");
+  assert.equal(unreadNewsBadge("junk"), "");
+});
+
+test("restored saves without an unread count start with none", () => {
+  const old = { coins: 10, day: 3, news: [{ day: 1, title: "x", body: "y" }] };
+  assert.equal(normalizeCampaignCounters(old).unreadNews, 0);
+  const inflated = { ...old, unreadNews: 40 };
+  assert.equal(normalizeCampaignCounters(inflated).unreadNews, 1);
+  const noNews = { coins: 10, day: 3, unreadNews: 2 };
+  assert.equal(normalizeCampaignCounters(noNews).unreadNews, 0);
 });

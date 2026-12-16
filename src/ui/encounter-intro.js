@@ -26,7 +26,7 @@ export function createEncounterIntro(ctx) {
     if (encounter.preview) {
       debugPreviewPanels = [
         ...document.querySelectorAll(
-          "body > div:not(#hud):not(#mapOpening):not(#encounterIntro):not(#debugMenu):not(#message)",
+          "body > div:not(#hud):not(#mapOpening):not(#encounterIntro):not(#debugMenu):not(#notices)",
         ),
       ]
         .filter((panel) => panel.getClientRects().length > 0)

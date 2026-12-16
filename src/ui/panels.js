@@ -1,4 +1,5 @@
 import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
+import { unreadNewsBadge } from "../core/state.js";
 import {
   SCENARIO_LAW_COST,
   scenarioOf,
@@ -30,6 +31,7 @@ import { detailFacts, detailFactsMarkup } from "./detail-facts.js";
 import { crewReadiness } from "../core/crew-readiness.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { compassBearingDegrees } from "../core/navigation.js";
+import { helmAdvice } from "../core/helm.js";
 import { renderVoyageLedger, renderMarketNotes } from "./voyage-receipt.js";
 import { updateElementProperty } from "./dom.js";
 import { openExpeditionPanel } from "./expedition-panel.js";
@@ -88,7 +90,7 @@ import { EXPLORATION_APPROACHES } from "../core/exploration.js";
 import {
   chooseFactionCharter,
   factionRivals,
-  contractConflict,
+  contractAcceptBlocker,
 } from "../core/factions.js";
 import { SPECIALIST_ROSTER } from "../core/specialists.js";
 import {
@@ -150,6 +152,7 @@ let acceptContract,
   legalStatusAt,
   localCurrent,
   hullConditionReadout,
+  projectedPassageOperations,
   operationalShipStats,
   saveGameState,
   sellPriceFor,
@@ -203,6 +206,7 @@ function syncPanelContext() {
     legalStatusAt,
     localCurrent,
     hullConditionReadout,
+    projectedPassageOperations,
     operationalShipStats,
     saveGameState,
     sellPriceFor,
@@ -225,6 +229,12 @@ function syncPanelContext() {
   nearPort = panelContext.nearPort;
 }
 
+// On phones the objective's explanation folds away a few seconds after it
+// appears (styles.css). Swapping between two identical folds restarts the
+// timer whenever the objective itself changes.
+let shownObjective = null;
+let objectiveFold = "fold-b";
+
 export function updateHud() {
   syncPanelContext();
   const readiness = crewReadiness(game.operations);
@@ -241,6 +251,18 @@ export function updateHud() {
   );
   const requestBadge = document.getElementById("officerRequestBadge");
   updateElementProperty(requestBadge, "hidden", !actionable);
+  // Routine news goes to the ledger, not a notice: count what is new there.
+  const newsBadge = document.getElementById("newsBadge");
+  const unread = unreadNewsBadge(game.unreadNews);
+  updateElementProperty(newsBadge, "hidden", !unread);
+  updateElementProperty(newsBadge, "textContent", unread);
+  updateElementProperty(
+    document.getElementById("ledgerButton"),
+    "ariaLabel",
+    unread
+      ? `Open captain’s ledger: ${game.unreadNews} new news ${game.unreadNews === 1 ? "entry" : "entries"}`
+      : "Open captain’s ledger",
+  );
   const shipButton = document.getElementById("shipButton");
   updateElementProperty(
     shipButton,
@@ -342,7 +364,16 @@ export function updateHud() {
     homePortName: HOME_PORT.name,
     rewardFor: contractRewardFor,
   });
-  updateElementProperty(ui.course, "className", objective.urgency);
+  const objectiveKey = `${objective.id}|${objective.title}`;
+  if (objectiveKey !== shownObjective) {
+    shownObjective = objectiveKey;
+    objectiveFold = objectiveFold === "fold-a" ? "fold-b" : "fold-a";
+  }
+  updateElementProperty(
+    ui.course,
+    "className",
+    `${objective.urgency} ${objectiveFold}`,
+  );
   updateElementProperty(ui.courseTitle, "textContent", objective.title);
   updateElementProperty(ui.courseDetail, "textContent", objective.detail);
   const objectiveAction =
@@ -434,7 +465,9 @@ export function updateHud() {
       nearPort?.name === destination.name
         ? "In docking range · drop sail and dock"
         : `${leaguesText(bearing.distance)} by route · ` +
-            `steer ${compassBearingDegrees(bearing.angle)}°` +
+            // Plain words for the turn, with the bearing for reference.
+            `${sentenceCase(helmAdvice(ship.angle, bearing.angle).text || "steer")} ` +
+            `(${compassBearingDegrees(bearing.angle)}°)` +
             (hazard
               ? ` · ⚠ ${hazard.type === "shoal" ? `${hazard.name} on this leg, slow down or bear away` : "squall water on this leg"}`
               : ""),
@@ -701,18 +734,17 @@ function renderContractList(root, contracts, active = false) {
     }
     card.append(meta);
     if (!active) {
-      const conflict = contractConflict(
-        contract,
-        game.activeContracts,
-        game.factionCharter,
-      );
+      const blocker = contractAcceptBlocker(contract, {
+        activeContracts: game.activeContracts,
+        charter: game.factionCharter,
+        holdUsed: cargoCount(),
+        holdMax: game.holdMax,
+      });
       const button = document.createElement("button");
       button.className = "parchment";
-      button.textContent = conflict
-        ? "Conflicting allegiance"
-        : "Accept contract";
-      button.disabled = Boolean(conflict);
-      if (conflict) button.title = conflict;
+      button.textContent = blocker ? blocker.label : "Accept contract";
+      button.disabled = Boolean(blocker);
+      if (blocker) button.title = blocker.reason;
       button.onclick = () => acceptContract(contract.id);
       card.append(button);
     }
@@ -1459,9 +1491,11 @@ export function renderLedger() {
   if (!game.news.length)
     news.innerHTML = '<p class="empty-note">No major port news yet.</p>';
   else
-    game.news.forEach((item) => {
+    game.news.forEach((item, index) => {
       const card = document.createElement("div");
       card.className = "news-card";
+      // Entries that arrived since the ledger was last opened.
+      if (index < (game.unreadNews || 0)) card.classList.add("news-new");
       card.innerHTML =
         "<h4>Day " +
         item.day +
@@ -1561,9 +1595,6 @@ function renderFleetShipCard(ship, suggestions, assignments) {
       "Fleet vessel retired",
       `${ship.name} has been sold off for ${formatCrowns(refund.refund)}.`,
     );
-    showMessage(
-      `${ship.name} decommissioned for ${formatCrowns(refund.refund)}.`,
-    );
     refreshFleetLedger();
   };
   actions.append(decommission);
@@ -1596,7 +1627,9 @@ function renderFleetRouteSection(ship, suggestions) {
         ["Route", routeLine],
         [
           "Leg",
-          `${leg} · ${ship.route.legIndex + 1} of ${ship.route.legs.length}`,
+          ship.route.approach
+            ? `${leg} · joining the route`
+            : `${leg} · ${ship.route.legIndex + 1} of ${ship.route.legs.length}`,
         ],
       ]),
     );
@@ -1638,6 +1671,12 @@ function renderFleetRouteSection(ship, suggestions) {
         ? "No route. Choose one, or plot your own."
         : "No route. Chart two harbors joined by a sea lane to plan one.";
   section.append(note);
+  // With no charted lane there is nothing to pick: offer only the custom
+  // route below rather than an empty list and a dead button.
+  if (!suggestions.length) {
+    section.append(renderFleetCustomBuilder(ship));
+    return section;
+  }
 
   const select = document.createElement("select");
   select.className = "fleet-route-select";
@@ -1981,11 +2020,15 @@ export function renderShipPanel() {
   }
   fittings.append(gearList);
 
+  // At sea, condition reads as it will stand at landfall, matching the HUD's
+  // hull; the passage's wear is only settled when she docks.
+  const landfall = projectedPassageOperations?.() ?? null;
+  const condition = landfall ?? ops;
   document.getElementById("shipRegisterCrew").innerHTML =
     ops.provisions +
     "/30 provisions · " +
-    Math.round(ops.condition) +
-    "% overall condition · " +
+    Math.round(condition.condition) +
+    (landfall ? "% condition at landfall · " : "% overall condition · ") +
     Math.round(ops.morale) +
     " morale · wages Day " +
     ops.wagesDueDay +
@@ -2010,11 +2053,11 @@ export function renderShipPanel() {
     .map(
       ([key, component]) =>
         '<div class="component-condition ' +
-        (ops.components[key] < 40 ? "critical" : "") +
+        (condition.components[key] < 40 ? "critical" : "") +
         '"><span>' +
         component.label +
         "</span><b>" +
-        Math.round(ops.components[key]) +
+        Math.round(condition.components[key]) +
         "%</b></div>",
     )
     .join("");
@@ -2270,4 +2313,8 @@ export function openExploration() {
     reserve: panelContext.deliveryReserve?.() ?? null,
     returnFocus: ui.explore,
   });
+}
+
+function sentenceCase(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

@@ -68,8 +68,8 @@ function drawInView(renderer, c, options) {
   renderer.draw(c, options);
 }
 
-// Mountain shading paints its plates into one cached image, which alone
-// clears itself before painting.
+// Mountain shading paints its plates into cached images (one per sun bucket
+// on show), which alone clear themselves before painting.
 const isCache = (canvas) =>
   canvas.calls.some((call) => call.method === "clearRect");
 
@@ -184,9 +184,9 @@ test("coastal glazes and mountain penumbras share cached sun phases and wrap wit
         lighting: sceneLighting(time),
       });
     const plates = () => canvases.filter((canvas) => !isCache(canvas));
-    const cache = canvases.find(isCache);
+    const caches = canvases.filter(isCache);
     assert.equal(plates().length, 4);
-    assert.equal(canvases.length, 5, "and share one cached image");
+    assert.equal(canvases.length, 6, "and share two cached images");
     assert.ok(
       plates().some((canvas) =>
         canvas.calls.some((call) => call.method === "radial"),
@@ -210,18 +210,20 @@ test("coastal glazes and mountain penumbras share cached sun phases and wrap wit
       lighting: sceneLighting(0.5),
     };
     const painted = (draw) => {
-      const mark = cache.calls.length;
+      const marks = caches.map((cache) => cache.calls.length);
       draw();
-      return cache.calls
-        .slice(mark)
-        .filter((call) => call.method === "drawImage");
+      return caches.flatMap((cache, index) =>
+        cache.calls
+          .slice(marks[index])
+          .filter((call) => call.method === "drawImage"),
+      );
     };
     const first = painted(() => drawInView(renderer, c, options));
-    assert.equal(first.length, 2);
+    assert.equal(first.length, 1, "the dusk image of a shared bucket is kept");
     assert.equal(
       calls.filter((call) => call.method === "drawImage").length,
-      1,
-      "the view composites one image",
+      2,
+      "the view composites the two images of its sun phases",
     );
     assert.equal(
       painted(() => drawInView(renderer, c, options)).length,

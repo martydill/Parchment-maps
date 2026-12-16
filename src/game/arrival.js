@@ -2,6 +2,7 @@ import { clamp } from "../core/math.js";
 import {
   OFFICER_AMBITIONS,
   specialistCustomsRelief,
+  specialistsAboard,
 } from "../core/specialists.js";
 import { WATCHES_PER_DAY } from "../core/voyage-time.js";
 import {
@@ -139,7 +140,7 @@ export function createArrival(ctx) {
               0,
             laws,
             seed: `${game.departedFromPort}:${distance}`,
-            scrutinyRelief: specialistCustomsRelief(game.specialists),
+            scrutinyRelief: specialistCustomsRelief(specialistsAboard(game)),
           });
       if (!customs.admitted) {
         addNews("Entry refused at " + session.currentPort.name, customs.reason);
@@ -176,12 +177,12 @@ export function createArrival(ctx) {
       if (operations.shortage)
         addNews(
           "Provisions exhausted",
-          `The crew went short by ${operations.shortage} provisions. Morale fell sharply.`,
+          `The crew went short by ${operations.shortage} provision${operations.shortage === 1 ? "" : "s"}. Morale fell sharply.`,
         );
       if (operations.damage)
         addNews(
           "Voyage wear",
-          `The passage consumed ${operations.provisionsUsed} provisions and caused ${operations.damage}% wear.`,
+          `The passage consumed ${operations.provisionsUsed} provision${operations.provisionsUsed === 1 ? "" : "s"} and caused ${operations.damage}% wear.`,
         );
       const crewProgress = resolveCrewVoyageEvent(game.operations.crew, {
         origin: game.departedFromPort,

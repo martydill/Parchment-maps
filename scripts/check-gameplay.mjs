@@ -103,7 +103,9 @@ try {
     assert.equal(saved.game.day, 2);
     // One day ashore: two watches of leave at 11 crowns each.
     assert.equal(saved.game.coins, 6978);
-    assert.equal(saved.game.operations.morale, 36);
+    // A day is six watches, so an officer's event (every seven watches)
+    // falls on this day ashore and lifts morale one point past the preview.
+    assert.equal(saved.game.operations.morale, 37);
     assert.equal(saved.game.operations.crew.groups.deck.fatigue, 29);
     assert.equal(saved.game.voyageLedger.pending.leave, 22);
     assert.ok(
@@ -125,6 +127,56 @@ try {
     console.log(
       `✓ ${prefix}: crew warnings, leave preview/action, deadline warning, upgrade suggestion, and legacy save migration`,
     );
+  }
+
+  // Space is the duel's main fire key: it must fire whichever battery bears,
+  // even though the helm claims Space to stop the page scrolling.
+  {
+    const duel = await browser.newPage({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: "reduce",
+    });
+    duel.on("pageerror", (error) => errors.push(String(error)));
+    await duel.addInitScript(() =>
+      localStorage.setItem("parchment-maps-graphics", "low"),
+    );
+    await duel.goto(`${server.url}/?debug`);
+    await duel.waitForFunction(() => !document.getElementById("hud").inert);
+    await duel.locator("#debugButton").click();
+    await duel.selectOption("#debugRaiderStrength", { index: 0 });
+    await duel.getByRole("button", { name: "Start raider encounter" }).click();
+    const fight = duel.locator("[data-combat-action=fight]");
+    const skip = duel.locator("#skipEncounter");
+    await duel.waitForFunction(
+      () =>
+        document.querySelector("[data-combat-action=fight]")?.offsetParent ||
+        !document.getElementById("encounterIntro").hidden,
+    );
+    // The intro can hand over to the combat panel on its own between the
+    // visibility check and the click; either way the duel is next.
+    if (await skip.isVisible())
+      await skip.click({ timeout: 3000 }).catch(() => {});
+    await fight.click();
+    const batteries = duel.locator("[data-broadside-fire]");
+    await duel.waitForFunction(() =>
+      [...document.querySelectorAll("[data-broadside-fire]")].some((button) =>
+        /^Fire /.test(button.textContent.trim()),
+      ),
+    );
+    await duel.keyboard.press("Space");
+    await duel.waitForFunction(
+      () =>
+        [...document.querySelectorAll("[data-broadside-fire]")].some((button) =>
+          /^Reloading /.test(button.textContent.trim()),
+        ),
+      null,
+      { timeout: 2000 },
+    );
+    assert.ok(
+      (await batteries.allInnerTexts()).some((t) => /Reloading/.test(t)),
+    );
+    await duel.close();
+    console.log("✓ broadside duel: Space fires the battery that bears");
   }
 
   const page = await browser.newPage({

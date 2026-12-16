@@ -1,5 +1,6 @@
 import { clamp, wrappedDelta } from "./math.js";
 import { infrastructureCapacity } from "./regional.js";
+import { dailyAmount } from "./voyage-time.js";
 
 // Port-scale works a wealthy captain can fund. Each one changes the chart or
 // a harbor's economy rather than a ship statistic: a relit or newly raised
@@ -336,7 +337,8 @@ export function tradingPostIncome(regional) {
     6 +
     clamp(Math.floor(regional.infrastructure), 0, 3) * 4 +
     Math.floor((regional.population || 0) / 20000);
-  return regional.unrest >= 45 ? Math.floor(base / 2) : base;
+  // The base was set for two-watch days; pay one of today's longer days.
+  return dailyAmount(regional.unrest >= 45 ? Math.floor(base / 2) : base);
 }
 
 // Pays every standing trading post one day's share; a sacked post pays

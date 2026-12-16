@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { drawWeatherEffects } from "../src/rendering.js";
 import { GRAPHICS_PROFILES } from "../src/core/graphics-quality.js";
 import { sampleWeatherFront } from "../src/core/weather.js";
+import { sceneLighting } from "../src/core/lighting.js";
 
 function recordingContext() {
   const draws = [];
@@ -116,11 +117,14 @@ function render(overrides = {}) {
   return recording;
 }
 
-// Every cloud puff is a copy of one falloff mask, tinted.
-const isPuffMask = (canvas) =>
-  canvas?.gradients?.at(-1)?.stops.some(([position]) => position === 0.7);
+// Stamps painted by texture alone, such as retinted cloud masses and rain
+// curtains, record no gradient of their own.
+const lastStops = (stamp) => stamp.gradients.at(-1)?.stops ?? [];
+// A puff's stamp is a copy of a cloud mass multiplied by its pigment.
 const puffs = ({ draws }) =>
-  draws.filter(({ stamp }) => isPuffMask(stamp.draws?.[0]?.stamp));
+  draws.filter(({ stamp }) =>
+    stamp.rects.some(({ operation }) => operation === "multiply"),
+  );
 
 // Clouds get their stamps a few at a time; renders until every cloud has.
 function settle(overrides = {}) {
@@ -195,20 +199,16 @@ test("cloud stamps reuse colors and opacity during motion and refresh when weath
     count,
     "weather changes reuse the canvases",
   );
-  const masks = new Set(first.map(({ stamp }) => stamp.draws[0].stamp));
-  assert.equal(masks.size, 1, "every puff copies one falloff");
-  const [mask] = masks;
-  assert.equal(mask.gradients.length, 1);
-  const alphas = mask.gradients[0].stops.map(([, color]) =>
-    Number(color.slice(color.lastIndexOf(",") + 1, -1)),
-  );
-  assert.deepEqual(alphas, [1, 0.4, 0]);
-  for (const { stamp } of first) {
-    assert.equal(stamp.width, mask.width);
-    assert.equal(stamp.height, mask.height);
-    assert.equal(stamp.draws.length, 1);
-    assert.deepEqual(stamp.draws[0].geometry, [0, 0]);
-    assert.equal(stamp.gradients.length, 0);
+  // Every puff retints a copy of one of a few baked cloud masses, each built
+  // from many soft lobes so its outline billows instead of reading as an oval.
+  const masses = new Set(first.map(({ stamp }) => stamp.draws.at(-1).stamp));
+  assert.ok(masses.size > 1 && masses.size <= 8);
+  for (const mass of masses) {
+    assert.ok(mass.gradients.length > 40);
+    const alphas = mass.gradients[0].stops.map(([, color]) =>
+      Number(color.slice(color.lastIndexOf(",") + 1, -1)),
+    );
+    assert.deepEqual(alphas, [1, 0.85, 0.35, 0]);
   }
 });
 
@@ -316,9 +316,7 @@ const fronts = [
 ];
 const sunlight = ({ draws }) =>
   draws.filter(({ stamp }) =>
-    stamp.gradients
-      .at(-1)
-      ?.stops.some(([, color]) => /^rgba\(255,(234|241),/.test(color)),
+    lastStops(stamp).some(([, color]) => /^rgba\(255,(234|241),/.test(color)),
   );
 
 test("structured fronts suppress early rain and produce clearing sunlight only in daylight", () => {
@@ -391,12 +389,22 @@ test("soft weather culls only cloud puffs whose conservative bounds miss the scr
   // A new viewport repaints the layer at once, even on a frozen clock.
   render({ windAngle: 0, softLayerScale: 0.5 });
   const visible = puffs(layer);
-  const expected = direct.filter(
-    ({ geometry: [x, y, w, h] }) =>
-      x + w >= -1 && x <= 801 && y + h >= -1 && y <= 601,
-  );
+  // A mass turns with the wind, so its bounds are its circumscribed circle.
+  const expected = direct.filter(({ geometry: [x, y, w, h] }) => {
+    const reach = Math.hypot(w, h) / 2;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    return (
+      cx + reach >= -1 &&
+      cx - reach <= 801 &&
+      cy + reach >= -1 &&
+      cy - reach <= 601
+    );
+  });
+  const summary = (draws) =>
+    draws.map(({ geometry, alpha }) => [...geometry, alpha]);
   assert.ok(visible.length < direct.length);
-  assert.deepEqual(visible, expected);
+  assert.deepEqual(summary(visible), summary(expected));
 });
 
 test("the soft weather layer refreshes at 30 Hz and is composited on every frame", () => {
@@ -474,7 +482,7 @@ test("changing storm colours retints cloud masks without new gradients or textur
   first.forEach(({ stamp }, index) => {
     assert.equal(stamp.gradients.length, gradients[index]);
     assert.ok(stamp.rects.length >= paints[index]);
-    assert.equal(stamp.rects.at(-1).operation, "source-in");
+    assert.equal(stamp.rects.at(-1).operation, "multiply");
   });
   assert.ok(
     first.some(({ stamp }, index) => stamp.rects.length > paints[index]),
@@ -699,9 +707,9 @@ test("graphics tiers thin clouds, rain, and fog banks while stamps stay cached",
   const haar = { storm: 0, cloud: 0, rain: 0, fog: 1, lightning: 0 };
   const fogBanks = (recording) =>
     recording.draws.filter(({ stamp }) =>
-      stamp.gradients
-        .at(-1)
-        ?.stops.some(([, color]) => color.startsWith("rgba(224,228,232,")),
+      lastStops(stamp).some(([, color]) =>
+        color.startsWith("rgba(224,228,232,"),
+      ),
     );
   assert.equal(fogBanks(render({ front: haar })).length, 9);
   assert.equal(fogBanks(render({ front: haar, particleScale: 0.5 })).length, 5);
@@ -766,4 +774,167 @@ test("tier pacing spaces strikes apart while reduced motion always wins", () => 
     ).length,
     0,
   );
+});
+
+const edgeFog = ({ gradients }) =>
+  gradients.find(
+    ({ stops }) => stops.length === 2 && /,0\)$/.test(stops[0][1]),
+  );
+const fogBanks = ({ draws }) =>
+  draws.filter(({ stamp }) => {
+    const stops = lastStops(stamp);
+    return (
+      stops.length === 2 &&
+      stops[0][1].endsWith(",1)") &&
+      !stops[0][1].startsWith("rgba(28,47,58,")
+    );
+  });
+
+test("night weather is lit by the moon instead of daylight pigments", () => {
+  const options = { name: "Fog and overcast", roughness: 0.3, visibilityKm: 2 };
+  // Bank stamps are reused and retinted, so read each tint right away.
+  const bankColor = (recording) =>
+    lastStops(fogBanks(recording)[0].stamp)[0][1];
+  const brightness = (recording) => {
+    const colors = puffs(recording).map(({ stamp }) =>
+      stamp.context.fillStyle.match(/\d+/g).map(Number),
+    );
+    return (
+      colors.reduce((sum, [r, g, b]) => sum + r + g + b, 0) / colors.length
+    );
+  };
+  const day = render({ ...options, lighting: sceneLighting(0.5) });
+  assert.equal(bankColor(day), "rgba(224,228,232,1)");
+  const dayClouds = brightness(day);
+  const dayStamps = fogBanks(day).map(({ stamp }) => stamp);
+  const night = render({ ...options, lighting: sceneLighting(0, 0, 5) });
+  assert.equal(bankColor(night), "rgba(66,80,104,1)");
+  // Puffs retint a few per frame, so let the night settle before measuring.
+  let settled = night;
+  for (let frame = 0; frame < 10; frame++)
+    settled = render({ ...options, lighting: sceneLighting(0, 0, 5) });
+  const nightClouds = brightness(settled);
+  assert.deepEqual(
+    fogBanks(night).map(({ stamp }) => stamp),
+    dayStamps,
+  );
+  assert.match(edgeFog(day).stops[1][1], /^rgba\(224,228,232,/);
+  assert.match(edgeFog(night).stops[1][1], /^rgba\(66,80,104,/);
+  const count = stampCanvases.length;
+  render({ ...options, lighting: sceneLighting(0, 0, 5), time: 500 });
+  assert.equal(stampCanvases.length, count);
+  // Clouds darken; their shadows vanish without a sun.
+  assert.ok(nightClouds < dayClouds * 0.65);
+  const shadows = (recording) =>
+    recording.draws.filter(({ stamp }) =>
+      lastStops(stamp)[0]?.[1].startsWith("rgba(28,47,58"),
+    );
+  assert.ok(shadows(day).length > 0);
+  assert.equal(shadows(night).length, 0);
+  // Without lighting the daylight pigments stay, as before.
+  assert.match(edgeFog(render(options)).stops[1][1], /^rgba\(224,228,232,/);
+});
+
+test("fog clears around the ship and gathers on the coasts", () => {
+  const options = {
+    name: "Morning fog",
+    roughness: 0.05,
+    visibilityKm: 9,
+    vw: 1280,
+    vh: 800,
+  };
+  const centered = edgeFog(render(options));
+  assert.deepEqual(centered.geometry.slice(0, 2), [640, 400]);
+  const ship = { x: 500, y: 300 };
+  const placed = render({ ...options, ship, sightRadius: 190 });
+  const ring = edgeFog(placed).geometry;
+  assert.deepEqual([ring[0], ring[1], ring[3], ring[4]], [500, 300, 500, 300]);
+  assert.ok(ring[5] < centered.geometry[5], "fog closes toward the sight");
+  // Banks near the vessel are thinner than the same banks far from it.
+  const near = fogBanks(render({ ...options, ship, sightRadius: 190 }));
+  const far = fogBanks(
+    render({ ...options, ship: { x: -5000, y: -5000 }, sightRadius: 190 }),
+  );
+  assert.equal(near.length, far.length);
+  assert.ok(near.some(({ alpha }, index) => alpha < far[index].alpha));
+  // Coastal banks draw at their sites; a close one is thinned.
+  const coastalFog = [
+    { x: 900, y: 600, radius: 100, phase: 0, density: 1 },
+    { x: 505, y: 305, radius: 100, phase: 0, density: 1 },
+  ];
+  const coastal = render({ ...options, ship, sightRadius: 190, coastalFog })
+    .draws.filter(({ stamp }) => lastStops(stamp).length === 3)
+    .filter(({ geometry }) => geometry[2] === 200);
+  assert.equal(coastal.length, 2);
+  assert.deepEqual(coastal[0].geometry, [800, 500, 200, 200]);
+  assert.ok(coastal[1].alpha < coastal[0].alpha);
+  // No particles, or no fog, means no coastal banks.
+  const none = render({
+    ...options,
+    ship,
+    sightRadius: 190,
+    coastalFog,
+    particleScale: 0,
+  }).draws.filter(({ geometry }) => geometry[2] === 200);
+  assert.equal(none.length, 0);
+  const clear = render({
+    name: "Clear",
+    roughness: 0.05,
+    visibilityKm: 30,
+    coastalFog,
+  });
+  assert.equal(clear.draws.length, 0);
+});
+
+test("faint coastal fog is skipped rather than drawn invisibly", () => {
+  const recording = render({
+    name: "Light haze",
+    roughness: 0,
+    visibilityKm: 7.45,
+    coastalFog: [{ x: 10, y: 10, radius: 50, phase: 0, density: 0.1 }],
+  });
+  assert.equal(
+    recording.draws.filter(({ geometry }) => geometry[2] === 100).length,
+    0,
+  );
+});
+
+test("squall clouds trail rain curtains and storm fronts arrive as a ragged wall", () => {
+  const curtains = ({ draws }) =>
+    draws.filter(({ stamp }) => stamp.width === 128 && stamp.height === 256);
+  const frontMasses = ({ draws }) =>
+    draws.filter(({ stamp }) =>
+      stamp.rects.some(
+        ({ operation, color }) =>
+          operation === "source-atop" && color === "rgb(30,43,60)",
+      ),
+    );
+  const front = (storm, rain) => ({
+    storm,
+    cloud: 1,
+    rain,
+    fog: 0,
+    lightning: 0,
+  });
+  // Dry overcast and fair rain hang no curtains; a wet storm does.
+  assert.equal(curtains(render({ front: front(1, 0) })).length, 0);
+  assert.equal(curtains(render({ front: front(0, 1) })).length, 0);
+  const squall = render({ front: front(1, 1) });
+  const hung = curtains(squall);
+  assert.ok(hung.length > 3 && hung.length < 28);
+  assert.ok(hung.every(({ alpha }) => alpha > 0 && alpha < 0.6));
+  // Curtains reuse one baked texture and fade with the rain.
+  assert.equal(new Set(hung.map(({ stamp }) => stamp)).size, 1);
+  const drizzle = curtains(render({ front: front(1, 0.3) }));
+  assert.equal(drizzle.length, hung.length);
+  assert.ok(drizzle.every(({ alpha }, index) => alpha < hung[index].alpha));
+  const count = stampCanvases.length;
+  render({ front: front(1, 1), time: 4000, reducedMotion: false });
+  assert.equal(stampCanvases.length, count, "motion bakes nothing new");
+
+  // The front's leading edge is broken by dark billowing masses.
+  const wall = frontMasses(squall);
+  assert.equal(wall.length, 9);
+  assert.equal(new Set(wall.map(({ stamp }) => stamp)).size, 4);
+  assert.equal(frontMasses(render({ front: front(0, 1) })).length, 0);
 });

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  italicLettering,
   labelZoomOpacity,
+  penInkDensity,
+  swashFlourishes,
   layoutPathGlyphs,
+  letteringKey,
   letteringPoint,
   regionalLettering,
 } from "../src/core/cartography.js";
@@ -112,4 +116,99 @@ test("regional lettering tracks landform direction and limits extreme angles and
     ).span,
     620,
   );
+});
+
+test("the lettering key moves only with visible changes of fade and emboss", () => {
+  const relief = (dx, highlight = 0.4, rgb = "255,246,222") => ({
+    highlight: { dx, dy: -dx, color: `rgba(${rgb},${highlight.toFixed(3)})` },
+    shadow: { dx: -dx, dy: dx, color: "rgba(62,38,18,0.300)" },
+  });
+  // A fully revealed chart, or one revealed past each tier's fade band.
+  assert.equal(letteringKey(1.5), letteringKey(2));
+  assert.equal(letteringKey(0.2), "0:0");
+  assert.notEqual(letteringKey(0.8), letteringKey(0.9));
+  // The eased lettering zoom creeps toward its target forever.
+  assert.equal(letteringKey(0.8), letteringKey(0.8 + 1e-6));
+  // An emboss nudged by a few hundredths of a pixel keeps the key.
+  assert.equal(
+    letteringKey(1.5, relief(1), 2),
+    letteringKey(1.5, relief(1.02), 2),
+  );
+  assert.notEqual(
+    letteringKey(1.5, relief(1), 2),
+    letteringKey(1.5, relief(1.2), 2),
+  );
+  // Offsets are world units, so the same offset moves further zoomed in.
+  assert.equal(
+    letteringKey(1.5, relief(1), 0.5),
+    letteringKey(1.5, relief(1.2), 0.5),
+  );
+  // Opacity in 1/32 steps; color in fours of a channel.
+  assert.equal(
+    letteringKey(1.5, relief(1, 0.4)),
+    letteringKey(1.5, relief(1, 0.405)),
+  );
+  assert.notEqual(
+    letteringKey(1.5, relief(1, 0.4)),
+    letteringKey(1.5, relief(1, 0.45)),
+  );
+  assert.equal(
+    letteringKey(1.5, relief(1, 0.4, "255,246,222")),
+    letteringKey(1.5, relief(1, 0.4, "255,247,223")),
+  );
+  assert.notEqual(
+    letteringKey(1.5, relief(1, 0.4, "255,246,222")),
+    letteringKey(1.5, relief(1, 0.4, "255,236,212")),
+  );
+  assert.notEqual(letteringKey(1.5, relief(1)), letteringKey(1.5));
+});
+
+test("pen ink fades between dips, stays in range and repeats per seed", () => {
+  const ink = penInkDensity(40, 7);
+  assert.equal(ink.length, 40);
+  assert.ok(ink.every((value) => value >= 0.55 && value <= 1));
+  assert.deepEqual(penInkDensity(40, 7), ink);
+  assert.notDeepEqual(penInkDensity(40, 8), ink);
+  // A fresh dip starts near full strength.
+  assert.ok(ink[0] > 0.95);
+  // Somewhere the quill runs noticeably dry, then is dipped again.
+  const dry = ink.findIndex((value) => value < 0.85);
+  assert.ok(dry > 0);
+  assert.ok(ink.slice(dry).some((value) => value > 0.95));
+  assert.deepEqual(penInkDensity(0, 3), []);
+  // A zero seed still yields a usable stream.
+  assert.equal(penInkDensity(5, 0).length, 5);
+});
+
+test("sea names take italic title case with minor words in lower case", () => {
+  assert.equal(italicLettering("THE SEA OF WHISPERS"), "The Sea of Whispers");
+  assert.equal(italicLettering("OF THE DEEP"), "Of the Deep");
+  assert.equal(
+    italicLettering("THE  SOUTHERN ENCIRCLING SEA"),
+    "The  Southern Encircling Sea",
+  );
+  assert.equal(italicLettering(""), "");
+});
+
+test("swashes leave both ends of a ribbon, outward and finite", () => {
+  const path = { x: 100, y: 200, span: 300, angle: 0.2, bend: 30 };
+  const [start, end] = swashFlourishes(path, 20);
+  const points = (swash) => [
+    swash.from,
+    swash.c1,
+    swash.c2,
+    swash.to,
+    swash.tail.c1,
+    swash.tail.c2,
+    swash.tail.to,
+  ];
+  for (const point of [...points(start), ...points(end)]) {
+    assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y));
+  }
+  // Along the ribbon direction, each sweep reaches beyond its own end.
+  const along = (point) =>
+    (point.x - path.x) * Math.cos(path.angle) +
+    (point.y - path.y) * Math.sin(path.angle);
+  assert.ok(along(start.c2) < -path.span / 2);
+  assert.ok(along(end.c2) > path.span / 2);
 });

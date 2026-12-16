@@ -575,7 +575,16 @@ export function buyOrSelectShipClass(
       reason: "Unload cargo before changing to this ship class.",
     };
 
-  if (!owned) game.coins -= shipClass.cost;
+  if (!owned) {
+    game.coins -= shipClass.cost;
+    // A hull fresh from the shipyard is sound: the old vessel's wear stays
+    // with the old vessel.
+    const components = game.operations?.components;
+    if (components) {
+      for (const key of Object.keys(components)) components[key] = 100;
+      game.operations.condition = 100;
+    }
+  }
   game.shipUpgrades = candidate;
   return { ok: true, purchased: !owned, shipClass };
 }

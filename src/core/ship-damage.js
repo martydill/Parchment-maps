@@ -1,3 +1,4 @@
+import { DAY_SCALE } from "./voyage-time.js";
 import { clamp } from "./math.js";
 
 // Damage states translate persisted component condition into presentation
@@ -17,7 +18,8 @@ export const DAMAGE_MAX_SETTLE = 2.2;
 
 // Fresh canvas patches fade out over this many days after a repair.
 // Fresh patches weather in over four days (eight one-watch days).
-export const REPAIR_PATCH_DAYS = 4;
+// Fresh patches weather away over about four two-watch days of sailing.
+export const REPAIR_PATCH_DAYS = 4 / DAY_SCALE;
 
 // Thin critical smoke. Times are seconds of rendered animation time.
 export const SMOKE_PUFF_LIFE = 3.4;

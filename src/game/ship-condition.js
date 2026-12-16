@@ -15,7 +15,10 @@ import {
 } from "../core/operations.js";
 import { crewVoyageModifiers } from "../core/crew.js";
 import { shipDamageVisuals } from "../core/ship-damage.js";
-import { specialistVoyageModifiers } from "../core/specialists.js";
+import {
+  specialistVoyageModifiers,
+  specialistsAboard,
+} from "../core/specialists.js";
 
 // The flagship's working condition: upgrade stats derated by component wear,
 // the passage's projected wear and stores, the damage picture, and hold space.
@@ -95,7 +98,9 @@ export function createShipCondition(ctx) {
       },
       stats.stormResistance,
     );
-    const specialistModifiers = specialistVoyageModifiers(game.specialists);
+    const specialistModifiers = specialistVoyageModifiers(
+      specialistsAboard(game),
+    );
     const operations = resolveVoyageOperations(game.operations, {
       distance: distance * specialistModifiers.distanceMultiplier,
       watches,
@@ -121,9 +126,11 @@ export function createShipCondition(ctx) {
   // few times a second: the projection changes only with distance and weather.
   const PASSAGE_HULL_SAMPLE_MS = 400;
 
-  let passageHullSample = { at: -Infinity, hull: null };
+  let passageSample = { at: -Infinity, operations: null, base: null };
 
-  function projectedPassageHull() {
+  // The ship's operations (components and overall condition) as they will
+  // stand at landfall, or null in port or before a passage counts.
+  function projectedPassageOperations() {
     if (
       session.currentPort ||
       game.departedFromPort === null ||
@@ -131,17 +138,25 @@ export function createShipCondition(ctx) {
     )
       return null;
     const now = clock();
-    if (now - passageHullSample.at < PASSAGE_HULL_SAMPLE_MS)
-      return passageHullSample.hull;
+    // Damage taken since the last sample (a fight, a grounding, a repair)
+    // invalidates it at once, so the HUD never shows the hull as it was.
+    const base = Number(game.operations.components?.hull) || 0;
+    if (
+      now - passageSample.at < PASSAGE_HULL_SAMPLE_MS &&
+      passageSample.base === base
+    )
+      return passageSample.operations;
     const { operations } = passageWear(
       game.voyageDistance,
       settledVoyageWatches(),
     );
-    passageHullSample = {
-      at: now,
-      hull: operations.operations.components.hull,
-    };
-    return passageHullSample.hull;
+    passageSample = { at: now, operations: operations.operations, base };
+    return passageSample.operations;
+  }
+
+  function projectedPassageHull() {
+    const operations = projectedPassageOperations();
+    return operations ? operations.components.hull : null;
   }
 
   // Hull percentage for the sea HUD, honoring any debug damage override.
@@ -184,7 +199,9 @@ export function createShipCondition(ctx) {
       return null;
     const stats = operationalShipStats();
     const crewModifiers = crewVoyageModifiers(game.operations.crew);
-    const specialistModifiers = specialistVoyageModifiers(game.specialists);
+    const specialistModifiers = specialistVoyageModifiers(
+      specialistsAboard(game),
+    );
     return voyageProvisionStatus(
       game.operations.provisions,
       settledVoyageWatches(),
@@ -208,6 +225,7 @@ export function createShipCondition(ctx) {
     hullConditionReadout,
     operationalShipStats,
     passageWear,
+    projectedPassageOperations,
     seaProvisionStatus,
     shipDamageState,
   };

@@ -1,7 +1,7 @@
 import { activateLedgerReport, activateSectionTabs } from "./tabs.js";
 import { officerRequestNeedingAction } from "../core/specialists.js";
 import { renderLeaderboard } from "./leaderboard-panel.js";
-import { renderLedger, renderShipPanel } from "./panels.js";
+import { renderLedger, renderShipPanel, updateHud } from "./panels.js";
 
 export function createLedgerScreens(ctx) {
   const { game, readLeaderboard, session } = ctx;
@@ -26,7 +26,11 @@ export function createLedgerScreens(ctx) {
   }
 
   // Opens the Captain's Ledger at a section, and for Reports at a sub-report.
-  function openLedger(tab = "goals", report = "intel") {
+  // Opened plainly (the HUD button) with news waiting, it shows the news.
+  function openLedger(tab, report) {
+    const unread = game.unreadNews > 0;
+    tab ??= unread ? "reports" : "goals";
+    report ??= unread && tab === "reports" ? "news" : "intel";
     const panel = document.getElementById("ledgerPanel");
     // Keep where focus was, to hand it back on close; reopening over an open
     // ledger keeps the first opener.
@@ -35,6 +39,9 @@ export function createLedgerScreens(ctx) {
     const status = document.getElementById("questStatus");
     if (status) status.textContent = "";
     renderLedger();
+    // The new entries are marked in this rendering; the badge clears now.
+    game.unreadNews = 0;
+    updateHud();
     activateSectionTabs(panel, tab);
     activateLedgerReport(panel, report);
     panel.style.display = "grid";

@@ -12,7 +12,10 @@ import {
 } from "../core/rivals.js";
 import { crewVoyageModifiers } from "../core/crew.js";
 import { formatCrowns } from "../core/economy.js";
-import { specialistCombatBonus } from "../core/specialists.js";
+import {
+  specialistCombatBonus,
+  specialistsAboard,
+} from "../core/specialists.js";
 import { goods } from "../world-data.js";
 
 export function createRivalActions(ctx) {
@@ -74,7 +77,7 @@ export function createRivalActions(ctx) {
       2 +
       stats.defense +
       crewVoyageModifiers(game.operations.crew).defense +
-      specialistCombatBonus(game.specialists)
+      specialistCombatBonus(specialistsAboard(game))
     );
   }
 

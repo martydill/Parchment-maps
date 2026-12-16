@@ -9,7 +9,10 @@ import {
 import {
   CALLOUT_OFFSETS,
   boxInside,
-  layoutMapLabels,
+  layoutWrappedMapLabels,
+  withSeamCopies,
+  wrapIntoWindow,
+  wrappedLabelCopies,
   placeCallout,
 } from "../core/label-layout.js";
 
@@ -70,8 +73,11 @@ function placePlayerTag(x, y, width, blockers, bounds) {
   );
 }
 import { drawShip } from "../rendering.js";
-import { drawExplorationSite } from "../exploration-rendering.js";
+import { createSiteMarkerRendering } from "../site-marker-rendering.js";
 import { drawCourseLine } from "../course-rendering.js";
+
+// The chart keeps its own baked plates: top-down and at chart size.
+const chartSiteMarkers = createSiteMarkerRendering();
 
 // The whole world is drawn once onto this sheet at its true proportions;
 // the visible chart shows the sheet centered, or a pannable window onto it
@@ -156,10 +162,15 @@ export function renderChartPanel({
   const h = minimap.clientHeight;
   if (!viewWidth || !h || !chartSheet) return;
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-  const layout = chartViewport({ viewWidth, viewHeight: h, world });
-  if (chartPan === null)
-    chartPan = layout.pannable ? centeredPan(wrapX(ship.x), layout) : 0;
   chartCenter = wrapX(ship.x);
+  const layout = chartViewport({
+    viewWidth,
+    viewHeight: h,
+    world,
+    center: chartCenter,
+  });
+  if (chartPan === null)
+    chartPan = layout.pannable ? centeredPan(chartCenter, layout) : 0;
   // One uniform scale for both axes keeps coastlines in proportion.
   const w = layout.sheetWidth;
   const sx = layout.scale,
@@ -222,6 +233,7 @@ export function renderChartPanel({
     explorationSites,
     game,
     isWorldPointExplored,
+    pixelRatio,
   });
   drawScheduledEventMarkers(c, sx, sy, { eventTemplates, game, getPortByName });
   drawWarFronts(c, sx, sy, warFronts, isWorldPointExplored);
@@ -259,6 +271,10 @@ export function renderChartPanel({
     portMarkerBoxes,
     visibleBounds(playerX),
   );
+  // A framed chart is turned to centre the ship, so its edges fall inside
+  // the sheet: names and callouts are kept whole within the frame, not the
+  // sheet, and drawn on both sides of the sheet's seam.
+  const frameLeft = layout.pannable ? 0 : layout.frameX - layout.originX;
   // Port names sit above passing merchant markers so they stay legible.
   const portLabelBoxes = drawChartPortLabels(
     c,
@@ -269,12 +285,24 @@ export function renderChartPanel({
     w,
     h,
     [playerBox, playerTag, ...portMarkerBoxes],
+    frameLeft,
   );
   drawRivalCallouts(
     c,
-    sightingAnchors,
-    [...portMarkerBoxes, ...portLabelBoxes, playerBox, playerTag],
-    visibleBounds,
+    layout.pannable
+      ? sightingAnchors
+      : sightingAnchors.map((anchor) => ({
+          ...anchor,
+          x: wrapIntoWindow(anchor.x, frameLeft, w),
+        })),
+    withSeamCopies(
+      [...portMarkerBoxes, ...portLabelBoxes, playerBox, playerTag],
+      w,
+    ),
+    layout.pannable
+      ? visibleBounds
+      : () => ({ x: frameLeft, width: w, height: h }),
+    w,
   );
   renderRivalSightingList(rivalSightingList, rivalSightings);
   drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }, playerTag);
@@ -286,6 +314,7 @@ export function renderChartPanel({
     minimapWrap,
     onOpenTown,
     pixelRatio,
+    portLabels: portLabelBoxes,
     ports,
     world,
   };
@@ -345,6 +374,7 @@ function drawChartPortLabels(
   w,
   h,
   blockers = [],
+  left = 0,
 ) {
   c.save();
   c.font = "700 15px Georgia";
@@ -360,7 +390,9 @@ function drawChartPortLabels(
     }));
   c.textAlign = "center";
   c.textBaseline = "middle";
-  const placed = layoutMapLabels(labels, blockers, w, h);
+  const placed = layoutWrappedMapLabels(labels, blockers, w, h, left).flatMap(
+    (label) => wrappedLabelCopies(label, w).map((x) => ({ ...label, x })),
+  );
   for (const label of placed) {
     c.fillStyle = "rgba(250,236,201,.96)";
     c.strokeStyle = "rgba(88,61,34,.7)";
@@ -506,19 +538,20 @@ function drawExplorationSites(
   c,
   sx,
   sy,
-  { explorationSites, game, isWorldPointExplored },
+  { explorationSites, game, isWorldPointExplored, pixelRatio = 1 },
 ) {
   for (const site of explorationSites) {
     const progress = game.exploration.sites[site.id];
     if (!progress && !isWorldPointExplored(site.x, site.y)) continue;
-    drawExplorationSite(
-      c,
-      site,
-      site.x * sx,
-      site.y * sy,
-      25,
-      progress?.status === "surveyed",
-    );
+    c.save();
+    c.translate(site.x * sx, site.y * sy);
+    chartSiteMarkers.draw(c, site, {
+      size: 25,
+      surveyed: progress?.status === "surveyed",
+      pixelRatio,
+      tilt: 1,
+    });
+    c.restore();
   }
 }
 
@@ -587,7 +620,7 @@ function drawRivalPennants(c, anchors) {
   c.restore();
 }
 
-function drawRivalCallouts(c, anchors, blockers, boundsFor) {
+function drawRivalCallouts(c, anchors, blockers, boundsFor, sheetWidth) {
   c.save();
   c.font = "italic 700 11px Georgia";
   c.textBaseline = "middle";
@@ -617,12 +650,14 @@ function drawRivalCallouts(c, anchors, blockers, boundsFor) {
     occupied.push(box);
     // Older sightings fade in their ink only: a translucent card would let
     // the chart's lines show through and read as a ghost.
-    c.globalAlpha = 1;
-    c.fillStyle = "rgb(250,236,201)";
-    c.fillRect(box.x, box.y, width, 15);
-    c.globalAlpha = age;
-    c.fillStyle = "#5b1d14";
-    c.fillText(label, box.x + 4, box.y + 7.5);
+    for (const x of wrappedLabelCopies(box, sheetWidth)) {
+      c.globalAlpha = 1;
+      c.fillStyle = "rgb(250,236,201)";
+      c.fillRect(x, box.y, width, 15);
+      c.globalAlpha = age;
+      c.fillStyle = "#5b1d14";
+      c.fillText(label, x + 4, box.y + 7.5);
+    }
   }
   c.restore();
 }
@@ -734,10 +769,43 @@ function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }, tag) {
 }
 
 function renderChartedCities(
-  { chartedCities, isWorldPointExplored, onOpenTown, ports },
+  { chartedCities, isWorldPointExplored, onOpenTown, portLabels = [], ports },
   view,
 ) {
   chartedCities.replaceChildren();
+  // A harbor's printed name opens it too, not only its small marker. The
+  // name buttons repeat the markers' action, so they stay out of the tab
+  // order and the accessibility tree.
+  const portsByName = new Map(ports.map((port) => [port.name, port]));
+  const placed = new Set();
+  for (const label of portLabels) {
+    const city = portsByName.get(label.id);
+    if (!city) continue;
+    for (const copy of [-1, 0, 1]) {
+      const left = view.originX + label.x + copy * view.sheetWidth;
+      const visible = view.pannable
+        ? left + label.width > 0 && left < view.width
+        : left >= view.frameX &&
+          left + label.width <= view.frameX + view.frameWidth;
+      const key = `${label.id}:${Math.round(left)}`;
+      if (!visible || placed.has(key)) continue;
+      placed.add(key);
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "charted-city-name";
+      name.tabIndex = -1;
+      name.setAttribute("aria-hidden", "true");
+      name.title = `Open ${city.name}`;
+      Object.assign(name.style, {
+        left: `${left}px`,
+        top: `${label.y}px`,
+        width: `${label.width}px`,
+        height: `${label.height}px`,
+      });
+      name.addEventListener("click", () => onOpenTown(city, true));
+      chartedCities.append(name);
+    }
+  }
   for (const city of ports) {
     if (!isWorldPointExplored(city.x, city.y)) continue;
     // A harbor near the wrap seam of a panned chart can show on both edges.

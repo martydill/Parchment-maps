@@ -198,11 +198,12 @@ export function createSeaRendering({
   let cachedView = null;
   let cachedVisible = [];
   let drawShoreAnimal;
-  const coasts = lands.map(({ poly: authoredPoly, satellite, name }, index) => {
+  const coasts = lands.map((authoredLand, index) => {
+    const { poly: authoredPoly, satellite } = authoredLand;
     const shoreline = planShoreline(
       authoredPoly,
       811 + index * 59,
-      terrainBiome(name),
+      terrainBiome(authoredLand),
     );
     const poly = shorelineOutline(shoreline);
     const depth = coastFaceDepth(index, satellite) * MAP_TILT_TAN;
@@ -277,7 +278,7 @@ export function createSeaRendering({
                   y: mark.y - mark.ny * 38 - depth,
                   index: index * 2 + animalIndex,
                   ...shoreAnimalProfile(
-                    terrainBiome(name),
+                    terrainBiome(authoredLand),
                     index * 2 + animalIndex,
                   ),
                 }

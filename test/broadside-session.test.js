@@ -12,9 +12,8 @@ const announced = (world) =>
 
 function duelWorld(overrides, { start = true } = {}) {
   const world = getTestWorld(overrides);
-  const { ship, game, session } = world;
+  const { ship, game } = world;
   Object.assign(ship, openSea(world), { anchored: false, angle: 0, speed: 50 });
-  session.edgeMessageCooldown = 0;
   world.visibility.revealCooldown = 0;
   game.seaRaid.raider = {
     x: ship.x + 200,
