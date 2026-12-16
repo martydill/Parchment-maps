@@ -1,4 +1,4 @@
-import { tidelineRingPoints } from "./core/chart-decor.js";
+import { tidelineRingOffsets } from "./core/chart-decor.js";
 import {
   advanceChartSpray,
   chartSprayAppearance,
@@ -7,6 +7,21 @@ import {
 
 export function createChartSprayRendering() {
   const beads = createChartSpray();
+  // Each bead's stain ring keeps its shape; only its centre follows the
+  // viewport. Rings are kept by bead and remade if a bead's radius changes.
+  const rings = new Map();
+  function ringOffsets(bead) {
+    let ring = rings.get(bead);
+    if (ring?.radius !== bead.radius || ring.index !== bead.index) {
+      ring = {
+        radius: bead.radius,
+        index: bead.index,
+        offsets: tidelineRingOffsets(bead.radius * 1.12, 7, 0.075, bead.index),
+      };
+      rings.set(bead, ring);
+    }
+    return ring.offsets;
+  }
   return {
     update(seconds, arc) {
       advanceChartSpray(
@@ -28,17 +43,11 @@ export function createChartSprayRendering() {
           y = bead.y * vh;
         const radius = bead.radius * radiusScale;
         c.beginPath();
-        tidelineRingPoints(
-          x,
-          y,
-          bead.radius * 1.12,
-          7,
-          0.075,
-          bead.index,
-        ).forEach(([px, py], index) => {
-          if (index) c.lineTo(px, py);
-          else c.moveTo(px, py);
-        });
+        const ring = ringOffsets(bead);
+        for (let index = 0; index < ring.length; index += 2) {
+          if (index) c.lineTo(x + ring[index], y + ring[index + 1]);
+          else c.moveTo(x + ring[index], y + ring[index + 1]);
+        }
         c.globalAlpha = alpha * mark * 0.19;
         c.strokeStyle = "#735334";
         c.lineWidth = 0.8;
