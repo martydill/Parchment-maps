@@ -10,6 +10,8 @@ import {
   WEATHER_DAY_DRIFT,
   WEATHER_PATTERN_DISTANCE,
   weatherAppearance,
+  weatherLightning,
+  weatherRainfall,
   weatherProgress,
   weatherReading,
 } from "../src/core/weather.js";
@@ -229,4 +231,67 @@ test("a calm passage keeps fair weather however the cycle turns", () => {
   const empty = calmPassageWeather();
   assert.equal(empty.visibilityKm, CALM_PASSAGE_WEATHER.visibilityKm);
   assert.equal(empty.roughness, 0);
+});
+
+test("weather rainfall follows the drawn front, not the cloud ahead of it", () => {
+  const patterns = [
+    { name: "Fair", roughness: 0.05, visibilityKm: 12 },
+    { name: "Gale", roughness: 0.6, visibilityKm: 4 },
+  ];
+  // Early in a squall's approach the clouds are up but no rain falls yet.
+  const approach = sampleWeatherFront(patterns, 0.4);
+  assert.ok(approach.cloud > 0.4);
+  assert.equal(
+    weatherRainfall({ name: "Fair", roughness: 0.05, front: approach }),
+    0,
+  );
+  const squall = sampleWeatherFront(patterns, 1);
+  assert.equal(weatherRainfall({ name: "Gale", front: squall }), squall.rain);
+  assert.ok(squall.rain > 0.9);
+  // Overcast skies alone bring no rain.
+  assert.equal(weatherRainfall({ name: "Overcast", roughness: 0.1 }), 0);
+  assert.equal(weatherRainfall({ name: "Light rain", roughness: 0.1 }), 0.4);
+  assert.equal(weatherRainfall(), 0);
+  // A front without a rain channel reads as dry.
+  assert.equal(weatherRainfall({ name: "Fair", front: { cloud: 1 } }), 0);
+  // Squall waters force their own downpour over a fair front.
+  const fair = sampleWeatherFront([patterns[0]], 0);
+  assert.equal(
+    weatherRainfall({ name: "Squall waters", roughness: 0.7, front: fair }),
+    1,
+  );
+  assert.equal(
+    weatherRainfall({
+      name: "Squall waters",
+      roughness: 0.05,
+      front: { rain: 0.3 },
+    }),
+    0.3,
+  );
+});
+
+test("weather lightning follows the drawn strikes, not the cloud ahead", () => {
+  const patterns = [
+    { name: "Fair", roughness: 0.05, visibilityKm: 12 },
+    { name: "Gale", roughness: 0.6, visibilityKm: 4 },
+  ];
+  // Clouds and rain arrive before the first strike.
+  const approach = sampleWeatherFront(patterns, 0.6);
+  assert.ok(approach.cloud > 0.5);
+  assert.equal(weatherLightning({ name: "Fair", front: approach }), 0);
+  const squall = sampleWeatherFront(patterns, 1);
+  assert.equal(weatherLightning({ name: "Gale", front: squall }), 1);
+  assert.equal(weatherLightning({ name: "Overcast", roughness: 0.1 }), 0);
+  assert.equal(weatherLightning({ name: "Gale", roughness: 0.6 }), 1);
+  assert.equal(weatherLightning(), 0);
+  assert.equal(weatherLightning({ name: "Fair", front: { rain: 1 } }), 0);
+  const fair = sampleWeatherFront([patterns[0]], 0);
+  assert.equal(
+    weatherLightning({ name: "Squall waters", roughness: 0.7, front: fair }),
+    1,
+  );
+  assert.equal(
+    weatherLightning({ name: "Squall waters", roughness: 0.3, front: fair }),
+    0,
+  );
 });

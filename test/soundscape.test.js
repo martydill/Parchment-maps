@@ -63,6 +63,7 @@ test("ambience rises with weather, roughness, and the storm build", () => {
     roughness: 0.55,
     windStrength: 0.22,
     stormBuild: 0.9,
+    rain: 0.8,
     birds: 0,
     speed: 90,
     maxSpeed: 100,
@@ -73,9 +74,19 @@ test("ambience rises with weather, roughness, and the storm build", () => {
   assert.ok(gale.swellPeriod < calm.swellPeriod);
   assert.ok(gale.creakGain > calm.creakGain);
   assert.ok(gale.creakInterval < calm.creakInterval);
-  assert.ok(gale.rain > 0.5);
+  assert.equal(gale.rain, 0.8);
   assert.equal(calm.rain, 0);
   assert.equal(gale.gullGain, 0);
+});
+
+test("rain is only heard while rain is falling", () => {
+  // Heavy cloud ahead of a squall builds the storm arc but drops no rain.
+  const gathering = ambientMix({ roughness: 0.3, stormBuild: 0.9 });
+  assert.equal(gathering.rain, 0);
+  assert.equal(ambientMix({ stormBuild: 1, rain: 0.01 }).rain, 0);
+  assert.equal(ambientMix({ rain: 0.02 }).rain, 0.02);
+  assert.equal(ambientMix({ rain: 1.7 }).rain, 1);
+  assert.equal(ambientMix({ rain: -0.5 }).rain, 0);
 });
 
 test("gulls crowd around harbors and fall silent in a storm", () => {
@@ -282,6 +293,16 @@ test("cue recipes are tuned to the season and scale storm severity", () => {
   assert.equal(cueRecipe("impact").voices[0].frequency, undefined);
   // A low bell tolls an octave down.
   assert.equal(severe.voices[1].frequency, midiToFrequency(50));
+  // Without lightning on screen a storm warning tolls its bells, no thunder.
+  const quiet = cueRecipe("storm", seasonalKey(1), 2, { thunder: false });
+  assert.ok(quiet.voices.every((voice) => voice.type === "bell"));
+  assert.equal(bells(quiet), 2);
+  assert.ok(Math.abs(quiet.duration - 2.05) < 1e-9);
+  assert.equal(cueRecipe("storm", seasonalKey(1), 2).voices[0].type, "thunder");
+  assert.deepEqual(
+    cueRecipe("cannon", seasonalKey(1), 1, { thunder: false }),
+    cannon,
+  );
   for (const name of SOUND_CUES)
     for (const voice of cueRecipe(name).voices)
       assert.ok(voice.gain > 0 && voice.length > 0);

@@ -59,6 +59,7 @@ export function ambientMix({
   roughness = 0,
   windStrength = 0,
   stormBuild = 0,
+  rain = 0,
   birds = 1,
   speed = 0,
   maxSpeed = 1,
@@ -91,7 +92,8 @@ export function ambientMix({
       (clamp01(birds) * (0.08 + harbor * 0.72) * (1 - storm * 0.9)).toFixed(4),
     ),
     gullInterval: Number((harbor > 0.5 ? 3.2 : 14 - harbor * 9).toFixed(3)),
-    rain: Number(clamp01(storm * 1.3 - 0.35).toFixed(4)),
+    // Rain on deck only while rain is actually falling, never from cloud alone.
+    rain: Number((rain > 0.01 ? clamp01(rain) : 0).toFixed(4)),
   };
 }
 
@@ -369,32 +371,36 @@ const CUES = {
 
 export const SOUND_CUES = Object.keys(CUES);
 
-export function cueRecipe(name, key = seasonalKey(1), severity = 1) {
+// `thunder: false` leaves the thunder out of a cue, so a storm warning under a
+// sky with no lightning tolls only its bells.
+export function cueRecipe(
+  name,
+  key = seasonalKey(1),
+  severity = 1,
+  { thunder = true } = {},
+) {
   const recipe = CUES[name];
   if (!recipe) return null;
   const strength = clamp(Number(severity) || 1, 1, 3);
+  const voices = recipe.voices
+    // Milder storm warnings toll fewer bells.
+    .filter(
+      (voice, index) =>
+        name !== "storm" || voice.type !== "bell" || index <= strength,
+    )
+    .filter((voice) => thunder || voice.type !== "thunder");
   return {
     channel: recipe.channel,
-    duration: Math.max(
-      ...recipe.voices.map((voice) => voice.time + voice.length),
-    ),
-    voices: recipe.voices
-      // Milder storm warnings toll fewer bells.
-      .filter(
-        (voice, index) =>
-          name !== "storm" || voice.type !== "bell" || index <= strength,
-      )
-      .map((voice) => ({
-        ...voice,
-        gain: Number(
-          (voice.gain * (name === "storm" ? 0.7 + strength * 0.1 : 1)).toFixed(
-            4,
-          ),
-        ),
-        frequency:
-          voice.degree === undefined
-            ? undefined
-            : midiToFrequency(scaleNote(key, voice.degree, voice.octave ?? 0)),
-      })),
+    duration: Math.max(...voices.map((voice) => voice.time + voice.length)),
+    voices: voices.map((voice) => ({
+      ...voice,
+      gain: Number(
+        (voice.gain * (name === "storm" ? 0.7 + strength * 0.1 : 1)).toFixed(4),
+      ),
+      frequency:
+        voice.degree === undefined
+          ? undefined
+          : midiToFrequency(scaleNote(key, voice.degree, voice.octave ?? 0)),
+    })),
   };
 }

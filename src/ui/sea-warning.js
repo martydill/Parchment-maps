@@ -1,12 +1,14 @@
 import { hazardAhead } from "../core/maritime-hazards.js";
 import { roughSeas, worldShoals } from "../world-data.js";
 import { stormWarningCue } from "../core/soundscape.js";
+import { weatherLightning } from "../core/weather.js";
 
 export function createSeaWarning(ctx) {
   const {
     HULL_CRITICAL,
     WORLD,
     currentStormArc,
+    currentWeather,
     encounterOverlay,
     game,
     hazardSpeedAdvice,
@@ -89,9 +91,14 @@ export function createSeaWarning(ctx) {
         closeKind,
       );
     const squallAhead = ahead?.type === "storm";
-    if (stormCue) playCue(stormCue.cue, { severity: stormCue.severity });
+    // Thunder rolls only while lightning is on screen, as strikes or as sheet
+    // lightning flickering in the brewing cloud; otherwise only bells toll.
+    const thunder =
+      weatherLightning(currentWeather()) > 0.01 || arc.flicker > 0.01;
+    if (stormCue)
+      playCue(stormCue.cue, { severity: stormCue.severity, thunder });
     else if (squallAhead && !lastSquallAhead && !ship.anchored)
-      playCue("storm", { severity: 1 });
+      playCue("storm", { severity: 1, thunder });
     lastSquallAhead = squallAhead;
     if (ahead?.type === "storm")
       warn(
