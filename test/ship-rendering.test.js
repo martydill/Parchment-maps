@@ -488,10 +488,13 @@ test("hull, deck, and sail pigments follow each vessel class livery", () => {
       0,
       { reducedMotion: true, lighting: sceneLighting(0.5) },
     );
+    // The engraver's ink is the same for every class, cut at many
+    // strengths; only the colourist's washes carry the livery.
     return new Set(
       context.calls
         .filter(([property]) => property === "fillStyle")
-        .map(([, style]) => style),
+        .map(([, style]) => style)
+        .filter((style) => !String(style).startsWith("rgba(40,30,22,")),
     );
   };
   // Shadows on the water, deck cargo, and the house pennant are shared by

@@ -2,20 +2,25 @@ import { clamp } from "./math.js";
 import { damageNoise } from "./ship-damage.js";
 import { isHonorPatchCell } from "./ship-identity.js";
 import { PARCHMENT_PAPER, parchmentGrade } from "./ship-materials.js";
+import { MAP_TILT_COS, MAP_TILT_SIN, MAP_TILT_TAN } from "./projection.js";
 
-// Vessels are drawn the way 16th- and 17th-century chart ships were printed:
-// a side elevation seen from a low angle, built in 3D so it still turns with
-// the course. This module holds the deterministic part: geometry in model
+// Vessels are drawn the way 16th- and 17th-century chart ships were printed,
+// but seen through the chart's own camera, from high above the sea, so they
+// sit on the map like its coasts and towns. They are built in 3D so they
+// turn with the course. This module holds the deterministic part: geometry in model
 // units around the waterline origin, the hand-colouring palette, and the
 // buckets the renderer caches drawings under.
 
-// How much of the ground plane the low viewpoint shows (0 is dead level).
-export const PRINT_VIEW = 0.24;
+// How much of the ground plane the viewpoint shows, and how far a height
+// rises on screen: the chart's tilt, so ships match the land around them.
+export const PRINT_VIEW = 1;
+export const PRINT_RISE = MAP_TILT_TAN;
 // Square sails belly forward, sag at the foot, and are cut generously, as
-// engravers drew them.
+// engravers drew them; the yards are braced round a little to the wind.
 const SAIL_BELLY = 0.55;
-const SAIL_SCALE = 1.45;
+const SAIL_SCALE = 1.3;
 const SAIL_SAG = 0.3;
+const SAIL_BRACE = 0.55;
 // The beam is drawn a little wider than true so a stern view keeps its body.
 const BEAM_SCALE = 0.62;
 
@@ -23,6 +28,10 @@ export const PRINT_HEADING_STEPS = 120;
 const TAU = Math.PI * 2;
 
 const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep = (a, b, x) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 const CASTLE_HEIGHTS = Object.freeze({
   high: 4.8,
@@ -33,10 +42,11 @@ const CASTLE_HEIGHTS = Object.freeze({
 
 // Geometry for a vessel sailing toward screen angle `heading` (0 is screen
 // right, PI/2 screen down). Points are screen offsets in model units.
-// `boomSide` swings fore-and-aft sails to one side (+1 starboard, -1 port);
-// zero lets them fall away from the viewer.
+// `boomSide` (+1 starboard, -1 port; zero for none) is the lee side, which
+// decides the swing of sails and booms where either side shows the same.
 export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
   const V = PRINT_VIEW;
+  const R = PRINT_RISE;
   const L = profile.length;
   const D = profile.deckHeight;
   const B = profile.beam * BEAM_SCALE;
@@ -57,29 +67,42 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
   const T = ([x, z, y]) => {
     const yy = y ?? near * half(x) * taper(z);
     const [gx, gy] = ground(x, yy);
-    return [gx, gy * V - z];
+    return [gx, gy * V - z * R];
   };
   const TT = (points) => points.map(T);
   const centre = (points) => points.map(([x, z]) => T([x, z, 0]));
   const depth = (x) => ground(x, 0)[1];
-  // Square sails brace round to stay broad to the eye: their width runs
-  // along whichever of the keel or the beam reads wider on screen.
   const keelAxis = [ch, sh * V];
-  const beamAxis = [-sh, ch * V];
   const facing = Math.abs(ch) < 0.2 ? near : Math.sign(ch);
-  const sign = (v) => (v[0] < 0 ? -1 : 1) * facing;
-  let sail = [0, 1].map(
-    (axis) =>
-      keelAxis[axis] * sign(keelAxis) * Math.abs(ch) +
-      beamAxis[axis] * sign(beamAxis) * Math.abs(sh),
+  // How near a point is to the viewer above the chart, for drawing order.
+  const nearness = (x, z, y = 0) =>
+    ground(x, y)[1] * MAP_TILT_SIN + z * MAP_TILT_COS;
+  // Yards are braced and booms swung to leeward (with no wind, away from
+  // the viewer). On a slant across the chart, where the lee side could hide
+  // the cloth edge-on, they ease round to the side that shows the camera
+  // the most, as engravers always drew them. The ease is gradual, so a ship
+  // turning through any heading never flips her sails.
+  const lee = boomSide ? Math.sign(boomSide) : -near;
+  const slant =
+    smoothstep(0.25, 0.7, Math.abs(ch)) * smoothstep(0.15, 0.45, Math.abs(sh));
+  const brace = lerp(lee, Math.sign(sh * ch), slant);
+  const braceAngle = brace * SAIL_BRACE;
+  const yardAxis = [-Math.sin(braceAngle), Math.cos(braceAngle)];
+  const bellyAxis = [Math.cos(braceAngle), Math.sin(braceAngle)];
+  // A point on a square sail: `along` the yard from the mast, `forward` of
+  // it, at height z.
+  const S = (mastX, along, z, forward = 0) =>
+    T([
+      mastX + along * yardAxis[0] + forward * bellyAxis[0],
+      z,
+      along * yardAxis[1] + forward * bellyAxis[1],
+    ]);
+  // Running up or down the chart, booms swing wider so the cloth still shows.
+  const boomY = lerp(
+    lee * (0.5 + 0.4 * Math.abs(sh)),
+    Math.sign(sh * ch) * 0.5,
+    slant,
   );
-  const sailLength = Math.hypot(...sail);
-  sail = sail.map((v) => (v / sailLength) * Math.max(sailLength, 0.82));
-  const S = (mastX, offset, z) => {
-    const [px, py] = T([mastX, z, 0]);
-    return [px + offset * sail[0], py + offset * sail[1]];
-  };
-  const boomY = (boomSide ? Math.sign(boomSide) : -near) * 0.5;
   const swung = ([x, z], mastX) => T([x, z, (mastX - x) * boomY]);
 
   const sheer = (x) => {
@@ -211,6 +234,20 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
   s.deckLines = [-0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9].map((f) =>
     deckRun.map((x) => T([x, sheer(x), f * half(x)])),
   );
+  // Cargo hatches on the open deck, now that the chart's camera shows it.
+  s.hatches = [0.12, -0.14]
+    .map((f) => f * L)
+    .filter((x) => x > sternTo + 2 && x < Math.min(foreFrom, 0.4 * L) - 2)
+    .map((x) => {
+      const w = half(x) * 0.42;
+      const z = sheer(x) + 0.15;
+      return [
+        T([x - 1.2, z, -w]),
+        T([x + 1.2, z, -w]),
+        T([x + 1.2, z, w]),
+        T([x - 1.2, z, w]),
+      ];
+    });
   const bandX = xs.filter((x) => Math.abs(x) < 0.47 * L);
   s.band = TT([
     ...bandX.map((x) => [x, sheer(x) - 0.7]),
@@ -268,7 +305,6 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
         [mast.x, head],
       ]),
     });
-    const sailDepth = depth(mast.x);
     if (!foreAndAft(mast.index)) {
       const tiers = Math.max(1, mast.sails);
       const zTop = mast.height * 0.95;
@@ -285,12 +321,6 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
           for (let u = -3; u <= 3; u++) {
             const uu = u / 3;
             const vv = v / 4;
-            const p = S(
-              mast.x,
-              uu * hw * (1 + 0.12 * Math.sin(Math.PI * vv)),
-              lerp(top0, bottom0, vv) -
-                SAIL_SAG * (top0 - bottom0) * (1 - uu * uu) * vv * vv,
-            );
             // The belly bows the cloth forward, most toward the foot.
             const belly =
               SAIL_BELLY *
@@ -298,16 +328,21 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
               (1 - uu * uu * 0.7) *
               Math.sin((Math.PI / 2) * (0.15 + 0.85 * vv)) ** 0.9 *
               (vv > 0 ? 1 : 0.15);
-            row.push([
-              p[0] + keelAxis[0] * belly,
-              p[1] + keelAxis[1] * belly - belly * 0.15,
-            ]);
+            row.push(
+              S(
+                mast.x,
+                uu * hw * (1 + 0.12 * Math.sin(Math.PI * vv)),
+                lerp(top0, bottom0, vv) -
+                  SAIL_SAG * (top0 - bottom0) * (1 - uu * uu) * vv * vv,
+                belly,
+              ),
+            );
           }
           grid.push(row);
         }
         items.push({
           kind: "square",
-          depth: sailDepth,
+          depth: nearness(mast.x, (top0 + bottom0) / 2),
           mast: mast.index,
           points: [
             ...grid[0],
@@ -369,7 +404,7 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
       const swing = (p) => swung(p, mast.x);
       items.push({
         kind: "fore-and-aft",
-        depth: sailDepth,
+        depth: nearness(mast.x, mast.height * 0.6),
         mast: mast.index,
         points: ring.map(swing),
         spars: lateen
@@ -383,14 +418,14 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
     mastheads.push({
       top: T([mast.x, head, 0]),
       main: mast === main,
-      depth: depth(mast.x),
+      depth: nearness(mast.x, head),
     });
     rigging.push([T([mast.x, head - 0.5, 0]), T([sternX, topZ(sternX), 0])]);
   }
   if (profile.rig !== "lateen") {
     items.push({
       kind: "jib",
-      depth: depth(0.6 * L),
+      depth: nearness(0.6 * L, fore.height * 0.5),
       mast: fore.index,
       points: [
         T([fore.x + 0.4, fore.height * 0.78, 0]),
@@ -410,7 +445,7 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
       [-0.56 * L, sternTop + 5.5],
     ]),
     top: T([-0.56 * L, sternTop + 5.5, 0]),
-    depth: depth(-0.56 * L),
+    depth: nearness(-0.56 * L, sternTop + 5.5),
   };
   // A flag whose hoist is behind a nearer sail is hidden by it; flags are
   // drawn live over the cached print, so they must be left out instead.
@@ -427,6 +462,10 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
     ...s.items.flatMap((item) => item.yard ?? []),
     ...s.masts.flatMap((mast) => mast.line),
     ...s.rigging.flat(),
+    ...s.nearLines.flatMap((line) => line.points),
+    ...s.farLines.flat(),
+    ...s.deckLines.flat(),
+    ...s.hatches.flat(),
     ...(s.bowsprit ?? []),
     ...s.ensign.staff,
     ...s.waterline,
@@ -617,7 +656,9 @@ export function hullStarSpots(profile, count) {
 
 // Downwind on screen for a vessel drawn with model heading `drawHeading`
 // (its movement angle plus PI/2) and wind (windX, windY) in model axes.
-// Flags always stream a little sideways so they never point at the viewer.
+// Flags hang upright, so they always stream a little sideways on screen:
+// one streaming straight up or down the chart would show only its edge.
+const FLAG_MAX_SLOPE = 1;
 export function printFlagDirection(drawHeading, windX, windY) {
   const length = Math.hypot(windX, windY);
   if (!(length > 1e-6)) return [-1, 0];
@@ -626,20 +667,33 @@ export function printFlagDirection(drawHeading, windX, windY) {
   const x = (windX * c - windY * s) / length;
   const y = ((windX * s + windY * c) / length) * PRINT_VIEW;
   const side = x < 0 ? -1 : 1;
-  const sx = side * Math.max(Math.abs(x), 0.55);
-  const n = Math.hypot(sx, y);
-  return [sx / n, y / n];
+  const slope = clamp(
+    Math.atan2(y, Math.abs(x)),
+    -FLAG_MAX_SLOPE,
+    FLAG_MAX_SLOPE,
+  );
+  return [side * Math.cos(slope), Math.sin(slope)];
 }
 
-// A ribbon streaming along `direction` from `top`, waving with `phase`.
+// A ribbon streaming along `direction` from `top`, waving with `phase`. Its
+// width runs along `across` (on screen, per unit of width); by default
+// square to the direction. A flag hangs upright, so on the chart its width
+// rises at the camera's tilt: pass [0, -PRINT_RISE].
 export function flagRibbon(
   top,
   direction,
-  { length, width, wave = 0.8, phase = 0, swallowtail = false, steps = 10 },
+  {
+    length,
+    width,
+    wave = 0.8,
+    phase = 0,
+    swallowtail = false,
+    steps = 10,
+    across = null,
+  },
 ) {
   const [dx, dy] = direction;
-  const nx = -dy;
-  const ny = dx;
+  const [nx, ny] = across ?? [-dy, dx];
   const upper = [];
   const lower = [];
   for (let i = 0; i <= steps; i++) {

@@ -5,6 +5,7 @@ import {
   headingBucket,
   hullPatchSpots,
   hullStarSpots,
+  PRINT_RISE,
   printFlagDirection,
   printPaletteKey,
   printScaleBucket,
@@ -201,6 +202,30 @@ function hullPlate(g, s, details) {
     cut(g, line, lineWidth(g, 0.045), 0.35, 700 + i),
   );
   g.restore();
+  // Hatches: dark gratings framed by their coamings.
+  for (const [i, hatch] of s.hatches.entries()) {
+    g.fillStyle = rgba(INK, 0.28);
+    g.fill(polygon(hatch));
+    for (let t = 0.2; t < 0.9; t += 0.2)
+      cut(
+        g,
+        [
+          [
+            lerp(hatch[0][0], hatch[1][0], t),
+            lerp(hatch[0][1], hatch[1][1], t),
+          ],
+          [
+            lerp(hatch[3][0], hatch[2][0], t),
+            lerp(hatch[3][1], hatch[2][1], t),
+          ],
+        ],
+        lineWidth(g, 0.04),
+        0.6,
+        720 + i * 9 + t,
+        0,
+      );
+    outline(g, hatch, lineWidth(g, 0.07), 0.9, 730 + i, 0);
+  }
 
   if (s.transomFacing) {
     const transom = polygon(s.transom);
@@ -536,6 +561,7 @@ function washLayers(s, palette, details) {
   // engraving covers the hull's.
   return [
     [palette.hull, 0.42, hulls],
+    [palette.hull, 0.22, [polygon(s.deck)]],
     [palette.bottom, 0.4, bottomBand ? [bottomBand] : []],
     [palette.castle, 0.35, s.castles.map(polygon)],
     [palette.rail, 0.75, [polygon(s.band)]],
@@ -778,6 +804,11 @@ function drawFlag(c, points, color, px) {
   c.stroke(path);
 }
 
+// Flags hang upright in the wind, so their width rises at the chart's tilt
+// while they stream out level over the sea.
+const UPRIGHT = [0, -PRINT_RISE];
+const above = ([x, y], height) => [x, y - height * PRINT_RISE];
+
 function drawFlags(c, sprite, options, px) {
   const { palette, windX, windY, drawHeading, motion, honors, isPlayer } =
     options;
@@ -786,14 +817,16 @@ function drawFlags(c, sprite, options, px) {
   const gust = motion?.gust ?? 0;
   const time = motion?.time ?? 0;
   const reach = (isPlayer ? 1.15 : 1) * (0.92 + gust * 0.08);
+  const ribbon = (top, options) =>
+    flagRibbon(top, direction, { across: UPRIGHT, ...options });
   for (const [index, head] of sprite.mastheads.entries()) {
     if (head.hidden) continue;
     drawFlag(
       c,
-      flagRibbon(head.top, direction, {
-        length: (head.main ? 9 : 5.6) * reach,
-        width: head.main ? 1.2 : 1,
-        wave: 0.7 + Math.abs(flutter) * 0.4,
+      ribbon(head.top, {
+        length: (head.main ? 8 : 5) * reach,
+        width: head.main ? 2.4 : 2,
+        wave: 0.5 + Math.abs(flutter) * 0.3,
         phase: time * 6 + index * 1.7,
       }),
       palette.flag,
@@ -803,17 +836,13 @@ function drawFlags(c, sprite, options, px) {
   if (!sprite.ensign.hidden)
     drawFlag(
       c,
-      flagRibbon(
-        [sprite.ensign.top[0], sprite.ensign.top[1] + 0.6],
-        [direction[0], direction[1] * 0.5],
-        {
-          length: 4 * reach,
-          width: 2.2,
-          wave: 0.4,
-          phase: time * 4,
-          steps: 6,
-        },
-      ),
+      ribbon(above(sprite.ensign.top, -1.4), {
+        length: 4 * reach,
+        width: 3.4,
+        wave: 0.35,
+        phase: time * 4,
+        steps: 6,
+      }),
       palette.flag,
       px,
     );
@@ -825,10 +854,10 @@ function drawFlags(c, sprite, options, px) {
   if (honors?.pennant)
     drawFlag(
       c,
-      flagRibbon([heads[0].top[0], heads[0].top[1] + 3.4], direction, {
-        length: 11,
-        width: 2.6,
-        wave: 0.9,
+      ribbon(above(heads[0].top, -3.4), {
+        length: 10,
+        width: 4,
+        wave: 0.7,
         phase: time * 5,
         swallowtail: true,
       }),
@@ -839,11 +868,12 @@ function drawFlags(c, sprite, options, px) {
     const head = heads.at(-1);
     drawFlag(
       c,
-      flagRibbon(
-        [head.top[0], head.top[1] + (heads.length > 1 ? 0.4 : 6.6)],
-        direction,
-        { length: 19, width: 1.3, wave: 1.1, phase: time * 5 + 2 },
-      ),
+      ribbon(above(head.top, heads.length > 1 ? -0.8 : -6.6), {
+        length: 17,
+        width: 2.2,
+        wave: 0.9,
+        phase: time * 5 + 2,
+      }),
       HONOR_STREAMER,
       px,
     );

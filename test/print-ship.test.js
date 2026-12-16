@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   PRINT_HEADING_STEPS,
-  PRINT_VIEW,
+  PRINT_RISE,
   boundsOf,
   bucketHeading,
   flagRibbon,
@@ -272,7 +272,8 @@ test("flags stream downwind on screen and never point at the viewer", () => {
         assert.equal(Math.sign(dx), Math.sign(Math.cos(wind)));
       if (Math.abs(Math.sin(wind)) > 0.2)
         assert.equal(Math.sign(dy), Math.sign(Math.sin(wind)));
-      assert.ok(Math.abs(dy) <= PRINT_VIEW / 0.55 + 1e-9);
+      // Never steeper than the flag can show its face.
+      assert.ok(Math.abs(dy) <= Math.sin(1) + 1e-9);
     }
 });
 
@@ -317,7 +318,7 @@ test("points inside a polygon are found, including concave ones", () => {
   assert.equal(insidePolygon([1, 1], []), false);
 });
 
-test("flags hoisted behind a nearer sail are hidden, the main never", () => {
+test("flags hoisted behind a nearer sail are hidden; mastheads never are", () => {
   const profile = getShipModelProfile("galleon");
   let hiddenSeen = false;
   for (const heading of headings) {
@@ -332,9 +333,63 @@ test("flags hoisted behind a nearer sail are hidden, the main never", () => {
     }
     assert.ok(shapes.mastheads.some((head) => head.main && !head.hidden));
   }
-  assert.ok(hiddenSeen, "an end-on galleon hides a far pennant");
-  // Sailing toward the viewer, the stern ensign is behind the sails.
-  assert.equal(printShipShapes(profile, Math.PI / 2).ensign.hidden, true);
-  // Sailing away, it flies in front of them.
-  assert.equal(printShipShapes(profile, -Math.PI / 2).ensign.hidden, false);
+  // Seen from above the chart, the mastheads are her highest points, so no
+  // sail stands between them and the viewer.
+  assert.equal(hiddenSeen, false);
+});
+
+test("ships are drawn through the chart's camera", () => {
+  const profile = getShipModelProfile("brig");
+  const shapes = printShipShapes(profile, 0);
+  // Heights rise at the chart's tilt; the beam is seen full on.
+  const [, base] = shapes.T([0, 0, 0]);
+  const [, top] = shapes.T([0, 10, 0]);
+  assert.ok(Math.abs(base - top - 10 * PRINT_RISE) < 1e-9);
+  const [, side] = shapes.T([0, 0, 3]);
+  assert.ok(Math.abs(side - base - 3) < 1e-9);
+  // The open deck carries its hatches.
+  assert.ok(shapes.hatches.length > 0);
+  for (const hatch of shapes.hatches)
+    for (const point of hatch) assert.ok(insidePolygon(point, shapes.deck));
+});
+
+test("square sails are braced to show the camera their cloth", () => {
+  const profile = getShipModelProfile("brig");
+  const width = (heading, boomSide = 0) => {
+    const sail = printShipShapes(profile, heading, { boomSide }).items.find(
+      (item) => item.kind === "square",
+    );
+    const [x0, , x1] = boundsOf(sail.points);
+    return x1 - x0;
+  };
+  // Side on, the yard swings across the line of sight; quartering either
+  // way, it is braced the way that opens the sail.
+  assert.ok(width(0) > 3);
+  assert.ok(width(0.6) > 3 && width(-0.6) > 3);
+  assert.ok(width(Math.PI - 0.6) > 3);
+  // Dead ahead or astern the wind chooses the brace.
+  assert.notDeepEqual(
+    printShipShapes(profile, Math.PI / 2, { boomSide: 1 }).items[0].points,
+    printShipShapes(profile, Math.PI / 2, { boomSide: -1 }).items[0].points,
+  );
+  // Upper sails are nearer the viewer above, so they are drawn later.
+  const tiers = printShipShapes(profile, 0.3).items.filter(
+    (item) => item.kind === "square" && item.mast === 0,
+  );
+  const tops = tiers.map((item) => Math.min(...item.points.map((p) => p[1])));
+  for (let i = 1; i < tops.length; i++) assert.ok(tops[i] < tops[i - 1]);
+});
+
+test("upright flag ribbons rise across their width", () => {
+  const ribbon = flagRibbon([0, 0], [1, 0], {
+    length: 10,
+    width: 2,
+    wave: 0,
+    across: [0, -PRINT_RISE],
+  });
+  const hoist = [ribbon[0], ribbon.at(-1)];
+  assert.equal(hoist[0][0], hoist[1][0]);
+  assert.ok(
+    Math.abs(Math.abs(hoist[0][1] - hoist[1][1]) - 2 * PRINT_RISE) < 1e-9,
+  );
 });
