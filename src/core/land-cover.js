@@ -1,4 +1,4 @@
-import { createPolygonContainment, pointInPolygon } from "./geometry.js";
+import { createPolygonContainment } from "./geometry.js";
 import { lcgRandom } from "./math.js";
 import { biomeTraits } from "./biomes.js";
 
@@ -177,9 +177,10 @@ function layoutMarks(patch, spec, random, accept) {
   // Coarsen spacing on broad patches so every patch stays within budget.
   const area = Math.PI * rx * ry * 1.1;
   const marks = [];
+  const inRing = createPolygonContainment(ring);
   const keep = (mark) => {
     if (marks.length >= MAX_LAND_COVER_MARKS) return;
-    if (!pointInPolygon(mark.x, mark.y, ring)) return;
+    if (!inRing(mark.x, mark.y)) return;
     if (!accept(mark)) return;
     marks.push(mark);
   };

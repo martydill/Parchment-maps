@@ -99,16 +99,35 @@ function polygonPath(c, poly, drop = 0) {
   c.closePath();
 }
 
+// A wash's gradient lives in unit space and only its colour varies, so one
+// gradient per pigment serves every coast drawn on a canvas. The chart bake
+// draws thousands of washes, and building each gradient anew was a large
+// share of its time.
+const washGradientsByContext = new WeakMap();
+function washGradient(c, rgb, opacity) {
+  let washGradients = washGradientsByContext.get(c);
+  if (!washGradients) {
+    washGradients = new Map();
+    washGradientsByContext.set(c, washGradients);
+  }
+  const key = `${rgb}|${opacity}`;
+  let pigment = washGradients.get(key);
+  if (!pigment) {
+    pigment = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    pigment.addColorStop(0, `rgba(${rgb},${opacity})`);
+    pigment.addColorStop(0.45, `rgba(${rgb},${opacity * 0.65})`);
+    pigment.addColorStop(1, `rgba(${rgb},0)`);
+    washGradients.set(key, pigment);
+  }
+  return pigment;
+}
+
 function wash(c, x, y, along, across, angle, rgb, opacity) {
   c.save();
   c.translate(x, y);
   c.rotate(angle);
   c.scale(along, across);
-  const pigment = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-  pigment.addColorStop(0, `rgba(${rgb},${opacity})`);
-  pigment.addColorStop(0.45, `rgba(${rgb},${opacity * 0.65})`);
-  pigment.addColorStop(1, `rgba(${rgb},0)`);
-  c.fillStyle = pigment;
+  c.fillStyle = washGradient(c, rgb, opacity);
   c.fillRect(-1, -1, 2, 2);
   c.restore();
 }

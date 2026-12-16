@@ -1,8 +1,10 @@
 # Opening cinematic materials
 
 Generated with the built-in `image_gen` tool using the imagegen skill. The
-original PNGs were converted to JPEG with macOS `sips` for delivery. Both
-materials are embedded by `scripts/assemble-single-html.mjs` when packaging.
+original PNGs were converted to JPEG with macOS `sips` for delivery, then
+re-encoded as progressive JPEG at quality 82 (Pillow, `optimize=True`), which
+halved their download for phones. Both materials are embedded by
+`scripts/assemble-single-html.mjs` when packaging.
 
 - `table-weathered.jpg`: cracked, scratched oak tabletop; fills the viewport
   without stretching the grain.

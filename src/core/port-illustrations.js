@@ -1,4 +1,4 @@
-import { pointInWrappedPolygon } from "./geometry.js";
+import { createWrappedPolygonLookup } from "./geometry.js";
 
 const TAU = Math.PI * 2;
 const FOOTPRINTS = [
@@ -7,18 +7,14 @@ const FOOTPRINTS = [
   { radius: 22, scale: 0.28 },
 ];
 
-function discFits(x, y, radius, polygon, worldWidth) {
-  if (!pointInWrappedPolygon(x, y, polygon, worldWidth)) return false;
+// `onLand` answers whether a point lies on the island, in any wrapped copy.
+function discFits(x, y, radius, onLand) {
+  if (!onLand(x, y)) return false;
   for (const distance of [radius * 0.55, radius]) {
     for (let sample = 0; sample < 12; sample++) {
       const angle = (sample / 12) * TAU;
       if (
-        !pointInWrappedPolygon(
-          x + Math.cos(angle) * distance,
-          y + Math.sin(angle) * distance,
-          polygon,
-          worldWidth,
-        )
+        !onLand(x + Math.cos(angle) * distance, y + Math.sin(angle) * distance)
       )
         return false;
     }
@@ -72,6 +68,9 @@ export function planPortIllustration(port, lands, worldWidth) {
     port.x;
   const inlandY = centroidY - port.y;
   const inlandLength = Math.hypot(inlandX, inlandY) || 1;
+  // Thousands of candidate discs are tested against the one coastline, so
+  // its edges are indexed once rather than walked in full for every sample.
+  const onLand = createWrappedPolygonLookup([land.poly], worldWidth);
 
   for (const { radius, scale } of FOOTPRINTS) {
     for (let distance = 0; distance <= 240; distance += 10) {
@@ -82,7 +81,7 @@ export function planPortIllustration(port, lands, worldWidth) {
         const dy = Math.sin(angle);
         const x = port.x + dx * distance;
         const y = port.y + dy * distance;
-        if (!discFits(x, y, radius, land.poly, worldWidth)) continue;
+        if (!discFits(x, y, radius, onLand)) continue;
         const alignment = (dx * inlandX + dy * inlandY) / inlandLength;
         if (!best || alignment > best.alignment)
           best = { x, y, scale, distance, alignment };

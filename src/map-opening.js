@@ -27,6 +27,14 @@ function loadTexture(url) {
   });
 }
 
+// The tabletop photograph is large and only needed once the chart is baked.
+// Requesting it at the start of startup lets it download during the bake, so
+// the opening does not wait for it (or give up on it) afterwards. The
+// opening's own loads then come from the browser's cache.
+export function preloadMapOpeningTextures() {
+  for (const url of Object.values(TEXTURE_URLS)) new Image().src = url;
+}
+
 function createTable(texture) {
   const canvas = makeCanvas(
     texture?.naturalWidth || 1200,
@@ -405,16 +413,24 @@ export function createMapOpening({
   if (reducedMotion.matches) finish();
   else {
     skip.focus({ preventScroll: true });
-    Promise.all([
-      loadTexture(TEXTURE_URLS.table),
-      loadTexture(TEXTURE_URLS.paper),
-    ]).then(([tableTexture, paperTexture]) => {
-      if (!active) return;
-      table = createTable(tableTexture);
-      paper = createPaperTexture(paperTexture);
-      overlay.setAttribute("aria-busy", "false");
-      render(performance.now());
-    });
+    // Load once the caller's synchronous code has run: a caller that skips the
+    // opening finishes it right after creating it, and needs no textures.
+    Promise.resolve()
+      .then(() =>
+        active
+          ? Promise.all([
+              loadTexture(TEXTURE_URLS.table),
+              loadTexture(TEXTURE_URLS.paper),
+            ])
+          : [],
+      )
+      .then(([tableTexture, paperTexture]) => {
+        if (!active) return;
+        table = createTable(tableTexture);
+        paper = createPaperTexture(paperTexture);
+        overlay.setAttribute("aria-busy", "false");
+        render(performance.now());
+      });
   }
   return {
     get active() {
