@@ -147,6 +147,7 @@ import {
   drawWeatherEffects,
   lightningFlashLevel,
   portAccentColor,
+  prepareWeatherArt,
   wrappedCircleIntersectsViewport,
 } from "./rendering.js";
 import {
@@ -766,6 +767,9 @@ const {
   onProgress: showChartProgress,
   seasonSheetBaker: createSeasonWorker(),
 });
+// While the chart's progress is still on screen, so the first cloudy sky
+// does not paint the cloud masses mid-voyage.
+prepareWeatherArt();
 
 const mapTypography = createCartographicRendering({
   lands,

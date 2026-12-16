@@ -233,6 +233,41 @@ async function freshWeather(name) {
   };
 }
 
+test("start-up paints the cloud masses, so the first cloudy sky only tints copies of them", async () => {
+  const { prepareWeatherArt } = await import("../src/rendering.js?prepared");
+  const draw = await freshWeather("prepared");
+  const before = stampCanvases.length;
+  prepareWeatherArt();
+  const made = stampCanvases.slice(before);
+  const masses = made.filter((canvas) => canvas.gradients.length > 40);
+  assert.equal(masses.length, 8);
+  // Each is read once, onto one scratch pixel, so the browser paints it now.
+  const scratch = made.filter((canvas) => canvas.width === 1);
+  assert.equal(scratch.length, 1);
+  assert.deepEqual(
+    scratch[0].draws.map(({ stamp, geometry }) => [stamp, geometry]),
+    masses.map((mass) => [mass, [0, 0, 1, 1]]),
+  );
+  const again = stampCanvases.length;
+  prepareWeatherArt();
+  assert.ok(
+    stampCanvases.slice(again).every(({ gradients }) => !gradients.length),
+    "a second call paints no new mass",
+  );
+  const sky = stampCanvases.length;
+  const drawn = puffs(
+    draw({ front: { storm: 1, cloud: 1, rain: 0, fog: 0, lightning: 0 } }),
+  );
+  assert.equal(drawn.length, 13);
+  assert.ok(
+    drawn.every(({ stamp }) => masses.includes(stamp.draws.at(-1).stamp)),
+  );
+  assert.ok(
+    stampCanvases.slice(sky).every(({ gradients }) => gradients.length < 40),
+    "the sky paints no mass of its own",
+  );
+});
+
 test("a sky that clouds over gives four clouds their stamps a frame and shows only whole clouds", async () => {
   const draw = await freshWeather("clouding-over");
   const front = { storm: 1, cloud: 1, rain: 0, fog: 0, lightning: 0 };

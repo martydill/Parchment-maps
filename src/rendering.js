@@ -439,6 +439,18 @@ function stormFrontMass(variant) {
   return stamp;
 }
 
+// Paints the eight cloud masses during start-up rather than on the first
+// cloudy frame, where they would take longer than the rest of it. Drawing
+// each once onto a scratch pixel makes the browser rasterize it now: a
+// canvas's drawing is otherwise left until something first reads it.
+export function prepareWeatherArt() {
+  const scratch = document.createElement("canvas");
+  scratch.width = scratch.height = 1;
+  const c = scratch.getContext("2d");
+  for (let variant = 0; variant < CLOUD_MASS_VARIANTS; variant++)
+    c.drawImage(cloudMass(variant), 0, 0, 1, 1);
+}
+
 function drawStormFront(c, front, windAngle, vw, vh, time) {
   if (!front || front.storm <= 0.01 || front.cloud <= 0.01) return;
   stormFrontStamp ||= createRadialStamp({
