@@ -1,5 +1,5 @@
 import { biomeTraits } from "./biomes.js";
-import { pointInPolygon } from "./geometry.js";
+import { createPolygonContainment } from "./geometry.js";
 import { lcgRandom } from "./math.js";
 
 // Seconds on the presentation clock, independent of voyage time and saves.
@@ -138,6 +138,8 @@ export function planPigmentGrains(poly, seed, count = 100) {
     height = Math.max(...ys) - top;
   if (width === 0 || height === 0) return [];
   const random = lcgRandom(seed);
+  // Up to five samples per grain are tested against the same outline.
+  const inside = createPolygonContainment(poly);
   const grains = [];
   for (
     let attempt = 0;
@@ -148,7 +150,7 @@ export function planPigmentGrains(poly, seed, count = 100) {
       v = random();
     const x = left + u * width,
       y = top + v * height;
-    if (!pointInPolygon(x, y, poly)) continue;
+    if (!inside(x, y)) continue;
     const sediment = random();
     grains.push({
       x,
