@@ -7729,7 +7729,9 @@ body.broadside-active #debugMenu {
 .rival-sightings b {
   color: #f4c98a;
 }
-@media (max-width: 620px) {
+/* On a narrow or a short (landscape phone) chart, two sightings at most, so
+   the list does not cover half the chart. */
+@media (max-width: 620px), (max-height: 500px) {
   .rival-sightings li:nth-child(n + 3) {
     display: none;
   }
