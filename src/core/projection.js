@@ -37,3 +37,38 @@ export function visibleWorldCopies(cameraX, viewportWidth, zoom, worldWidth) {
   }
   return copies;
 }
+
+// Rounds a screen coordinate in CSS pixels to the nearest whole device pixel.
+// The world is drawn from a pixel-aligned origin, so as the camera drifts the
+// whole chart moves in whole-pixel steps: cached lettering and coastlines stay
+// in register, and type is rasterized the same way every frame instead of
+// shimmering at a new sub-pixel phase.
+export function alignToDevicePixel(value, pixelRatio) {
+  if (!(pixelRatio > 0) || !Number.isFinite(value)) return value;
+  return Math.round(value * pixelRatio) / pixelRatio;
+}
+
+// Where world point (0, 0) lands on screen for the sailing view, snapped to
+// whole device pixels. `offsetX`/`offsetY` (such as a broadside shake) shift
+// the view before it is snapped.
+export function pixelAlignedMapOrigin(
+  cameraX,
+  cameraY,
+  zoom,
+  viewportWidth,
+  viewportHeight,
+  pixelRatio,
+  offsetX = 0,
+  offsetY = 0,
+) {
+  return {
+    x: alignToDevicePixel(
+      viewportWidth / 2 + offsetX - cameraX * zoom,
+      pixelRatio,
+    ),
+    y: alignToDevicePixel(
+      viewportHeight / 2 + offsetY - cameraY * zoom * MAP_TILT_COS,
+      pixelRatio,
+    ),
+  };
+}

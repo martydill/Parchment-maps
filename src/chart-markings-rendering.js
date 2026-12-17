@@ -1,4 +1,8 @@
-import { MAP_TILT_COS } from "./core/projection.js";
+import {
+  alignToDevicePixel,
+  MAP_TILT_COS,
+  pixelAlignedMapOrigin,
+} from "./core/projection.js";
 import { anchorMapLabels } from "./core/label-layout.js";
 import { labelZoomOpacity, penInkDensity } from "./core/cartography.js";
 import { hashString } from "./core/math.js";
@@ -145,6 +149,16 @@ export function createChartMarkingsRendering(ctx) {
       return portLabelLayout.placed;
     c.save();
     c.font = "700 14px Georgia";
+    // Anchored to the same pixel-aligned origin as the chart beneath, so a
+    // name keeps its place against its town as the camera drifts.
+    const origin = pixelAlignedMapOrigin(
+      camera.x,
+      camera.y,
+      z,
+      view.vw,
+      view.vh,
+      view.DPR,
+    );
     const labels = ports
       .filter(
         (port) =>
@@ -153,8 +167,8 @@ export function createChartMarkingsRendering(ctx) {
       )
       .map((port) => ({
         id: port.name,
-        x: view.vw / 2 + (nearestWrappedX(port.x, camera.x) - camera.x) * z,
-        y: view.vh / 2 + (port.y - camera.y) * z * MAP_TILT_COS,
+        x: origin.x + nearestWrappedX(port.x, camera.x) * z,
+        y: origin.y + port.y * z * MAP_TILT_COS,
         width: portLabelWidth(c, port.name),
         height: 26,
         priority:
@@ -224,8 +238,9 @@ export function createChartMarkingsRendering(ctx) {
     c.font = body;
     const rest = [...name.slice(1)].map((glyph) => c.measureText(glyph).width);
     const total = first + rest.reduce((sum, width) => sum + width, 0);
-    const cx = label.x + label.width / 2;
-    const cy = label.y + label.height / 2;
+    // Whole device pixels: the name is rasterized alike from frame to frame.
+    const cx = alignToDevicePixel(label.x + label.width / 2, view.DPR);
+    const cy = alignToDevicePixel(label.y + label.height / 2, view.DPR);
     const glyphs = [{ text: name[0], font: initial, x: cx - total / 2, y: cy }];
     let x = cx - total / 2 + first;
     rest.forEach((width, index) => {
