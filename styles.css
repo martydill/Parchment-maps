@@ -288,9 +288,6 @@ body.port-open #debugButton {
   display: none;
 }
 
-#encounterIntro[data-kind="monster"] {
-  --encounter-accent: #8daea8;
-}
 .encounter-bar {
   position: absolute;
   left: 0;

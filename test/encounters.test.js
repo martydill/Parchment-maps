@@ -4,7 +4,6 @@ import {
   advanceEncounter,
   beginEncounter,
   createEncounterState,
-  creatureEncounter,
   encounterCamera,
   encounterFrame,
   ENCOUNTER_DURATION,
@@ -18,7 +17,6 @@ const raider = {
   x: 10,
   y: 240,
 };
-const monster = { ...raider, id: "monster:1", kind: "monster" };
 
 test("encounters reject invalid subjects and copy their camera origin", () => {
   const state = createEncounterState();
@@ -42,30 +40,17 @@ test("encounters reject invalid subjects and copy their camera origin", () => {
     beginEncounter(state, { ...raider, id: "other" }, camera),
     false,
   );
-  assert.equal(beginEncounter(state, monster, camera), false);
 });
 
-test("danger preempts a sighting and bypasses its cooldown; sightings wait", () => {
+test("one encounter plays at a time and a raider is introduced once", () => {
   const state = createEncounterState();
-  assert.equal(beginEncounter(state, monster, camera), true);
-  assert.equal(
-    beginEncounter(state, { ...monster, id: "monster:2" }, camera),
-    false,
-  );
   assert.equal(beginEncounter(state, raider, camera), true);
-  assert.equal(state.active.kind, "raider");
+  const other = { ...raider, id: "raider:2" };
+  assert.equal(beginEncounter(state, other, camera), false);
   advanceEncounter(state, ENCOUNTER_DURATION);
   assert.equal(state.active, null);
-  assert.equal(
-    beginEncounter(state, { ...monster, id: "monster:2" }, camera),
-    false,
-  );
-  advanceEncounter(state, 45);
-  assert.equal(state.cooldown, 0);
-  assert.equal(
-    beginEncounter(state, { ...monster, id: "monster:2" }, camera),
-    true,
-  );
+  assert.equal(beginEncounter(state, raider, camera), false);
+  assert.equal(beginEncounter(state, other, camera), true);
 });
 
 test("timeline opens bars, focuses, slows play, and restores the frame", () => {
@@ -80,63 +65,29 @@ test("timeline opens bars, focuses, slows play, and restores the frame", () => {
   assert.equal(held.focus, 1);
   assert.ok(held.timeScale < 0.15);
   const exit = encounterFrame(2.35);
-  assert.ok(exit.focus > 0 && exit.focus < 1);
+  assert.equal(exit.focus, 1);
   assert.ok(exit.banner > 0 && exit.banner < 1);
   const complete = encounterFrame(ENCOUNTER_DURATION);
   assert.equal(complete.complete, true);
   assert.equal(complete.bars, 0);
   assert.equal(complete.banner, 0);
-  assert.equal(complete.focus, 0);
+  assert.equal(complete.focus, 1);
   assert.equal(complete.timeScale, 1);
 });
 
-test("debug previews bypass sighting cooldowns and repeat without consuming real encounters", () => {
+test("debug previews repeat without consuming real encounters", () => {
   const state = createEncounterState();
-  state.cooldown = 30;
-  state.seen.add(monster.id);
-  const preview = { ...monster, preview: true };
+  const preview = { ...raider, preview: true };
   assert.equal(beginEncounter(state, preview, camera), true);
-  assert.equal(state.cooldown, 30);
-  assert.deepEqual([...state.seen], [monster.id]);
+  assert.equal(state.seen.has(raider.id), false);
   assert.equal(beginEncounter(state, preview, camera), false);
   advanceEncounter(state, ENCOUNTER_DURATION);
   assert.equal(beginEncounter(state, preview, camera), true);
-  advanceEncounter(state, ENCOUNTER_DURATION);
-  assert.equal(
-    beginEncounter(state, { ...raider, preview: true }, camera),
-    true,
-  );
-  assert.equal(state.seen.has(raider.id), false);
   advanceEncounter(state, ENCOUNTER_DURATION);
   assert.equal(beginEncounter(state, raider, camera), true);
   assert.equal(beginEncounter(state, preview, camera), false);
-});
-
-test("camera focuses on the nearest wrapped threat and returns to the moving ship", () => {
-  const state = createEncounterState();
-  beginEncounter(state, monster, camera);
-  const held = encounterFrame(1);
-  assert.deepEqual(encounterCamera(state.active, held, camera, 1000), {
-    x: 1010,
-    y: 240,
-    zoom: 1,
-  });
-  state.active.elapsed = 2.4;
-  const home = { x: 1005, y: 210, zoom: 0.8 };
-  const returning = encounterCamera(
-    state.active,
-    encounterFrame(2.4),
-    home,
-    1000,
-  );
-  assert.ok(returning.x > home.x && returning.x < 1010);
-  assert.deepEqual(
-    encounterCamera(state.active, encounterFrame(2.6), home, 1000),
-    home,
-  );
-  state.active.elapsed = 0;
-  const west = { ...state.active, x: 995, origin: { ...camera, x: 10 } };
-  assert.equal(encounterCamera(west, held, camera, 1000).x, -5);
+  advanceEncounter(state, ENCOUNTER_DURATION);
+  assert.equal(beginEncounter(state, preview, camera), true);
 });
 
 test("raider camera keeps the captain's zoom and holds the wrapped threat through completion", () => {
@@ -155,7 +106,7 @@ test("raider camera keeps the captain's zoom and holds the wrapped threat throug
     10,
   ]) {
     state.active.elapsed = elapsed;
-    const frame = encounterFrame(elapsed, false, "raider");
+    const frame = encounterFrame(elapsed);
     const view = encounterCamera(state.active, frame, home, 1000);
     assert.equal(view.zoom, home.zoom);
     if (elapsed >= 0.65) {
@@ -164,10 +115,7 @@ test("raider camera keeps the captain's zoom and holds the wrapped threat throug
     }
   }
   const west = { ...state.active, x: 995, origin: { ...camera, x: 10 } };
-  assert.equal(
-    encounterCamera(west, encounterFrame(2.6, false, "raider"), home, 1000).x,
-    -5,
-  );
+  assert.equal(encounterCamera(west, encounterFrame(2.6), home, 1000).x, -5);
   const ending = advanceEncounter(state, ENCOUNTER_DURATION);
   assert.equal(ending.complete, true);
   assert.equal(ending.bars, 0);
@@ -187,7 +135,7 @@ test("reduced motion keeps the title briefly with no pan or slow motion", () => 
   advanceEncounter(state, 0.9, true);
   assert.equal(state.active, null);
   for (const elapsed of [0, 0.5, 0.9, 2.6]) {
-    const reduced = encounterFrame(elapsed, true, "raider");
+    const reduced = encounterFrame(elapsed, true);
     assert.equal(reduced.focus, 0);
     assert.equal(reduced.timeScale, 1);
   }
@@ -206,30 +154,19 @@ test("bad deltas cannot reverse time and dropped frames finish the intro", () =>
   assert.equal(state.active, null);
 });
 
-test("whales and dolphins stay ambient while surfaced leviathans trigger encounters", () => {
-  for (const index of [0, 1, 3, 4, 6, 7]) {
-    for (const rise of [0, 0.64, 0.65, 1])
-      assert.equal(creatureEncounter(index, [10, 20], { rise }), null);
-  }
-  assert.equal(creatureEncounter(2, [10, 20], { rise: 0.64 }), null);
-  const monster = creatureEncounter(2, [10, 20], { rise: 0.65 });
-  assert.equal(monster.kind, "monster");
-  assert.equal(monster.name, "The deepwater leviathan");
-  assert.deepEqual([monster.x, monster.y, monster.index], [10, 20, 2]);
-});
-
-test("removed whale cinematics cannot start or consume cooldown, including previews", () => {
+test("sea creatures, the leviathan included, never start an encounter", () => {
   const state = createEncounterState();
   const before = structuredClone(state);
-  for (const preview of [false, true]) {
-    assert.equal(
-      beginEncounter(
-        state,
-        { ...raider, id: "whale:1", kind: "whale", preview },
-        camera,
-      ),
-      false,
-    );
-    assert.deepEqual(state, before);
-  }
+  for (const kind of ["monster", "whale", "dolphin"])
+    for (const preview of [false, true]) {
+      assert.equal(
+        beginEncounter(
+          state,
+          { ...raider, id: `creature:${kind}`, kind, preview },
+          camera,
+        ),
+        false,
+      );
+      assert.deepEqual(state, before);
+    }
 });

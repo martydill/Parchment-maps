@@ -1217,7 +1217,6 @@ export function createSeaRendering({
       day = 1,
       detail = 1,
       focus,
-      encounterCreature,
       cacheLightBands = false,
       skipLighting = false,
       deferLighting = false,
@@ -1484,16 +1483,7 @@ export function createSeaRendering({
         Math.abs(nearestX - camera.x) <= halfW + 60 &&
         Math.abs(y - camera.y) <= halfH + 60
       )
-        drawCreature(
-          c,
-          nearestX,
-          y,
-          scale,
-          index,
-          // Hold the focal creature at the crest of its surfacing cycle so
-          // it cannot disappear while the camera is introducing it.
-          encounterCreature === index ? 1 - index * 3.7 : t,
-        );
+        drawCreature(c, nearestX, y, scale, index, t);
     });
     obstacleFoam.draw(c, {
       camera,

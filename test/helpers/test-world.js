@@ -118,7 +118,6 @@ export function getTestWorld(overrides = {}) {
       width: 1280,
       height: 800,
     }),
-    modalPanelOpen: () => false,
     combatReportOpen: () => false,
     panelCoversSea: () => false,
     encounterTitleShowing: () => false,

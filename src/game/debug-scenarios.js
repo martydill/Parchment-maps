@@ -5,7 +5,6 @@ import {
   DEBUG_DAMAGE_PRESETS,
   debugWeatherPatterns,
 } from "../data/debug-presets.js";
-import { creatureEncounter } from "../core/encounters.js";
 import { routePlanEffects } from "../core/operations.js";
 import { segmentClear } from "../core/navfield.js";
 import { stormArcForStage } from "../core/storm-arc.js";
@@ -79,23 +78,20 @@ export function createDebugScenarios(ctx) {
     return { x: ship.x, y: ship.y };
   }
 
+  // Only raiders have an encounter; sea creatures are ambient scenery.
   function debugEncounterSubject(kind, target, strength) {
-    if (kind === "raider")
-      return {
-        ...raiderEncounter({ ...target, seed: 333, attackStrength: strength }),
-        attackStrength: strength,
-        angle: Math.atan2(ship.y - target.y, ship.x - target.x),
-        seed: 333,
-        vesselClass: strength > 1 ? "brig" : "cutter",
-      };
+    if (kind !== "raider") return null;
     return {
-      ...creatureEncounter(2, [target.x, target.y], { rise: 1 }),
-      scale: 1.4,
+      ...raiderEncounter({ ...target, seed: 333, attackStrength: strength }),
+      attackStrength: strength,
+      angle: Math.atan2(ship.y - target.y, ship.x - target.x),
+      seed: 333,
+      vesselClass: strength > 1 ? "brig" : "cutter",
     };
   }
 
   /**
-   * Stages a raider or creature beside the ship and plays its encounter;
+   * Stages a raider beside the ship and plays its encounter;
    * a raider staged for combat then opens the flee, parley and fight
    * choices. `beforeIntro` runs once the encounter is sure to be staged.
    * Returns whether it was.
@@ -112,6 +108,7 @@ export function createDebugScenarios(ctx) {
       return false;
     const target = stagingPoint();
     const subject = debugEncounterSubject(kind, target, strength);
+    if (!subject) return false;
     beforeIntro();
     // Stage the camera safely even while paused or docked; combat still uses
     // the normal resolution and save flow after the cinematic finishes.
@@ -119,7 +116,7 @@ export function createDebugScenarios(ctx) {
       !startEncounterIntro({ ...subject, id: `debug:${kind}`, preview: true })
     )
       return false;
-    if (startCombat && kind === "raider") {
+    if (startCombat) {
       const stats = operationalShipStats();
       stats.defense += routePlanEffects(game.operations.routePlan).defenseBonus;
       game.seaRaid.raider = { ...subject, ...target, mode: "chase" };

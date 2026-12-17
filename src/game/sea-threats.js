@@ -14,15 +14,13 @@ import {
   rollRaiderStrength,
   spawnRaider,
 } from "../core/sea-raiders.js";
-import { creatureEncounter } from "../core/encounters.js";
 import { findSeaPath, segmentClear, smoothSeaPath } from "../core/navfield.js";
-import { goods, worldMonsters } from "../world-data.js";
+import { goods } from "../world-data.js";
 import {
   recordRaiderEvaded,
   recordStormWeathered,
 } from "../core/ship-identity.js";
 import { resolveUnderwayHazard } from "../core/maritime-hazards.js";
-import { sampleCreatureAppearance } from "../core/seascape.js";
 import { shipSpeedKnots } from "../core/sailing.js";
 import { syncCargoCounts } from "../core/cargo.js";
 
@@ -39,15 +37,11 @@ export function createSeaThreats(ctx) {
     encounters,
     game,
     hostileRiskBetween,
-    isWorldCircleInViewport,
-    modalPanelOpen,
     onLand,
     openCombatEncounter,
     operationalShipStats,
     playCue = () => {},
     jolt = () => {},
-    pointCurrentlyVisible,
-    reducedMotion,
     seaField,
     seamanshipBonus,
     session,
@@ -65,37 +59,6 @@ export function createSeaThreats(ctx) {
       x: raider.x,
       y: raider.y,
     };
-  }
-
-  function checkCreatureEncounters(now) {
-    if (
-      encounters.active ||
-      encounters.cooldown > 0 ||
-      ship.anchored ||
-      session.pendingCombat
-    )
-      return;
-    const time = reducedMotion.matches ? 0 : now;
-    for (const [index, creature] of worldMonsters.entries()) {
-      const [x, y] = creature;
-      if (
-        onLand(x, y) ||
-        !pointCurrentlyVisible(x, y) ||
-        !isWorldCircleInViewport(x, y, 0)
-      )
-        continue;
-      const encounter = creatureEncounter(
-        index,
-        creature,
-        sampleCreatureAppearance(time, index),
-      );
-      if (!encounter) continue;
-      // An open dialog, menu or chart holds the encounter back. Measuring the
-      // panels forces a style and layout pass, so only do it once a creature has
-      // actually surfaced in view rather than on every game frame.
-      if (modalPanelOpen()) return;
-      if (startEncounterIntro(encounter)) return;
-    }
   }
 
   function raiderRouteToward(from, to) {
@@ -289,7 +252,6 @@ export function createSeaThreats(ctx) {
   }
 
   return {
-    checkCreatureEncounters,
     hazardSpeedAdvice,
     raiderEncounter,
     raiderOpenWater,

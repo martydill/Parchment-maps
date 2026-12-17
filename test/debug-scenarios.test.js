@@ -101,20 +101,25 @@ test("a raider staged for combat opens the encounter choices", () => {
     2,
   );
   assert.equal(
-    world.runDebugEncounter("creature"),
+    world.runDebugEncounter("raider"),
     false,
     "one encounter at a time",
   );
 });
 
-test("a creature is shown without a fight, and a weak raider is a cutter", () => {
+test("sea creatures have no encounter to stage, and a weak raider is a cutter", () => {
   const world = getTestWorld();
+  let closed = 0;
   assert.equal(
-    world.runDebugEncounter("creature", { startCombat: true }),
-    true,
+    world.runDebugEncounter("creature", {
+      startCombat: true,
+      beforeIntro: () => closed++,
+    }),
+    false,
   );
-  assert.equal(staged(world)[0].args[0].id, "debug:creature");
-  assert.equal(staged(world)[0].args[0].scale, 1.4);
+  assert.equal(closed, 0);
+  assert.deepEqual(staged(world), []);
+  assert.equal(world.debugEncounterSubject("creature", world.ship, 1), null);
   assert.equal(world.session.pendingEncounterCombat ?? null, null);
   assert.equal(world.game.seaRaid.raider, null);
   const raider = world.debugEncounterSubject("raider", world.ship, 1);

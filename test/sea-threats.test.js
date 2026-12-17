@@ -1,80 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RAIDER_GIVE_UP_DISTANCE } from "../src/core/sea-raiders.js";
-import { sampleCreatureAppearance } from "../src/core/seascape.js";
-import { ports, worldMonsters } from "../src/world-data.js";
+import { ports } from "../src/world-data.js";
 import { getTestWorld } from "./helpers/test-world.js";
 
 const messages = (world) => world.effects.log.messages.map((m) => m.text);
 const uiNames = (world) => world.effects.log.ui.map((call) => call.name);
 const uiCalls = (world, name) =>
   world.effects.log.ui.filter((call) => call.name === name);
-
-// The leviathan (every third creature) is fully risen at this moment.
-const LEVIATHAN_RISEN = 11600;
-
-// A moment when no leviathan has surfaced.
-const ALL_SUBMERGED = (() => {
-  for (let time = 0; ; time += 100)
-    if (
-      worldMonsters.every(
-        (_, index) =>
-          index % 3 !== 2 || sampleCreatureAppearance(time, index).rise < 0.65,
-      )
-    )
-      return time;
-})();
-
-function creatureWorld(overrides) {
-  const intros = [];
-  const world = getTestWorld({
-    reducedMotion: { matches: false },
-    pointCurrentlyVisible: () => true,
-    onLand: () => false,
-    startEncounterIntro: (encounter) => (intros.push(encounter), true),
-    ...overrides,
-  });
-  world.ship.anchored = false;
-  return { world, intros };
-}
-
-test("a surfaced leviathan in view starts an encounter", () => {
-  const { world, intros } = creatureWorld();
-  world.checkCreatureEncounters(LEVIATHAN_RISEN);
-  assert.equal(intros.length, 1);
-  assert.equal(intros[0].kind, "monster");
-  assert.equal(intros[0].x, worldMonsters[intros[0].index][0]);
-});
-
-test("creatures stay ambient while sleeping, anchored, cooling down or busy", () => {
-  const sleeping = creatureWorld();
-  sleeping.world.checkCreatureEncounters(ALL_SUBMERGED);
-  assert.equal(sleeping.intros.length, 0);
-
-  const blocked = [
-    (world) => (world.ship.anchored = true),
-    (world) => (world.encounters.cooldown = 5),
-    (world) => (world.encounters.active = { kind: "monster" }),
-    (world) => (world.session.pendingCombat = {}),
-  ];
-  for (const block of blocked) {
-    const { world, intros } = creatureWorld();
-    block(world);
-    world.checkCreatureEncounters(LEVIATHAN_RISEN);
-    assert.equal(intros.length, 0);
-  }
-});
-
-test("an open panel or an unseen creature holds the encounter back", () => {
-  const panel = creatureWorld({ modalPanelOpen: () => true });
-  panel.world.checkCreatureEncounters(LEVIATHAN_RISEN);
-  assert.equal(panel.intros.length, 0);
-  const unseen = creatureWorld({ pointCurrentlyVisible: () => false });
-  unseen.world.checkCreatureEncounters(LEVIATHAN_RISEN);
-  assert.equal(unseen.intros.length, 0);
-  const declined = creatureWorld({ startEncounterIntro: () => false });
-  declined.world.checkCreatureEncounters(LEVIATHAN_RISEN);
-});
 
 test("raiders appear only in open water clear of every coast", () => {
   const world = getTestWorld();
