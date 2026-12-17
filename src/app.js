@@ -2638,15 +2638,6 @@ function openPort() {
   // earlier call at this harbor.
   resetMarketSelection();
   recordQuestPort(game, session.currentPort.name);
-  // Harbor talk marks the port the tracked goal names on the chart, as a
-  // commission marks its destination.
-  const goalPort = objectivePort();
-  if (
-    goalPort &&
-    goalPort !== session.currentPort &&
-    !isWorldPointExplored(goalPort.x, goalPort.y)
-  )
-    revealContractDestination(goalPort);
   document.body.classList.add("port-open");
   game.seaRaid.raider = null;
   document.getElementById("seaWarning").hidden = true;
@@ -2655,6 +2646,15 @@ function openPort() {
   // still show.
   hideMessage();
   settleArrival();
+  // Harbor talk marks the port the tracked goal names on the chart, as a
+  // commission marks its destination: also a goal the arrival's own news set.
+  const goalPort = objectivePort();
+  if (
+    goalPort &&
+    goalPort !== session.currentPort &&
+    !isWorldPointExplored(goalPort.x, goalPort.y)
+  )
+    revealContractDestination(goalPort);
   document.getElementById("portName").textContent = session.currentPort.name;
   document.getElementById("portFlavor").textContent =
     session.currentPort.flavor;
@@ -3267,7 +3267,17 @@ const { cancelTap } = wireMapPointer({
   minimap,
   minimapWrap,
   nearestFleetShip,
-  nearestKnownPort,
+  // The goal's port is named on the chart even in uncharted water, so it
+  // can be chosen there too, as in the harbor's destination list.
+  nearestKnownPort: (x, y, radius) => {
+    const known = nearestKnownPort(x, y, radius);
+    if (known) return known;
+    const goal = objectivePort();
+    return goal &&
+      Math.hypot(x - nearestWrappedX(goal.x, x), y - goal.y) < radius
+      ? goal
+      : null;
+  },
   nearestVisibleMerchant,
   nearestWrappedX,
   openDiscoveryDetails,

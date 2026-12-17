@@ -14,6 +14,7 @@ import {
   scenarioLawPriceMultiplier,
   scenarioOf,
   scenarioShortagePriceMultiplier,
+  possessive,
   theFaction,
 } from "../src/core/merchant-scenario.js";
 import { goods, ports as worldPorts } from "../src/world-data.js";
@@ -532,4 +533,11 @@ test("theFaction reads a faction's name with the article it takes", () => {
   assert.equal(theFaction("House Lethar"), "House Lethar");
   assert.equal(theFaction("Householders"), "the Householders");
   assert.equal(theFaction(undefined), "the ");
+});
+
+test("possessive gives a plural name ending in s the apostrophe alone", () => {
+  assert.equal(possessive("the Storm Captains"), "the Storm Captains’");
+  assert.equal(possessive("the Furnace Compact"), "the Furnace Compact’s");
+  assert.equal(possessive("House Lethar"), "House Lethar’s");
+  assert.equal(possessive(undefined), "’s");
 });

@@ -2,6 +2,7 @@ import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
 import { unreadNewsBadge } from "../core/state.js";
 import {
   SCENARIO_LAW_COST,
+  possessive,
   scenarioOf,
   theFaction,
 } from "../core/merchant-scenario.js";
@@ -1268,7 +1269,7 @@ export function tradeAtPort(key, direction, quantity) {
           `Your ${campaign.goodName} sales into ${campaign.port}’s shortage proved the case for the ${campaign.law.title}.`,
         );
         showMessage(
-          `SHORTAGE EXPLOITED · Your sales strengthened ${theFaction(campaign.faction)}’s petition.`,
+          `SHORTAGE EXPLOITED · Your sales strengthened ${possessive(theFaction(campaign.faction))} petition.`,
           4,
         );
       }
