@@ -653,6 +653,14 @@ test("perishable consignments pay a premium for no slack and no grace", () => {
   assert.equal(fresh.urgent, false);
   assert.equal(fresh.title, "Perishable consignment to Near");
   assert.equal(fresh.cargoName, "fresh tea");
+  // Given goods that really spoil, a perishable carries one of those
+  // instead, while ordinary cargo keeps the ordinary names.
+  const spoiling = { perishableCargoNames: ["oysters", "plums"] };
+  assert.equal(
+    offer({ index: 0, day: 0, ...spoiling }).offer.cargoName,
+    "oysters",
+  );
+  assert.equal(offer({ index: 2, day: 0, ...spoiling }).offer.cargoName, "tea");
   assert.equal(
     fresh.reward,
     commissionReward({

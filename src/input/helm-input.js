@@ -14,6 +14,8 @@ const HELM_KEY_FOCUS_TRAPS = [
   "[aria-modal='true']",
   "[role='tablist']",
   "#minimapWrap",
+  "#discoveryPanel",
+  "#vesselPanel",
   "#ledgerPanel",
   "#shipPanel",
   "#menuPanel",

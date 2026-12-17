@@ -2283,13 +2283,15 @@ function modalPanelOpen() {
   ].some((panel) => panel.getClientRects().length > 0);
 }
 
-// The ledger, ship register, game menu and chart cover the whole sea. Their
-// visibility is set inline, so reading it needs no layout pass each frame.
+// The ledger, ship register, game menu, chart and a find's details cover the
+// whole sea. Their visibility is set inline, so reading it needs no layout
+// pass each frame.
 const SEA_COVERING_PANELS = [
   "ledgerPanel",
   "shipPanel",
   "menuPanel",
   "minimapWrap",
+  "discoveryPanel",
 ].map((id) => document.getElementById(id));
 function panelCoversSea() {
   return SEA_COVERING_PANELS.some(

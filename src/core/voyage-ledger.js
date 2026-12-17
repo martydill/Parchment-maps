@@ -12,7 +12,15 @@ export const VOYAGE_ENTRIES = Object.freeze({
   leave: "Shore leave",
   encounters: "Encounter losses",
   salvage: "Salvage rewards",
+  finds: "Survey finds & charts",
 });
+// The entries a voyage earns; every other entry is a cost.
+export const INCOME_ENTRIES = Object.freeze([
+  "sales",
+  "commissions",
+  "salvage",
+  "finds",
+]);
 const amounts = (value = {}) =>
   Object.fromEntries(
     Object.keys(VOYAGE_ENTRIES).map((key) => [
@@ -89,12 +97,8 @@ export function arriveVoyageReceipt(ledger, origin, destination, day) {
 
 export function voyageProfit(receipt) {
   const e = receipt.entries;
-  return (
-    e.sales +
-    e.commissions +
-    e.salvage -
-    Object.keys(VOYAGE_ENTRIES)
-      .filter((key) => !["sales", "commissions", "salvage"].includes(key))
-      .reduce((sum, key) => sum + e[key], 0)
+  return Object.keys(VOYAGE_ENTRIES).reduce(
+    (sum, key) => sum + (INCOME_ENTRIES.includes(key) ? e[key] : -e[key]),
+    0,
   );
 }

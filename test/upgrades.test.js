@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createGameState } from "../src/core/state.js";
+import { shipCondition } from "../src/core/operations.js";
 import {
   BASE_SHIP_STATS,
   buyOrEquipUpgrade,
@@ -195,6 +196,53 @@ test("ships are purchased once and owned classes can be selected freely", () => 
   assert.equal(game.coins, 240);
 });
 
+test("each owned hull keeps her own wear while laid up in the yard", () => {
+  const game = createGameState();
+  game.coins = 5700;
+  game.operations.components.hull = 57;
+  buyOrSelectShipClass(game, "sloop");
+  assert.equal(game.operations.components.hull, 100, "the new sloop is sound");
+  game.operations.components.hull = 30;
+  game.operations.components.rigging = 45;
+  // Taking the cutter back out brings back her own wear, not the sloop's.
+  buyOrSelectShipClass(game, "cutter");
+  assert.equal(game.operations.components.hull, 57);
+  assert.equal(game.operations.components.rigging, 100);
+  assert.equal(
+    game.operations.condition,
+    shipCondition(game.operations.components),
+  );
+  assert.deepEqual(Object.keys(game.shipUpgrades.hullWear), ["sloop"]);
+  // The record survives a save and a reload.
+  game.shipUpgrades = normalizeShipUpgradeState(
+    JSON.parse(JSON.stringify(game.shipUpgrades)),
+  );
+  buyOrSelectShipClass(game, "sloop");
+  assert.equal(game.operations.components.hull, 30);
+  assert.equal(game.operations.components.rigging, 45);
+  assert.equal(game.shipUpgrades.hullWear.cutter.hull, 57);
+  assert.equal(game.shipUpgrades.hullWear.sloop, undefined);
+});
+
+test("laid-up hull wear from a save is checked before it is used", () => {
+  const state = normalizeShipUpgradeState({
+    activeClass: "sloop",
+    ownedClasses: ["cutter", "sloop"],
+    hullWear: {
+      cutter: { hull: 140, rigging: -5, rudder: "bad" },
+      sloop: { hull: 10 },
+      brig: { hull: 50 },
+    },
+  });
+  // Only owned hulls laid up in the yard keep a record, clamped to 0–100.
+  assert.deepEqual(state.hullWear, { cutter: { hull: 100, rigging: 0 } });
+  assert.deepEqual(normalizeShipUpgradeState({}).hullWear, {});
+  assert.deepEqual(
+    normalizeShipUpgradeState({ hullWear: { cutter: null } }).hullWear,
+    {},
+  );
+});
+
 test("ship class changes reject invalid, unaffordable, active, and undersized vessels", () => {
   const game = createGameState();
   game.coins = 10;
@@ -212,7 +260,7 @@ test("ship class changes reject invalid, unaffordable, active, and undersized ve
   const tooSmall = buyOrSelectShipClass(game, "sloop", 18);
   assert.equal(
     tooSmall.reason,
-    "Unload cargo before changing to this ship class.",
+    "She carries 18 cargo; that hold takes 13. Sell or store 5 lots first.",
   );
   assert.equal(game.coins, 6000);
   assert.equal(game.shipUpgrades.ownedClasses.includes("sloop"), false);
@@ -223,7 +271,10 @@ test("a refit cannot reduce capacity below cargo already aboard", () => {
   game.coins = 500;
   const result = buyOrEquipUpgrade(game, "cargo", "smugglers-lockers", 18);
   assert.equal(result.ok, false);
-  assert.equal(result.reason, "Unload cargo before fitting this option.");
+  assert.match(
+    result.reason,
+    /^She carries 18 cargo; that hold takes \d+\. Sell or store \d+ lots? first\.$/,
+  );
   assert.equal(game.coins, 500);
   assert.equal(game.shipUpgrades.owned.includes("smugglers-lockers"), false);
 });

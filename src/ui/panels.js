@@ -2297,6 +2297,9 @@ export function renderDiscoveryPanel(id) {
     discoveryDispositionControls(site, record, "parchment", (disposition) => {
       handleDiscoveryDisposition(id, disposition);
       renderDiscoveryPanel(id);
+      // The chosen button is gone; keep focus in the panel, not on the page
+      // behind it, where the arrow keys would steer the ship.
+      document.getElementById("closeDiscovery")?.focus({ preventScroll: true });
     }),
   );
 }

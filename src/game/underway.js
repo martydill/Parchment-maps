@@ -29,6 +29,7 @@ import {
 } from "../core/maritime-hazards.js";
 import { seaIceSpeed } from "../core/sea-ice.js";
 import { recordVoyageWeather } from "../core/voyage-weather.js";
+import { beginVoyageReceipt } from "../core/voyage-ledger.js";
 import { recordMilestone } from "../core/ship-identity.js";
 import { landSighting } from "../core/soundscape.js";
 import { windStrengthAt, windVeer } from "../core/wind.js";
@@ -165,15 +166,26 @@ export function createUnderway(ctx) {
     // until she clears the harbor or the captain takes the wheel.
     if (session.harborPilot) {
       const pilot = session.harborPilot;
+      // Lying off the harbor she was bound for, the pilot's work is done.
+      const arrivedAt =
+        session.nearPort?.name === game.navigation.destination
+          ? session.nearPort
+          : null;
       const step = pilotStep(pilot, inp, {
         heading: pilotHeading()?.angle,
         shipAngle: ship.angle,
         distance: wrappedDistance(ship.x, ship.y, pilot.fromX, pilot.fromY),
         dt,
+        arrived: Boolean(arrivedAt),
       });
       session.harborPilot = step.pilot;
       inp = step.input;
-      if (step.released === "clear")
+      if (step.released === "arrived")
+        showMessage(
+          `The pilot brings her into ${arrivedAt.name}'s roads. Dock when you are ready.`,
+          4,
+        );
+      else if (step.released === "clear")
         showMessage(
           "The pilot hands you the wheel. Follow the red course line; the course card says which way to turn.",
           4,
@@ -187,6 +199,9 @@ export function createUnderway(ctx) {
         const departurePort = departurePortAtAnchor();
         if (game.departedFromPort === null && departurePort) {
           game.departedFromPort = departurePort.name;
+          // Weighing anchor without casting off from the quay still begins
+          // the voyage's receipt, so it shows the day she sailed.
+          beginVoyageReceipt(game.voyageLedger, departurePort.name, game.day);
           resetVoyageTimeState();
         }
         ship.anchored = false;
