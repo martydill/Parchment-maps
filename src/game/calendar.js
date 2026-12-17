@@ -526,7 +526,12 @@ export function createCalendar(ctx) {
           session.currentPort?.name,
         );
       if (wages.paid)
-        addNews("Crew paid", `${formatCrowns(wages.paid)} paid in crew wages.`);
+        addNews(
+          "Crew paid",
+          wages.arrearsPaid
+            ? `${formatCrowns(wages.paid)} paid in crew wages, including ${formatCrowns(wages.arrearsPaid)} of back pay.`
+            : `${formatCrowns(wages.paid)} paid in crew wages.`,
+        );
       if (wages.missed)
         addNews(
           "Wages missed",

@@ -499,6 +499,7 @@ test("weekly wages, provisions, and repairs create predictable operating costs",
   const multiple = processWages(createOperationsState(), 8, 400);
   assert.equal(multiple.paid, 93);
   assert.equal(multiple.operations.wagesDueDay, 9);
+  assert.equal(multiple.arrearsPaid, 0);
 
   const provisioned = buyProvisions(
     { ...createOperationsState(), provisions: 10 },
@@ -915,4 +916,32 @@ test("an empty purse is not plundered in the telling", () => {
   });
   assert.ok(caughtRich.coinsLost > 0);
   assert.match(caughtRich.description, /plundered the strongbox/);
+});
+
+test("wage arrears are settled from the purse once current wages are met", () => {
+  const owing = { ...createOperationsState(), wageArrears: 40, morale: 50 };
+  // Not yet due: back pay alone is settled, a week's wage at a time.
+  const settled = processWages(owing, 1, 100, 31);
+  assert.equal(settled.arrearsPaid, 40);
+  assert.equal(settled.paid, 40);
+  assert.equal(settled.coins, 60);
+  assert.equal(settled.operations.wageArrears, 0);
+  assert.equal(settled.operations.morale, 58);
+
+  // Due wages come first; what remains pays down only whole installments.
+  const partial = processWages(owing, 3, 70, 31);
+  assert.equal(partial.paid, 62);
+  assert.equal(partial.arrearsPaid, 31);
+  assert.equal(partial.coins, 8);
+  assert.equal(partial.operations.wageArrears, 9);
+
+  // A missed wage settles no back pay at all.
+  const missed = processWages(owing, 3, 20, 31);
+  assert.equal(missed.arrearsPaid, 0);
+  assert.equal(missed.coins, 20);
+  assert.equal(missed.operations.wageArrears, 71);
+
+  // An empty purse or a crew drawing no wage leaves the debt standing.
+  assert.equal(processWages(owing, 1, 0, 31).operations.wageArrears, 40);
+  assert.equal(processWages(owing, 1, 500, 0).operations.wageArrears, 40);
 });

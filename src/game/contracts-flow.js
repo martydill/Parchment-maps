@@ -218,11 +218,17 @@ export function createContractsFlow(ctx) {
         continue;
       }
       const rewards = contract.survey.rewards;
-      game.coins += rewards.coins;
+      // Pay what the board promised: the sponsor's standing privilege and any
+      // officer bonus apply to surveys as they do to deliveries.
+      const reward = contractRewardFor({
+        ...contract,
+        reward: contract.reward ?? rewards.coins,
+      });
+      game.coins += reward;
       recordVoyageEntry(
         game.voyageLedger,
         "commissions",
-        rewards.coins,
+        reward,
         session.currentPort?.name,
       );
       changeStanding(contract.faction, rewards.standing);
@@ -231,7 +237,7 @@ export function createContractsFlow(ctx) {
         playCue("contract");
       addNews(
         "Survey contract fulfilled",
-        `${contract.title} earned ${formatCrowns(rewards.coins)}, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
+        `${contract.title} earned ${formatCrowns(reward)}, +${rewards.standing} standing with ${contract.faction}${rewards.charter ? `, and ${rewards.charter}` : ""}${rewards.upgradeDiscount ? `, plus ${rewards.upgradeDiscount}` : ""}${rewards.recruit ? `, plus access to ${rewards.recruit}` : ""}.`,
       );
     }
     game.activeContracts = remaining;

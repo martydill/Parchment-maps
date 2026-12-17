@@ -2337,6 +2337,20 @@ const underway = createUnderway({
   visibility,
   wrappedDistance,
 });
+function updateExploreButton() {
+  const target = session.nearExplorationSite
+    ? "site"
+    : session.nearDiscovery
+      ? "sighting"
+      : "";
+  ui.explore.style.display = target ? "block" : "none";
+  if (!target || ui.explore.dataset.target === target) return;
+  ui.explore.dataset.target = target;
+  const label =
+    target === "site" ? "Explore this site" : "Investigate this sighting";
+  ui.explore.setAttribute("aria-label", label);
+  ui.explore.dataset.tooltip = label;
+}
 function update(dt) {
   if (session.debugPaused || encounters.active?.preview || game.shipwreck)
     return;
@@ -2348,7 +2362,7 @@ function update(dt) {
   if (outcome === "duel") updateHud();
   if (outcome !== "sailing") return;
   ui.dock.style.display = session.nearPort ? "block" : "none";
-  ui.explore.style.display = session.nearExplorationSite ? "block" : "none";
+  updateExploreButton();
   updateSeaWarning();
   updateHud();
 }
@@ -2913,7 +2927,12 @@ const { claimDiscovery, handleDiscoveryDisposition, undertakeExpedition } =
   });
 
 ui.dock.addEventListener("click", openPort);
-ui.explore.addEventListener("click", openExploration);
+// One button serves an expedition site and a sighting close aboard, so a
+// find can be investigated without a pointer on the chart.
+ui.explore.addEventListener("click", () => {
+  if (session.nearExplorationSite) openExploration();
+  else if (session.nearDiscovery) claimDiscovery(session.nearDiscovery);
+});
 document
   .getElementById("closeTown")
   .addEventListener("click", closeTownDetails);

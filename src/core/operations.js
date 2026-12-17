@@ -878,7 +878,22 @@ export function processWages(operations, day, coins, wage) {
     }
     next.wagesDueDay += WAGE_PERIOD_DAYS;
   }
-  return { operations: next, coins, paid, missed };
+  // Back pay is settled once the current wages are met, a week's pay at a
+  // time, so a purse that recovers clears the debt (and the mutiny pressure
+  // it feeds) instead of carrying it forever.
+  let arrearsPaid = 0;
+  if (!missed && wage > 0) {
+    while (next.wageArrears > 0) {
+      const installment = Math.min(next.wageArrears, wage);
+      if (coins < installment) break;
+      coins -= installment;
+      next.wageArrears -= installment;
+      arrearsPaid += installment;
+      next.morale = clamp(next.morale + 4, 0, 100);
+    }
+  }
+  paid += arrearsPaid;
+  return { operations: next, coins, paid, missed, arrearsPaid };
 }
 
 export function repairOperations(operations, coins) {

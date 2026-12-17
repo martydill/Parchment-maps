@@ -44,7 +44,7 @@ const SHORTAGE_CAUSES = Object.freeze([
   "A warehouse fire has gutted the bonded stores",
   "Hoarders have cornered the harbor supply",
   "A blockade has turned back the regular carriers",
-  "A failed harvest of contracts has left the factors empty-handed",
+  "Broken supply contracts have left the factors empty-handed",
 ]);
 
 // A faction's name in running text after "with", "for" or "of": "the Storm

@@ -107,8 +107,12 @@ export function createSeaWarning(ctx) {
       );
     const stores = seaProvisionStatus();
     if (stores?.shortage)
+      // Morale cannot fall below nothing, so a penalty past what the crew has
+      // left is named for what it does rather than as an impossible figure.
       warn(
-        `STORES EXHAUSTED · short rations cost about ${stores.moralePenalty} morale at landfall; make port`,
+        stores.moralePenalty >= game.operations.morale
+          ? "STORES EXHAUSTED · short rations will leave the crew with no morale at landfall; make port"
+          : `STORES EXHAUSTED · short rations cost about ${stores.moralePenalty} morale at landfall; make port`,
         "danger",
       );
     else if (stores && stores.watchesLeft <= 1)
@@ -118,7 +122,9 @@ export function createSeaWarning(ctx) {
     const hullReading = hullConditionReadout();
     if (!session.currentPort && hullReading <= HULL_CRITICAL)
       warn(
-        `HULL CRITICAL · ${hullReading}% · she will founder if the hull gives out; make port for repairs`,
+        hullReading > 0
+          ? `HULL CRITICAL · ${hullReading}% · she will founder if the hull gives out; make port for repairs`
+          : "HULL CRITICAL · 0% · one more blow will sink her; make port for repairs",
         "danger",
       );
     const raider = game.seaRaid.raider;

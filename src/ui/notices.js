@@ -24,6 +24,9 @@ const NOTICE_CLEAR_PANELS = [
   "shipwreckPanel",
   "reportPanel",
   "combatReport",
+  "discoveryPanel",
+  "vesselPanel",
+  "minimapWrap",
 ];
 
 export function createNotices({
@@ -101,10 +104,18 @@ export function createNotices({
     return range.getBoundingClientRect().right;
   }
 
+  // Standing sea conditions share the stack and outlast any passing notice,
+  // so they too must be kept clear of an open panel's controls.
+  function conditionsShowing() {
+    const cards = stack.querySelectorAll?.(".condition") ?? [];
+    // Read the hidden attribute rather than measure: this runs every tick.
+    return [...cards].some((card) => !card.closest("[hidden]"));
+  }
+
   function placeMessage() {
     const style = stack.style;
     style.left = style.top = style.bottom = style.maxWidth = "";
-    if (!element.classList.contains("show")) return;
+    if (!element.classList.contains("show") && !conditionsShowing()) return;
     const panel = openNoticePanel();
     if (!panel) return;
     const height = stack.offsetHeight;
@@ -142,12 +153,13 @@ export function createNotices({
     if (remaining > 0) {
       remaining -= dt;
       if (remaining <= 0) element.classList.remove("show");
-      // A panel opened or resized under a showing notice moves it again.
-      placementTimer -= dt;
-      if (placementTimer <= 0) {
-        placementTimer = 0.2;
-        placeMessage();
-      }
+    }
+    // A panel opened or resized under a showing notice or sea condition moves
+    // the stack again; once both are gone it returns to its resting place.
+    placementTimer -= dt;
+    if (placementTimer <= 0) {
+      placementTimer = 0.2;
+      placeMessage();
     }
     if (queue.length && remaining <= 0) {
       const next = queue.shift();

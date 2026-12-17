@@ -59,8 +59,10 @@ export function createShipwreckFlow(ctx) {
     const port = result.replacement.port
       ? ports.find((entry) => entry.name === result.replacement.port)
       : null;
+    // Only the home port carries a spawn point; any other harbor is found
+    // by searching out from the town for open water beside it.
     const target = port
-      ? { x: port.spawnX, y: port.spawnY }
+      ? { x: port.spawnX ?? port.x, y: port.spawnY ?? port.y }
       : { x: result.replacement.x, y: result.replacement.y };
     const position = recoverNavigablePosition({
       position: target,

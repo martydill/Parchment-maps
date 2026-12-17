@@ -1,4 +1,4 @@
-import { buyPrice, sellPrice } from "./economy.js";
+import { buyPrice, formatCrowns, sellPrice } from "./economy.js";
 import { canTrade, tradeQuote } from "./jurisdictions.js";
 import { cargoValueMultiplier } from "./cargo.js";
 
@@ -25,9 +25,9 @@ export function purseReserveWarning(
   const day = Number(wages?.day);
   const due =
     amount > 0 && Number.isFinite(day)
-      ? ` Wages of ${amount} crowns fall due on Day ${day}${coinsAfter < amount ? " and it would not cover them" : ""}.`
+      ? ` Wages of ${formatCrowns(amount)} fall due on Day ${day}${coinsAfter < amount ? " and it would not cover them" : ""}.`
       : "";
-  return `Leaves only ${coinsAfter} crowns for stores, repairs and wages.${due}`;
+  return `Leaves only ${formatCrowns(coinsAfter)} for stores, repairs and wages.${due}`;
 }
 
 // How the market board heads its sell column. With cargo aboard it quotes
