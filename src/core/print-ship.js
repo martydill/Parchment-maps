@@ -202,14 +202,6 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
           ]);
         })
       : [];
-  // Level water under her whatever the heading, never narrower than half
-  // her length so the engraved swell reads at every course.
-  const waterHalf = Math.max(Math.abs(ch) * 0.64 * L, 0.5 * L);
-  const waterY = 0.6 * B * Math.abs(ch) * V;
-  s.waterline = [
-    [-waterHalf, waterY],
-    [waterHalf, waterY],
-  ];
   s.bow = T([0.55 * L, 0, 0]);
 
   // Engraver's lines: along the planking on each side, across the deck.
@@ -468,7 +460,6 @@ export function printShipShapes(profile, heading, { boomSide = 0 } = {}) {
     ...s.hatches.flat(),
     ...(s.bowsprit ?? []),
     ...s.ensign.staff,
-    ...s.waterline,
   ]);
   return s;
 }

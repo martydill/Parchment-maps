@@ -203,27 +203,6 @@ export function sailTearLayout(seed, tear, grid = SAIL_TEAR_GRID) {
   return { cells, torn, fringes };
 }
 
-// --- Splinter flecks ------------------------------------------------------------
-
-// Wood chips floating in the water around a holed hull. Positions are
-// deterministic; the renderer streams them slowly aft with animation time.
-export function splinterFlecks(seed, splinters, count = 18) {
-  const total = Math.round(count * clamp(splinters, 0, 1));
-  const flecks = [];
-  for (let index = 0; index < total; index++) {
-    flecks.push({
-      side: damageNoise(seed, 100 + index) < 0.5 ? -1 : 1,
-      along: damageNoise(seed, 120 + index) - 0.5,
-      athwart: 0.55 + damageNoise(seed, 140 + index) * 0.75,
-      phase: damageNoise(seed, 160 + index),
-      spin: damageNoise(seed, 180 + index) * Math.PI * 2,
-      size: 0.45 + damageNoise(seed, 200 + index) * 0.85,
-      fresh: damageNoise(seed, 220 + index) < 0.4,
-    });
-  }
-  return flecks;
-}
-
 // --- Critical smoke trail -------------------------------------------------------
 
 export function createSmokeTrail() {

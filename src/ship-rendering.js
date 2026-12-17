@@ -5,7 +5,6 @@ import { MAP_TILT_TAN } from "./core/projection.js";
 import { sceneLighting } from "./core/lighting.js";
 import {
   smokePuffRender,
-  splinterFlecks,
   createSmokeTrail,
   updateSmokeTrail,
 } from "./core/ship-damage.js";
@@ -24,8 +23,6 @@ export { getShipModelProfile as shipDrawProfile } from "./core/ship-models.js";
 
 const sternFoamStyle = createAlphaPalette("255,248,213", 0, 0.4, 128);
 const sternCrestStyle = createAlphaPalette("255,249,218", 0, 0.2, 128);
-const splinterPitchStyle = createAlphaPalette("46,30,17", 0.14, 0.72, 64);
-const splinterWoodStyle = createAlphaPalette("171,124,66", 0.14, 0.76, 64);
 const eddyGlowStyle = createAlphaPalette(BIOLUMINESCENT_RGB, 0, 0.3, 48);
 const eddySpeckStyle = createAlphaPalette(BIOLUMINESCENT_RGB, 0, 0.85, 96);
 
@@ -191,50 +188,6 @@ function drawHullBioluminescence(c, profile, bioluminescence, strength) {
   c.restore();
 }
 
-// Wood chips and torn timbers float in the ship's wake after a battering.
-// Positions are deterministic; animation time only streams them slowly aft.
-function drawSplinterFlecks(
-  c,
-  profile,
-  heading,
-  z,
-  motion,
-  damage,
-  time,
-  seed,
-) {
-  const flecks = splinterFlecks(seed, damage.splinters);
-  if (!flecks.length) return;
-  // The hull's clock freezes under reduced motion, and the chips follow it.
-  const t = Number(motion.time ?? time) || 0;
-  c.save();
-  c.rotate(heading);
-  for (const fleck of flecks) {
-    const drift = (t * 0.05 + fleck.phase) % 0.45;
-    const wobble = 0.5 + 0.5 * Math.sin(t * 1.2 + fleck.phase * 7);
-    const x =
-      fleck.side * profile.beam * fleck.athwart +
-      Math.sin(t * 0.6 + fleck.phase * 9) * 0.9 +
-      motion.flutter * 0.3;
-    const y = (fleck.along * 1.3 - drift + 0.22) * profile.length;
-    c.fillStyle = fleck.fresh
-      ? splinterWoodStyle(0.22 + wobble * 0.32)
-      : splinterPitchStyle(0.2 + wobble * 0.36);
-    c.beginPath();
-    c.ellipse(
-      x,
-      y,
-      fleck.size * 1.5,
-      fleck.size * 0.55,
-      fleck.spin + wobble * 0.6,
-      0,
-      Math.PI * 2,
-    );
-    c.fill();
-  }
-  c.restore();
-}
-
 // Thin smoke streaming from a critically holed hull. The trail lives in world
 // space and is keyed to the persistent vessel so it survives across frames.
 function drawShipSmokeTrail(
@@ -293,7 +246,7 @@ function drawShipModel(
   isPlayer = false,
   damage = null,
   damageKey = null,
-  time = 0,
+  _time = 0,
   bioluminescence = null,
   identity = null,
 ) {
@@ -322,8 +275,6 @@ function drawShipModel(
     windY,
     seed,
   );
-  if (damage?.splinters > 0)
-    drawSplinterFlecks(c, profile, heading, z, motion, damage, time, seed);
   drawPrintShip(c, {
     profile,
     drawHeading: heading,

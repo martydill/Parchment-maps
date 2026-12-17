@@ -19,7 +19,6 @@ import {
   sailTornCells,
   shipDamageVisuals,
   smokePuffRender,
-  splinterFlecks,
   updateSmokeTrail,
 } from "../src/core/ship-damage.js";
 import { createOperationsState } from "../src/core/operations.js";
@@ -217,23 +216,6 @@ test("tear layout fringes every edge between kept and torn cloth", () => {
     }
   }
   assert.ok(checked >= 3, "partial tears leave bordered holes");
-});
-
-test("splinter flecks scale with hull damage and stay deterministic", () => {
-  assert.deepEqual(splinterFlecks(9, 0), []);
-  assert.deepEqual(splinterFlecks(9, 2), splinterFlecks(9, 2));
-  const few = splinterFlecks(9, 0.2);
-  const many = splinterFlecks(9, 1);
-  assert.ok(few.length > 0 && few.length < many.length);
-  assert.ok(many.length <= 18);
-  for (const fleck of many) {
-    assert.ok([-1, 1].includes(fleck.side));
-    assert.ok(fleck.along >= -0.5 && fleck.along <= 0.5);
-    assert.ok(fleck.athwart >= 0.55 && fleck.athwart <= 1.3);
-    assert.ok(fleck.size >= 0.45 && fleck.size <= 1.3);
-    assert.ok(fleck.phase >= 0 && fleck.phase < 1);
-    assert.equal(typeof fleck.fresh, "boolean");
-  }
 });
 
 test("smoke trails spawn puffs over time and prune expired ones", () => {

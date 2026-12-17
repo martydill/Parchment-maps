@@ -295,7 +295,7 @@ test("reduced motion keeps projected ships identical across frames", () => {
   assert.deepEqual(first.calls, second.calls);
 });
 
-test("damaged vessels list in place while torn sails and splinters appear", () => {
+test("damaged vessels list in place with torn sails and no floating debris", () => {
   const merchant = {
     x: 10,
     y: 20,
@@ -325,15 +325,14 @@ test("damaged vessels list in place while torn sails and splinters appear", () =
     reducedMotion: true,
   });
   // The hull stays at its map position, but the pose leans and the shot
-  // holes and floating debris are new.
+  // holes are new; no debris is scattered around the hull.
   const origin = (context) =>
     context.calls.find(([method]) => method === "translate");
   assert.deepEqual(origin(healthy), origin(wounded));
-  assert.ok(callCount(wounded, "rotate") > callCount(healthy, "rotate"));
   const lines = (context) =>
     traced(context.calls).filter(([method]) => method === "lineTo");
   assert.notDeepEqual(lines(healthy), lines(wounded));
-  assert.ok(callCount(wounded, "ellipse") > callCount(healthy, "ellipse"));
+  assert.equal(callCount(wounded, "ellipse"), callCount(healthy, "ellipse"));
   for (const context of [healthy, wounded]) {
     assert.equal(callCount(context, "save"), callCount(context, "restore"));
     assert.ok(

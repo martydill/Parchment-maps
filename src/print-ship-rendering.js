@@ -155,35 +155,6 @@ function erase(g, path) {
 
 // ---- The plate -------------------------------------------------------------
 
-function engravedSea(g, s) {
-  const [a, b] = s.waterline;
-  const y0 = a[1];
-  const half = Math.abs(b[0] - a[0]) / 2;
-  let seed = 0;
-  for (let row = 0; row < 3; row++) {
-    const y = y0 + 0.3 + row * 0.8;
-    const reach = half * (1.1 - row * 0.18);
-    let x = -reach;
-    while (x < reach) {
-      const length = 1.2 + hash(x, y) * 2;
-      const edge = 1 - Math.abs(x + length / 2) / reach;
-      if (edge > 0.05)
-        cut(
-          g,
-          [
-            [x, y],
-            [x + length * 0.5, y - 0.35],
-            [x + length, y],
-          ],
-          lineWidth(g, 0.07),
-          0.25 + edge * 0.55,
-          row * 50 + seed++,
-        );
-      x += length + 0.5 + hash(y, x) * 1.2;
-    }
-  }
-}
-
 function hullPlate(g, s, details) {
   const far = polygon(s.farHull);
   erase(g, far);
@@ -519,7 +490,6 @@ function holeOutlines(item, holes) {
 }
 
 function plate(g, s, details) {
-  engravedSea(g, s);
   for (const [a, b] of s.rigging)
     cut(g, [a, b], lineWidth(g, 0.045), 0.6, a[0] + b[1], 0.1);
   if (s.bowsprit) cut(g, s.bowsprit, lineWidth(g, 0.18), 0.95, 17, 0.3);
