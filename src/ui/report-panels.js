@@ -57,6 +57,9 @@ export function createReportPanels(ctx) {
     if (!site) return;
     renderDiscoveryPanel(site.id);
     document.getElementById("discoveryPanel").style.display = "grid";
+    // Bring keyboard focus into the find, as the intel report does, so it
+    // is not left on a control hidden behind the panel.
+    document.getElementById("closeDiscovery").focus({ preventScroll: true });
   }
 
   function closeDiscoveryDetails() {

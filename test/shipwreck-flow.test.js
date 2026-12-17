@@ -61,6 +61,11 @@ test("with a fleet, the captain takes command of the soundest vessel", () => {
   assert.equal(world.game.flagship.name, vessel.name);
   assert.equal(world.ship.x, world.camera.x);
   assert.ok(!world.onLand(world.ship.x, world.ship.y));
+  // The survivors are found at the harbor where she lay, not sent home.
+  assert.ok(
+    Math.hypot(world.ship.x - ports[2].x, world.ship.y - ports[2].y) <= 170,
+    `${ports[2].name} is where the replacement lay`,
+  );
   assert.match(world.effects.log.messages[0].text, /^SHIP LOST · /);
   assert.deepEqual(uiNames(world), ["updateHud", "saveGameState"]);
 });

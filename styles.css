@@ -8407,6 +8407,17 @@ body.broadside-active #debugMenu {
   overflow: visible;
   padding: 0;
 }
+/* The upkeep line sits inside the list's frame, aligned with its rows. */
+#portPanel .port-projects-heading {
+  padding: 10px 12px 2px;
+  font: 12px/1.4 var(--font-ui);
+  color: #5b4630;
+}
+#portPanel .port-projects-heading.port-project-blocked {
+  margin: 0;
+  font-style: italic;
+  color: #7a3527;
+}
 #portPanel .inspection-percent {
   align-items: baseline;
   gap: 8px;

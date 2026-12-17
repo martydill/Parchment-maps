@@ -298,9 +298,10 @@ test("survey commissions record progress and pay when complete", () => {
   assert.equal(game.activeContracts.length, 1);
   assert.equal(news(world)[0].title, "Survey progress");
   const coins = game.coins;
+  const promised = world.contractRewardFor({ ...contract, reward: 100 });
   world.completeSurveyContracts({ type: "exploration", site: sites[1] });
   assert.deepEqual(game.activeContracts, []);
-  assert.equal(game.coins, coins + 100);
+  assert.equal(game.coins, coins + promised);
   assert.equal(game.completedContracts, 1);
   assert.match(news(world).at(-1).body, /Sounding gear/);
   // A first commission earned by survey is celebrated like a delivery.
@@ -308,6 +309,28 @@ test("survey commissions record progress and pay when complete", () => {
   assert.ok(world.effects.log.cues.some((cue) => cue.name === "milestone"));
   world.completeSurveyContracts({ type: "exploration", site: sites[1] });
   assert.equal(world.effects.log.celebrations.length, 1);
+});
+
+test("a survey pays the reward its board promised, standing included", () => {
+  const world = getTestWorld();
+  const { game } = world;
+  const contract = surveyContract("northern-chain");
+  contract.survey.required = 1;
+  contract.reward = 80;
+  game.factionStanding[contract.faction] = 10;
+  game.activeContracts = [contract];
+  const promised = world.contractRewardFor(contract);
+  assert.ok(promised > 80, "standing and officers raise the posted reward");
+  const coins = game.coins;
+  const [site] = surveyMatchingSites(contract, {
+    exploration: explorationSites,
+  });
+  world.completeSurveyContracts({ type: "exploration", site });
+  assert.equal(game.coins, coins + promised);
+  assert.match(
+    news(world).at(-1).body,
+    new RegExp(`earned ${promised} crowns`),
+  );
 });
 
 test("survey rewards name any charter or recruit they bring", () => {

@@ -84,3 +84,44 @@ test("an open panel moves the whole notice stack, not the notice alone", (t) => 
   assert.equal(stack.style.top, "80px");
   assert.equal(element.style.top, undefined);
 });
+
+test("standing sea conditions alone move the stack clear of a panel", (t) => {
+  globalThis.getComputedStyle = () => ({ display: "grid" });
+  t.after(() => delete globalThis.getComputedStyle);
+  const element = fakeElement();
+  let cards = [{ closest: () => null }];
+  const stack = {
+    style: {},
+    offsetHeight: 40,
+    querySelectorAll: () => cards,
+  };
+  const panel = {
+    hidden: false,
+    getClientRects: () => [{}],
+    querySelector: () => null,
+    firstElementChild: {
+      getBoundingClientRect: () => ({ top: 200, bottom: 700 }),
+    },
+  };
+  const api = createNotices({
+    element,
+    stack,
+    document: { getElementById: (id) => (id === "portPanel" ? panel : null) },
+    now: () => 0,
+    viewHeight: () => 800,
+    panelIds: ["portPanel"],
+  });
+  // No passing notice: the condition card is placed on the next tick.
+  api.tickNotices(0.016);
+  assert.equal(stack.style.bottom, "auto");
+  assert.equal(stack.style.top, "80px");
+  // Within the placement interval nothing is measured again.
+  stack.style.top = "1px";
+  api.tickNotices(0.05);
+  assert.equal(stack.style.top, "1px");
+  // A hidden card (the rail is hidden) leaves the stack at rest.
+  cards = [{ closest: () => ({ hidden: true }) }];
+  api.tickNotices(0.2);
+  assert.equal(stack.style.top, "");
+  assert.equal(stack.style.bottom, "");
+});
