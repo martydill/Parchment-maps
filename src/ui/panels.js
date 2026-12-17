@@ -341,6 +341,14 @@ export function updateHud() {
   const portCoins = document.getElementById("portCoins");
   if (portCoins)
     updateElementProperty(portCoins, "textContent", formatCrowns(game.coins));
+  // Fleet vessels trade while she lies in harbor; reprice an open market
+  // order against the purse as it stands now.
+  if (
+    currentPort &&
+    orderPreviewCoins !== game.coins &&
+    document.getElementById("orderSummary")?.isConnected
+  )
+    updateOrderPreview();
   const calendar = seasonAtDay(game.day);
   updateElementProperty(
     ui.day,
@@ -1144,9 +1152,13 @@ function renderMarketOrder() {
   updateOrderPreview();
 }
 
+// The purse the open order was last priced against.
+let orderPreviewCoins = null;
+
 function updateOrderPreview() {
   const { key, direction, quantity } = marketSelection;
   const plan = marketOrder(key, direction, quantity);
+  orderPreviewCoins = game.coins;
   document.getElementById("orderSummary").innerHTML =
     `<div><span>${direction === "buy" ? "Total cost" : "Sale proceeds"}</span><strong>${plan.total === undefined ? "—" : plan.total} <small>crowns</small></strong></div><div><span>Purse after</span><b>${plan.ok ? formatCrowns(plan.coinsAfter) : "—"}</b></div><div><span>Hold after</span><b>${plan.ok ? plan.holdAfter : "—"} / ${game.holdMax}</b></div>`;
   const confirm = document.getElementById("confirmOrder");

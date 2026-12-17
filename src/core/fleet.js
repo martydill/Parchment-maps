@@ -604,7 +604,11 @@ function buildRouteLegs(ports, ctx) {
         ok: false,
         reason: "Consecutive stops must be different ports.",
       };
-    const leg = buildLeg(origin, destination, ctx);
+    // Between charted harbors with no merchant lane, she follows the charted
+    // passage, as the captain's own ship would.
+    const leg =
+      buildLeg(origin, destination, ctx) ??
+      buildPassageLeg(origin, destination, ctx);
     if (!leg)
       return {
         ok: false,

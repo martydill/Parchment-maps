@@ -2362,6 +2362,12 @@ function update(dt) {
   const outcome = underway.advance(dt);
   // Keep the speed, wind and hull readouts live through the duel.
   if (outcome === "duel") updateHud();
+  // Fleet vessels trade on while she lies in harbor: keep the purse shown on
+  // the port screen in step with their sales and purchases.
+  if (session.currentPort && game.coins !== session.dockedPurse) {
+    session.dockedPurse = game.coins;
+    updateHud();
+  }
   if (outcome !== "sailing") return;
   ui.dock.style.display = session.nearPort ? "block" : "none";
   updateExploreButton();
