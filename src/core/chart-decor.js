@@ -306,6 +306,16 @@ export const TITLE_CARTOUCHE = Object.freeze({
   gilt: Object.freeze({ x: -149, y: -46, width: 298, height: 100, radius: 15 }),
 });
 
+// Font size at which a line of cartouche lettering fits inside the gilt rule.
+// `measure(size)` returns the line's width at that font size; widths scale
+// linearly with size, so one measurement at the preferred size is enough.
+// The result never grows past `size` nor shrinks below `minSize`.
+export function fitLetteringSize(measure, size, maxWidth, minSize = size / 2) {
+  const width = measure(size);
+  if (!(width > maxWidth) || !(maxWidth > 0)) return size;
+  return Math.max(minSize, Math.floor((size * maxWidth * 10) / width) / 10);
+}
+
 // Seeded worlds can raise land under the preferred northwestern corner, so
 // the cartouche moves to the nearest candidate spot along the chart's top and
 // bottom margins whose whole frame (−155…155 × −52…60 around its centre) lies
