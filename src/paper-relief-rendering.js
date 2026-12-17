@@ -1,27 +1,22 @@
-// Live lighting of the chart as a physical sheet: fiber relief, fold creases,
-// and gold-leaf glints, all answering the scene's sun or moon. The math lives
+// Live lighting of the chart as a physical sheet: fiber relief and
+// gold-leaf glints, all answering the scene's sun or moon. The math lives
 // in core/paper-relief.js; this module only owns canvases and strokes.
 import {
   COMPASS_HUB_RATIO,
   COMPASS_ROSES,
   TITLE_CARTOUCHE,
-  foldCreases,
 } from "./core/chart-decor.js";
 import {
   PAPER_TILE_SIZE,
   domeGlint,
-  foldRelief,
   leafMirrorPoint,
   leafSheen,
   nearestOnRectOutline,
   paperHeightField,
   paperLightKey,
   paperTileWorldSize,
-  primaryFold,
   shadePaperTile,
 } from "./core/paper-relief.js";
-
-const CREASE_SEED = 6067;
 
 // `titleCartouche` is the cartouche's centre in world units, as placed on the
 // baked map; it defaults to the preferred corner.
@@ -32,18 +27,6 @@ export function createPaperReliefRendering({
 }) {
   const heights = paperHeightField(PAPER_TILE_SIZE, 4211);
   const tileWorld = paperTileWorldSize(worldWidth, 72);
-  const folds = [
-    primaryFold(worldWidth, worldHeight),
-    ...foldCreases(worldWidth, worldHeight, CREASE_SEED).map((crease) => ({
-      kind: "quadratic",
-      depth: 0.7,
-      points: [
-        [crease.x0, crease.y0],
-        [crease.cx, crease.cy],
-        [crease.x1, crease.y1],
-      ],
-    })),
-  ].filter(Boolean);
   const roses = COMPASS_ROSES.map((rose) => ({
     x: worldWidth * rose.u,
     y: worldHeight * rose.v,
@@ -100,51 +83,6 @@ export function createPaperReliefRendering({
       bounds.right - bounds.left,
       bounds.bottom - bounds.top,
     );
-  }
-
-  // Each face of a fold is one continuous offset polyline per layer, so the
-  // translucent strokes never double up where segments meet.
-  function drawFolds(c, light, copies, zoom, relief) {
-    const band = 16;
-    c.lineCap = "butt";
-    c.lineJoin = "round";
-    for (const fold of folds) {
-      const segments = foldRelief(fold, light);
-      if (!segments.length) continue;
-      for (const [key, sign] of [
-        ["right", 1],
-        ["left", -1],
-      ]) {
-        const mean =
-          segments.reduce((sum, segment) => sum + segment[key], 0) /
-          segments.length;
-        const alpha = Math.min(0.32, Math.abs(mean) * relief);
-        if (alpha < 0.008) continue;
-        const [r, g, b] = mean > 0 ? light.highlight : light.shadow;
-        for (const [width, fade, reach] of [
-          [band, 0.4, band * 0.5],
-          [band * 0.5, 0.65, band * 0.26],
-          [Math.max(1.2 / zoom, band * 0.3), 1, band * 0.18],
-        ]) {
-          c.strokeStyle = `rgba(${r},${g},${b},${(alpha * fade).toFixed(3)})`;
-          c.lineWidth = width;
-          c.beginPath();
-          for (const offset of copies) {
-            const first = segments[0];
-            c.moveTo(
-              first.x0 + offset + first.nx * sign * reach,
-              first.y0 + first.ny * sign * reach,
-            );
-            for (const segment of segments)
-              c.lineTo(
-                segment.x1 + offset + segment.nx * sign * reach,
-                segment.y1 + segment.ny * sign * reach,
-              );
-          }
-          c.stroke();
-        }
-      }
-    }
   }
 
   function glintGradient(c, x, y, radius, intensity, warmth) {
@@ -206,11 +144,10 @@ export function createPaperReliefRendering({
 
   return {
     // Call inside the world transform, after the chart and its lettering.
-    draw(c, { light, bounds, copies = [0], zoom = 1, relief = 1, eye }) {
+    draw(c, { light, bounds, copies = [0], relief = 1, eye }) {
       if (!(relief > 0) || !(light?.intensity > 0.02)) return;
       c.save();
       drawFibers(c, light, bounds, relief);
-      drawFolds(c, light, copies, zoom, relief);
       if (eye) drawGilt(c, light, copies, eye);
       c.restore();
     },

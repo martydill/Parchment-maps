@@ -25,7 +25,6 @@ import {
   createRhumbWeb,
   edgeDepthAt,
   fitLetteringSize,
-  foldCreases,
   foxingClusters,
   islandTint,
   rhumbInk,
@@ -35,7 +34,6 @@ import {
   tidelines,
   waxDrops,
 } from "./core/chart-decor.js";
-import { primaryFold } from "./core/paper-relief.js";
 import { createRadialStamp } from "./radial-stamp.js";
 import { drawParchmentShoal } from "./shoal-rendering.js";
 import { GRAPHICS_PROFILES } from "./core/graphics-quality.js";
@@ -2029,45 +2027,6 @@ export async function createMapRendering({
       }
       c.restore();
     }
-    // folded creases — one deep vertical fold from storage plus softer
-    // diagonal creases where the sheet was once half-opened on a table.
-    c.save();
-    c.globalAlpha = 0.18;
-    c.strokeStyle = "rgba(76,42,17,.34)";
-    c.lineWidth = 3;
-    const fold = primaryFold(WORLD.w, WORLD.h).points;
-    const strokeFold = (shift) => {
-      c.beginPath();
-      c.moveTo(fold[0][0] + shift, fold[0][1]);
-      c.bezierCurveTo(
-        fold[1][0] + shift,
-        fold[1][1],
-        fold[2][0] + shift,
-        fold[2][1],
-        fold[3][0] + shift,
-        fold[3][1],
-      );
-      c.stroke();
-    };
-    strokeFold(0);
-    for (const crease of foldCreases(WORLD.w, WORLD.h, 6067)) {
-      c.beginPath();
-      c.moveTo(crease.x0, crease.y0);
-      c.quadraticCurveTo(crease.cx, crease.cy, crease.x1, crease.y1);
-      c.stroke();
-      c.strokeStyle = "rgba(255,244,205,.26)";
-      c.lineWidth = 1.4;
-      c.beginPath();
-      c.moveTo(crease.x0 + 4, crease.y0);
-      c.quadraticCurveTo(crease.cx + 4, crease.cy, crease.x1 + 4, crease.y1);
-      c.stroke();
-      c.strokeStyle = "rgba(76,42,17,.34)";
-      c.lineWidth = 3;
-    }
-    c.strokeStyle = "rgba(255,244,205,.32)";
-    c.lineWidth = 1;
-    strokeFold(4);
-    c.restore();
     // Polar wear darkens north and south only. East and west remain seamless
     // because those chart edges touch when sailing around the globe.
     const polar = c.createLinearGradient(0, 0, 0, WORLD.h);
