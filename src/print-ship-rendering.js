@@ -639,10 +639,10 @@ function renderSprite(shapes, palette, details, scale) {
   canvas.width = width;
   canvas.height = height;
   const g = canvas.getContext("2d");
-  // Vellum under the ship, so the print sits on skin rather than sea.
+  // Solid vellum under the ship, so the print sits on skin and hides the
+  // sea and coast behind it; only its blurred edge melts into the chart.
   g.setTransform(...transform);
   g.save();
-  g.globalAlpha = 0.55;
   g.fillStyle = VELLUM;
   g.filter = `blur(${(0.5 * pixels).toFixed(2)}px)`;
   for (const path of vellumPaths(shapes)) g.fill(path);
