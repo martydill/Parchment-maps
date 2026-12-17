@@ -301,6 +301,9 @@ export function createCombatPanel(ctx) {
       }
       list.append(term, value);
     }
+    // A foundering ship does not sail on: her crew takes to the boats.
+    document.getElementById("closeCombatReport").textContent =
+      session.pendingShipwreckCause ? "Abandon ship" : "Continue voyage";
     combatReport.hidden = false;
     combatReportOpenedAt = performance.now();
     // Focus the heading, not a button: a captain still hammering Space or a

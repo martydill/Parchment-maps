@@ -3158,7 +3158,7 @@ const { closeDebugMenu, wireDebugMenu } = createDebugMenu({
 });
 wireDebugMenu();
 
-const { openChart, renderChart } = createChartScreen({
+const { closeChart, openChart, renderChart } = createChartScreen({
   WORLD,
   activeRumorLeads,
   buildVisibilityPolygon,
@@ -3290,11 +3290,9 @@ const { cancelTap } = wireMapPointer({
   setZoom,
   zoomLimits: ZOOM_LIMITS,
 });
-document
-  .getElementById("closeMap")
-  .addEventListener("click", () => (minimapWrap.style.display = "none"));
+document.getElementById("closeMap").addEventListener("click", closeChart);
 minimapWrap.addEventListener("click", (e) => {
-  if (e.target === minimapWrap) minimapWrap.style.display = "none";
+  if (e.target === minimapWrap) closeChart();
 });
 
 const panelDismissActions = {

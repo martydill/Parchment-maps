@@ -104,12 +104,32 @@ export function createChartScreen(ctx) {
     });
   }
 
+  // Where focus was when the chart opened, to hand it back on close.
+  let returnFocus = null;
+
   // Each opening centers the chart on the ship; panning holds until it closes.
+  // Focus moves onto the chart, so the keyboard pans it and Tab reaches its
+  // harbors rather than the buttons it covers.
   function openChart() {
+    if (minimapWrap.style.display !== "grid")
+      returnFocus = minimapWrap.ownerDocument.activeElement;
     recenterChart();
     minimapWrap.style.display = "grid";
     renderChart();
+    minimapWrap.querySelector("#closeMap")?.focus({ preventScroll: true });
   }
 
-  return { openChart, renderChart };
+  function closeChart() {
+    if (minimapWrap.style.display === "none") return;
+    minimapWrap.style.display = "none";
+    const document = minimapWrap.ownerDocument;
+    const target =
+      returnFocus?.isConnected && returnFocus.getClientRects().length
+        ? returnFocus
+        : document.getElementById("mapButton");
+    returnFocus = null;
+    target?.focus({ preventScroll: true });
+  }
+
+  return { closeChart, openChart, renderChart };
 }
