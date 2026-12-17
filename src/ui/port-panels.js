@@ -1232,12 +1232,12 @@ export function renderProductionChains() {
       );
       if (!result.ok) return showMessage(result.reason);
       game.coins = result.coins;
-      addNews(
-        `Investment in ${chain.name}`,
-        result.restored
-          ? `Your capital reopened ${currentPort.name}'s ruined ${chain.name.toLowerCase()} under ${result.magnate}.`
-          : `Your capital raised ${currentPort.name}'s ${chain.name.toLowerCase()} industry to level ${result.level}, creating a new local power in ${result.magnate}.`,
-      );
+      const outcome = result.restored
+        ? `Your capital reopened ${currentPort.name}'s ruined ${chain.name.toLowerCase()} under ${result.magnate}.`
+        : `Your capital raised ${currentPort.name}'s ${chain.name.toLowerCase()} industry to level ${result.level}, creating a new local power in ${result.magnate}.`;
+      addNews(`Investment in ${chain.name}`, outcome);
+      // Said where the captain is looking, as a purchase's receipt is.
+      showMessage(outcome, 4);
       renderPortSystems();
       updateHud();
       saveGameState();
