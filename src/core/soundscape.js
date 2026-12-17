@@ -367,6 +367,14 @@ const CUES = {
       { type: "coin", degree: 14, time: 0.72, length: 0.4, gain: 0.35 },
     ],
   },
+  // Canvas cracking full as the sails fill on the new tack.
+  sails: {
+    channel: "effects",
+    voices: [
+      { type: "thunder", time: 0, length: 0.32, gain: 0.32 },
+      { type: "bell", degree: 4, time: 0.08, length: 0.7, gain: 0.18 },
+    ],
+  },
 };
 
 export const SOUND_CUES = Object.keys(CUES);

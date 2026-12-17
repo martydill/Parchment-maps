@@ -209,3 +209,34 @@ Saves made before these changes start at the Modest tier with no arrears, and
 their trading posts start standing and ungarrisoned. These are first-pass
 numbers. Tune them from longer voyages that buy works and fleet vessels; the
 merchant policy does neither yet.
+
+## Sailing by the wind
+
+The point of sail (`src/core/sail-trim.js`) sets how hard the rig drives the
+hull. A broad reach is fastest (110% of hull speed), a beam reach gives full
+speed, close-hauled about three quarters, and running dead before the wind a
+little less than a reach. Within 32° of the wind's eye the sails luff: drive
+falls to a quarter. That keeps some steerage way, but tacking through
+close-hauled boards (best about 47° off the eye) makes nearly twice the way to
+windward of pointing straight at the wind. Wind strength scales drive from 85%
+in light airs to 115% in a gale, and
+running before a strong wind in rough water surges a little past hull speed.
+
+Above the heading's limit the hull keeps its way and sheds it gradually, so a
+quick tack carries the ship through the eye. A slow one falls into irons,
+where the helm answers sluggishly until she gathers way again. The HUD speed
+readout names the point of sail and turns red in irons. The crew remarks on a
+smart tack or being caught in irons at most every few minutes.
+
+The automation pilot does not tack: it points at its waypoints and accepts the
+slower windward legs. Over 300-second `baseline` and `north` runs it completed
+11 and 18 commissions (12 and 19 before), with none failed.
+
+Presentation, none of it saved: the hull heels to leeward with the wind on the
+beam, hard-driven canvas fills taut, and luffing canvas shivers. The bow throws
+more spray at speed and the wake widens past hull speed. The camera leads the
+bow and swings into turns, and pulls back up to 16% as a storm builds.
+Every grounding at speed jolts the view (the jolt in `src/core/impact.js`, not
+only the first one announced). Hard groundings, struck shoals, storm damage and
+enemy hits also hold the action for a few frames. Reduced motion turns off the
+camera lead, the jolt and the hit-stop.

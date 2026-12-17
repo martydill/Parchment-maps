@@ -282,7 +282,15 @@ export function updateHud() {
   updateElementProperty(
     ui.speed,
     "textContent",
-    shipSpeedKnots(ship.speed).toFixed(1) + " knots",
+    shipSpeedKnots(ship.speed).toFixed(1) +
+      " knots" +
+      (panelContext.sailTrim ? " · " + panelContext.sailTrim.name : ""),
+  );
+  // In irons the readout warns that the sails are shaking empty.
+  updateElementProperty(
+    ui.speed,
+    "className",
+    panelContext.sailTrim?.luff >= 1 ? "in-irons" : "",
   );
   const dirs = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"];
   const idx =

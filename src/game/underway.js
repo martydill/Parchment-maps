@@ -28,6 +28,14 @@ import {
   stormCycle,
 } from "../core/maritime-hazards.js";
 import { seaIceSpeed } from "../core/sea-ice.js";
+import {
+  createTackState,
+  groundingHitstop,
+  helmAuthority,
+  pointOfSail,
+  settleSailSpeed,
+  updateTackState,
+} from "../core/sail-trim.js";
 import { recordVoyageWeather } from "../core/voyage-weather.js";
 import { recordMilestone } from "../core/ship-identity.js";
 import { landSighting } from "../core/soundscape.js";
@@ -55,22 +63,29 @@ export const EDGE_RECOVERY_ZONE = 155;
 /**
  * Turns and accelerates the ship toward the helm's heading. Input weighs
  * anchor; near the chart's edge the crew turns harder, and with the helm
- * released they bring her round toward open water. Mutates `ship`.
+ * released they bring her round toward open water. `sail` carries the point
+ * of sail: its drive scales thrust and a luffing rig answers the helm slowly
+ * when she has little way on. Mutates `ship`.
  */
-export function steer(ship, input, edge, dt) {
+export function steer(ship, input, edge, dt, sail = null) {
   if (input.active) {
     const diff = normalizeAngle(input.desiredAngle - ship.angle);
     const edgeTurnBoost = edge.strength > 0.35 ? 1 + edge.strength * 2.8 : 1;
+    const authority = sail
+      ? helmAuthority(sail, ship.speed / ship.maxSpeed)
+      : 1;
     const maxTurn =
       ship.turnRate *
       edgeTurnBoost *
+      authority *
       dt *
       (1.2 - Math.min(0.45, (ship.speed / ship.maxSpeed) * 0.45));
     ship.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
     const alignment = Math.max(0, Math.cos(diff));
     const thrustFactor =
       alignment < 0.15 ? 0 : 0.12 + 0.88 * alignment * alignment;
-    ship.speed += ship.accel * input.power * thrustFactor * dt;
+    const drive = sail ? Math.min(1, sail.limit) : 1;
+    ship.speed += ship.accel * input.power * thrustFactor * drive * dt;
   } else if (edge.strength > 0.72 && !ship.anchored) {
     const inwardAngle = Math.atan2(edge.y, edge.x);
     const diff = normalizeAngle(inwardAngle - ship.angle);
@@ -124,6 +139,10 @@ export function createUnderway(ctx) {
   // The bearing of the plotted course's next leg, or null without one.
   const pilotHeading = ctx.pilotHeading ?? (() => null);
   let sightingState = {};
+  // Optional presentation hooks: a sailing event (tack, gybe, in irons) and a
+  // hit worth a screen shake and a few frames of hit-stop.
+  // followCamera returns the camera's lead offset in world units.
+  const { followCamera, onImpact, onSailEvent } = ctx;
 
   /**
    * One frame of the world at sea. Returns "duel" while a broadside runs,
@@ -192,9 +211,35 @@ export function createUnderway(ctx) {
         ship.anchored = false;
       }
     }
-    steer(ship, inp, edge, dt);
+    const weatherNow = currentWeather();
+    const trim = pointOfSail(ship.angle, game.windAngle, {
+      windStrength: game.windStrength,
+      roughness: weatherNow.roughness,
+    });
+    session.sailTrim = trim;
+    const headingBefore = ship.angle;
+    steer(ship, inp, edge, dt, trim);
     const ice = localSeaIce(ship);
-    ship.speed = seaIceSpeed(ship.speed, ship.maxSpeed, ice, dt);
+    // A following sea can surf her a little past hull speed.
+    ship.speed = seaIceSpeed(
+      ship.speed,
+      ship.maxSpeed * Math.max(1, trim.limit),
+      ice,
+      dt,
+    );
+    if (!ship.anchored) {
+      ship.speed = settleSailSpeed(ship.speed, ship.maxSpeed, trim, dt);
+      const tacking = updateTackState(
+        session.tackState ?? createTackState(),
+        trim,
+        ship.speed,
+        ship.maxSpeed,
+        dt,
+      );
+      session.tackState = tacking.state;
+      if (tacking.event) onSailEvent(tacking.event, trim);
+    }
+    const speedBeforeContact = ship.speed;
     const windPush = ship.anchored
       ? 0
       : game.windStrength *
@@ -271,6 +316,12 @@ export function createUnderway(ctx) {
           2.5,
         );
     } else if (hitLand) {
+      // Every hard strike is felt, not only the first one that is announced.
+      if (speedBeforeContact > ship.maxSpeed * 0.16)
+        onImpact(
+          groundingImpactStrength(speedBeforeContact, ship.maxSpeed),
+          groundingHitstop(speedBeforeContact, ship.maxSpeed),
+        );
       // Back the bow off the shallows. A hard stop here pins the ship against
       // the coast — wind drift keeps biasing the next proposed step back onto
       // land — so recover the way the chart-edge branch does: point the bow at
@@ -341,6 +392,8 @@ export function createUnderway(ctx) {
         game.voyageDistance - game.maritimeHazards.lastShoalDistance > 180 &&
         resolveUnderwayDanger("shoal", shoal.exposure, ship.speed, shoal.name)
       ) {
+        // The hazard jolts the view itself; add a beat of hit-stop.
+        onImpact(0, 0.09);
         game.maritimeHazards = markHazardEncounter(game.maritimeHazards, {
           type: "shoal",
           voyageDistance: game.voyageDistance,
@@ -365,6 +418,7 @@ export function createUnderway(ctx) {
             "Squall waters",
           )
         ) {
+          onImpact(0, 0.06);
           game.maritimeHazards = markHazardEncounter(game.maritimeHazards, {
             type: "storm",
             cycle: stormCycle(game.day, game.voyageDistance),
@@ -391,8 +445,13 @@ export function createUnderway(ctx) {
       }
     }
     if (!encounters.active || reducedMotion.matches) {
-      camera.x += (ship.x - camera.x) * Math.min(1, dt * 4.5);
-      camera.y += (ship.y - camera.y) * Math.min(1, dt * 4.5);
+      // The camera leads the bow and swings into turns (see cameraFeel).
+      const lead = followCamera(
+        dt > 0 ? normalizeAngle(ship.angle - headingBefore) / dt : 0,
+        dt,
+      );
+      camera.x += (ship.x + lead.x - camera.x) * Math.min(1, dt * 4.5);
+      camera.y += (ship.y + lead.y - camera.y) * Math.min(1, dt * 4.5);
     }
     visibility.revealCooldown -= dt;
     if (visibility.revealCooldown <= 0) {

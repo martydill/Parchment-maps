@@ -77,10 +77,11 @@ export function createWakeSystem(worldWidth) {
         if (previous && (time - previous.time < 90 || distance < 2.5)) continue;
         point.time = time;
         point.lifetime = WAKE_LIFETIME;
+        // A ship driven past her hull speed churns a broader wake.
         point.strength = clamp(
           (vessel.speed ?? 30) / (vessel.maxSpeed ?? 55),
           0.25,
-          1,
+          1.3,
         );
         point.breakBefore =
           trail.interrupted ||

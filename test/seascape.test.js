@@ -563,7 +563,9 @@ test("wake width and foam strength follow vessel speed with safe defaults", () =
   assert.ok(sections[1].width < (2 + 5.5) * 1);
   assert.ok(sections[1].alpha < 0.48);
   assert.equal(sections[2].alpha, 0);
-  assert.equal(sections[3].width, 2 + 3 * 5.5);
+  // A surging hull's wake widens up to 1.3× strength but grows no brighter.
+  assert.equal(sections[3].width, (2 + 3 * 5.5) * (0.45 + 1.3 * 0.55));
+  assert.ok(sections[3].alpha <= 0.48);
   assert.equal(sections[4].width, 2 + 4 * 5.5);
   assert.ok(sections.every(({ width, alpha }) => width > 0 && alpha >= 0));
 });

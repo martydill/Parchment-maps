@@ -18,6 +18,8 @@ test("cloth pressure stays bounded and responds to wind in ship space", () => {
     vx: 0,
     vy: 0,
     time: 0,
+    luff: 0,
+    strain: 0,
   });
   for (const strength of [-1, 0, 0.11, 0.22, 9]) {
     const pose = updateSailResponse(null, {
@@ -224,4 +226,69 @@ test("mast shadows follow light rays onto receiving cloth and reject parallel pl
     sailShadowSegment(plane, normal, [0, 0, 1], [0, 0, -1])[1],
     [0, 0, 0],
   );
+});
+
+test("a luffing sail shivers empty while a straining one fills taut", () => {
+  const drawing = updateSailResponse(null, {
+    windStrength: 0.22,
+    windAngle: Math.PI / 2,
+  });
+  const luffing = updateSailResponse(null, {
+    windStrength: 0.22,
+    windAngle: Math.PI / 2,
+    luff: 1,
+  });
+  const straining = updateSailResponse(null, {
+    windStrength: 0.22,
+    windAngle: Math.PI / 2,
+    strain: 1,
+  });
+  assert.ok(luffing.x < drawing.x * 0.3);
+  assert.ok(straining.x > drawing.x);
+  assert.equal(luffing.luff, 1);
+  assert.equal(straining.strain, 1);
+  // Junk values are clamped; the spring carries them on later frames.
+  const junk = updateSailResponse(null, { luff: "x", strain: 9 });
+  assert.equal(junk.luff, 0);
+  assert.equal(junk.strain, 1);
+  const later = updateSailResponse(luffing, {
+    windStrength: 0.22,
+    windAngle: Math.PI / 2,
+    luff: 0.5,
+    time: 0.1,
+  });
+  assert.equal(later.luff, 0.5);
+
+  const options = { x: 0.1, y: -0.2, time: 1.2, freeEdge: true, luff: 1 };
+  // Attachments stay put even while the cloth shakes.
+  assert.deepEqual(sampleSailPoint(a, b, center, 0, 0, options), a);
+  const still = sampleSailPoint(a, b, center, 0.3, 0.5, {
+    ...options,
+    luff: 0,
+  });
+  const shaking = sampleSailPoint(a, b, center, 0.3, 0.5, options);
+  assert.notDeepEqual(shaking, still);
+  // The shiver runs fast: a fraction of a second changes it.
+  assert.notDeepEqual(
+    shaking,
+    sampleSailPoint(a, b, center, 0.3, 0.5, { ...options, time: 1.3 }),
+  );
+  assert.deepEqual(
+    sampleSailPoint(a, b, center, 0.3, 0.5, {
+      ...options,
+      reducedMotion: true,
+    }),
+    sampleSailPoint(a, b, center, 0.3, 0.5, {
+      ...options,
+      luff: 0,
+      reducedMotion: true,
+    }),
+  );
+  // Strain deepens the belly and smooths the ripples.
+  const taut = sampleSailPoint(a, b, center, 0, 1, {
+    x: 0.8,
+    y: -1.7,
+    strain: 1,
+  });
+  close(taut[0], center[0] + 0.8 * 1.35 * 1.25);
 });
