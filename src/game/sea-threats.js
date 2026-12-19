@@ -23,6 +23,7 @@ import {
 import { resolveUnderwayHazard } from "../core/maritime-hazards.js";
 import { shipSpeedKnots } from "../core/sailing.js";
 import { syncCargoCounts } from "../core/cargo.js";
+import { recordVoyageEntry } from "../core/voyage-ledger.js";
 
 export function createSeaThreats(ctx) {
   const {
@@ -215,6 +216,8 @@ export function createSeaThreats(ctx) {
     ) {
       const lost = game.cargoLots.shift();
       syncCargoCounts(game, goods);
+      // The voyage receipt counts cargo lost at sea, as it does seized cargo.
+      recordVoyageEntry(game.voyageLedger, "cargoLost", lost.cost);
       cargoText = ` A lot of ${goods[lost.key].name} was lost overboard.`;
     }
     const damage = Object.entries(result.componentDamage)

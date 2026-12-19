@@ -10,6 +10,11 @@ import {
   resolveShipwreck,
 } from "../src/core/shipwreck.js";
 import { createOperationsState } from "../src/core/operations.js";
+import {
+  SHIP_CLASSES,
+  createShipUpgradeState,
+  normalizeShipUpgradeState,
+} from "../src/core/upgrades.js";
 
 function operations(hull, extra = {}) {
   const ops = createOperationsState();
@@ -131,7 +136,10 @@ test("with another vessel the captain takes command of it", () => {
   });
   assert.deepEqual(game.fleet.ships, [laidUp]);
   assert.deepEqual(game.fleet.captainAssignments, { factor: "F3" });
-  assert.equal(game.shipUpgrades, sailing.shipUpgrades);
+  assert.deepEqual(
+    game.shipUpgrades,
+    normalizeShipUpgradeState(sailing.shipUpgrades),
+  );
   assert.equal(game.operations.components.hull, 80);
   assert.equal(game.operations.morale, 75 - SHIPWRECK_MORALE_LOSS);
   assert.equal(game.operations.routePlan, "fast");
@@ -161,4 +169,94 @@ test("with another vessel the captain takes command of it", () => {
     fleetShip("F5", 50, { status: "laidUp", homePort: null, origin: null }),
   ];
   assert.equal(resolveShipwreck(orphan).replacement.port, null);
+});
+
+function galleonYard() {
+  const upgrades = createShipUpgradeState();
+  upgrades.activeClass = "galleon";
+  upgrades.ownedClasses = ["cutter", "sloop", "galleon"];
+  upgrades.equipped.hull = "reinforced-hull";
+  upgrades.owned.push("reinforced-hull", "narrow-hull");
+  upgrades.hullWear = { cutter: { hull: 54, rigging: 55 } };
+  return upgrades;
+}
+
+test("a lost flagship leaves the hulls laid up in the yard", () => {
+  const game = {
+    flagship: { name: "Gull" },
+    cargoLots: [{ key: "silk" }],
+    shipUpgrades: galleonYard(),
+    operations: operations(0, { provisions: 12 }),
+    departedFromPort: "Thrymmor",
+    fleet: { ships: [] },
+  };
+  const result = resolveShipwreck(game, { day: 20, cause: "Storm." });
+  assert.equal(result.ended, false);
+  assert.equal(game.shipwreck, null);
+  // The sound sloop is taken out before the worn cutter.
+  assert.deepEqual(result.replacement, {
+    id: null,
+    name: SHIP_CLASSES.sloop.vesselName,
+    x: undefined,
+    y: undefined,
+    route: false,
+    port: "Thrymmor",
+  });
+  assert.equal(game.shipUpgrades.activeClass, "sloop");
+  assert.deepEqual(game.shipUpgrades.ownedClasses.toSorted(), [
+    "cutter",
+    "sloop",
+  ]);
+  assert.deepEqual(game.shipUpgrades.hullWear, {
+    cutter: { hull: 54, rigging: 55 },
+  });
+  // The fitting aboard her sank; the one in store did not.
+  assert.equal(game.shipUpgrades.equipped.hull, "standard-hull");
+  assert.ok(game.shipUpgrades.owned.includes("narrow-hull"));
+  assert.ok(!game.shipUpgrades.owned.includes("reinforced-hull"));
+  assert.equal(game.operations.components.hull, 100);
+  assert.equal(game.operations.condition, 100);
+  assert.equal(game.operations.provisions, 0);
+  assert.equal(game.operations.morale, 75 - SHIPWRECK_MORALE_LOSS);
+  assert.equal(game.flagship.name, SHIP_CLASSES.sloop.vesselName);
+  assert.deepEqual(game.cargoLots, []);
+
+  // Losing the sloop too leaves the worn cutter, boarded with her wear.
+  game.operations.components.hull = 0;
+  game.departedFromPort = null;
+  const next = resolveShipwreck(game, { day: 21 });
+  assert.equal(next.replacement.port, null);
+  assert.equal(game.shipUpgrades.activeClass, "cutter");
+  assert.deepEqual(game.shipUpgrades.ownedClasses, ["cutter"]);
+  assert.deepEqual(game.shipUpgrades.hullWear, {});
+  assert.equal(game.operations.components.hull, 54);
+  assert.equal(game.operations.components.rigging, 55);
+  assert.equal(game.operations.components.rudder, 100);
+
+  // With no hull left in the yard the voyage ends.
+  game.operations.components.hull = 0;
+  assert.equal(resolveShipwreck(game, { day: 22 }).ended, true);
+  assert.equal(game.shipwreck.shipName, SHIP_CLASSES.cutter.vesselName);
+});
+
+test("a fleet vessel taking the flag keeps the captain's yard", () => {
+  const sailing = fleetShip("F2", 80);
+  const game = {
+    flagship: { name: "Gull" },
+    shipUpgrades: galleonYard(),
+    operations: operations(0),
+    fleet: { ships: [sailing], captainAssignments: {} },
+  };
+  const result = resolveShipwreck(game, { day: 14 });
+  assert.equal(result.replacement.id, "F2");
+  assert.equal(game.shipUpgrades.activeClass, "cutter");
+  assert.deepEqual(game.shipUpgrades.ownedClasses.toSorted(), [
+    "cutter",
+    "sloop",
+  ]);
+  // The fleet cutter replaces the laid-up one, whose wear no longer applies.
+  assert.deepEqual(game.shipUpgrades.hullWear, {});
+  assert.ok(game.shipUpgrades.owned.includes("narrow-hull"));
+  assert.ok(!game.shipUpgrades.owned.includes("reinforced-hull"));
+  assert.equal(game.operations.components.hull, 80);
 });

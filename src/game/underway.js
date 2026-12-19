@@ -132,15 +132,15 @@ export function createUnderway(ctx) {
    * encounter holds the helm), and "sailing" after a full sailing step.
    */
   function advance(dt) {
-    // Fleet vessels trade autonomously in real time and keep sailing even while
-    // the player is docked or has a town dossier open — otherwise commissioning a
-    // ship, assigning a route, and checking the Fleet tab from port would appear
-    // to do nothing. Rivals (updateMerchantShips) stay paused at port as ambient
-    // traffic, unchanged.
+    // Fleet vessels trade autonomously in real time while the captain is at
+    // sea, even with a town dossier or panel open. In port the calendar stands
+    // still, so the fleet waits too: it earns nothing while the captain is
+    // docked, and wages and days pass for both together. Rivals
+    // (updateMerchantShips) likewise stay paused at port.
     if (session.gameStarted) {
       // The sun is read from the calendar clock, which only runs underway.
       game.timeOfDay = clockTimeOfDay(game.clock.watch, game.clock.progress);
-      updateFleetShips(dt);
+      if (!session.currentPort) updateFleetShips(dt);
     }
     if (session.broadside && session.gameStarted) {
       updateMerchantShips(dt);
