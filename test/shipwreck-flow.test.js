@@ -3,7 +3,8 @@ import test from "node:test";
 import { commissionFleetShip } from "../src/core/fleet.js";
 import { parseLeaderboard } from "../src/core/leaderboard.js";
 import { LEADERBOARD_KEY } from "../src/storage-keys.js";
-import { ports } from "../src/world-data.js";
+import { createShipUpgradeState } from "../src/core/upgrades.js";
+import { HOME_PORT, ports } from "../src/world-data.js";
 import { getTestWorld } from "./helpers/test-world.js";
 
 const uiNames = (world) => world.effects.log.ui.map((call) => call.name);
@@ -121,4 +122,24 @@ test("a legacy capstone is refused until it is ready", () => {
   const result = world.completeLegacyCapstoneAndRecord(world.game);
   assert.equal(result.ok, false);
   assert.deepEqual(parseLeaderboard(null), world.readLeaderboard());
+});
+
+test("with a hull laid up, the crew row to harbor and take her out", () => {
+  for (const departed of [ports[3].name, null]) {
+    const world = sinkingWorld();
+    const upgrades = createShipUpgradeState();
+    upgrades.activeClass = "sloop";
+    upgrades.ownedClasses = ["cutter", "sloop"];
+    world.game.shipUpgrades = upgrades;
+    world.game.departedFromPort = departed;
+    assert.equal(world.checkFlagshipFoundering("Holed on a reef."), true);
+    assert.equal(world.game.shipwreck, null, "the voyage goes on");
+    assert.equal(world.game.shipUpgrades.activeClass, "cutter");
+    const harbor = departed ?? HOME_PORT.name;
+    assert.match(
+      world.game.news[0].body,
+      new RegExp(`made for ${harbor}, where you took the .* out of the yard`),
+    );
+    assert.ok(Number.isFinite(world.ship.x) && Number.isFinite(world.ship.y));
+  }
 });

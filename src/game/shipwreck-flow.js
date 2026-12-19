@@ -56,8 +56,12 @@ export function createShipwreckFlow(ctx) {
       saveGameState();
       return true;
     }
-    const port = result.replacement.port
-      ? ports.find((entry) => entry.name === result.replacement.port)
+    // A hull taken from the yard with no harbor on record is boarded at home.
+    const portName =
+      result.replacement.port ??
+      (result.replacement.id ? null : HOME_PORT.name);
+    const port = portName
+      ? ports.find((entry) => entry.name === portName)
       : null;
     // Only the home port carries a spawn point; any other harbor is found
     // by searching out from the town for open water beside it.
@@ -77,7 +81,9 @@ export function createShipwreckFlow(ctx) {
     applyShipUpgrades();
     addNews(
       `${result.lost} foundered`,
-      `${cause} Her cargo went down with her. The crew took to the boats and you hoisted your flag aboard the ${result.replacement.name}.`,
+      result.replacement.id
+        ? `${cause} Her cargo went down with her. The crew took to the boats and you hoisted your flag aboard the ${result.replacement.name}.`
+        : `${cause} Her cargo and fittings went down with her. The crew took to the boats and made for ${port.name}, where you took the ${result.replacement.name} out of the yard with empty stores.`,
     );
     showMessage(
       `SHIP LOST · ${result.lost} foundered. You now command the ${result.replacement.name}.`,

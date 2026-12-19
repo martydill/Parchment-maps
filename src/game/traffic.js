@@ -42,6 +42,7 @@ export function createTraffic(ctx) {
     merchantRoutePaths,
     merchantShips,
     nearestWrappedX,
+    onFleetPurseChange,
     orientRoute,
     passagePlanner,
     pricingOptions,
@@ -273,6 +274,7 @@ export function createTraffic(ctx) {
     if (!fleet || !Array.isArray(fleet.ships) || fleet.ships.length === 0)
       return;
     const ctx = fleetContext();
+    const coinsBefore = game.coins;
     for (const ship of fleet.ships) {
       if (ship.status === "awaitingStores") {
         reportFleetEvents(ship, resumeFleetShip(game, ship, ctx));
@@ -284,6 +286,9 @@ export function createTraffic(ctx) {
       if (!arrived) continue;
       reportFleetEvents(ship, resolveFleetArrival(game, ship, ctx));
     }
+    // Fleet vessels trade while the captain is docked, so their takings can
+    // change what the harbor's purchases allow.
+    if (game.coins !== coinsBefore) onFleetPurseChange();
   }
 
   // Routine deliveries, loads and light weather show in the fleet ledger's
