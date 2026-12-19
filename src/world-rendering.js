@@ -1,4 +1,8 @@
-import { MAP_TILT_COS, visibleWorldCopies } from "./core/projection.js";
+import {
+  MAP_TILT_COS,
+  pixelAlignedMapOrigin,
+  visibleWorldCopies,
+} from "./core/projection.js";
 import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
 import { bioluminescentSeas, lands, ports } from "./world-data.js";
 import { compositorGrade, vignetteShape } from "./core/post-grade.js";
@@ -216,11 +220,22 @@ export function createWorldRendering(deps) {
       !session.selectedTown &&
       (!session.pendingCombat || Boolean(session.broadside));
     const shake = broadsideShakeOffset(time);
+    // The world's origin sits on a whole device pixel, so a drifting camera
+    // moves the chart in whole-pixel steps and its lettering never shimmers.
+    const origin = pixelAlignedMapOrigin(
+      camera.x,
+      camera.y,
+      z,
+      view.vw,
+      view.vh,
+      view.DPR,
+      shake.x,
+      shake.y,
+    );
     const worldTransform = () => {
       ctx.save();
-      ctx.translate(view.vw / 2 + shake.x, view.vh / 2 + shake.y);
+      ctx.translate(origin.x, origin.y);
       ctx.scale(z, z * MAP_TILT_COS);
-      ctx.translate(-camera.x, -camera.y);
     };
 
     // World layer rendering: blit only visible slice of each world copy
@@ -289,9 +304,6 @@ export function createWorldRendering(deps) {
       lighting,
       front: weather.front,
       arc,
-      encounterCreature: encounters.active?.preview
-        ? undefined
-        : encounters.active?.index,
     });
     drawAnimatedRoughSeas(ctx, visualTime, z, view.graphics.particleScale);
     drawNavigationalHazards(ctx, z);
@@ -461,9 +473,10 @@ export function createWorldRendering(deps) {
       });
     ctx.restore(); // Restore world transform
 
-    shipScreen.x =
-      view.vw / 2 + (nearestWrappedX(ship.x, camera.x) - camera.x) * z;
-    shipScreen.y = view.vh / 2 + (ship.y - camera.y) * z * MAP_TILT_COS;
+    // Measured from the chart's pixel-aligned origin, so screen-space
+    // effects on the hull (lanterns, sight) stay in register with it.
+    shipScreen.x = origin.x - shake.x + nearestWrappedX(ship.x, camera.x) * z;
+    shipScreen.y = origin.y - shake.y + ship.y * z * MAP_TILT_COS;
     shipScreen.angle = ship.angle;
     if (view.graphics.ambientEffects)
       depthRendering.draw(ctx, {

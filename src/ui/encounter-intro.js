@@ -46,10 +46,8 @@ export function createEncounterIntro(ctx) {
     releaseHelm();
     cancelTap();
     encounterOverlay.dataset.kind = encounter.kind;
-    document.getElementById("encounterEyebrow").textContent = {
-      raider: "Hostile sails · encounter",
-      monster: "From the depths · sea monster",
-    }[encounter.kind];
+    document.getElementById("encounterEyebrow").textContent =
+      "Hostile sails · encounter";
     document.getElementById("encounterName").textContent = encounter.name;
     encounterOverlay.style.setProperty(
       "--encounter-bars",

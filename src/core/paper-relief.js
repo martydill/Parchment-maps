@@ -1,4 +1,4 @@
-// The chart is a physical sheet: its fibers, fold creases, raised ink, and
+// The chart is a physical sheet: its fibers, raised ink, and
 // gold leaf all answer the same sun (or moon) that lights the world. Pure
 // math only — the canvas work lives in src/paper-relief-rendering.js.
 
@@ -176,90 +176,6 @@ export function shadePaperTile(heights, size, light, { relief = 1 } = {}) {
     }
   }
   return pixels;
-}
-
-// The deep storage fold shared by the baked sheet and the live relief.
-export function primaryFold(width, height) {
-  if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
-  )
-    return null;
-  return {
-    kind: "cubic",
-    depth: 1,
-    points: [
-      [width * 0.49, 0],
-      [width * 0.5, height * 0.1],
-      [width * 0.47, height * 0.2375],
-      [width * 0.5, height],
-    ],
-  };
-}
-
-function bezierPoint(points, t) {
-  const u = 1 - t;
-  if (points.length === 3) {
-    const [a, b, c] = points;
-    return [
-      u * u * a[0] + 2 * u * t * b[0] + t * t * c[0],
-      u * u * a[1] + 2 * u * t * b[1] + t * t * c[1],
-    ];
-  }
-  const [a, b, c, d] = points;
-  return [
-    u * u * u * a[0] +
-      3 * u * u * t * b[0] +
-      3 * u * t * t * c[0] +
-      t * t * t * d[0],
-    u * u * u * a[1] +
-      3 * u * u * t * b[1] +
-      3 * u * t * t * c[1] +
-      t * t * t * d[1],
-  ];
-}
-
-// A valley fold tilts the two faces toward each other: the face whose slope
-// turns to the light brightens, the other darkens. Each sampled segment
-// carries its own perpendicular so curved creases shade correctly.
-export function foldRelief(fold, light, steps = 18) {
-  if (!fold?.points || ![3, 4].includes(fold.points.length)) return [];
-  const count = Math.max(2, Math.floor(finiteOr(steps, 18)));
-  const tilt = 0.55 * clamp01(finiteOr(fold.depth, 1));
-  const l = light.direction;
-  const gain = light.intensity * (0.5 + light.grazing * 1.2);
-  const segments = [];
-  let previous = bezierPoint(fold.points, 0);
-  for (let index = 1; index <= count; index++) {
-    const point = bezierPoint(fold.points, index / count);
-    const tx = point[0] - previous[0];
-    const ty = point[1] - previous[1];
-    const length = Math.hypot(tx, ty);
-    if (length > 0) {
-      // Perpendicular pointing to the segment's right-hand side.
-      const px = -ty / length;
-      const py = tx / length;
-      // The right face slopes down toward the crease: its normal leans -p.
-      const right = normalize3(-px * tilt, -py * tilt, 1);
-      const left = normalize3(px * tilt, py * tilt, 1);
-      const shade = (normal) =>
-        (normal.x * l.x + normal.y * l.y + normal.z * l.z - l.z) * gain;
-      segments.push({
-        x0: previous[0],
-        y0: previous[1],
-        x1: point[0],
-        y1: point[1],
-        nx: px,
-        ny: py,
-        right: shade(right),
-        left: shade(left),
-      });
-    }
-    previous = point;
-  }
-  return segments;
 }
 
 // Lettering and rose ink stand slightly proud of the sheet. Offsets are in

@@ -11,7 +11,6 @@ import {
   createRhumbWeb,
   edgeDepthAt,
   fitLetteringSize,
-  foldCreases,
   foxingClusters,
   islandTint,
   rhumbInk,
@@ -242,24 +241,6 @@ test("wax drops land inside the sheet", () => {
   assert.deepEqual(drops, waxDrops(WORLD, 5153, 5));
   assert.deepEqual(waxDrops({ width: 0, height: 0 }, 1, 5), []);
   assert.deepEqual(waxDrops({ width: 4800, height: NaN }, 1, 5), []);
-});
-
-test("fold creases run across the sheet from edge to edge", () => {
-  const creases = foldCreases(WORLD.width, WORLD.height, 6067);
-  assert.equal(creases.length, 2);
-  // The storage fold runs edge to edge; the table crease starts mid-sheet.
-  assert.equal(creases[0].y0, 0);
-  assert.equal(creases[0].y1, WORLD.height);
-  assert.ok(creases[1].y0 > 0 && creases[1].y0 < WORLD.height * 0.3);
-  for (const crease of creases) {
-    assert.equal(crease.y1, WORLD.height);
-    assert.ok(crease.x0 >= 0 && crease.x0 <= WORLD.width);
-    assert.ok(crease.x1 >= 0 && crease.x1 <= WORLD.width);
-    assert.ok(crease.cy > 0 && crease.cy < WORLD.height);
-  }
-  assert.deepEqual(creases, foldCreases(WORLD.width, WORLD.height, 6067));
-  assert.deepEqual(foldCreases(0, 0, 6067), []);
-  assert.deepEqual(foldCreases(4800, NaN, 6067), []);
 });
 
 test("island tints wash only every third named island", () => {

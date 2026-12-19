@@ -1,7 +1,7 @@
 // Deterministic generators for the hand-inked chart furniture baked into the
 // world map layer: the portolan rhumb web, Catalan wind roses, and the
 // physical wear of a surviving
-// parchment (foxing, tidelines, wax drips, fold creases, tattered edges).
+// parchment (foxing, tidelines, wax drips, tattered edges).
 // Everything here is pure math so the canvas work in rendering.js stays thin.
 
 import { mulberry32 } from "./math.js";
@@ -230,37 +230,6 @@ export function waxDrops({ width, height }, seed, count) {
     r: 5 + rng() * 11,
     alpha: 0.1 + rng() * 0.08,
   }));
-}
-
-// A rolled chart carries one vertical fold from storage plus a soft diagonal
-// crease where it was once half-opened on a cabin table.
-export function foldCreases(width, height, seed) {
-  if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
-  )
-    return [];
-  const rng = mulberry32(seed);
-  return [
-    {
-      x0: width * (0.31 + rng() * 0.08),
-      y0: 0,
-      cx: width * (0.35 + rng() * 0.06),
-      cy: height * (0.4 + rng() * 0.2),
-      x1: width * (0.29 + rng() * 0.08),
-      y1: height,
-    },
-    {
-      x0: width * (0.66 + rng() * 0.1),
-      y0: height * (0.1 + rng() * 0.2),
-      cx: width * (0.5 + rng() * 0.2),
-      cy: height * (0.55 + rng() * 0.1),
-      x1: width * (0.72 + rng() * 0.12),
-      y1: height,
-    },
-  ];
 }
 
 // Occasional islands receive a wash of hand-mixed pigment, the way late

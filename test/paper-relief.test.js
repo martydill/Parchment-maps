@@ -5,7 +5,6 @@ import { sceneLighting } from "../src/core/lighting.js";
 import {
   PAPER_TILE_SIZE,
   domeGlint,
-  foldRelief,
   inkRelief,
   leafMirrorPoint,
   leafSheen,
@@ -14,7 +13,6 @@ import {
   paperLight,
   paperLightKey,
   paperTileWorldSize,
-  primaryFold,
   shadePaperTile,
 } from "../src/core/paper-relief.js";
 
@@ -118,75 +116,6 @@ test("shaded tiles brighten slopes facing the light and darken the others", () =
   assert.ok(shadePaperTile(new Float32Array(4), n, west).every((v) => v === 0));
   assert.ok(
     shadePaperTile(ridge, n, west, { relief: Number.NaN }).some((v) => v > 0),
-  );
-});
-
-test("the storage fold matches the baked sheet and rejects bad sizes", () => {
-  const fold = primaryFold(4800, 3200);
-  assert.equal(fold.kind, "cubic");
-  assert.deepEqual(fold.points[0], [4800 * 0.49, 0]);
-  assert.deepEqual(fold.points[1], [4800 * 0.5, 320]);
-  assert.deepEqual(fold.points[2], [4800 * 0.47, 760]);
-  assert.deepEqual(fold.points[3], [4800 * 0.5, 3200]);
-  assert.equal(primaryFold(0, 10), null);
-  assert.equal(primaryFold(10, Number.NaN), null);
-  assert.equal(primaryFold(10, -1), null);
-  assert.equal(primaryFold(Infinity, 10), null);
-});
-
-test("fold faces swap light and shadow as the sun crosses the sky", () => {
-  const fold = primaryFold(4800, 3200);
-  const morning = foldRelief(fold, sunrise);
-  const evening = foldRelief(fold, sunset);
-  assert.equal(morning.length, 18);
-  const mean = (segments, key) =>
-    segments.reduce((sum, segment) => sum + segment[key], 0) / segments.length;
-  assert.ok(
-    Math.sign(mean(morning, "right")) !== Math.sign(mean(evening, "right")),
-  );
-  assert.ok(mean(morning, "right") * mean(morning, "left") < 0);
-  // Segments join end to end and carry unit perpendiculars.
-  for (let index = 1; index < morning.length; index++) {
-    assert.equal(morning[index].x0, morning[index - 1].x1);
-    assert.equal(morning[index].y0, morning[index - 1].y1);
-  }
-  for (const segment of morning)
-    assert.ok(Math.abs(Math.hypot(segment.nx, segment.ny) - 1) < 1e-9);
-  // Quadratic creases are sampled too; shallower creases shade less.
-  const quad = {
-    points: [
-      [0, 0],
-      [10, 50],
-      [0, 100],
-    ],
-    depth: 1,
-  };
-  const shallow = { ...quad, depth: 0.2 };
-  const deep = foldRelief(quad, sunrise, 4);
-  assert.equal(deep.length, 4);
-  assert.ok(
-    Math.abs(foldRelief(shallow, sunrise, 4)[0].right) <
-      Math.abs(deep[0].right),
-  );
-  assert.equal(foldRelief(quad, sunrise, 1).length, 2);
-  assert.equal(
-    foldRelief(
-      {
-        points: [
-          [0, 0],
-          [0, 0],
-          [0, 0],
-        ],
-      },
-      sunrise,
-    ).length,
-    0,
-  );
-  assert.equal(foldRelief({ points: [[0, 0]] }, sunrise).length, 0);
-  assert.equal(foldRelief(null, sunrise).length, 0);
-  assert.equal(
-    foldRelief({ ...quad, depth: undefined }, sunrise, Number.NaN).length,
-    18,
   );
 });
 

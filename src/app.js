@@ -2219,7 +2219,6 @@ document.getElementById("encounterSound").addEventListener("click", (event) => {
 });
 
 const {
-  checkCreatureEncounters,
   hazardSpeedAdvice,
   raiderEncounter,
   raiderOpenWater,
@@ -2239,15 +2238,11 @@ const {
   encounters,
   game,
   hostileRiskBetween,
-  isWorldCircleInViewport,
-  modalPanelOpen,
   onLand,
   openCombatEncounter: (...args) => openCombatEncounter(...args),
   operationalShipStats,
   playCue,
   jolt,
-  pointCurrentlyVisible,
-  reducedMotion,
   seaField,
   seamanshipBonus,
   session,
@@ -2272,16 +2267,6 @@ const { updateSeaWarning } = createSeaWarning({
   ship,
   wrappedDistance,
 });
-
-// Whether an open dialog, menu or chart covers the sea. Measuring the panels
-// forces a style and layout pass, so callers ask only when they must.
-function modalPanelOpen() {
-  return [
-    ...document.querySelectorAll(
-      "[aria-modal='true'], #menuPanel, #minimapWrap",
-    ),
-  ].some((panel) => panel.getClientRects().length > 0);
-}
 
 // The ledger, ship register, game menu, chart and a find's details cover the
 // whole sea. Their visibility is set inline, so reading it needs no layout
@@ -2378,7 +2363,7 @@ function update(dt) {
 const fpsCounter = document.getElementById("fpsCounter");
 let fpsSampleStart = 0;
 let fpsFrameCount = 0;
-function advanceGameFrame(dt, encounterDt, now) {
+function advanceGameFrame(dt, encounterDt) {
   const hadEncounter = !encounterOverlay.hidden;
   const activeEncounter = encounters.active;
   const frame = advanceEncounter(
@@ -2400,7 +2385,6 @@ function advanceGameFrame(dt, encounterDt, now) {
     const presentation = encounterFrame(
       encounters.active.elapsed,
       reducedMotion.matches,
-      encounters.active.kind,
     );
     if (!reducedMotion.matches)
       Object.assign(
@@ -2421,13 +2405,7 @@ function advanceGameFrame(dt, encounterDt, now) {
       "--encounter-banner",
       presentation.banner,
     );
-  } else if (
-    session.gameStarted &&
-    !session.currentPort &&
-    !session.selectedTown &&
-    !session.selectedMerchant
-  )
-    checkCreatureEncounters(now);
+  }
   // Observations belong to simulation time, independent of rendering cadence.
   for (const merchant of merchantShips) {
     if (
@@ -2568,7 +2546,7 @@ function loop(now) {
       detectedTier = autoGraphicsTier.tier;
       applyGraphicsProfile();
     }
-    advanceGameFrame(dt, Math.max(0, frameMs / 1000), now);
+    advanceGameFrame(dt, Math.max(0, frameMs / 1000));
     updateSoundscape(dt);
     renderWorld();
     animatePortPanels(now);
@@ -3467,7 +3445,7 @@ if (automationConfig) {
     },
     advance(dt, seconds) {
       view.automationTime = seconds + dt;
-      advanceGameFrame(dt, dt, view.automationTime * 1000);
+      advanceGameFrame(dt, dt);
     },
     refresh() {
       applyShipUpgrades();

@@ -730,18 +730,60 @@ export function createSeaRendering({
         c.restore();
       }
     } else {
-      // A dark dorsal fin with a bright line of spray.
+      // A sea serpent: arched coils break the surface between a forked tail
+      // and a rearing, spined head.
+      const coil = (cx, w, h, t) => {
+        c.beginPath();
+        c.moveTo(cx - w / 2, 5);
+        c.quadraticCurveTo(cx, 5 - h * 2 * rise, cx + w / 2, 5);
+        c.lineTo(cx + w / 2 - t, 5);
+        c.quadraticCurveTo(cx, 5 - (h * 2 - t * 1.6) * rise, cx - w / 2 + t, 5);
+        c.closePath();
+        c.fill();
+        c.stroke();
+      };
+      coil(-20, 20, 10, 8);
+      coil(2, 22, 13, 9);
+      // Forked tail flicking up behind the coils.
       c.beginPath();
-      c.moveTo(-25, 5);
-      c.quadraticCurveTo(-2, 0, 2, -24 * rise);
-      c.quadraticCurveTo(14, -6 * rise, 24, 5);
+      c.moveTo(-36, 5);
+      c.quadraticCurveTo(-40, -4 * rise, -46, -10 * rise);
+      c.lineTo(-42, -3 * rise);
+      c.lineTo(-50, -2 * rise);
+      c.quadraticCurveTo(-42, 1, -32, 5);
       c.closePath();
       c.fill();
       c.stroke();
+      // Neck and head rearing from the water.
+      c.beginPath();
+      c.moveTo(16, 5);
+      c.bezierCurveTo(16, -12 * rise, 22, -26 * rise, 32, -29 * rise);
+      c.quadraticCurveTo(40, -30 * rise, 47, -24 * rise);
+      c.quadraticCurveTo(42, -19 * rise, 36, -19 * rise);
+      c.bezierCurveTo(30, -18 * rise, 26, -6 * rise, 26, 5);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      // Spines along the back of the neck.
+      for (const [sx, sy] of [
+        [18, -6],
+        [20, -15],
+        [25, -23],
+      ]) {
+        c.beginPath();
+        c.moveTo(sx, sy * rise);
+        c.lineTo(sx - 5, (sy - 3) * rise);
+        c.lineTo(sx + 1, (sy - 5) * rise);
+        c.fill();
+      }
+      c.fillStyle = `rgba(238,235,191,${rise * 0.9})`;
+      c.beginPath();
+      c.arc(37, -25 * rise, 1.4, 0, Math.PI * 2);
+      c.fill();
       c.strokeStyle = `rgba(238,235,191,${rise * 0.72})`;
       c.beginPath();
-      c.moveTo(-17, 0);
-      c.quadraticCurveTo(1, -4, 19, 1);
+      c.moveTo(-32, 4);
+      c.quadraticCurveTo(-8, 1, 14, 4);
       c.stroke();
     }
     c.restore();
@@ -1175,7 +1217,6 @@ export function createSeaRendering({
       day = 1,
       detail = 1,
       focus,
-      encounterCreature,
       cacheLightBands = false,
       skipLighting = false,
       deferLighting = false,
@@ -1442,16 +1483,7 @@ export function createSeaRendering({
         Math.abs(nearestX - camera.x) <= halfW + 60 &&
         Math.abs(y - camera.y) <= halfH + 60
       )
-        drawCreature(
-          c,
-          nearestX,
-          y,
-          scale,
-          index,
-          // Hold the focal creature at the crest of its surfacing cycle so
-          // it cannot disappear while the camera is introducing it.
-          encounterCreature === index ? 1 - index * 3.7 : t,
-        );
+        drawCreature(c, nearestX, y, scale, index, t);
     });
     obstacleFoam.draw(c, {
       camera,
