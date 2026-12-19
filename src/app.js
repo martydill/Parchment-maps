@@ -237,7 +237,6 @@ import { createSeaWarning } from "./ui/sea-warning.js";
 import { createEncounterIntro } from "./ui/encounter-intro.js";
 import { createImpact, impactOffset, kickImpact } from "./core/impact.js";
 import { createMilestoneBanner } from "./ui/milestone-banner.js";
-import { createHarborPilot } from "./core/helm.js";
 import { createArrival } from "./game/arrival.js";
 import { createSight, createVisibilityState } from "./game/sight.js";
 
@@ -2302,10 +2301,6 @@ const underway = createUnderway({
   localSeaIce,
   now: frameClock,
   jolt,
-  pilotHeading: () => {
-    const destination = getPortByName(game.navigation.destination);
-    return destination ? routeGuidanceTo(destination) : null;
-  },
   onLand,
   playCue,
   readInput,
@@ -2610,7 +2605,6 @@ function openPort() {
   session.selectedTown = null;
   minimapWrap.style.display = "none";
   session.currentPort = session.nearPort;
-  session.harborPilot = null;
   game.dockedPortName = session.currentPort.name;
   // Each visit opens the exchange on all goods, not a filter left from an
   // earlier call at this harbor.
@@ -3000,20 +2994,15 @@ function departPort() {
   revealCurrentView(true);
   const coarse = matchMedia("(pointer: coarse)").matches;
   const course = getPortByName(game.navigation.destination);
-  // With a course plotted, a harbor pilot sails her out along it; the
-  // captain can take the wheel at any moment.
-  session.harborPilot =
-    course && routeGuidanceTo(course)
-      ? createHarborPilot(ship.x, ship.y)
-      : null;
-  // Touch screens have no keyboard to mention; a mouse player can use either.
+  const helm = coarse
+    ? "drag the wheel"
+    : "use WASD / arrow keys or drag the wheel";
+  // The captain sails her out herself: nothing takes the helm for her.
   showMessage(
-    session.harborPilot
-      ? `Cast off for ${course.name}. The harbor pilot takes her out along your course — ${coarse ? "drag the wheel" : "steer"} to take the helm.`
-      : coarse
-        ? "At anchor. Drag the wheel toward open water to cast off."
-        : "At anchor. Steer toward open water — use WASD / arrow keys or drag the wheel — to cast off.",
-    session.harborPilot ? 4 : 3,
+    course
+      ? `Cast off for ${course.name}. Steer along the red course line — ${helm}.`
+      : `At anchor. Steer toward open water — ${helm} — to cast off.`,
+    course ? 4 : 3,
   );
   saveGameState();
 }
