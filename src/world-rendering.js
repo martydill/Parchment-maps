@@ -304,9 +304,6 @@ export function createWorldRendering(deps) {
       lighting,
       front: weather.front,
       arc,
-      encounterCreature: encounters.active?.preview
-        ? undefined
-        : encounters.active?.index,
     });
     drawAnimatedRoughSeas(ctx, visualTime, z, view.graphics.particleScale);
     drawNavigationalHazards(ctx, z);

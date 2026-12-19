@@ -370,7 +370,7 @@ test("a calm first passage brings no storm through squall waters", () => {
 
 test("during an encounter the camera holds unless motion is reduced", () => {
   const world = sailing({ reducedMotion: { matches: false } });
-  world.encounters.active = { kind: "monster" };
+  world.encounters.active = { kind: "raider" };
   world.camera.x = 0;
   world.advance(0.1);
   assert.equal(world.camera.x, 0);
