@@ -14,7 +14,6 @@ import {
   worldShoals,
 } from "../src/world-data.js";
 import { NOTICE_REARM_SECONDS } from "../src/core/notices.js";
-import { createHarborPilot } from "../src/core/helm.js";
 import { commissionFleetShip } from "../src/core/fleet.js";
 import { createShip } from "./helpers/game-fixture.js";
 import { getTestWorld, openSea } from "./helpers/test-world.js";
@@ -411,57 +410,15 @@ test("during an encounter the camera holds unless motion is reduced", () => {
   assert.equal(world.camera.x, 0);
 });
 
-test("after casting off, the harbor pilot sails her out along the course", () => {
-  const heading = Math.PI / 2;
-  const world = sailing({
-    onLand: () => false,
-    pilotHeading: () => ({ angle: heading, distance: 900 }),
-  });
-  const { ship, session } = world;
-  Object.assign(ship, { anchored: true, speed: 0, angle: heading });
-  session.harborPilot = createHarborPilot(ship.x, ship.y);
-  const y = ship.y;
-  world.advance(0.5);
-  assert.equal(ship.anchored, false, "the pilot weighs anchor");
-  assert.ok(ship.speed > 0);
-  assert.ok(ship.y > y, "she sails along the course");
-  assert.ok(session.harborPilot, "still piloting");
-  for (let i = 0; i < 40 && session.harborPilot; i++) world.advance(0.5);
-  assert.equal(session.harborPilot, null);
-  assert.ok(messages(world).some((text) => /hands you the wheel/.test(text)));
-});
-
-test("the pilot hands over off the harbor she was bound for, and she moors", () => {
-  const world = sailing({
-    onLand: () => false,
-    pilotHeading: () => ({ angle: 0, distance: 30 }),
-  });
-  const { game, session, ship } = world;
-  const port = ports[1];
-  Object.assign(ship, { x: port.x + DOCK_RADIUS / 2, y: port.y, speed: 60 });
-  game.navigation.destination = port.name;
-  game.voyageDistance = 5000;
-  session.nearPort = port;
-  session.harborPilot = createHarborPilot(port.x - 600, port.y);
-  world.advance(0.1);
-  assert.equal(session.harborPilot, null, "the pilot lets go in the roads");
-  assert.ok(
-    messages(world).some((text) =>
-      text.includes(`brings her into ${port.name}'s roads`),
-    ),
-  );
-  assert.ok(!messages(world).some((text) => /hands you the wheel/.test(text)));
-  for (let i = 0; i < 40 && !ship.anchored; i++) world.advance(0.25);
-  assert.equal(ship.anchored, true, "with the helm idle she moors");
-});
-
-test("the captain's own helm dismisses the harbor pilot", () => {
-  const world = sailing(
-    { pilotHeading: () => ({ angle: 0, distance: 900 }) },
-    { input: helm(Math.PI / 2) },
-  );
-  world.session.harborPilot = createHarborPilot(world.ship.x, world.ship.y);
-  world.advance(0.1);
-  assert.equal(world.session.harborPilot, null);
-  assert.ok(!messages(world).some((text) => /hands you the wheel/.test(text)));
+test("with a course plotted and the helm idle, nothing sails her", () => {
+  const world = sailing({ onLand: () => false });
+  const { game, ship, session } = world;
+  game.navigation.destination = ports[1].name;
+  Object.assign(ship, { anchored: true, speed: 0, angle: Math.PI / 2 });
+  const { x, y } = ship;
+  for (let i = 0; i < 20; i++) world.advance(0.5);
+  assert.equal(ship.anchored, true, "she stays at anchor");
+  assert.equal(ship.speed, 0);
+  assert.deepEqual([ship.x, ship.y], [x, y]);
+  assert.equal(session.harborPilot, undefined);
 });
