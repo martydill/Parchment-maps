@@ -138,3 +138,14 @@ export const contractCargoNames = [
   "minted trade bars",
   "weatherproof sailcloth",
 ];
+
+// What a perishable consignment carries: goods that spoil within days, so the
+// cargo itself explains why late delivery is refused.
+export const contractPerishableCargoNames = [
+  "fresh-cut flowers",
+  "live oysters in brine",
+  "ripe citrus",
+  "ice-packed fish",
+  "orchard fruit",
+  "soft cheeses",
+];

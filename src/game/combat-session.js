@@ -39,6 +39,9 @@ export function createCombatSession(ctx) {
       encounter.seed ?? game.day + (game.departedFromPort?.length || 0) + 31;
     const profile = combatEnemyProfile(seed, encounter.attackStrength);
     session.pendingCombat = { encounter, stats, profile, seed };
+    // Whatever the captain chooses, the harbor pilot's watch is over: left
+    // aboard, he would take the helm again once the fight is settled.
+    session.harborPilot = null;
     return session.pendingCombat;
   }
 

@@ -2,6 +2,7 @@ import { seasonAtDay, SEASON_LENGTH } from "../core/seasons.js";
 import { unreadNewsBadge } from "../core/state.js";
 import {
   SCENARIO_LAW_COST,
+  possessive,
   scenarioOf,
   theFaction,
 } from "../core/merchant-scenario.js";
@@ -341,6 +342,14 @@ export function updateHud() {
   const portCoins = document.getElementById("portCoins");
   if (portCoins)
     updateElementProperty(portCoins, "textContent", formatCrowns(game.coins));
+  // Fleet vessels trade while she lies in harbor; reprice an open market
+  // order against the purse as it stands now.
+  if (
+    currentPort &&
+    orderPreviewCoins !== game.coins &&
+    document.getElementById("orderSummary")?.isConnected
+  )
+    updateOrderPreview();
   const calendar = seasonAtDay(game.day);
   updateElementProperty(
     ui.day,
@@ -1144,9 +1153,13 @@ function renderMarketOrder() {
   updateOrderPreview();
 }
 
+// The purse the open order was last priced against.
+let orderPreviewCoins = null;
+
 function updateOrderPreview() {
   const { key, direction, quantity } = marketSelection;
   const plan = marketOrder(key, direction, quantity);
+  orderPreviewCoins = game.coins;
   document.getElementById("orderSummary").innerHTML =
     `<div><span>${direction === "buy" ? "Total cost" : "Sale proceeds"}</span><strong>${plan.total === undefined ? "—" : plan.total} <small>crowns</small></strong></div><div><span>Purse after</span><b>${plan.ok ? formatCrowns(plan.coinsAfter) : "—"}</b></div><div><span>Hold after</span><b>${plan.ok ? plan.holdAfter : "—"} / ${game.holdMax}</b></div>`;
   const confirm = document.getElementById("confirmOrder");
@@ -1256,7 +1269,7 @@ export function tradeAtPort(key, direction, quantity) {
           `Your ${campaign.goodName} sales into ${campaign.port}’s shortage proved the case for the ${campaign.law.title}.`,
         );
         showMessage(
-          `SHORTAGE EXPLOITED · Your sales strengthened ${theFaction(campaign.faction)}’s petition.`,
+          `SHORTAGE EXPLOITED · Your sales strengthened ${possessive(theFaction(campaign.faction))} petition.`,
           4,
         );
       }
@@ -2297,6 +2310,9 @@ export function renderDiscoveryPanel(id) {
     discoveryDispositionControls(site, record, "parchment", (disposition) => {
       handleDiscoveryDisposition(id, disposition);
       renderDiscoveryPanel(id);
+      // The chosen button is gone; keep focus in the panel, not on the page
+      // behind it, where the arrow keys would steer the ship.
+      document.getElementById("closeDiscovery")?.focus({ preventScroll: true });
     }),
   );
 }

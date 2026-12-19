@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   contractCargoNames,
+  contractPerishableCargoNames,
   contractRoutes,
 } from "../src/data/contract-routes.js";
 import {
@@ -37,6 +38,11 @@ test("contract routes only name real ports and never route a port to itself", ()
   }
   assert.ok(contractCargoNames.length > 0);
   assert.equal(new Set(contractCargoNames).size, contractCargoNames.length);
+  assert.ok(contractPerishableCargoNames.length > 0);
+  assert.equal(
+    new Set(contractPerishableCargoNames).size,
+    contractPerishableCargoNames.length,
+  );
 });
 
 test("world event templates reference real ports, goods and factions", () => {

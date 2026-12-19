@@ -69,6 +69,25 @@ test("the captain's helm dismisses the pilot", () => {
   assert.equal(step.released, "captain");
 });
 
+test("the pilot hands over in the roads of the harbor she was bound for", () => {
+  const idle = { active: false, desiredAngle: 0, power: 0 };
+  const step = pilotStep(createHarborPilot(0, 0), idle, {
+    heading: 0.5,
+    distance: 40,
+    dt: 1,
+    arrived: true,
+  });
+  // She sails on the captain's own (idle) helm, so she can lose way and moor.
+  assert.deepEqual(step, { pilot: null, input: idle, released: "arrived" });
+  // The captain's own helm still counts first.
+  const input = { active: true, desiredAngle: 2, power: 1 };
+  assert.equal(
+    pilotStep(createHarborPilot(0, 0), input, { heading: 0, arrived: true })
+      .released,
+    "captain",
+  );
+});
+
 test("the pilot lets go once clear, out of time, or without a course", () => {
   const idle = { active: false };
   const pilot = createHarborPilot("x", null);

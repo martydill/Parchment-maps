@@ -2268,13 +2268,15 @@ const { updateSeaWarning } = createSeaWarning({
   wrappedDistance,
 });
 
-// The ledger, ship register, game menu and chart cover the whole sea. Their
-// visibility is set inline, so reading it needs no layout pass each frame.
+// The ledger, ship register, game menu, chart and a find's details cover the
+// whole sea. Their visibility is set inline, so reading it needs no layout
+// pass each frame.
 const SEA_COVERING_PANELS = [
   "ledgerPanel",
   "shipPanel",
   "menuPanel",
   "minimapWrap",
+  "discoveryPanel",
 ].map((id) => document.getElementById(id));
 function panelCoversSea() {
   return SEA_COVERING_PANELS.some(
@@ -2345,6 +2347,12 @@ function update(dt) {
   const outcome = underway.advance(dt);
   // Keep the speed, wind and hull readouts live through the duel.
   if (outcome === "duel") updateHud();
+  // Fleet vessels trade on while she lies in harbor: keep the purse shown on
+  // the port screen in step with their sales and purchases.
+  if (session.currentPort && game.coins !== session.dockedPurse) {
+    session.dockedPurse = game.coins;
+    updateHud();
+  }
   if (outcome !== "sailing") return;
   ui.dock.style.display = session.nearPort ? "block" : "none";
   updateExploreButton();
@@ -2608,15 +2616,6 @@ function openPort() {
   // earlier call at this harbor.
   resetMarketSelection();
   recordQuestPort(game, session.currentPort.name);
-  // Harbor talk marks the port the tracked goal names on the chart, as a
-  // commission marks its destination.
-  const goalPort = objectivePort();
-  if (
-    goalPort &&
-    goalPort !== session.currentPort &&
-    !isWorldPointExplored(goalPort.x, goalPort.y)
-  )
-    revealContractDestination(goalPort);
   document.body.classList.add("port-open");
   game.seaRaid.raider = null;
   document.getElementById("seaWarning").hidden = true;
@@ -2625,6 +2624,15 @@ function openPort() {
   // still show.
   hideMessage();
   settleArrival();
+  // Harbor talk marks the port the tracked goal names on the chart, as a
+  // commission marks its destination: also a goal the arrival's own news set.
+  const goalPort = objectivePort();
+  if (
+    goalPort &&
+    goalPort !== session.currentPort &&
+    !isWorldPointExplored(goalPort.x, goalPort.y)
+  )
+    revealContractDestination(goalPort);
   document.getElementById("portName").textContent = session.currentPort.name;
   document.getElementById("portFlavor").textContent =
     session.currentPort.flavor;
@@ -3128,7 +3136,7 @@ const { closeDebugMenu, wireDebugMenu } = createDebugMenu({
 });
 wireDebugMenu();
 
-const { openChart, renderChart } = createChartScreen({
+const { closeChart, openChart, renderChart } = createChartScreen({
   WORLD,
   activeRumorLeads,
   buildVisibilityPolygon,
@@ -3237,7 +3245,17 @@ const { cancelTap } = wireMapPointer({
   minimap,
   minimapWrap,
   nearestFleetShip,
-  nearestKnownPort,
+  // The goal's port is named on the chart even in uncharted water, so it
+  // can be chosen there too, as in the harbor's destination list.
+  nearestKnownPort: (x, y, radius) => {
+    const known = nearestKnownPort(x, y, radius);
+    if (known) return known;
+    const goal = objectivePort();
+    return goal &&
+      Math.hypot(x - nearestWrappedX(goal.x, x), y - goal.y) < radius
+      ? goal
+      : null;
+  },
   nearestVisibleMerchant,
   nearestWrappedX,
   openDiscoveryDetails,
@@ -3250,11 +3268,9 @@ const { cancelTap } = wireMapPointer({
   setZoom,
   zoomLimits: ZOOM_LIMITS,
 });
-document
-  .getElementById("closeMap")
-  .addEventListener("click", () => (minimapWrap.style.display = "none"));
+document.getElementById("closeMap").addEventListener("click", closeChart);
 minimapWrap.addEventListener("click", (e) => {
-  if (e.target === minimapWrap) minimapWrap.style.display = "none";
+  if (e.target === minimapWrap) closeChart();
 });
 
 const panelDismissActions = {

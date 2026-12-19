@@ -55,20 +55,23 @@ export function createHarborPilot(x, y) {
 
 /**
  * One step of the harbor pilot. The captain's own helm always wins and
- * dismisses the pilot; so does losing the course. Clear of the harbor, the
- * pilot hands over only with the bow on course (`shipAngle`), never in the
- * middle of a turn, unless time runs out. Returns the input to sail with and
- * the pilot that remains (null once dismissed or done), with `released`
- * naming why the pilot let go.
+ * dismisses the pilot; so does losing the course. On a short passage the
+ * pilot may reach the destination's roads (`arrived`) before letting go, and
+ * hands over there, so she can lose way and moor rather than circle the
+ * harbor under sail. Clear of the harbor, the pilot hands over only with the
+ * bow on course (`shipAngle`), never in the middle of a turn, unless time
+ * runs out. Returns the input to sail with and the pilot that remains (null
+ * once dismissed or done), with `released` naming why the pilot let go.
  */
 export function pilotStep(
   pilot,
   playerInput,
-  { heading, shipAngle = heading, distance = 0, dt = 0 },
+  { heading, shipAngle = heading, distance = 0, dt = 0, arrived = false },
 ) {
   if (!pilot) return { pilot: null, input: playerInput, released: null };
   if (playerInput?.active)
     return { pilot: null, input: playerInput, released: "captain" };
+  if (arrived) return { pilot: null, input: playerInput, released: "arrived" };
   if (!Number.isFinite(heading))
     return { pilot: null, input: playerInput, released: "course" };
   const remaining = pilot.remaining - Math.max(0, Number(dt) || 0);

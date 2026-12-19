@@ -14,7 +14,11 @@ import {
   surveyContractProgress,
   surveyMatchingSites,
 } from "../core/contracts.js";
-import { contractCargoNames, contractRoutes } from "../data/contract-routes.js";
+import {
+  contractCargoNames,
+  contractPerishableCargoNames,
+  contractRoutes,
+} from "../data/contract-routes.js";
 import { contractAcceptBlocker } from "../core/factions.js";
 import {
   contractOutcome,
@@ -66,6 +70,7 @@ export function createContractsFlow(ctx) {
       serial: game.contractSerial,
       destinations: contractRoutes[origin.name],
       cargoNames: contractCargoNames,
+      perishableCargoNames: contractPerishableCargoNames,
       getPort: getPortByName,
       distanceBetween: (destination, source) =>
         routeDistanceBetween(source.name, destination.name) ??

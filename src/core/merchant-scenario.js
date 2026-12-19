@@ -56,6 +56,13 @@ export function theFaction(name) {
   return "the " + text;
 }
 
+// "the Storm Captains’ petition", "the Furnace Compact’s petition": a plural
+// name ending in s takes the apostrophe alone.
+export function possessive(name) {
+  const text = String(name ?? "");
+  return /s$/i.test(text) ? `${text}’` : `${text}’s`;
+}
+
 export const LEGACY_SCENARIO = Object.freeze({
   id: "legacy-orvessa-iron",
   port: PORT_NAMES.orvessaQuay,

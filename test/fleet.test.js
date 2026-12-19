@@ -1517,6 +1517,37 @@ test("assignRoute sails a vessel from her berth to join a distant route", () => 
   );
 });
 
+test("a route between harbors with no merchant lane follows the charted passage", () => {
+  const ctx = makeEconomyCtx();
+  const game = makeGame(20_000);
+  const { ship } = commissionFleetShip(game, "cutter", "Tern", {
+    homePort: "A",
+  });
+  // D has no lane at all: without a charted passage the route is refused.
+  assert.deepEqual(assignRoute(game, ship.id, ["A", "D"], ctx), {
+    ok: false,
+    reason: "No known sea lane between A and D.",
+  });
+  assert.equal(ship.route, null);
+
+  const passage = (from, to) => [
+    [from === "A" ? 100 : 700, 0],
+    [to === "A" ? 100 : 700, 0],
+  ];
+  const passageCtx = { ...ctx, planPassage: passage };
+  assert.equal(assignRoute(game, ship.id, ["A", "D"], passageCtx).ok, true);
+  assert.deepEqual(ship.route.ports, ["A", "D"]);
+  assert.deepEqual(ship.route.legs[0].points, passage("A", "D"));
+  assert.deepEqual(ship.route.legs[1].points, passage("D", "A"));
+  assert.equal(ship.route.legs[0].routeLength, 600);
+  // A lane, where there is one, is still preferred.
+  assert.equal(assignRoute(game, ship.id, ["A", "B"], passageCtx).ok, true);
+  assert.deepEqual(ship.route.legs[0].points, [
+    [100, 0],
+    [300, 0],
+  ]);
+});
+
 test("a vessel already under way changes route without a teleport leg", () => {
   const ctx = makeEconomyCtx();
   const game = makeGame(20_000);

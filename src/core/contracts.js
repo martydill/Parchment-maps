@@ -14,6 +14,7 @@ export function createContractOffer({
   serial,
   destinations,
   cargoNames,
+  perishableCargoNames = [],
   getPort,
   distanceBetween,
   estimateDays,
@@ -29,9 +30,16 @@ export function createContractOffer({
   const perishable =
     !courier && (day * 2 + index + origin.name.length) % 3 === 0;
   const cargoUnits = courier ? 1 : 2 + ((day + index + origin.name.length) % 3);
+  // Perishables draw on goods that really spoil; without such a list any
+  // cargo is marked fresh.
+  const perishableNames = perishable ? perishableCargoNames : [];
   const cargoName = courier
     ? "sealed diplomatic pouch"
-    : cargoNames[(day * 3 + index + origin.name.length) % cargoNames.length];
+    : perishableNames.length
+      ? perishableNames[
+          (day * 3 + index + origin.name.length) % perishableNames.length
+        ]
+      : cargoNames[(day * 3 + index + origin.name.length) % cargoNames.length];
   const sponsor =
     origin.name === PORT_NAMES.orvessaQuay
       ? FACTION_NAMES.syrrelwakeOarwrightPact
@@ -43,7 +51,10 @@ export function createContractOffer({
       origin: origin.name,
       destination: destinationName,
       title: `${courier ? "Urgent dispatch" : perishable ? "Perishable consignment" : "Cargo contract"} to ${destinationName}`,
-      cargoName: perishable ? `fresh ${cargoName}` : cargoName,
+      cargoName:
+        perishable && !perishableNames.length
+          ? `fresh ${cargoName}`
+          : cargoName,
       cargoUnits,
       urgent: courier,
       perishable,

@@ -11,6 +11,7 @@ const FOCUS_TRAP_PANELS = [
   "townPanel",
   "reportPanel",
   "combatReport",
+  "minimapWrap",
 ];
 
 function trapTabFocus(panel) {

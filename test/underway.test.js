@@ -140,6 +140,19 @@ test("taking the helm at anchor weighs anchor and starts the voyage clock", () =
   assert.equal(reset, world.game.departedFromPort ? 1 : 0);
 });
 
+test("weighing anchor off a harbor begins the voyage's receipt that day", () => {
+  const world = getTestWorld({ readInput: () => helm(0) });
+  const port = ports[0];
+  Object.assign(world.ship, { x: port.x, y: port.y, anchored: true });
+  world.session.gameStarted = true;
+  world.session.nearPort = port;
+  world.game.day = 4;
+  world.advance(0.1);
+  assert.equal(world.game.departedFromPort, port.name);
+  assert.equal(world.game.voyageLedger.active.origin, port.name);
+  assert.equal(world.game.voyageLedger.active.departedDay, 4);
+});
+
 test("at anchor with the helm idle she holds still", () => {
   const world = sailing();
   world.ship.anchored = true;
@@ -394,6 +407,30 @@ test("after casting off, the harbor pilot sails her out along the course", () =>
   for (let i = 0; i < 40 && session.harborPilot; i++) world.advance(0.5);
   assert.equal(session.harborPilot, null);
   assert.ok(messages(world).some((text) => /hands you the wheel/.test(text)));
+});
+
+test("the pilot hands over off the harbor she was bound for, and she moors", () => {
+  const world = sailing({
+    onLand: () => false,
+    pilotHeading: () => ({ angle: 0, distance: 30 }),
+  });
+  const { game, session, ship } = world;
+  const port = ports[1];
+  Object.assign(ship, { x: port.x + DOCK_RADIUS / 2, y: port.y, speed: 60 });
+  game.navigation.destination = port.name;
+  game.voyageDistance = 5000;
+  session.nearPort = port;
+  session.harborPilot = createHarborPilot(port.x - 600, port.y);
+  world.advance(0.1);
+  assert.equal(session.harborPilot, null, "the pilot lets go in the roads");
+  assert.ok(
+    messages(world).some((text) =>
+      text.includes(`brings her into ${port.name}'s roads`),
+    ),
+  );
+  assert.ok(!messages(world).some((text) => /hands you the wheel/.test(text)));
+  for (let i = 0; i < 40 && !ship.anchored; i++) world.advance(0.25);
+  assert.equal(ship.anchored, true, "with the helm idle she moors");
 });
 
 test("the captain's own helm dismisses the harbor pilot", () => {

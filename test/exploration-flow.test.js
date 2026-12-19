@@ -68,10 +68,13 @@ test("selling, sharing or hiding a discovery has its consequence", () => {
     assert.equal(news.title, `Fate of ${routeSite.name}`);
     if (disposition === "secret") assert.match(news.body, /private log/);
     else assert.match(news.body, /trade route has opened/);
+    // A sold chart is counted among the voyage's earnings.
+    const { finds } = world.game.voyageLedger.pending;
     if (disposition === "sell") {
       assert.equal(world.game.coins, coins + routeSite.saleValue);
       assert.match(world.effects.log.messages[0].text, /crowns$/);
-    }
+      assert.equal(finds, routeSite.saleValue);
+    } else assert.equal(finds, 0);
     assert.deepEqual(uiNames(world), [
       "updateHud",
       "renderLedger",
@@ -115,6 +118,14 @@ test("every expedition ends in a report of what it cost and earned", () => {
         const report = uiCall(world, "openCombatReport").args[0];
         const record = world.game.exploration.sites[site.id];
         assert.ok(record, `${site.id} recorded`);
+        // What the party brought back is counted on the voyage's receipt.
+        const salvage = report.gains.find(
+          (line) => line.label === "Specimens and salvage",
+        );
+        assert.equal(
+          world.game.voyageLedger.pending.finds,
+          salvage ? Number(salvage.value) : 0,
+        );
         assert.equal(report.kicker, "Shore expedition");
         assert.ok(report.losses.some((line) => line.label === "Days ashore"));
         assert.ok(world.game.day >= day);

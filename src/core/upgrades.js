@@ -1,4 +1,5 @@
 import { SHIP_NAMES } from "../names.js";
+import { shipCondition } from "./operations.js";
 export const BASE_SHIP_STATS = Object.freeze({
   holdMax: 18,
   maxSpeed: 175,
@@ -460,7 +461,27 @@ export function createShipUpgradeState() {
     ownedClasses: ["cutter"],
     equipped,
     owned,
+    // The wear on each owned hull laid up in the yard, by class. The hull
+    // under sail keeps its wear in the operations state.
+    hullWear: {},
   };
+}
+
+// A laid-up hull's recorded wear, kept only for owned classes and only as
+// conditions from 0 to 100.
+function normalizeHullWear(value, ownedClasses) {
+  const wear = {};
+  if (!value || typeof value !== "object") return wear;
+  for (const classId of ownedClasses) {
+    const record = value[classId];
+    if (!record || typeof record !== "object") continue;
+    const components = {};
+    for (const [key, condition] of Object.entries(record))
+      if (Number.isFinite(condition))
+        components[key] = Math.max(0, Math.min(100, condition));
+    if (Object.keys(components).length) wear[classId] = components;
+  }
+  return wear;
 }
 
 export function normalizeShipUpgradeState(state) {
@@ -483,6 +504,10 @@ export function normalizeShipUpgradeState(state) {
     owned.add(normalized.equipped[slot.id]);
   }
   normalized.owned = [...owned].filter((id) => findUpgrade(id));
+  normalized.hullWear = normalizeHullWear(
+    state.hullWear,
+    normalized.ownedClasses.filter((id) => id !== normalized.activeClass),
+  );
   return normalized;
 }
 
@@ -569,24 +594,34 @@ export function buyOrSelectShipClass(
   candidate.activeClass = classId;
   if (!candidate.ownedClasses.includes(classId))
     candidate.ownedClasses.push(classId);
-  if (calculateShipStats(candidate).holdMax < cargoAboard)
-    return {
-      ok: false,
-      reason: "Unload cargo before changing to this ship class.",
-    };
+  const classHold = calculateShipStats(candidate).holdMax;
+  if (classHold < cargoAboard)
+    return { ok: false, reason: unloadReason(cargoAboard, classHold) };
 
-  if (!owned) {
-    game.coins -= shipClass.cost;
-    // A hull fresh from the shipyard is sound: the old vessel's wear stays
-    // with the old vessel.
-    const components = game.operations?.components;
-    if (components) {
+  // The hull left in the yard keeps its own wear, and the one taken out
+  // brings hers back: a sound sloop does not mend a battered cutter, nor a
+  // battered one wreck a sound one.
+  const components = game.operations?.components;
+  const previousClass = game.shipUpgrades.activeClass;
+  if (components) {
+    candidate.hullWear[previousClass] = { ...components };
+    const laidUp = candidate.hullWear[classId];
+    delete candidate.hullWear[classId];
+    if (!owned) {
+      // A hull fresh from the shipyard is sound.
       for (const key of Object.keys(components)) components[key] = 100;
-      game.operations.condition = 100;
-    }
+    } else if (laidUp) Object.assign(components, laidUp);
+    game.operations.condition = shipCondition(components);
   }
+  if (!owned) game.coins -= shipClass.cost;
   game.shipUpgrades = candidate;
   return { ok: true, purchased: !owned, shipClass };
+}
+
+// Why a smaller hold is refused, with how much has to come off first.
+function unloadReason(aboard, hold) {
+  const excess = aboard - hold;
+  return `She carries ${aboard} cargo; that hold takes ${hold}. Sell or store ${excess} lot${excess === 1 ? "" : "s"} first.`;
 }
 
 export function buyOrEquipUpgrade(game, slotId, upgradeId, cargoAboard = 0) {
@@ -602,8 +637,9 @@ export function buyOrEquipUpgrade(game, slotId, upgradeId, cargoAboard = 0) {
   const candidate = normalizeShipUpgradeState(game.shipUpgrades);
   candidate.equipped[slotId] = item.id;
   if (!candidate.owned.includes(item.id)) candidate.owned.push(item.id);
-  if (calculateShipStats(candidate).holdMax < cargoAboard)
-    return { ok: false, reason: "Unload cargo before fitting this option." };
+  const fittedHold = calculateShipStats(candidate).holdMax;
+  if (fittedHold < cargoAboard)
+    return { ok: false, reason: unloadReason(cargoAboard, fittedHold) };
 
   if (!owned) game.coins -= item.cost;
   game.shipUpgrades = candidate;

@@ -7,6 +7,7 @@ import {
   recordVoyageEntry,
   arriveVoyageReceipt,
   voyageProfit,
+  INCOME_ENTRIES,
   VOYAGE_ENTRIES,
 } from "../src/core/voyage-ledger.js";
 
@@ -82,4 +83,22 @@ test("harbor works upkeep is listed and counts against a receipt's profit", () =
   assert.equal(VOYAGE_ENTRIES.upkeep, "Harbor works upkeep");
   assert.equal(receipt.entries.upkeep, 30);
   assert.equal(voyageProfit(receipt), 70);
+});
+
+test("survey finds and sold charts count as a voyage's earnings", () => {
+  const ledger = createVoyageLedger();
+  beginVoyageReceipt(ledger, "A", 1);
+  recordVoyageEntry(ledger, "wages", 31);
+  recordVoyageEntry(ledger, "finds", 119);
+  recordVoyageEntry(ledger, "finds", 170);
+  const receipt = arriveVoyageReceipt(ledger, "A", "B", 3);
+  assert.equal(VOYAGE_ENTRIES.finds, "Survey finds & charts");
+  assert.ok(INCOME_ENTRIES.includes("finds"));
+  assert.equal(voyageProfit(receipt), 258);
+  // A save from before finds were counted still reads as no finds.
+  const old = normalizeVoyageLedger({
+    history: [{ origin: "A", destination: "B", entries: { sales: 5 } }],
+  });
+  assert.equal(old.history[0].entries.finds, 0);
+  assert.equal(voyageProfit(old.history[0]), 5);
 });

@@ -20,6 +20,7 @@ import { clamp } from "../core/math.js";
 import { discoverySites, goods } from "../world-data.js";
 import { grantCargo } from "../core/cargo.js";
 import { recordDiscoveryLog } from "../core/ship-identity.js";
+import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import {
   specialistExplorationBonus,
   specialistPower,
@@ -62,6 +63,7 @@ export function createExplorationFlow(ctx) {
       return;
     }
     game.coins += result.consequence.coins;
+    recordVoyageEntry(game.voyageLedger, "finds", result.consequence.coins);
     if (result.consequence.standing)
       changeStanding(
         result.consequence.standing.faction,
@@ -255,6 +257,7 @@ export function createExplorationFlow(ctx) {
       100,
     );
     game.coins += result.record.reward;
+    recordVoyageEntry(game.voyageLedger, "finds", result.record.reward);
     const discovery = discoverySites.find(
       (entry) => entry.id === result.discoveryId,
     );

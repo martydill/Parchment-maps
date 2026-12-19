@@ -1,6 +1,10 @@
 import { dayCount } from "../core/voyage-time.js";
 import { formatCrowns } from "../core/economy.js";
-import { VOYAGE_ENTRIES, voyageProfit } from "../core/voyage-ledger.js";
+import {
+  INCOME_ENTRIES,
+  VOYAGE_ENTRIES,
+  voyageProfit,
+} from "../core/voyage-ledger.js";
 
 // A signed total, with a true minus sign to match the line items.
 function signedCrowns(value) {
@@ -41,7 +45,7 @@ export function renderVoyageLedger(root, ledger) {
     const table = document.createElement("dl");
     for (const [key, label] of Object.entries(VOYAGE_ENTRIES)) {
       if (!receipt.entries[key]) continue;
-      const income = ["sales", "commissions", "salvage"].includes(key);
+      const income = INCOME_ENTRIES.includes(key);
       table.append(
         node("dt", label),
         node(
