@@ -86,7 +86,7 @@ export function renderVesselInspection(
               ],
               ["Repair cost", formatCrowns(cost)],
             ],
-          )}</div><button type="button" class="parchment" id="repairSelectedComponent">${preview.repaired ? `Repair ${formatValue(preview.repaired)} points · ${formatCrowns(cost)}` : "Repairs unavailable"}</button>`
+          )}</div><button type="button" class="parchment" id="repairSelectedComponent">${preview.repaired ? `Repair ${formatValue(preview.repaired)} point${preview.repaired === 1 ? "" : "s"} · ${formatCrowns(cost)}` : "Repairs unavailable"}</button>`
     }${repairNote ? `<span class="inspection-repair-note">${repairNote}</span>` : ""}<button type="button" class="inspection-refit">Browse vessels & fittings →</button>`;
     const repair = detail.querySelector("#repairSelectedComponent");
     if (repair) {
