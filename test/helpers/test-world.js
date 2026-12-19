@@ -124,7 +124,6 @@ export function getTestWorld(overrides = {}) {
     now: () => 0,
     jolt: () => {},
     pilotHeading: () => null,
-    onFleetPurseChange: () => {},
     celebrate: (milestone) => (effects.log.celebrations ??= []).push(milestone),
     ...uiCalls(effects.log),
     ...overrides,

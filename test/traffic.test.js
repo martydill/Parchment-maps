@@ -179,19 +179,3 @@ test("a vessel waiting on stores resumes when the purse can pay", () => {
   world.updateFleetShips(1);
   assert.notEqual(vessel.status, "awaitingStores");
 });
-
-test("fleet earnings while docked tell the port to redraw its prices", () => {
-  let redraws = 0;
-  const { world, vessel } = fleetWorld({
-    onFleetPurseChange: () => redraws++,
-  });
-  world.updateFleetShips(1);
-  assert.equal(redraws, 0, "an unmoved purse asks for no redraw");
-  const lane = world.merchantRoutePaths[0];
-  world.startFleetRoute(vessel.id, [lane.a, lane.b]);
-  const before = world.game.coins;
-  for (let step = 0; step < 6000 && world.game.coins === before; step++)
-    world.updateFleetShips(1);
-  assert.notEqual(world.game.coins, before);
-  assert.ok(redraws > 0);
-});

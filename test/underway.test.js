@@ -15,6 +15,7 @@ import {
 } from "../src/world-data.js";
 import { NOTICE_REARM_SECONDS } from "../src/core/notices.js";
 import { createHarborPilot } from "../src/core/helm.js";
+import { commissionFleetShip } from "../src/core/fleet.js";
 import { createShip } from "./helpers/game-fixture.js";
 import { getTestWorld, openSea } from "./helpers/test-world.js";
 
@@ -95,6 +96,27 @@ test("nothing sails before the voyage starts, in port, or with a panel open", ()
   assert.deepEqual([covered.ship.x, covered.ship.y], [x, y]);
   assert.equal(covered.game.day, day);
   assert.equal(covered.game.voyageDistance, distance);
+});
+
+test("the fleet waits while the captain is docked and sails on at sea", () => {
+  const world = sailing({ isWorldPointExplored: () => true });
+  world.initializeMerchantShips();
+  world.game.coins = 100000;
+  assert.ok(commissionFleetShip(world.game, "cutter", "Tern", { seed: 3 }).ok);
+  const vessel = world.game.fleet.ships[0];
+  const lane = world.merchantRoutePaths[0];
+  assert.equal(world.startFleetRoute(vessel.id, [lane.a, lane.b]).ok, true);
+  const snapshot = () => JSON.stringify([vessel, world.game.coins]);
+
+  world.session.currentPort = {};
+  const docked = snapshot();
+  for (let step = 0; step < 600; step++) world.advance(1);
+  assert.equal(snapshot(), docked, "no sailing, trade or pay in port");
+
+  world.session.currentPort = null;
+  world.session.selectedTown = {};
+  world.advance(1);
+  assert.notEqual(snapshot(), docked, "a dossier at sea does not hold her");
 });
 
 test("a broadside duel runs instead of sailing", () => {

@@ -1138,16 +1138,6 @@ const {
   merchantRoutePaths,
   merchantShips,
   nearestWrappedX,
-  // A fleet delivery paid while docked can put a purchase within reach (or a
-  // stores bill out of it): redraw the harbor so its buttons match the purse,
-  // unless the captain is typing an order.
-  onFleetPurseChange: () => {
-    if (
-      session.currentPort &&
-      !document.activeElement?.matches?.("input, textarea")
-    )
-      renderPortSystems();
-  },
   orientRoute,
   passagePlanner,
   pricingOptions,
