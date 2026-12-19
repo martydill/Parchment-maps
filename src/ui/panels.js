@@ -1131,6 +1131,12 @@ function renderMarketOrder() {
         game.coins,
       );
       if (!result.ok) return showMessage(result.reason);
+      // A permit is a customs fee for the cargo this voyage carries.
+      recordVoyageEntry(
+        game.voyageLedger,
+        "customs",
+        game.coins - result.coins,
+      );
       game.coins = result.coins;
       document.getElementById("marketReceipt").textContent =
         `Permit issued for ${goods[key].name} through Day ${result.expiresDay}.`;

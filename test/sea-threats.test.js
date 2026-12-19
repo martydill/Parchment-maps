@@ -151,7 +151,7 @@ test("a chasing raider keeps its title card up", () => {
 
 test("a storm or shoal taken too fast damages the ship", () => {
   const world = getTestWorld({ encounterRollLike: () => 0 });
-  world.game.cargoLots = [{ key: "grain", units: 1 }];
+  world.game.cargoLots = [{ key: "grain", units: 1, cost: 30 }];
   world.ship.speed = 200;
   const hull = world.game.operations.components.hull;
   assert.equal(world.resolveUnderwayDanger("storm", 1, 200, "A squall"), true);
@@ -163,6 +163,10 @@ test("a storm or shoal taken too fast damages the ship", () => {
   );
   // The toast names the lost cargo, not only the ledger's news.
   assert.match(messages(world).at(-1), /lost overboard/);
+  // The voyage receipt counts what the sea took.
+  const receipt =
+    world.game.voyageLedger.active?.entries ?? world.game.voyageLedger.pending;
+  assert.equal(receipt.cargoLost, 30);
   assert.ok(uiNames(world).includes("updateHud"));
 
   world.ship.speed = 100;
