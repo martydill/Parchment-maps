@@ -5926,14 +5926,14 @@ body.port-open {
   grid-template-columns: minmax(0, 1fr) 70px 70px;
 }
 #portPanel .exchange-good {
-  padding: 7px 12px;
+  padding: 4px 12px;
   gap: 14px;
 }
 #portPanel .exchange-good b {
-  font: 600 15px/1.3 var(--font-display);
+  font: 600 15px/1.2 var(--font-display);
 }
 #portPanel .exchange-good small {
-  font: 11px/1.35 var(--font-ui);
+  font: 11px/1.25 var(--font-ui);
 }
 #portPanel .exchange-good .resource-icon-frame {
   width: 30px;
@@ -7375,6 +7375,36 @@ body.port-open {
     grid-column: 2;
     grid-row: 2;
   }
+  /* The market's filters share the Goods/Workshops row, and the tab rows
+     lose their spare padding (touch targets keep their 44px), so the goods
+     and commissions themselves get most of the short screen. */
+  #portPanel .port-body {
+    padding: 6px 14px;
+  }
+  #portPanel .port-panel.active {
+    position: relative;
+  }
+  #portPanel .activity-tabs {
+    flex-wrap: nowrap;
+    margin-bottom: 6px;
+  }
+  #portPanel .market-filters {
+    position: absolute;
+    top: 0;
+    right: 0;
+    max-width: calc(100% - 220px);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+    border: 0;
+    background: none;
+  }
+  #portPanel .market-filters button {
+    padding: 5px 10px;
+    white-space: nowrap;
+  }
 }
 
 /* Broadside duel HUD */
@@ -8644,6 +8674,27 @@ body.broadside-active #debugMenu {
 }
 #milestoneBanner[hidden] {
   display: none;
+}
+/* In harbor the card rests just above the departure bar, leaving the
+   commissions and goods at the top of the list in view. */
+body.port-open #milestoneBanner {
+  top: auto;
+  bottom: 76px;
+}
+@media (max-width: 800px) and (min-height: 560px) {
+  body.port-open #milestoneBanner {
+    bottom: 104px;
+  }
+}
+@media (max-height: 559px) {
+  body.port-open #milestoneBanner {
+    bottom: 62px;
+    padding: 8px 28px 10px;
+  }
+  body.port-open #milestoneBanner h2 {
+    margin: 2px 0;
+    font-size: 22px;
+  }
 }
 #milestoneBanner .milestone-eyebrow {
   display: block;

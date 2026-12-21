@@ -145,3 +145,67 @@ test("a notice rises above the duel's controls and settles once they go", () => 
   api.tickNotices(0.2);
   assert.equal(stack.style.bottom, "");
 });
+
+test("in a full-screen harbor a notice too tall for the header rests above the footer and any card", (t) => {
+  globalThis.getComputedStyle = () => ({ display: "grid" });
+  t.after(() => delete globalThis.getComputedStyle);
+  const element = fakeElement();
+  const stack = { style: {}, offsetHeight: 60 };
+  const box = (top, bottom, extra = {}) => ({
+    getBoundingClientRect: () => ({
+      top,
+      bottom,
+      height: bottom - top,
+      ...extra,
+    }),
+  });
+  const footer = box(337, 390);
+  const header = box(0, 52, { left: 0, right: 844 });
+  const identity = box(10, 42);
+  const stats = box(4, 48, { left: 560 });
+  const panel = {
+    hidden: false,
+    getClientRects: () => [{}],
+    querySelector: (selector) =>
+      selector === ".port-header"
+        ? {
+            ...header,
+            querySelector: (s) => (s === ".port-identity" ? identity : stats),
+          }
+        : selector === ".departure-bar"
+          ? footer
+          : null,
+    firstElementChild: box(0, 390),
+  };
+  const banner = { hidden: false, ...box(230, 330) };
+  const api = createNotices({
+    element,
+    stack,
+    document: {
+      getElementById: (id) => (id === "portPanel" ? panel : null),
+      createRange: () => ({
+        selectNodeContents() {},
+        getBoundingClientRect: () => ({ right: 220 }),
+      }),
+    },
+    now: () => 0,
+    viewHeight: () => 390,
+    panelIds: ["portPanel"],
+    panelOverlays: () => [banner, null],
+  });
+  // The gap between name and purse is wide enough, but the notice wraps
+  // taller than the 52px header there, so it is not left over the tabs.
+  api.showMessage("Urgent dispatch delivered. Earned 92 crowns.");
+  assert.equal(stack.style.maxWidth, "");
+  assert.equal(stack.style.left, "");
+  assert.equal(stack.style.top, `${230 - 60 - 6}px`);
+  // Once the milestone card has gone, it rests on the departure bar.
+  banner.hidden = true;
+  api.tickNotices(0.3);
+  assert.equal(stack.style.top, `${337 - 60 - 6}px`);
+  // A notice that fits the header stays in its gap.
+  stack.offsetHeight = 40;
+  api.tickNotices(0.3);
+  assert.notEqual(stack.style.left, "");
+  assert.equal(stack.style.top, `${(52 - 40) / 2}px`);
+});

@@ -5,7 +5,7 @@ import { createNoticeGates } from "./core/notices.js";
 import { createGameAutomation } from "./automation.js";
 import { createNotices } from "./ui/notices.js";
 import { wirePanels } from "./ui/panel-wiring.js";
-import { steppedZoom } from "./core/gestures.js";
+import { hudShortcut, steppedZoom } from "./core/gestures.js";
 import { wireHelmInput } from "./input/helm-input.js";
 import { wireMapPointer } from "./input/map-pointer.js";
 import { createPreferences } from "./game/preferences.js";
@@ -441,6 +441,7 @@ session.selectedTown = null;
 const { hideMessage, queueNotice, showMessage, tickNotices } = createNotices({
   element: document.getElementById("message"),
   stack: document.getElementById("notices"),
+  panelOverlays: () => [document.getElementById("milestoneBanner")],
   floorControls: () =>
     session.broadside ? document.querySelector(".broadside-controls") : null,
 });
@@ -3339,6 +3340,33 @@ addEventListener(
   },
   { capture: true },
 );
+
+// M and L open (or close) the chart and the ledger from the keyboard, as
+// their HUD buttons do. A key does nothing while a text field has focus or
+// another panel holds the HUD inert.
+const hudShortcutTargets = {
+  chart: { panel: "minimapWrap", open: "mapButton", close: "closeMap" },
+  ledger: { panel: "ledgerPanel", open: "ledgerButton", close: "closeLedger" },
+};
+addEventListener("keydown", (event) => {
+  const target = hudShortcutTargets[hudShortcut(event)];
+  if (!target || event.defaultPrevented || mapOpening?.active) return;
+  if (encounters.active || session.broadside) return;
+  if (event.target.closest?.("input, textarea, select, [contenteditable]"))
+    return;
+  const panel = document.getElementById(target.panel);
+  const shown = !panel.hidden && panel.getClientRects().length > 0;
+  const button = document.getElementById(shown ? target.close : target.open);
+  if (
+    !button ||
+    button.disabled ||
+    button.closest("[inert]") ||
+    !button.getClientRects().length
+  )
+    return;
+  event.preventDefault();
+  button.click();
+});
 
 const restoredSavedGame = loadGameState();
 if (!restoredSavedGame) {

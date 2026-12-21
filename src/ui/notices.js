@@ -7,6 +7,7 @@ import {
   NOTICE_MARGIN,
   dialogBandTop,
   enqueueNotice,
+  headerGapFits,
   headerGapPlacement,
   noticeKind,
   noticeMustWait,
@@ -41,6 +42,9 @@ export function createNotices({
   // Controls along the foot of the sea view (a broadside duel's guns and
   // shot) that the stack must rise above while no panel is open.
   floorControls = () => null,
+  // Cards shown over an open panel (a milestone's title card) that a notice
+  // in a full-screen panel rests above rather than covers.
+  panelOverlays = () => [],
 }) {
   // Notices waiting for the one on screen to finish (see showMessage).
   const queue = [];
@@ -144,7 +148,10 @@ export function createNotices({
         style.maxWidth = `${placement.maxWidth}px`;
         style.top = `${placement.top}px`;
         style.bottom = "auto";
-        return;
+        // Narrowed to the gap, a long notice may wrap taller than the header.
+        if (headerGapFits(stack.offsetHeight, header.getBoundingClientRect()))
+          return;
+        style.left = style.top = style.maxWidth = "";
       }
     }
     const paper = panel.firstElementChild?.getBoundingClientRect();
@@ -155,7 +162,20 @@ export function createNotices({
       paperBottom: paper.bottom,
       height,
       viewHeight: viewHeight(),
+      floorTop: panelFloor(panel),
     })}px`;
+  }
+
+  // The top of a full-screen panel's footer, or of a card shown above it.
+  function panelFloor(panel) {
+    const footer = panel.querySelector(".departure-bar");
+    if (!footer) return undefined;
+    const tops = [footer, ...panelOverlays()]
+      .filter((node) => node && !node.hidden)
+      .map((node) => node.getBoundingClientRect())
+      .filter((box) => box.height > 0)
+      .map((box) => box.top);
+    return tops.length ? Math.min(...tops) : undefined;
   }
 
   function tickNotices(dt) {

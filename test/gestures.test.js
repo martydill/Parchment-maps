@@ -13,6 +13,7 @@ import {
   tabKeyIndex,
   tapReach,
   touchSpan,
+  hudShortcut,
   zoomKeyDirection,
 } from "../src/core/gestures.js";
 
@@ -138,4 +139,16 @@ test("arrow, Home and End keys move along a tab list, wrapping", () => {
   assert.equal(tabKeyIndex("ArrowDown", 1, 3), -1);
   assert.equal(tabKeyIndex("ArrowRight", -1, 3), -1, "no tab focused");
   assert.equal(tabKeyIndex("Home", 0, 0), -1);
+});
+
+test("M and L open the chart and the ledger, unmodified and unrepeated", () => {
+  assert.equal(hudShortcut({ key: "m" }), "chart");
+  assert.equal(hudShortcut({ key: "M" }), "chart");
+  assert.equal(hudShortcut({ key: "l" }), "ledger");
+  assert.equal(hudShortcut({ key: "w" }), null);
+  assert.equal(hudShortcut({ key: "m", ctrlKey: true }), null);
+  assert.equal(hudShortcut({ key: "l", metaKey: true }), null);
+  assert.equal(hudShortcut({ key: "l", altKey: true }), null);
+  assert.equal(hudShortcut({ key: "m", repeat: true }), null);
+  assert.equal(hudShortcut({}), null);
 });

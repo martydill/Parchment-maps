@@ -481,8 +481,9 @@ function pagedCollection(
 }
 
 // Market rows need about this many pixels to show a good's name and its two
-// lines of local and remembered prices without crowding.
-const MARKET_ROW_HEIGHT = 64;
+// lines of local and remembered prices without crowding (see the compact
+// row styles for #portPanel .exchange-good).
+const MARKET_ROW_HEIGHT = 56;
 const marketResizeWatchers = new WeakMap();
 
 // Goods per market page: as many rows as the desktop list has room for (six
