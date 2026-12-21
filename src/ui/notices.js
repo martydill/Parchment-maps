@@ -4,6 +4,7 @@
 // the stack (see sea-warning.js). The rules are in core/notices.js; this
 // keeps the elements in step with them.
 import {
+  NOTICE_MARGIN,
   dialogBandTop,
   enqueueNotice,
   headerGapPlacement,
@@ -37,6 +38,9 @@ export function createNotices({
   now = () => performance.now(),
   viewHeight = () => innerHeight,
   panelIds = NOTICE_CLEAR_PANELS,
+  // Controls along the foot of the sea view (a broadside duel's guns and
+  // shot) that the stack must rise above while no panel is open.
+  floorControls = () => null,
 }) {
   // Notices waiting for the one on screen to finish (see showMessage).
   const queue = [];
@@ -117,7 +121,12 @@ export function createNotices({
     style.left = style.top = style.bottom = style.maxWidth = "";
     if (!element.classList.contains("show") && !conditionsShowing()) return;
     const panel = openNoticePanel();
-    if (!panel) return;
+    if (!panel) {
+      const floorTop = floorControls()?.getBoundingClientRect().top;
+      if (Number.isFinite(floorTop) && floorTop > 0)
+        style.bottom = `${Math.max(0, viewHeight() - floorTop + NOTICE_MARGIN * 2)}px`;
+      return;
+    }
     const height = stack.offsetHeight;
     const header = panel.querySelector(".port-header");
     const identity = header?.querySelector(".port-identity");

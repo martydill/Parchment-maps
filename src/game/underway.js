@@ -462,13 +462,15 @@ export function createUnderway(ctx) {
       }
     }
     session.nearDiscovery = null;
-    if (!session.nearPort && !session.nearExplorationSite) {
+    if (!session.nearExplorationSite) {
       let nearestDiscoveryDistance = Infinity;
       // A clear day (or a taller mast) lets you spot a find from farther off,
       // while fog forces you close. Current sight range sets the detection
       // radius, floored at the site's own radius so one you're atop is always
-      // investigable regardless of weather.
-      const sight = Math.max(visibility.radius, 0);
+      // investigable regardless of weather. Within a harbor's roads only a
+      // find the ship is atop counts, so one lying beside a quay can still be
+      // investigated without leaving the harbor's reach.
+      const sight = session.nearPort ? 0 : Math.max(visibility.radius, 0);
       for (const site of discoverySites) {
         if (site.requiresExpedition) continue;
         if (game.discoveries.found[site.id]) continue;

@@ -441,6 +441,8 @@ session.selectedTown = null;
 const { hideMessage, queueNotice, showMessage, tickNotices } = createNotices({
   element: document.getElementById("message"),
   stack: document.getElementById("notices"),
+  floorControls: () =>
+    session.broadside ? document.querySelector(".broadside-controls") : null,
 });
 session.edgeRecoveryActive = false;
 session.noticeGates = createNoticeGates();
@@ -2331,6 +2333,11 @@ function updateExploreButton() {
       ? "sighting"
       : "";
   ui.explore.style.display = target ? "block" : "none";
+  // A find beside a quay shares the corner with the harbor's Dock button.
+  ui.explore.classList.toggle(
+    "beside-dock",
+    Boolean(target && session.nearPort),
+  );
   if (!target || ui.explore.dataset.target === target) return;
   ui.explore.dataset.target = target;
   const label =

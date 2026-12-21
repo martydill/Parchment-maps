@@ -125,3 +125,23 @@ test("standing sea conditions alone move the stack clear of a panel", (t) => {
   assert.equal(stack.style.top, "");
   assert.equal(stack.style.bottom, "");
 });
+
+test("a notice rises above the duel's controls and settles once they go", () => {
+  const element = fakeElement();
+  const stack = { style: {}, offsetHeight: 40, querySelectorAll: () => [] };
+  let controls = { getBoundingClientRect: () => ({ top: 690 }) };
+  const api = createNotices({
+    element,
+    stack,
+    document: { getElementById: () => null },
+    now: () => 0,
+    viewHeight: () => 800,
+    panelIds: ["portPanel"],
+    floorControls: () => controls,
+  });
+  api.showMessage("CLEAR FOR ACTION · bring a battery to bear", 3.5);
+  assert.equal(stack.style.bottom, "122px");
+  controls = null;
+  api.tickNotices(0.2);
+  assert.equal(stack.style.bottom, "");
+});

@@ -353,6 +353,45 @@ test("a slow ship by an expedition site or a find can act on it", () => {
   assert.notEqual(finder.session.nearDiscovery, find);
 });
 
+test("a find beside a quay can be investigated from the harbor's roads", () => {
+  const world = sailing({ onLand: () => false });
+  const { wrappedDistance } = world;
+  const portNear = (site) =>
+    ports.find(
+      (port) => wrappedDistance(site.x, site.y, port.x, port.y) < DOCK_RADIUS,
+    );
+  const find = discoverySites.find(
+    (entry) =>
+      !entry.requiresExpedition &&
+      portNear(entry) &&
+      explorationSites.every(
+        (other) =>
+          wrappedDistance(entry.x, entry.y, other.x, other.y) >
+          other.radius + 50,
+      ),
+  );
+  assert.ok(find, "the world has a find inside a harbor's roads");
+  const port = portNear(find);
+
+  // Atop the find, within the harbor's reach: both can be acted on.
+  Object.assign(world.ship, { x: find.x, y: find.y, speed: 0 });
+  world.advance(0.016);
+  assert.equal(world.session.nearPort, port);
+  assert.equal(world.session.nearDiscovery, find);
+
+  // In the roads but off the find, it is not sighted from the quay.
+  const away = Math.atan2(port.y - find.y, port.x - find.x);
+  const reach = find.radius + 4;
+  Object.assign(world.ship, {
+    x: find.x + Math.cos(away) * reach,
+    y: find.y + Math.sin(away) * reach,
+    speed: 0,
+  });
+  world.advance(0.016);
+  if (world.session.nearPort === port)
+    assert.equal(world.session.nearDiscovery, null);
+});
+
 test("a shoal taken at speed is a hazard, then not again for a while", () => {
   const dangers = [];
   const world = sailing({
