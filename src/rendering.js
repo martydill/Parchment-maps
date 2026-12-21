@@ -14,6 +14,11 @@ import { portEvolution } from "./core/regional.js";
 import { MAP_TILT_TAN } from "./core/projection.js";
 import { mulberry32 } from "./core/math.js";
 import { createRenderCadence, RENDER_LANES } from "./core/render-quality.js";
+import {
+  planLightningBolt,
+  skyFlashAlpha,
+  taperedOutline,
+} from "./core/lightning.js";
 import { coastFaceDepth } from "./core/seascape.js";
 import { LIGHT_DIRECTION } from "./core/lighting.js";
 import {
@@ -206,6 +211,8 @@ const lightningState = {
   flashUntil: 0,
   boltX: 0,
   boltSeed: 0,
+  boltKey: "",
+  bolt: null,
   nextFlicker: 0,
   flickerUntil: 0,
 };
@@ -1037,28 +1044,68 @@ function drawWeatherLightning(c, lightning, vw, vh, time, bolt, arc) {
   if (time >= s.flashUntil) return;
   const remain = (s.flashUntil - time) / 240;
   c.save();
-  c.fillStyle = `rgba(222,230,255,${Math.max(0, remain) * (0.28 + lightning * 0.4)})`;
+  c.fillStyle = `rgba(222,230,255,${skyFlashAlpha(remain, lightning)})`;
   c.fillRect(0, 0, vw, vh);
-  // Jagged bolt, brightest in the first instant of the flash.
-  const boltA = Math.min(1, Math.max(0, remain) * 2.6);
-  if (boltA > 0.05) {
-    c.strokeStyle = `rgba(236,242,255,${boltA})`;
-    c.lineWidth = 2.2;
-    if (pace.glow) {
-      c.shadowColor = "rgba(214,226,255,0.95)";
-      c.shadowBlur = 22;
-    }
-    c.beginPath();
-    let bx = s.boltX;
-    c.moveTo(bx, 0);
-    const segs = pace.segments;
-    for (let i = 1; i <= segs; i++) {
-      bx += (weatherRand(i + s.boltSeed, 41) - 0.5) * 90;
-      c.lineTo(bx, (vh / segs) * i);
-    }
-    c.stroke();
-  }
+  drawLightningBolt(c, vw, vh, Math.min(1, Math.max(0, remain) * 2.6), pace);
   c.restore();
+}
+
+// Light held in the clouds where the bolt leaves them and thrown on the water
+// where it lands, so a strike lights its surroundings rather than the screen.
+function strikeGlow(c, { x, y }, radius, alpha) {
+  const glow = c.createRadialGradient(x, y, 0, x, y, radius);
+  glow.addColorStop(0, `rgba(226,234,255,${alpha})`);
+  glow.addColorStop(0.35, `rgba(196,212,250,${alpha * 0.45})`);
+  glow.addColorStop(1, "rgba(180,200,246,0)");
+  c.fillStyle = glow;
+  c.beginPath();
+  c.arc(x, y, radius, 0, Math.PI * 2);
+  c.fill();
+}
+
+// A forked bolt brushed in ink: a dark indigo stroke with bare, bright paper
+// left down its middle.
+function drawLightningBolt(c, vw, vh, alpha, pace) {
+  if (alpha <= 0.05) return;
+  const s = lightningState;
+  const key = `${s.boltSeed}:${s.boltX}:${vw}:${vh}:${pace.segments}`;
+  if (s.boltKey !== key) {
+    s.boltKey = key;
+    s.bolt = planLightningBolt({
+      x: s.boltX,
+      width: vw,
+      height: vh,
+      seed: s.boltSeed + 1,
+      segments: pace.segments,
+      branches: pace.branches,
+    });
+  }
+  const { start, end, channels } = s.bolt;
+  strikeGlow(c, start, vh * 0.55, alpha * 0.6);
+  strikeGlow(c, end, vh * 0.16, alpha * 0.5);
+  const trace = (width, spread) => {
+    c.beginPath();
+    for (const channel of channels) {
+      taperedOutline(
+        channel.points,
+        channel.width * width + spread,
+        channel.tip * width + spread * channel.tip,
+      ).forEach((point, i) =>
+        i ? c.lineTo(point.x, point.y) : c.moveTo(point.x, point.y),
+      );
+      c.closePath();
+    }
+  };
+  trace(6, 2.6);
+  c.fillStyle = `rgba(38,46,92,${alpha * 0.5})`;
+  c.fill();
+  trace(4, 0.7);
+  if (pace.glow) {
+    c.shadowColor = "rgba(214,226,255,0.95)";
+    c.shadowBlur = 22;
+  }
+  c.fillStyle = `rgba(246,249,255,${alpha})`;
+  c.fill();
 }
 
 // The watercolor rainbow that follows a broken squall: a broad spectral band
@@ -2368,6 +2415,7 @@ export async function createMapRendering({
           m,
           terrainPlans.get(li).riverDetails,
           terrainIslands[li].depth,
+          shorePlans[li],
         );
         m.restore();
       }
@@ -2379,19 +2427,12 @@ export async function createMapRendering({
       const coastDepth = terrainIslands[li].depth;
       const shoreline = shorePlans[li];
       const outline = coastOutlines[li];
-      // Each coast has a vertical face projected from the raised top edge to
-      // the sea plane. Back faces are hidden by the land surface drawn next.
+      // Each coast falls from its raised top edge to its waterline: a wall of
+      // stone, or a shelving beach. Back faces are hidden by the land surface drawn next.
       drawWrappedPolyPath(
         m,
         outline,
         (poly) => {
-          m.save();
-          m.translate(0, coastDepth);
-          polyPath(m, poly);
-          m.fillStyle = "#5e4629";
-          m.fill();
-          m.restore();
-
           // Use the same material plan as the shoreline and surf.
           const offset = poly[0][0] - outline[0][0];
           m.save();
@@ -2454,7 +2495,7 @@ export async function createMapRendering({
       for (const offset of polygonWorldOffsets(l.poly, 25)) {
         m.save();
         m.translate(offset, 0);
-        drawRiverMouths(m, terrain.riverDetails, coastDepth);
+        drawRiverMouths(m, terrain.riverDetails, coastDepth, shoreline);
         m.restore();
       }
       yield;

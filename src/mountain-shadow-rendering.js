@@ -6,6 +6,7 @@ import {
 import { nearestWrapped } from "./core/math.js";
 import { MAP_TILT_COS } from "./core/projection.js";
 import { sceneLighting } from "./core/lighting.js";
+import { coastDrop } from "./core/shoreline.js";
 import { coastalExposure } from "./core/sunlight.js";
 import { createWorldLayerCache } from "./world-layer-cache.js";
 
@@ -62,11 +63,11 @@ export function createMountainShadowRendering({
       }
       // Headlands shelter nearby water from low sun. These blue penumbras
       // are cut against the actual coastline along with its projected skirt.
-      for (const { exposure } of coast) {
+      for (const { segment, exposure } of coast) {
         if (exposure.shelter < 0.08) continue;
         const radius = Math.min(52, 12 + exposure.reach * 0.5);
         const x = exposure.x;
-        const y = exposure.y + depth;
+        const y = exposure.y + depth * coastDrop(segment);
         const wash = c.createRadialGradient(x, y, 0, x, y, radius);
         wash.addColorStop(
           0,
@@ -134,8 +135,8 @@ export function createMountainShadowRendering({
         c.beginPath();
         c.moveTo(s.a.x, s.a.y);
         c.lineTo(s.b.x, s.b.y);
-        c.lineTo(s.b.x, s.b.y + depth);
-        c.lineTo(s.a.x, s.a.y + depth);
+        c.lineTo(s.b.x, s.b.y + depth * coastDrop(s, 1));
+        c.lineTo(s.a.x, s.a.y + depth * coastDrop(s, 0));
         c.closePath();
         const wash = c.createLinearGradient(
           0,

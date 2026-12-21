@@ -1,7 +1,9 @@
 import {
   planShoreBreaks,
   planShoreline,
+  coastDrop,
   shorelineOutline,
+  shorelineWaterline,
   planTidalShoreline,
   sampleVisualTide,
   surfRunNearView,
@@ -207,6 +209,8 @@ export function createSeaRendering({
     );
     const poly = shorelineOutline(shoreline);
     const depth = coastFaceDepth(index, satellite) * MAP_TILT_TAN;
+    // The sea begins at the painted waterline, not a fixed depth below land.
+    const waterline = shorelineWaterline(shoreline, depth);
     const xs = poly.map(([x]) => x);
     const ys = poly.map(([, y]) => y);
     const bounds = {
@@ -215,15 +219,20 @@ export function createSeaRendering({
       top: Math.min(...ys),
       bottom: Math.max(...ys) + depth,
     };
-    const land = new Path2D();
-    poly.forEach(([x, y], i) => (i ? land.lineTo(x, y) : land.moveTo(x, y)));
-    land.closePath();
+    const outlinePath = (points) => {
+      const path = new Path2D();
+      points.forEach(([x, y], i) =>
+        i ? path.lineTo(x, y) : path.moveTo(x, y),
+      );
+      path.closePath();
+      return path;
+    };
     // Caustic masks still need the submerged edge; marsh channels stay dark.
     const surf = new Path2D();
     for (const segment of shoreline) {
       if (segment.kind === "marsh") continue;
-      surf.moveTo(segment.a.x, segment.a.y + depth);
-      surf.lineTo(segment.b.x, segment.b.y + depth);
+      surf.moveTo(segment.a.x, segment.a.y + depth * coastDrop(segment, 0));
+      surf.lineTo(segment.b.x, segment.b.y + depth * coastDrop(segment, 1));
     }
     let signedArea = 0;
     poly.forEach(([x, y], i) => {
@@ -245,7 +254,8 @@ export function createSeaRendering({
       distanceSinceSample = 0;
       foam.push({
         x: (x + nextX) / 2,
-        y: (y + nextY) / 2 + depth,
+        y: (waterline[i][1] + waterline[(i + 1) % poly.length][1]) / 2,
+        landY: (y + nextY) / 2,
         tx: dx / length,
         ty: dy / length,
         nx: (facing * dy) / length,
@@ -275,7 +285,7 @@ export function createSeaRendering({
             return mark && (index + animalIndex) % 3 !== 0
               ? {
                   x: mark.x - mark.nx * 38,
-                  y: mark.y - mark.ny * 38 - depth,
+                  y: mark.landY - mark.ny * 38,
                   index: index * 2 + animalIndex,
                   ...shoreAnimalProfile(
                     terrainBiome(authoredLand),
@@ -287,7 +297,9 @@ export function createSeaRendering({
           .filter(Boolean);
     return {
       bounds,
-      land,
+      land: outlinePath(poly),
+      foot: outlinePath(waterline),
+      waterline,
       surf,
       shoreline,
       surfRuns: planShoreBreaks(shoreline, depth),
@@ -413,7 +425,7 @@ export function createSeaRendering({
           area.vh,
         )) {
           const patches = tidalShore.filter((patch) =>
-            inView(patch.x + offset, patch.y + depth, 36, bounds),
+            inView(patch.x + offset, patch.y + depth * patch.drop, 36, bounds),
           );
           if (!patches.length) continue;
           groups.push({ patches, depth, offset });
@@ -574,11 +586,11 @@ export function createSeaRendering({
         const path = new Path2D();
         path.rect(left, -WORLD.h, right - left, WORLD.h * 3);
         for (const { coast } of members) {
-          const drop = cliff ? coast.depth : 0;
-          coast.poly.forEach(([x, y], i) =>
+          const outline = cliff ? coast.waterline : coast.poly;
+          outline.forEach(([x, y], i) =>
             i
-              ? path.lineTo(x + coast.offset, y + drop)
-              : path.moveTo(x + coast.offset, y + drop),
+              ? path.lineTo(x + coast.offset, y)
+              : path.moveTo(x + coast.offset, y),
           );
           path.closePath();
         }
@@ -1515,12 +1527,11 @@ export function createSeaRendering({
       c.globalCompositeOperation = "destination-out";
       c.globalAlpha = 1;
       c.fillStyle = "#000";
-      for (const { land, depth, offset } of visible) {
+      for (const { land, foot, offset } of visible) {
         c.save();
         c.translate(offset, 0);
         c.fill(land);
-        c.translate(0, depth);
-        c.fill(land);
+        c.fill(foot);
         c.restore();
       }
       c.restore();

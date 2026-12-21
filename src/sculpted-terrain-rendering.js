@@ -322,13 +322,12 @@ export function drawTerrainDetails(c, terrain, palette, fine = false) {
 
 export function drawCliffDetails(c, faces, fine = false) {
   c.save();
-  for (const { a, b, depth, normal, fissures, kind } of faces) {
+  for (const face of faces) {
+    const { a, b, depth, normal, fissures, kind, drops = [1, 1] } = face;
+    const footA = a.y + depth * drops[0],
+      footB = b.y + depth * drops[1];
     c.save();
-    path(
-      c,
-      [a, b, { x: b.x, y: b.y + depth }, { x: a.x, y: a.y + depth }],
-      true,
-    );
+    path(c, [a, b, { x: b.x, y: footB }, { x: a.x, y: footA }], true);
     c.clip();
     if (kind) {
       // Material faces are already painted in the chart. At close zoom, add
@@ -340,8 +339,8 @@ export function drawCliffDetails(c, faces, fine = false) {
           [
             [a.x, a.y],
             [b.x, b.y],
-            [b.x, b.y + depth],
-            [a.x, a.y + depth],
+            [b.x, footB],
+            [a.x, footA],
           ],
           Math.floor(Math.hypot(b.x - a.x, b.y - a.y) * 127 + depth * 31),
           "#243e35",

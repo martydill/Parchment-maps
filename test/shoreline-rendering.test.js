@@ -336,7 +336,12 @@ test("only stone gets engraved relief; sand stays stippled and marsh pigment sta
       face.calls.some(([key]) => key === "stroke"),
       stone,
     );
-    assert.ok(face.calls.some(([key]) => key === "clip"));
+    // Soft shores are joined bands; only stone engraving is clipped to a face.
+    assert.equal(
+      face.calls.some(([key]) => key === "clip"),
+      stone,
+    );
+    assert.ok(face.calls.some(([key]) => key === "fill"));
     assert.equal(face.states.length, 0);
     const land = recordingContext();
     drawCoastalLand(land.context, poly, [{ ...segment, kind }]);
@@ -379,4 +384,33 @@ test("coastal washes reuse one gradient per pigment on a canvas", () => {
     other.calls.filter(([method]) => method === "createRadialGradient").length,
     first,
   );
+});
+
+test("a beach face is a few joined bands, however finely its coast is divided", () => {
+  const beach = planShoreline(poly, 811).map((s) => ({ ...s, kind: "sand" }));
+  const target = recordingContext();
+  drawCoastalFaces(target.context, beach, 12);
+  const fills = target.calls.filter(([key]) => key === "fill").length;
+  assert.ok(beach.length > 30);
+  assert.ok(fills <= 8, `${fills} fills`);
+  assert.ok(!target.calls.some(([key]) => key === "stroke"));
+});
+
+test("neighboring cliff faces overlap so no undercoat shows between them", () => {
+  const [a, b] = planShoreline(poly, 811)
+    .slice(0, 2)
+    .map((s) => ({ ...s, kind: "rock", grain: 0.2, nx: 0, ny: 1 }));
+  const reachOf = (segment) => {
+    const { context, calls } = recordingContext();
+    drawCoastalFaces(context, [segment], 12);
+    const end = calls.findIndex(([key]) => key === "closePath");
+    const xs = calls
+      .slice(0, end)
+      .filter(([key]) => key === "moveTo" || key === "lineTo")
+      .map(([, x]) => x);
+    return [Math.min(...xs), Math.max(...xs)];
+  };
+  const [, right] = reachOf(a),
+    [left] = reachOf(b);
+  assert.ok(right > left);
 });

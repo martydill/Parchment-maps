@@ -3,6 +3,10 @@ import test from "node:test";
 import { BIOME_IDS, biomeTraits } from "../src/core/biomes.js";
 import { pointInPolygon } from "../src/core/geometry.js";
 import {
+  coastDrop,
+  coastDropAt,
+  shorelineRuns,
+  shorelineWaterline,
   planShoreline,
   shorelineEdge,
   shorelineOutline,
@@ -347,7 +351,7 @@ test("surf runs list every segment that can break, in order, bounded for culling
     assert.ok(run.breaks.length >= 1 && run.breaks.length <= 5);
     for (const { segment, x, y } of run.breaks) {
       assert.equal(x, (segment.a.x + segment.b.x) / 2);
-      assert.equal(y, (segment.a.y + segment.b.y) / 2 + 7);
+      assert.equal(y, (segment.a.y + segment.b.y) / 2 + 7 * coastDrop(segment));
       assert.ok(x >= run.left && x <= run.right);
       assert.ok(y >= run.top && y <= run.bottom);
     }
@@ -358,7 +362,8 @@ test("surf runs list every segment that can break, in order, bounded for culling
   // The default depth is none and the default run sixteen breaks long.
   const [first] = planShoreBreaks(segments);
   assert.equal(first.breaks.length, 16);
-  assert.equal(first.breaks[0].y, listed[0].y - 7);
+  const { a, b } = first.breaks[0].segment;
+  assert.equal(first.breaks[0].y, (a.y + b.y) / 2);
 });
 
 test("a surf run passes the view test if and only if one of its breaks could", () => {
@@ -684,4 +689,75 @@ test("tree variants spread evenly over tile cells and clamp out-of-range values"
   assert.equal(grainTileCell(tile, -1), tile.cells[0]);
   assert.equal(grainTileCell(tile, Number.NaN), tile.cells[0]);
   assert.equal(grainTileCell(tile, undefined), tile.cells[0]);
+});
+
+test("beaches meet the sea low while cliffs vary, and neighbors share each drop", () => {
+  for (const biome of [
+    "temperate",
+    "tropical",
+    "alpine",
+    "volcanic",
+    "marsh",
+  ]) {
+    const segments = planShoreline(cove, 811, biome);
+    segments.forEach((s, i) => {
+      const next = segments[(i + 1) % segments.length];
+      assert.equal(s.dropB, next.dropA);
+      assert.ok(s.dropA > 0.25 && s.dropA <= 1);
+    });
+    const waterline = shorelineWaterline(segments, 20);
+    const outline = shorelineOutline(segments);
+    assert.equal(waterline.length, outline.length);
+    waterline.forEach(([x, y], i) => {
+      assert.equal(x, outline[i][0]);
+      assert.ok(y > outline[i][1] + 5 && y <= outline[i][1] + 20);
+    });
+  }
+  const mean = (kind) => {
+    const drops = planShoreline(cove, 811)
+      .filter((s) => s.kind === kind)
+      .map((s) => coastDrop(s));
+    return drops.reduce((sum, drop) => sum + drop, 0) / drops.length;
+  };
+  assert.ok(mean("sand") < mean("rock") - 0.2);
+  // Segments planned before the waterline keep the full face.
+  assert.equal(coastDrop({}), 1);
+  assert.deepEqual(shorelineWaterline([], 20), []);
+});
+
+test("a point on the coast finds the drop of the stretch beside it", () => {
+  const segments = planShoreline(cove, 811);
+  for (const s of segments.filter((_, i) => i % 7 === 0))
+    assert.equal(
+      coastDropAt(segments, (s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2),
+      coastDrop(s),
+    );
+  assert.equal(coastDropAt([], 0, 0), 1);
+});
+
+test("coast runs join one kind end to end around the island", () => {
+  assert.deepEqual(shorelineRuns([]), []);
+  for (const seed of [0, 3, 7, 811]) {
+    const segments = planShoreline(cove, seed);
+    const runs = shorelineRuns(segments);
+    assert.ok(runs.length < segments.length);
+    if (runs.length > 1)
+      runs.forEach((run, i) => {
+        const next = runs[(i + 1) % runs.length];
+        assert.notEqual(run.kind, next.kind);
+        const end = run.points.at(-1),
+          start = next.points[0];
+        assert.ok(Math.hypot(end.x - start.x, end.y - start.y) < 1e-9);
+        assert.ok(Math.abs(end.drop - start.drop) < 1e-9);
+      });
+    // Four pieces per segment, with shared ends counted once per run.
+    assert.equal(
+      runs.reduce((sum, run) => sum + run.points.length - 1, 0),
+      segments.length * 4,
+    );
+  }
+  // Opposed normals (a needle-thin spit) fall back to the segment's own.
+  const [s] = planShoreline(square, 1);
+  const spit = shorelineRuns([s, { ...s, nx: -s.nx, ny: -s.ny }]);
+  assert.ok(spit[0].points.every(({ nx, ny }) => Number.isFinite(nx + ny)));
 });
