@@ -122,6 +122,7 @@ export function createNoticeGates() {
     edge: { armed: true, quietFor: 0 },
     shallows: { armed: true, quietFor: 0 },
     shoal: { armed: true, quietFor: 0 },
+    leadsman: { armed: true, quietFor: 0 },
   };
 }
 

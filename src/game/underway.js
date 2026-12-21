@@ -15,12 +15,20 @@ import { clockTimeOfDay } from "../core/voyage-time.js";
 import {
   SHIP_BOW_CLEARANCE,
   edgeInwardVector,
+  landAhead,
   limitOutwardWind,
+  openWaterHeading,
   recoverFromShallows,
 } from "../core/sailing.js";
-import { selectNearPort, shouldMoorOffPort } from "../core/navigation.js";
+import {
+  compassDirection,
+  selectNearPort,
+  shouldMoorOffPort,
+} from "../core/navigation.js";
 import { guardedShoalExposure } from "../core/port-projects.js";
 import {
+  SHOAL_SAFE_SPEED,
+  SHOAL_STRIKE_EXPOSURE,
   markHazardEncounter,
   roughSeaAtPosition,
   shoalAtPosition,
@@ -48,6 +56,14 @@ import {
 // stays in range until it passes the wider release radius.
 export const DOCK_RADIUS = 78;
 const DOCK_RELEASE_RADIUS = 104;
+// The leadsman calls shoal water this many seconds' sailing ahead of the
+// bow, once she makes way faster than a drift, except where she is making
+// for a harbor: one within this reach of the land ahead and within this
+// arc of her bow.
+const LEADSMAN_SECONDS = 1.2;
+const LEADSMAN_MIN_SPEED = 30;
+const LEADSMAN_HARBOR_REACH = DOCK_RELEASE_RADIUS * 2;
+const LEADSMAN_HARBOR_ARC = 0.7;
 // The chart's north and south edges: the ship is held this far inside them,
 // and is steered back once it sails into the recovery zone.
 export const MAP_MARGIN = 58;
@@ -132,6 +148,68 @@ export function createUnderway(ctx) {
    * "idle" when the ship is not sailing (not started, docked, or a panel or
    * encounter holds the helm), and "sailing" after a full sailing step.
    */
+
+  // The leadsman sounds ahead. With the bow running at a coast that is no
+  // harbor's, or fast into a charted shoal deep enough to strike her, he
+  // calls it a moment before she would touch and says which way open water
+  // lies, so a captain new to these waters can bear away (or, over a shoal,
+  // ease her) instead of running aground. A pilot at the helm needs no
+  // warning.
+  function soundAhead(gates, inp) {
+    if (session.harborPilot || !inp.active) return;
+    if (ship.speed < LEADSMAN_MIN_SPEED) return;
+    const clearOfLand = (px, py) => !onLand(px, py);
+    const clearOfShoals = (px, py) =>
+      (shoalAtPosition({ x: px, y: py }, worldShoals, WORLD.w)?.exposure ?? 0) <
+      SHOAL_STRIKE_EXPOSURE;
+    const sounding = {
+      x: ship.x,
+      y: ship.y,
+      heading: ship.angle,
+      lookahead: SHIP_BOW_CLEARANCE + ship.speed * LEADSMAN_SECONDS,
+    };
+    const land = landAhead({ ...sounding, isOpen: clearOfLand });
+    const shoal =
+      ship.speed > SHOAL_SAFE_SPEED
+        ? landAhead({ ...sounding, isOpen: clearOfShoals })
+        : null;
+    if (land === null && shoal === null) return;
+    if (shoal === null && harborAhead(land)) return;
+    const call = fireNoticeGate(gates.leadsman, !encounterTitleShowing());
+    gates.leadsman = call.gate;
+    if (!call.show) return;
+    const open =
+      openWaterHeading({
+        x: ship.x,
+        y: ship.y,
+        isOpen: (px, py) => clearOfLand(px, py) && clearOfShoals(px, py),
+      }) ?? openWaterHeading({ x: ship.x, y: ship.y, isOpen: clearOfLand });
+    const away = open
+      ? `bear away to the ${compassDirection(open.heading)}`
+      : "bear away";
+    showMessage(
+      shoal !== null && (land === null || shoal <= land)
+        ? `SHOAL WATER AHEAD · the leadsman finds bottom; ease her or ${away}.`
+        : `SHOAL WATER AHEAD · the leadsman finds bottom; ${away}.`,
+      2.6,
+    );
+  }
+
+  // Whether she is making for a harbor whose quay is the coast ahead.
+  function harborAhead(land) {
+    return ports.some((port) => {
+      const dx =
+        ((((port.x - ship.x + WORLD.w / 2) % WORLD.w) + WORLD.w) % WORLD.w) -
+        WORLD.w / 2;
+      const dy = port.y - ship.y;
+      return (
+        Math.hypot(dx, dy) < land + LEADSMAN_HARBOR_REACH &&
+        Math.abs(normalizeAngle(Math.atan2(dy, dx) - ship.angle)) <
+          LEADSMAN_HARBOR_ARC
+      );
+    });
+  }
+
   function advance(dt) {
     // Fleet vessels trade autonomously in real time while the captain is at
     // sea, even with a town dossier or panel open. In port the calendar stands
@@ -162,6 +240,10 @@ export function createUnderway(ctx) {
     const gates = (session.noticeGates ??= createNoticeGates());
     gates.edge = tickNoticeGate(gates.edge, dt);
     gates.shallows = tickNoticeGate(gates.shallows, dt);
+    gates.leadsman = tickNoticeGate(
+      gates.leadsman ?? { armed: true, quietFor: 0 },
+      dt,
+    );
     let inp = readInput();
     // After "Cast off" a harbor pilot takes her out along the plotted course
     // until she clears the harbor or the captain takes the wheel.
@@ -334,6 +416,7 @@ export function createUnderway(ctx) {
       }
       ship.x = nx;
       ship.y = ny;
+      soundAhead(gates, inp);
 
       // Wind and weather change slowly with distance and time.
       game.windAngle += windVeer(dt, d);

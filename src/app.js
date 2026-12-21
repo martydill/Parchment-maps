@@ -80,7 +80,11 @@ import {
   unprojectMapPoint,
   visibleWorldCopies,
 } from "./core/projection.js";
-import { readSailingInput, worldDistanceToLeagues } from "./core/sailing.js";
+import {
+  openWaterHeading,
+  readSailingInput,
+  worldDistanceToLeagues,
+} from "./core/sailing.js";
 import { createGameState } from "./core/state.js";
 import { createMerchantScenario } from "./core/merchant-scenario.js";
 import {
@@ -105,7 +109,11 @@ import {
   LEADERBOARD_LIMIT,
 } from "./core/leaderboard.js";
 import { renderLeaderboard } from "./ui/leaderboard-panel.js";
-import { clearCourse, plotCourse } from "./core/navigation.js";
+import {
+  clearCourse,
+  compassDirection,
+  plotCourse,
+} from "./core/navigation.js";
 import {
   OFFICER_AMBITIONS,
   resolveOfficerAmbition,
@@ -3016,14 +3024,27 @@ function departPort() {
     course && routeGuidanceTo(course)
       ? createHarborPilot(ship.x, ship.y)
       : null;
+  // With no course, say which way open water lies, and lie with her bow
+  // that way, so a new captain does not sail straight onto the coast.
+  const open = session.harborPilot
+    ? null
+    : openWaterHeading({
+        x: ship.x,
+        y: ship.y,
+        isOpen: (x, y) => !onLand(x, y),
+      });
+  if (open) ship.angle = open.heading;
   // Touch screens have no keyboard to mention; a mouse player can use either.
+  const helm = coarse
+    ? "drag the wheel that way"
+    : "steer that way (WASD, arrow keys or the wheel)";
   showMessage(
     session.harborPilot
       ? `Cast off for ${course.name}. The harbor pilot takes her out along your course — ${coarse ? "drag the wheel" : "steer"} to take the helm.`
-      : coarse
-        ? "At anchor. Drag the wheel toward open water to cast off."
-        : "At anchor. Steer toward open water — use WASD / arrow keys or drag the wheel — to cast off.",
-    session.harborPilot ? 4 : 3,
+      : open
+        ? `At anchor. Open water lies to the ${compassDirection(open.heading)} — ${helm} to cast off.`
+        : `At anchor. ${coarse ? "Drag the wheel" : "Steer with WASD / arrow keys or the wheel"} toward open water to cast off.`,
+    session.harborPilot ? 4 : open ? 4.5 : 3,
   );
   saveGameState();
 }

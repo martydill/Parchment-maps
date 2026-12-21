@@ -513,3 +513,79 @@ test("the captain's own helm dismisses the harbor pilot", () => {
   assert.equal(world.session.harborPilot, null);
   assert.ok(!messages(world).some((text) => /hands you the wheel/.test(text)));
 });
+
+test("the leadsman calls a coast ahead before she strikes it", () => {
+  let coast = Infinity;
+  const world = sailing({ onLand: (x) => x > coast }, { input: helm(0) });
+  const { ship } = world;
+  coast = ship.x + 120;
+  Object.assign(ship, { angle: 0, speed: 120 });
+  world.advance(0.05);
+  const [call] = messages(world);
+  assert.match(call, /^SHOAL WATER AHEAD · .*bear away to the (N|NW|W|SW|S)\./);
+  assert.ok(ship.x < coast, "still afloat");
+  // He calls once per incident, however long she keeps on.
+  for (let i = 0; i < 5; i++) world.advance(0.05);
+  assert.equal(
+    messages(world).filter((text) => text.startsWith("SHOAL WATER")).length,
+    1,
+  );
+});
+
+test("the leadsman keeps quiet with no hand on the helm, at a drift, or under the pilot", () => {
+  for (const setup of [
+    { input: idleHelm, speed: 120 },
+    { input: helm(0), speed: 20 },
+    // The pilot steers with the captain's hands off the wheel.
+    { input: idleHelm, speed: 120, pilot: true },
+  ]) {
+    let coast = Infinity;
+    const world = sailing(
+      {
+        onLand: (x) => x > coast,
+        pilotHeading: () => ({ angle: 0 }),
+      },
+      { input: setup.input },
+    );
+    const { ship, session } = world;
+    coast = ship.x + 60;
+    Object.assign(ship, { angle: 0, speed: setup.speed });
+    if (setup.pilot) session.harborPilot = createHarborPilot(ship.x, ship.y);
+    world.advance(0.016);
+    assert.ok(
+      !messages(world).some((text) => text.startsWith("SHOAL WATER")),
+      JSON.stringify(setup),
+    );
+  }
+});
+
+test("making for a harbor, its quay ahead is no shoal", () => {
+  const port = ports[0];
+  const world = sailing(
+    { onLand: (x, y) => Math.abs(y - port.y) < 400 && x > port.x - 30 },
+    { input: helm(0) },
+  );
+  Object.assign(world.ship, {
+    x: port.x - 140,
+    y: port.y,
+    angle: 0,
+    speed: 120,
+  });
+  world.advance(0.016);
+  assert.ok(!messages(world).some((text) => text.startsWith("SHOAL WATER")));
+});
+
+test("the leadsman calls a charted shoal ahead only while she makes way to strike it", () => {
+  const [x, y, rx] = worldShoals[0];
+  for (const [speed, called] of [
+    [120, true],
+    [40, false],
+  ]) {
+    const world = sailing({ onLand: () => false }, { input: helm(0) });
+    Object.assign(world.ship, { x: x - rx - 30, y, angle: 0, speed });
+    world.advance(0.016);
+    const call = messages(world).find((text) => text.startsWith("SHOAL WATER"));
+    if (called) assert.match(call, /ease her or bear away to the \w+\./);
+    else assert.equal(call, undefined);
+  }
+});
