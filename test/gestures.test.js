@@ -13,6 +13,7 @@ import {
   tabKeyIndex,
   tapReach,
   touchSpan,
+  chartPanStepY,
   hudShortcut,
   zoomKeyDirection,
 } from "../src/core/gestures.js";
@@ -151,4 +152,12 @@ test("M and L open the chart and the ledger, unmodified and unrepeated", () => {
   assert.equal(hudShortcut({ key: "l", altKey: true }), null);
   assert.equal(hudShortcut({ key: "m", repeat: true }), null);
   assert.equal(hudShortcut({}), null);
+});
+
+test("the up and down arrows pan a zoomed chart by a quarter of its height", () => {
+  assert.equal(chartPanStepY({ key: "ArrowDown" }, 800), 200);
+  assert.equal(chartPanStepY({ key: "ArrowUp" }, 800), -200);
+  assert.equal(chartPanStepY({ key: "ArrowUp" }, 100), -40);
+  assert.equal(chartPanStepY({ key: "ArrowLeft" }, 800), 0);
+  assert.equal(chartPanStepY({ key: "ArrowDown", altKey: true }, 800), 0);
 });

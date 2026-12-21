@@ -78,6 +78,13 @@ export function chartPanStep({ key, altKey, ctrlKey, metaKey }, width) {
   return direction * Math.max(40, width / 4);
 }
 
+/** How far the up and down arrows pan a zoomed chart, by its height. */
+export function chartPanStepY({ key, altKey, ctrlKey, metaKey }, height) {
+  if (altKey || ctrlKey || metaKey) return 0;
+  const direction = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
+  return direction * Math.max(40, height / 4);
+}
+
 /**
  * Whether a key press belongs to the focused control rather than the helm.
  * Text fields keep every key. Closing a panel returns focus to its HUD
