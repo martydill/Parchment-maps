@@ -148,6 +148,43 @@ test("stores are previewed only on a passage under way", () => {
   assert.equal(condition.seaProvisionStatus(), null, "docked");
 });
 
+test("short rations take morale at sea, and landfall does not charge them twice", () => {
+  let watches = 1;
+  const fixture = createFixture();
+  const condition = createShipCondition({
+    ...fixture,
+    contractCargoCount: () => 0,
+    currentWeather: () => ({ roughness: 0 }),
+    settledVoyageWatches: () => watches,
+    now: () => 0,
+  });
+  const { game, ship } = fixture;
+  Object.assign(game.operations, { provisions: 0, morale: 75 });
+  // Docked or anchored, nothing is eaten and nothing is charged.
+  assert.equal(condition.chargeSeaHunger(), 0);
+  game.departedFromPort = "Somewhere";
+  ship.anchored = false;
+  const first = condition.chargeSeaHunger();
+  assert.ok(first > 0);
+  assert.equal(game.operations.morale, 75 - first);
+  assert.equal(game.operations.hungerCharged, first);
+  // The same watch charges nothing more; the next one does.
+  assert.equal(condition.chargeSeaHunger(), 0);
+  watches = 2;
+  const second = condition.chargeSeaHunger();
+  assert.ok(second > 0);
+  const atSea = game.operations.morale;
+  assert.equal(atSea, 75 - first - second);
+
+  // Landfall settles the passage's other strains but not the hunger again.
+  const fed = condition.passageWear(400, 2).operations;
+  game.operations.hungerCharged = 0;
+  const unfed = condition.passageWear(400, 2).operations;
+  assert.equal(fed.operations.hungerCharged, 0);
+  assert.ok(unfed.operations.morale > 0);
+  assert.equal(fed.operations.morale - unfed.operations.morale, first + second);
+});
+
 test("the hull warning threshold is twenty percent", () => {
   assert.equal(setup().condition.HULL_CRITICAL, 20);
 });

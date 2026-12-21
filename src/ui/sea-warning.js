@@ -107,12 +107,12 @@ export function createSeaWarning(ctx) {
       );
     const stores = seaProvisionStatus();
     if (stores?.shortage)
-      // Morale cannot fall below nothing, so a penalty past what the crew has
-      // left is named for what it does rather than as an impossible figure.
+      // Short rations are charged as they bite (see chargeSeaHunger), so the
+      // warning says what is happening now rather than a bill for landfall.
       warn(
-        stores.moralePenalty >= game.operations.morale
-          ? "STORES EXHAUSTED · short rations will leave the crew with no morale at landfall; make port"
-          : `STORES EXHAUSTED · short rations cost about ${stores.moralePenalty} morale at landfall; make port`,
+        game.operations.morale <= 0
+          ? "STORES EXHAUSTED · the hungry crew has no morale left; make port"
+          : "STORES EXHAUSTED · short rations cost morale every watch; make port",
         "danger",
       );
     else if (stores && stores.watchesLeft <= 1)

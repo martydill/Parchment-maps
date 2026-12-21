@@ -215,8 +215,22 @@ export function createShipCondition(ctx) {
     );
   }
 
+  // Short rations bite as the stores give out, not only at landfall: morale
+  // falls watch by watch while the crew goes hungry, and docking settles only
+  // what the passage has not already taken.
+  function chargeSeaHunger() {
+    const stores = seaProvisionStatus();
+    if (!stores) return 0;
+    const due = stores.moralePenalty - game.operations.hungerCharged;
+    if (!(due > 0)) return 0;
+    game.operations.hungerCharged = stores.moralePenalty;
+    game.operations.morale = Math.max(0, game.operations.morale - due);
+    return due;
+  }
+
   return {
     HULL_CRITICAL,
+    chargeSeaHunger,
     PASSAGE_SETTLE_DISTANCE,
     activeShipClass,
     applyShipUpgrades,

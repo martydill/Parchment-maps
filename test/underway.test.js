@@ -353,6 +353,15 @@ test("a slow ship by an expedition site or a find can act on it", () => {
   assert.notEqual(finder.session.nearDiscovery, find);
 });
 
+test("a crew on short rations loses morale while still at sea", () => {
+  const world = sailing({ onLand: () => false }, { input: helm(0, 1) });
+  world.game.departedFromPort = ports[0].name;
+  Object.assign(world.game.operations, { provisions: 0, morale: 80 });
+  for (let step = 0; step < 30 * 25; step++) world.advance(1 / 30);
+  assert.ok(world.game.operations.hungerCharged > 0);
+  assert.ok(world.game.operations.morale < 80, "hunger bites under way");
+});
+
 test("a find beside a quay can be investigated from the harbor's roads", () => {
   const world = sailing({ onLand: () => false });
   const { wrappedDistance } = world;

@@ -87,6 +87,7 @@ export function createUnderway(ctx) {
     advanceUnderwayTime,
     announceHonors,
     camera,
+    chargeSeaHunger,
     checkRumorLeads,
     combatReportOpen,
     currentWeather,
@@ -327,7 +328,10 @@ export function createUnderway(ctx) {
       const d = Math.hypot(nx - ship.x, ny - ship.y);
       game.voyageDistance += d;
       recordVoyageWeather(game.voyageWeather, d, currentWeather().roughness);
-      if (d > 0.1) advanceUnderwayTime(dt);
+      if (d > 0.1) {
+        advanceUnderwayTime(dt);
+        chargeSeaHunger();
+      }
       ship.x = nx;
       ship.y = ny;
 

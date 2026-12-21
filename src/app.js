@@ -544,6 +544,7 @@ const {
   operationalShipStats,
   passageWear,
   projectedPassageOperations,
+  chargeSeaHunger,
   seaProvisionStatus,
   shipDamageState,
 } = createShipCondition({
@@ -2291,6 +2292,7 @@ const underway = createUnderway({
   advanceUnderwayTime,
   announceHonors,
   camera,
+  chargeSeaHunger,
   checkRumorLeads,
   combatReportOpen: (...args) => combatReportOpen(...args),
   currentWeather,
