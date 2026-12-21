@@ -84,6 +84,7 @@ export function estimateChange(current, preview) {
   };
   return {
     days: change("days"),
+    watches: change("watches"),
     provisionsNeeded: change("provisionsNeeded"),
     conditionRisk: change("conditionRisk"),
   };

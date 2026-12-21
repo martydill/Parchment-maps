@@ -172,7 +172,7 @@ try {
     );
     assert.match(
       await page.locator("#departureReadiness").innerText(),
-      /~\d+ days? · \d+ stores/,
+      /~\d+ (?:days?|watch(?:es)?) · \d+ stores/,
     );
     await activate(
       board.getByRole("button", { name: /Urgent dispatch to Drazh Ovek/ }),

@@ -86,7 +86,7 @@ import {
 import { intelEffectText } from "../core/intelligence.js";
 import { voyageWarnings } from "../core/guidance.js";
 import { CONTRACT_ESTIMATE_SHARE } from "../core/contracts.js";
-import { WATCHES_PER_DAY } from "../core/voyage-time.js";
+import { WATCHES_PER_DAY, arrivalDayAfter } from "../core/voyage-time.js";
 import { crewReadiness, previewShoreLeave } from "../core/crew-readiness.js";
 import { clearCourse, plotCourse } from "../core/navigation.js";
 import {
@@ -864,7 +864,9 @@ function passageEstimate(destination, plan) {
     getPortByName(destination),
     plan,
   );
-  const arrivalDay = game.day + estimate.days;
+  // Reckoned from the hour she sails, so a short hop begun in the morning
+  // arrives the same day rather than "tomorrow".
+  const arrivalDay = arrivalDayAfter(game.day, game.clock, estimate.watches);
   const full = {
     destination,
     ...estimate,
@@ -873,7 +875,11 @@ function passageEstimate(destination, plan) {
     // estimate, so the panel gives the range.
     earliestArrivalDay: Math.min(
       arrivalDay,
-      game.day + Math.max(1, Math.round(briskPassageDays(estimate))),
+      arrivalDayAfter(
+        game.day,
+        game.clock,
+        briskPassageDays(estimate) * WATCHES_PER_DAY,
+      ),
     ),
   };
   return {
