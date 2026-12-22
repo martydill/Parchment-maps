@@ -40,18 +40,23 @@ export function createHarborLightRendering(ctx) {
     c.save();
     for (const port of ports) {
       if (!isWorldCircleInViewport(port.x, port.y, 60, z)) continue;
-      if (!pointCurrentlyVisible(port.x, port.y)) continue;
+      const inSight = pointCurrentlyVisible(port.x, port.y);
       const placement = portMiniaturePlacements.get(port.name);
-      if (placement && isWorldPointExplored(placement.x, placement.y)) {
+      if (
+        placement &&
+        (isWorldPointExplored(placement.x, placement.y) ||
+          isWorldPointExplored(port.x, port.y))
+      ) {
         c.save();
         c.translate(nearestWrappedX(placement.x, camera.x), placement.y);
         c.scale(placement.scale, placement.scale);
-        // A known harbor's practical lights remain visible through the coastal
-        // haze, while its architecture keeps the softer underlying pigments.
-        c.globalAlpha = baseAlpha * 0.62;
-        chartPortArt.drawLights(c, port.name, lighting);
+        // A known harbor's practical lights carry through the coastal haze,
+        // fainter for a town beyond the ship's own sight.
+        c.globalAlpha = baseAlpha * (inSight ? 1 : 0.75);
+        chartPortArt.drawLights(c, port.name, lighting, stamp);
         c.restore();
       }
+      if (!inSight) continue;
       c.save();
       c.translate(nearestWrappedX(port.x, camera.x), port.y);
       c.globalAlpha = baseAlpha * strength * 0.42;

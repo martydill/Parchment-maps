@@ -209,6 +209,36 @@ test("cached roof and dock accents follow the harbor heading and stay selective 
   }
 });
 
+test("a harbor at night shows lit panes and lamplight, and none by day", () => {
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({ getContext: () => canvasContext().context }),
+  };
+  try {
+    const cache = createPortMiniatureCache();
+    const name = PORT_NAMES.velquorin;
+    const lights = (time) => {
+      const { context, fills } = canvasContext();
+      const images = [];
+      context.drawImage = (image) => images.push(image);
+      cache.draw(canvasContext().context, name, {}, 0, sceneLighting(time));
+      cache.drawLights(context, name, sceneLighting(time), "halo");
+      return { fills, images };
+    };
+    const night = lights(0);
+    assert.ok(night.fills.some((fill) => /^rgba\(255,222,150,/.test(fill)));
+    // The plate itself is lifted out of the dark, then each pane gets a halo.
+    assert.notEqual(night.images[0], "halo");
+    const halos = night.images.filter((image) => image === "halo").length;
+    assert.ok(halos > 3 && halos === night.images.length - 1);
+    const day = lights(0.5);
+    assert.deepEqual([day.fills, day.images], [[], []]);
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
+
 test("all harbor silhouettes and live activity render with finite coordinates", () => {
   for (const name of Object.values(PORT_NAMES)) {
     for (const heading of [-Math.PI, -0.34, Math.PI / 2]) {
@@ -279,7 +309,7 @@ test("harbor architecture plates reuse artwork and refresh when development or h
       sceneLighting(0),
     );
     assert.ok(canvases[0].fills.length > beforeNight);
-    assert.ok(canvases[0].fills.includes("rgba(12,24,48,0.48)"));
+    assert.ok(canvases[0].fills.includes("rgba(12,24,48,0.16)"));
     const nightFills = canvases[0].fills.length;
     cache.draw(
       context,
@@ -340,7 +370,7 @@ test("harbor architecture plates reuse artwork and refresh when development or h
       seasonalAppearance(37),
     );
     assert.ok(canvases[0].fills.length > winterDay);
-    assert.ok(canvases[0].fills.includes("rgba(12,24,48,0.48)"));
+    assert.ok(canvases[0].fills.includes("rgba(12,24,48,0.16)"));
     const winterNight = canvases[0].fills.length;
     cache.draw(
       context,

@@ -1,3 +1,4 @@
+import { coastDropAt } from "./core/shoreline.js";
 import { riverWidthAt } from "./core/rivers.js";
 import { mixSeasonColor } from "./core/seasons.js";
 
@@ -65,19 +66,25 @@ function wash(c, x, y, rx, ry, angle, opacity) {
   c.restore();
 }
 
+// How far a river falls from the raised land to the sea at its mouth.
+function mouthDrop({ x, y, direction }, coastDepth, shoreline) {
+  return direction.y > 0 ? coastDepth * coastDropAt(shoreline, x, y) : 0;
+}
+
 // Baked before the islands: sediment feathers into the sea, and every land
 // surface and raised coastal face naturally occludes the wash.
-export function drawRiverSediment(c, details, coastDepth) {
+export function drawRiverSediment(c, details, coastDepth, shoreline = []) {
   for (const mouth of details.mouths) {
     const { direction: d, plumeLength: length } = mouth;
     const angle = Math.atan2(d.y, d.x);
+    const drop = mouthDrop(mouth, coastDepth, shoreline);
     for (let lobe = 0; lobe < 4; lobe++) {
       const along = length * (0.1 + lobe * 0.2);
       const drift = Math.sin(lobe * 1.9) * length * 0.08;
       wash(
         c,
         mouth.x + d.x * along - d.y * drift,
-        mouth.y + d.y * along + d.x * drift + (d.y > 0 ? coastDepth : 0),
+        mouth.y + d.y * along + d.x * drift + drop,
         length * (0.34 + lobe * 0.055),
         mouth.width * (0.8 + lobe * 0.65),
         angle,
@@ -87,14 +94,14 @@ export function drawRiverSediment(c, details, coastDepth) {
   }
 }
 
-export function drawRiverMouths(c, details, coastDepth) {
+export function drawRiverMouths(c, details, coastDepth, shoreline = []) {
   c.save();
   c.lineJoin = "round";
   for (const mouth of details.mouths) {
     const { direction: d, width: w } = mouth;
     // A short tidal throat crosses the raised coastline into the sea plane.
     // On back-facing shores the land surface hides the vertical drop.
-    const drop = d.y > 0 ? coastDepth : 0;
+    const drop = mouthDrop(mouth, coastDepth, shoreline);
     c.beginPath();
     c.moveTo(
       mouth.x - d.x * 6 - d.y * w * 0.4,

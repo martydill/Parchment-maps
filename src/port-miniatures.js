@@ -16,6 +16,9 @@ import { portPlateLighting } from "./core/port-scene.js";
 
 let miniatureLighting = sceneLighting();
 let capturedLightEdges = null;
+// Lit panes of the plate being painted, as projected corners. A wall painted
+// later hides the panes behind it, so what remains is what the eye can see.
+let capturedWindows = null;
 
 const foundryGlowStyle = createAlphaPalette("249,148,68", 0.26, 0.38, 128);
 const foundrySparkStyle = createAlphaPalette("255,183,86", 0, 0.7, 128);
@@ -241,6 +244,8 @@ export function createPortMiniatureCache(resolution = 2) {
         const lightEdges = [];
         const previousCapture = capturedLightEdges;
         capturedLightEdges = lightEdges;
+        capturedWindows = [];
+        let windows;
         try {
           drawPortMiniature(
             art,
@@ -250,35 +255,57 @@ export function createPortMiniatureCache(resolution = 2) {
             plateLighting,
             season,
           );
+          windows = capturedWindows;
         } finally {
           capturedLightEdges = previousCapture;
+          capturedWindows = null;
         }
         art.save();
         art.globalCompositeOperation = "source-atop";
-        art.fillStyle = `rgba(12,24,48,${plateLighting.night * 0.48})`;
+        // The night wash over the whole chart darkens the plate again, so this
+        // only cools the masonry.
+        art.fillStyle = `rgba(12,24,48,${plateLighting.night * 0.16})`;
         art.fillRect(-112, -136, 224, 224);
         art.fillStyle = `rgba(225,116,58,${plateLighting.dusk * 0.12})`;
         art.fillRect(-112, -136, 224, 224);
         art.fillStyle = `rgba(63,96,128,${plateLighting.storm * 0.15})`;
         art.fillRect(-112, -136, 224, 224);
         art.restore();
-        plate = { key, canvas, lightEdges, staleFrames: 0 };
+        plate = { key, canvas, lightEdges, windows, staleFrames: 0 };
         plates.set(name, plate);
       }
       drawTidalPierSupports(c, name, time, evolution, heading, lighting);
       c.drawImage(plate.canvas, -112, -136, 224, 224);
       return true;
     },
-    // Reuse the exact projected architecture edges above the night/weather
-    // wash. Only currently visible ports receive these practical highlights.
-    drawLights(c, name, lighting) {
+    // The town by its own lamplight, painted above the night and weather wash:
+    // the plate lifted out of the dark, a pool of light on the ground around
+    // it, then edges and panes at the exact places the plate drew them.
+    // `halo`, a round glow image, is laid over each pane when given.
+    drawLights(c, name, lighting, halo = null) {
       const plate = plates.get(name);
       const { amber } = lightingHierarchy(1, lighting);
       if (!plate || amber < 0.01) return;
       c.save();
+      const alpha = c.globalAlpha;
+      c.globalAlpha = alpha * amber * 0.7;
+      c.drawImage(plate.canvas, -112, -136, 224, 224);
       const scale = SCENES.get(name).layout.scale;
-      c.scale(scale, scale);
+      c.globalAlpha = alpha;
+      const pool = c.createRadialGradient(0, 0, 4, 0, 0, 96);
+      pool.addColorStop(0, `rgba(236,146,58,${amber * 0.5})`);
+      pool.addColorStop(0.4, `rgba(214,122,46,${amber * 0.3})`);
+      pool.addColorStop(0.75, `rgba(190,104,44,${amber * 0.09})`);
+      pool.addColorStop(1, "rgba(180,96,44,0)");
+      c.fillStyle = pool;
+      c.save();
+      c.scale(1, 0.8);
+      c.beginPath();
+      c.arc(0, 0, 96, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
       c.globalCompositeOperation = "screen";
+      c.scale(scale, scale);
       c.strokeStyle = `rgba(255,199,112,${amber * 0.72})`;
       c.lineWidth = 0.85;
       c.lineCap = "round";
@@ -288,6 +315,33 @@ export function createPortMiniatureCache(resolution = 2) {
         c.lineTo(...b);
       }
       c.stroke();
+      if (plate.windows.length) {
+        const panes = (spread) => {
+          c.beginPath();
+          for (const { x, y, corners } of plate.windows) {
+            corners.forEach(([px, py], index) => {
+              const wx = x + (px - x) * spread,
+                wy = y + (py - y) * spread;
+              if (index) c.lineTo(wx, wy);
+              else c.moveTo(wx, wy);
+            });
+            c.closePath();
+          }
+          c.fill();
+        };
+        // Glow spilling round each frame, then the bright pane.
+        c.fillStyle = `rgba(255,160,66,${amber * 0.4})`;
+        panes(2.6);
+        if (halo) {
+          c.globalAlpha = alpha * amber * 0.5;
+          for (const { x, y } of plate.windows)
+            c.drawImage(halo, x - 9, y - 9, 18, 18);
+          c.globalAlpha = alpha;
+        }
+        c.globalCompositeOperation = "source-over";
+        c.fillStyle = `rgba(255,222,150,${amber * 0.95})`;
+        panes(1.15);
+      }
       c.restore();
     },
   };
@@ -329,6 +383,21 @@ function point(u, v, height = 0) {
 let faceX = new Float64Array(32);
 let faceY = new Float64Array(32);
 
+// Whether the corners now in faceX and faceY enclose a point.
+function faceCovers(count, x, y) {
+  let inside = false;
+  for (let i = 0, j = count - 1; i < count; j = i++) {
+    if (
+      faceY[i] > y !== faceY[j] > y &&
+      x <
+        ((faceX[j] - faceX[i]) * (y - faceY[i])) / (faceY[j] - faceY[i]) +
+          faceX[i]
+    )
+      inside = !inside;
+  }
+  return inside;
+}
+
 function face(c, vertices, fill, stroke = INK, width = 0.48) {
   const count = vertices.length;
   if (faceX.length < count) {
@@ -352,6 +421,10 @@ function face(c, vertices, fill, stroke = INK, width = 0.48) {
     }
   }
   c.closePath();
+  if (capturedWindows?.length && fill.charCodeAt(0) === 35)
+    capturedWindows = capturedWindows.filter(
+      (pane) => !faceCovers(count, pane.x, pane.y),
+    );
   const a = vertices[0],
     b = vertices[1],
     d = vertices[2];
@@ -552,19 +625,26 @@ function landform(c, outline, base, top, color, edge) {
 }
 
 function windowFront(c, u, v, z, size = 2.6, lit = false) {
+  const pane = [
+    [u - size / 2, v, z],
+    [u + size / 2, v, z],
+    [u + size / 2, v, z + size * 1.45],
+    [u - size / 2, v, z + size * 1.45],
+  ];
+  const glowing =
+    miniatureLighting.night > 0.4 && (lit || variation(u, v + z) > 0.5);
+  if (glowing && capturedWindows) {
+    const corners = pane.map((corner) => point(...corner));
+    capturedWindows.push({
+      corners,
+      x: (corners[0][0] + corners[2][0]) / 2,
+      y: (corners[0][1] + corners[2][1]) / 2,
+    });
+  }
   face(
     c,
-    [
-      [u - size / 2, v, z],
-      [u + size / 2, v, z],
-      [u + size / 2, v, z + size * 1.45],
-      [u - size / 2, v, z + size * 1.45],
-    ],
-    miniatureLighting.night > 0.4 && (lit || variation(u, v + z) > 0.68)
-      ? "rgba(255,199,108,.95)"
-      : lit
-        ? "#bc965b"
-        : "#685d4c",
+    pane,
+    glowing ? "rgba(255,199,108,.95)" : lit ? "#bc965b" : "#685d4c",
     "#cbb99a",
     0.4,
   );

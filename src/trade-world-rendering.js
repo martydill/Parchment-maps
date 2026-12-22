@@ -165,7 +165,10 @@ export function createTradeWorldRendering(ctx) {
       const evolution = harborEvolution(port);
       if (
         isWorldCircleInViewport(placement.x, placement.y, 52, z) &&
-        isWorldPointExplored(placement.x, placement.y)
+        // The town stands inland of its harbor, where a coastal sight line may
+        // never reach; a charted harbor is enough to know it.
+        (isWorldPointExplored(placement.x, placement.y) ||
+          isWorldPointExplored(port.x, port.y))
       ) {
         c.save();
         c.translate(nearestWrappedX(placement.x, camera.x), placement.y);

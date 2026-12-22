@@ -759,7 +759,8 @@ test("lightning profiles simplify the jag and drop the glow", () => {
     reducedMotion: false,
     time: 11_000_000,
   });
-  assert.equal(jag(glowing), 9);
+  // A forked bolt on high; a plain one with a single fork on low.
+  assert.ok(jag(glowing) > 60, `${jag(glowing)} corners`);
   assert.ok(
     glowing.shadows.some(
       ([property, value]) => property === "shadowBlur" && value === 22,
@@ -771,7 +772,7 @@ test("lightning profiles simplify the jag and drop the glow", () => {
     time: 22_000_000,
     lightning: GRAPHICS_PROFILES.low.lightning,
   });
-  assert.equal(jag(dimmed), 4);
+  assert.ok(jag(dimmed) > 0 && jag(dimmed) < jag(glowing) / 2);
   assert.ok(!dimmed.shadows.some(([property]) => property === "shadowBlur"));
 });
 

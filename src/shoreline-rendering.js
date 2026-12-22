@@ -1,10 +1,13 @@
 import {
+  coastDrop,
   planPigmentGrains,
   planTidalPatchShapes,
   sampleShoreBreak,
   SURF_GRAIN,
   shorelineEdge,
   shorelineMaterialRibbons,
+  shorelineRuns,
+  shorelineWaterline,
   TIDAL_ROCK_OUTLINE,
   TIDAL_SAND_CURVES,
   tidalPool,
@@ -60,7 +63,7 @@ export function drawTidalShore(c, patch, depth, tide) {
   const sand = patch.kind === "sand";
   const paths = tidalPathsOf(sand ? "sand" : "rock");
   c.save();
-  c.translate(patch.x, patch.y + depth);
+  c.translate(patch.x, patch.y + depth * (patch.drop ?? 1));
   c.rotate(patch.angle);
   c.scale(patch.along, patch.across * (0.25 + tide.exposure * 0.75));
   c.globalAlpha *= tide.exposure;
@@ -99,13 +102,15 @@ const materials = {
     pool: "59,65,55",
     water: "56,116,113",
     edge: "#b3b196",
-    face: "#636f64",
+    face: "#6d7769",
+    wet: "#3f4f49",
   },
   basalt: {
     pool: "44,53,52",
     water: "41,96,104",
     edge: "#656d60",
     face: "#3b4b49",
+    wet: "#26393a",
   },
   marsh: {
     pool: "49,79,61",
@@ -115,11 +120,9 @@ const materials = {
   },
 };
 
-function polygonPath(c, poly, drop = 0) {
+function polygonPath(c, poly) {
   c.beginPath();
-  poly.forEach(([x, y], i) =>
-    i ? c.lineTo(x, y + drop) : c.moveTo(x, y + drop),
-  );
+  poly.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
   c.closePath();
 }
 
@@ -180,10 +183,10 @@ export function drawPigmentGranulation(
 // These gradients are baked into the chart once, never allocated per frame.
 export function drawCoastalWater(c, poly, segments, depth) {
   c.save();
-  for (const drop of [0, depth]) {
+  const xs = poly.map(([x]) => x),
+    ys = poly.map(([, y]) => y);
+  for (const outline of [poly, shorelineWaterline(segments, depth)]) {
     c.beginPath();
-    const xs = poly.map(([x]) => x),
-      ys = poly.map(([, y]) => y);
     const left = Math.min(...xs) - 150,
       top = Math.min(...ys) - 150;
     c.rect(
@@ -192,15 +195,13 @@ export function drawCoastalWater(c, poly, segments, depth) {
       Math.max(...xs) - left + 150,
       Math.max(...ys) - top + depth + 150,
     );
-    poly.forEach(([x, y], i) =>
-      i ? c.lineTo(x, y + drop) : c.moveTo(x, y + drop),
-    );
+    outline.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
     c.closePath();
     c.clip("evenodd");
   }
   for (const s of segments) {
     const x = (s.a.x + s.b.x) / 2 + s.nx * 5;
-    const y = (s.a.y + s.b.y) / 2 + depth + s.ny * 5;
+    const y = (s.a.y + s.b.y) / 2 + depth * coastDrop(s) + s.ny * 5;
     wash(
       c,
       x,
@@ -225,81 +226,197 @@ export function drawCoastalWater(c, poly, segments, depth) {
   c.restore();
 }
 
+// The outline of a horizontal band of a coast's face. `from` and `to` are
+// shares of the way from the raised edge (0) down to the waterline (1), and
+// `sway` wanders each edge up and down so bands never run parallel.
+function facePoint(point, share, depth, sway, out = 0) {
+  const wander =
+    Math.sin(point.phase * 2.1 + share * 5) * 0.6 +
+    Math.sin(point.phase * 5.3 + share * 9) * 0.4;
+  return [
+    point.x + point.nx * out,
+    point.y +
+      depth * point.drop * (share + wander * sway) +
+      point.ny * out * (1 + wander * 0.4),
+  ];
+}
+function bandPath(c, points, depth, { from, to, sway = 0, out = 0 }) {
+  polygonPath(c, [
+    ...points.map((point) => facePoint(point, from, depth, from ? sway : 0)),
+    ...points.map((point) => facePoint(point, to, depth, sway, out)).reverse(),
+  ]);
+}
+
+// Beaches and marsh banks: one continuous slope from the dry ground at the
+// top, through damp sand, to a wet edge the sea shows through.
+const SOFT_BANDS = {
+  sand: [
+    { from: 0, to: 0.98, out: 1.5, color: "rgba(222,199,146,.55)" },
+    { from: 0, to: 0.8, sway: 0.07, color: "rgba(229,207,154,.8)" },
+    { from: 0, to: 0.5, sway: 0.12, color: "rgba(233,214,164,.75)" },
+    { from: 0.52, to: 0.94, sway: 0.1, color: "rgba(150,122,78,.2)" },
+    { from: 0.74, to: 1, sway: 0.08, out: 1, color: "rgba(96,104,82,.22)" },
+  ],
+  marsh: [
+    { from: 0, to: 0.98, out: 1.2, color: "rgba(104,130,92,.6)" },
+    { from: 0, to: 0.72, sway: 0.1, color: "rgba(127,150,112,.75)" },
+    { from: 0.6, to: 1, sway: 0.1, color: "rgba(52,82,66,.3)" },
+  ],
+};
+
+function drawSoftFace(c, run, depth) {
+  for (const band of SOFT_BANDS[run.kind]) {
+    bandPath(c, run.points, depth, band);
+    c.fillStyle = band.color;
+    c.fill();
+  }
+}
+
+// A stretch of cliff. Neighbors overlap by a hair, so no undercoat shows
+// between them as a line of upright posts.
+const FACE_OVERLAP = 0.6;
+function drawStoneFace(c, s, depth) {
+  const material = materials[s.kind];
+  const edge = shorelineEdge(s);
+  const foot = edge.map(([x, y], step) => [
+    x,
+    y + depth * coastDrop(s, step / 4),
+  ]);
+  const drop = depth * coastDrop(s);
+  const ox = s.tx * FACE_OVERLAP,
+    oy = s.ty * FACE_OVERLAP;
+  const [ax, ay] = edge[0],
+    [bx, by] = edge.at(-1);
+  polygonPath(c, [
+    [ax - ox, ay - oy],
+    ...edge,
+    [bx + ox, by + oy],
+    [foot.at(-1)[0] + ox, foot.at(-1)[1] + oy],
+    ...[...foot].reverse(),
+    [foot[0][0] - ox, foot[0][1] - oy],
+  ]);
+  // Shade perpendicular to the edge so adjacent subdivisions agree along the
+  // entire sloping coast, rather than revealing separate rectangular tiles.
+  const face = c.createLinearGradient(
+    s.a.x,
+    s.a.y,
+    s.a.x + s.nx * s.ny * drop,
+    s.a.y + s.ny * s.ny * drop,
+  );
+  face.addColorStop(0, material.edge);
+  face.addColorStop(0.14, material.edge);
+  face.addColorStop(0.78, material.face);
+  // The tide keeps the foot of the rock dark.
+  face.addColorStop(1, material.wet);
+  c.fillStyle = face;
+  c.fill();
+  // Broken planes: a shadowed cleft leaning one way and a lit slab the other.
+  const at = (along, down) => [
+    s.a.x + (s.b.x - s.a.x) * along,
+    s.a.y + (s.b.y - s.a.y) * along + drop * down,
+  ];
+  const lean = s.grain - 0.5;
+  polygonPath(c, [
+    at(0.1 + s.grain * 0.3, 0.06),
+    at(0.42 + s.grain * 0.3, 0.12),
+    at(0.5 + lean * 0.6, 0.62),
+    at(0.36 + lean, 0.98),
+    at(0.06 + lean * 0.4, 0.94),
+    at(0.2 + lean * 0.3, 0.5),
+  ]);
+  c.fillStyle = `rgba(28,42,40,${0.1 + s.grain * 0.14})`;
+  c.fill();
+  if (s.grain < 0.55) {
+    polygonPath(c, [
+      at(0.55, 0.16),
+      at(0.94, 0.1),
+      at(0.86 + lean * 0.2, 0.44),
+      at(0.62, 0.52 + s.grain * 0.2),
+    ]);
+    c.fillStyle = "rgba(226,219,184,.2)";
+    c.fill();
+  }
+  if (s.grain > 0.58) {
+    c.save();
+    polygonPath(c, [...edge, ...[...foot].reverse()]);
+    c.clip();
+    // Short, wandering strata and diagonal faults leave generous gaps.
+    // Their spacing follows the rock grain rather than repeating contour bands.
+    c.lineCap = "round";
+    for (let layer = 0; layer < 2; layer++) {
+      const along = s.length * (0.12 + layer * 0.23);
+      const down = drop * (0.28 + layer * 0.31 + s.grain * 0.12);
+      const x = s.a.x + s.tx * along;
+      const y = s.a.y + s.ty * along + down;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + s.tx * s.length * 0.19, y + s.ty * s.length * 0.19 - 0.7);
+      c.lineTo(x + s.tx * s.length * 0.47, y + s.ty * s.length * 0.47 + 0.4);
+      c.strokeStyle = layer ? "rgba(32,49,43,.38)" : "rgba(237,225,180,.5)";
+      c.lineWidth = 0.45 + s.grain * 0.22;
+      c.stroke();
+    }
+    c.beginPath();
+    c.moveTo(...at(0.32, 0.04));
+    c.lineTo(...at(0.48, 0.43));
+    c.lineTo(...at(0.4, 0.8));
+    c.strokeStyle = "rgba(29,43,36,.42)";
+    c.lineWidth = 0.6;
+    c.stroke();
+    c.restore();
+  }
+}
+
+// Fallen blocks lie at the foot of the cliff, half in the water.
+function drawFallenRock(c, s, depth) {
+  if (s.grain < 0.5) return;
+  const material = materials[s.kind];
+  const blocks = s.grain > 0.8 ? 3 : 2;
+  for (let block = 0; block < blocks; block++) {
+    const roll = (s.grain * (37 + block * 19)) % 1;
+    const along = (block + 0.2 + roll * 0.6) / blocks;
+    const drop = depth * coastDrop(s, along);
+    const size = Math.min(4.6, drop * 0.24) * (0.45 + roll * 0.55);
+    const x = s.a.x + (s.b.x - s.a.x) * along;
+    const y = s.a.y + (s.b.y - s.a.y) * along + drop + size * (roll - 0.3);
+    c.fillStyle = "rgba(24,52,54,.3)";
+    c.beginPath();
+    c.ellipse(x, y + size * 0.45, size * 1.35, size * 0.5, 0, 0, Math.PI * 2);
+    c.fill();
+    const top = [
+      [x - size, y + size * 0.3],
+      [x - size * 0.7, y - size * (0.35 + roll * 0.25)],
+      [x + size * (roll - 0.5) * 0.5, y - size * 0.8],
+      [x + size * 0.75, y - size * 0.3],
+      [x + size, y + size * 0.35],
+    ];
+    polygonPath(c, [...top, [x, y + size * 0.6]]);
+    c.fillStyle = material.face;
+    c.fill();
+    polygonPath(c, [...top.slice(1, 4), [x - size * 0.1, y - size * 0.05]]);
+    c.fillStyle = material.edge;
+    c.fill();
+  }
+}
+
 export function drawCoastalFaces(c, segments, depth) {
   if (depth <= 0) return;
   c.save();
-  for (const s of segments) {
-    if (s.ny <= 0) continue;
-    const material = materials[s.kind];
-    const stone = s.kind === "rock" || s.kind === "basalt";
-    const edge = shorelineEdge(s);
-    c.save();
-    polygonPath(c, [
-      ...edge,
-      ...edge
-        .slice()
-        .reverse()
-        .map(([x, y]) => [x, y + depth]),
-    ]);
-    c.clip();
-    // Shade perpendicular to the edge so adjacent subdivisions agree along
-    // the entire sloping coast, rather than revealing separate rectangular tiles.
-    const face = c.createLinearGradient(
-      s.a.x,
-      s.a.y,
-      s.a.x + s.nx * s.ny * depth,
-      s.a.y + s.ny * s.ny * depth,
-    );
-    face.addColorStop(0, material.edge);
-    // Soft shores read as a continuous slope; only stone has a shaded undercut.
-    face.addColorStop(stone ? 0.18 : 0.72, material.edge);
-    face.addColorStop(1, material.face);
-    c.fillStyle = face;
+  const stone = segments.filter(
+    (s) => s.ny > 0 && (s.kind === "rock" || s.kind === "basalt"),
+  );
+  for (const s of stone) drawStoneFace(c, s, depth);
+  const runs = shorelineRuns(segments);
+  for (const run of runs) if (SOFT_BANDS[run.kind]) drawSoftFace(c, run, depth);
+  for (const run of runs) {
+    if (run.kind === "marsh") continue;
+    // A broken lace of still foam seats the coast in the water.
+    bandPath(c, run.points, depth, { from: 0.97, to: 1, sway: 0.03, out: 1.8 });
+    c.fillStyle =
+      run.kind === "sand" ? "rgba(250,243,216,.5)" : "rgba(232,238,218,.3)";
     c.fill();
-    if (stone && s.grain > 0.58) {
-      polygonPath(c, [
-        [s.a.x, s.a.y + depth * 0.2],
-        [s.b.x, s.b.y + depth * (0.25 + s.grain * 0.3)],
-        [s.b.x - s.tx * s.length * 0.3, s.b.y + depth],
-        [s.a.x, s.a.y + depth],
-      ]);
-      c.fillStyle = "rgba(28,46,40,.18)";
-      c.fill();
-      // Short, wandering strata and diagonal faults leave generous gaps.
-      // Their spacing follows the rock grain rather than repeating contour bands.
-      c.lineCap = "round";
-      for (let layer = 0; layer < 2; layer++) {
-        const along = s.length * (0.12 + layer * 0.23);
-        const drop = depth * (0.28 + layer * 0.31 + s.grain * 0.12);
-        const x = s.a.x + s.tx * along;
-        const y = s.a.y + s.ty * along + drop;
-        c.beginPath();
-        c.moveTo(x, y);
-        c.lineTo(x + s.tx * s.length * 0.19, y + s.ty * s.length * 0.19 - 0.7);
-        c.lineTo(x + s.tx * s.length * 0.47, y + s.ty * s.length * 0.47 + 0.4);
-        c.strokeStyle = layer ? "rgba(32,49,43,.38)" : "rgba(237,225,180,.5)";
-        c.lineWidth = 0.45 + s.grain * 0.22;
-        c.stroke();
-      }
-      c.beginPath();
-      c.moveTo(
-        s.a.x + s.tx * s.length * 0.32,
-        s.a.y + s.ty * s.length * 0.32 + 1,
-      );
-      c.lineTo(
-        s.a.x + s.tx * s.length * 0.48,
-        s.a.y + s.ty * s.length * 0.48 + depth * 0.43,
-      );
-      c.lineTo(
-        s.a.x + s.tx * s.length * 0.4,
-        s.a.y + s.ty * s.length * 0.4 + depth * 0.8,
-      );
-      c.strokeStyle = "rgba(29,43,36,.42)";
-      c.lineWidth = 0.6;
-      c.stroke();
-    }
-    c.restore();
   }
+  for (const s of stone) drawFallenRock(c, s, depth);
   c.restore();
 }
 
@@ -308,6 +425,8 @@ export function drawCoastalLand(c, poly, segments) {
   polygonPath(c, poly);
   c.clip();
   for (const s of segments) {
+    // Sand carries onto the land; only other shores darken at their edge.
+    const sand = s.kind === "sand";
     wash(
       c,
       (s.a.x + s.b.x) / 2 - s.nx * 3,
@@ -315,8 +434,8 @@ export function drawCoastalLand(c, poly, segments) {
       Math.max(22, s.length * 1.6),
       23 + s.grain * 8,
       Math.atan2(s.ty, s.tx),
-      materials[s.kind].pool,
-      0.16,
+      sand ? "231,211,160" : materials[s.kind].pool,
+      sand ? 0.5 : 0.16,
     );
   }
   const alpha = c.globalAlpha;
@@ -532,7 +651,7 @@ export function createShoreBreakBatch() {
       const sand = s.kind === "sand";
       const reach = wave.reach + (tide?.waterline ?? 0);
       const x = (s.a.x + s.b.x) / 2 + offsetX + s.nx * reach;
-      const y = (s.a.y + s.b.y) / 2 + depth + s.ny * reach;
+      const y = (s.a.y + s.b.y) / 2 + depth * coastDrop(s) + s.ny * reach;
       const half = s.length * (sand ? 0.25 + s.grain * 0.2 : 0.18);
       const line = batch(foam[sand ? 0 : 1], foamStroke(wave.alpha * 0.68));
       const { points } = line;

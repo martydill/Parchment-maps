@@ -39,7 +39,13 @@ const poly = [
 const make = () =>
   createObstacleFoamRendering({
     WORLD: { w: 1000, h: 1000 },
-    coasts: [{ poly, depth: 4, shoreline: [{ kind: "rock" }] }],
+    coasts: [
+      {
+        poly,
+        waterline: poly.map(([x, y]) => [x, y + 4]),
+        shoreline: [{ kind: "rock" }],
+      },
+    ],
     currents: [],
   });
 

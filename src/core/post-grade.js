@@ -53,8 +53,9 @@ export function compositorGrade(
   gain = mix3(gain, NIGHT_GAIN, cool);
   let lift = mix3(NEUTRAL_LIFT, GOLDEN_LIFT, dusk);
   lift = mix3(lift, NIGHT_LIFT, cool);
-  // Storms drain colour and lightning briefly bleaches the grade toward white.
-  gain = mix3(gain, [1.06, 1.08, 1.14], strike * 0.6);
+  // Storms drain colour and lightning briefly cools the grade. The bolt itself
+  // blooms; the rest of the chart must not, or a strike whites out the view.
+  gain = mix3(gain, [1.03, 1.04, 1.08], strike * 0.6);
   const saturation = mix(
     1 + dusk * 0.06,
     0.86,
@@ -63,10 +64,10 @@ export function compositorGrade(
   const contrast = 1 + dusk * 0.03 + storm * 0.05;
   // Bright parchment must never bloom by day; at night lanterns and harbour
   // lights are the brightest thing on the chart and clear a lower threshold.
-  const bloomThreshold = mix(0.95, 0.5, night) - strike * 0.12;
+  const bloomThreshold = mix(0.95, 0.5, night) - strike * 0.02;
   const bloomStrength = Math.min(
     1.6,
-    0.14 + night * 0.76 + dusk * 0.18 + strike * 0.9,
+    0.14 + night * 0.76 + dusk * 0.18 + strike * 0.3,
   );
   const grain = 0.045 + night * 0.02 + storm * 0.01;
   const shimmer = reducedMotion
