@@ -1,3 +1,4 @@
+import { supplyResponse } from "./economy.js";
 import { clamp } from "./math.js";
 
 const INFRASTRUCTURE_NAMES = Object.freeze([
@@ -161,15 +162,24 @@ export function investInIndustry(
   };
 }
 
+// Workshops buy only what the market can spare: below this share of a good's
+// target it is too dear to work, and the rest is left for the town and trade.
+const WORKSHOP_RESERVE = 0.6;
+
+export function workableStock(state) {
+  return Math.max(
+    0,
+    (state?.stock ?? 0) - (state?.target ?? 0) * WORKSHOP_RESERVE,
+  );
+}
+
 function recipeAvailability(states, recipe) {
   let availability = Infinity;
-  for (const [key, units] of Object.entries(recipe.inputs)) {
-    const state = states[key];
+  for (const [key, units] of Object.entries(recipe.inputs))
     availability = Math.min(
       availability,
-      state ? state.stock / Math.max(0.01, units) : 0,
+      workableStock(states[key]) / Math.max(0.01, units),
     );
-  }
   return Number.isFinite(availability) ? availability : 0;
 }
 
@@ -190,13 +200,17 @@ export function chooseRecipe(states, chain) {
         left.availability * left.outputScale,
     );
   // Remelting the workshop's own product shrinks that stock, so it is a last
-  // resort for when no other recipe can run at all.
+  // resort for when no other recipe's inputs are to be had at all. Inputs that
+  // are merely too scarce to spare leave the workshop idle instead.
   const consumesOutput = (recipe) =>
     Object.keys(recipe.inputs).some((key) => chain.outputs?.[key]);
+  const inMarket = (recipe) =>
+    Object.keys(recipe.inputs).every((key) => states[key]?.stock > 0);
+  const others = ranked.filter((recipe) => !consumesOutput(recipe));
   return (
-    ranked.find(
-      (recipe) => recipe.availability > 0 && !consumesOutput(recipe),
-    ) || ranked[0]
+    others.find((recipe) => recipe.availability > 0) ||
+    others.find(inMarket) ||
+    ranked[0]
   );
 }
 
@@ -223,7 +237,7 @@ export function runRegionalIndustries(
     const recipe = chooseRecipe(states, chain);
     const fuelNeed = chain.fuel || 0;
     const fuelAvailable = fuelNeed
-      ? Math.min(1, (states.timber?.stock || 0) / fuelNeed)
+      ? Math.min(1, workableStock(states.timber) / fuelNeed)
       : 1;
     const capacity =
       (local.collapsed ? 0 : baseEfficiencies[chain.id] || 0) *
@@ -266,42 +280,50 @@ export function runRegionalIndustries(
   return reports;
 }
 
+// Townsfolk put up with dear goods, but not with shelves this near empty (as
+// a share of the good's target).
+const BARE_SHELVES = 0.12;
+const STEADY_LABOR = 1.1;
+// Growth slows as a harbor nears the most people it could house.
+const MAX_POPULATION = 250000;
+
+// Moves a port's labor, unrest, population and resource health on by one
+// watch. Townsfolk only miss goods their exchange lists. Returns the yield of
+// each extracted good, for advanceEconomyState.
 export function advanceRegionalResources(
   regionalState,
   economyStates,
   chains = [],
+  listedGoods = Object.keys(economyStates),
 ) {
-  const modifiers = {};
+  const yields = {};
   for (const [key, health] of Object.entries(regionalState.resourceHealth)) {
     const state = economyStates[key];
-    const pressure = state
-      ? clamp(state.production / Math.max(0.1, state.target / 20), 0, 2)
+    const pressure = state?.production
+      ? clamp(health * supplyResponse(state), 0, 2)
       : 0;
     const nextHealth = clamp(
-      health + (pressure > 0.75 ? -0.008 * pressure : 0.006),
+      health + (pressure > 1 ? -0.008 * pressure : 0.006),
       0.2,
       1,
     );
     regionalState.resourceHealth[key] = nextHealth;
-    modifiers[key] = {
-      production: state ? state.production * (nextHealth - 1) : 0,
-    };
+    yields[key] = nextHealth;
   }
+  const shortage = listedGoods.some((key) => {
+    const state = economyStates[key];
+    return Boolean(state?.target) && state.stock / state.target < BARE_SHELVES;
+  });
+  // Well-supplied towns fill their workshops up to a steady level; only
+  // investment and relief work carry labor past it.
+  const recovery = regionalState.labor < STEADY_LABOR ? 0.004 : 0;
   regionalState.labor = clamp(
-    regionalState.labor +
-      (Object.values(economyStates).some(
-        (state) => state.stock / state.target < 0.35,
-      )
-        ? -0.01
-        : 0.004),
+    regionalState.labor + (shortage ? -0.01 : recovery),
     0.35,
     1.5,
   );
   const health = Object.values(regionalState.resourceHealth);
   const worstHealth = health.length ? Math.min(...health) : 1;
-  const shortage = Object.values(economyStates).some(
-    (state) => state.target && state.stock / state.target < 0.35,
-  );
   regionalState.unrest = clamp(
     regionalState.unrest +
       (worstHealth < 0.35 ? 2.5 : -0.8) +
@@ -313,7 +335,7 @@ export function advanceRegionalResources(
     regionalState.unrest >= 65
       ? -0.006
       : regionalState.labor > 1.1
-        ? 0.0015
+        ? 0.0015 * Math.max(0, 1 - regionalState.population / MAX_POPULATION)
         : 0;
   regionalState.population = Math.max(
     1000,
@@ -337,7 +359,7 @@ export function advanceRegionalResources(
       Math.max(1, Object.keys(regionalState.industries).length);
   regionalState.pirateAttention = clamp((development - 1.5) * 24, 0, 100);
   regionalState.politicalAttention = clamp((development - 1) * 30, 0, 100);
-  return modifiers;
+  return yields;
 }
 
 export function dockingFee(regionalState) {

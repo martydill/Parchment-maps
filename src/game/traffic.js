@@ -83,7 +83,10 @@ export function createTraffic(ctx) {
     const dest = getPortByName(destination),
       cargoKey = chooseMerchantCargo(origin, dest),
       state = economyState(origin, cargoKey);
-    const units = Math.max(2, Math.min(8, Math.floor(state.stock - 5)));
+    const units = Math.min(
+      Math.floor(state.stock),
+      Math.max(2, Math.min(8, Math.floor(state.stock - 5))),
+    );
     state.stock = clamp(state.stock - units, 0, 70);
     merchant.origin = origin.name;
     merchant.destination = destination;

@@ -1198,14 +1198,19 @@ export function renderProductionChains() {
       `<p class="production-explanation">${preview.limited ? "Inputs fall short of one batch; partial production may still run. " : ""}${listing}</p>`;
     const formatUnits = (units) => Number(units.toFixed(2)).toString();
     for (const input of preview.inputs) {
+      const supply = input.heldBack
+        ? "too scarce for workshops"
+        : input.shortfall
+          ? `${formatUnits(input.shortfall)} short`
+          : "supplied";
       const button = document.createElement("button");
       button.type = "button";
       button.className =
         "production-good" + (input.shortfall ? " input-limited" : "");
-      button.innerHTML = `<span class="resource-icon-frame"><svg class="resource-icon" aria-hidden="true"><use href="#resource-${input.key}"/></svg></span><span><b>${goods[input.key].name}</b><small>${formatUnits(input.required)} needed${input.fuel ? " · includes fuel" : ""}</small><small>${Math.floor(input.stock)} in market${input.shortfall ? ` · ${formatUnits(input.shortfall)} short` : " · supplied"}</small></span>`;
+      button.innerHTML = `<span class="resource-icon-frame"><svg class="resource-icon" aria-hidden="true"><use href="#resource-${input.key}"/></svg></span><span><b>${goods[input.key].name}</b><small>${formatUnits(input.required)} needed${input.fuel ? " · includes fuel" : ""}</small><small>${Math.floor(input.stock)} in market · ${supply}</small></span>`;
       button.setAttribute(
         "aria-label",
-        `Inspect ${goods[input.key].name} in the market${input.shortfall ? "; stock below one batch" : ""}`,
+        `Inspect ${goods[input.key].name} in the market${input.heldBack ? "; too scarce for workshops" : input.shortfall ? "; stock below one batch" : ""}`,
       );
       button.onclick = () => panelContext.openMarketGood(input.key);
       card.querySelector(".production-flow-inputs").append(button);

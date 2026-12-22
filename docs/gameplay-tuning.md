@@ -179,6 +179,49 @@ Fleet vessels now record the hull price they were bought at, and decommission
 refunds 40% of that price. Vessels from older saves carry no record, so they
 are valued at the earlier ×3 price rather than refunded at the new one.
 
+## Markets answer their own prices
+
+Each market used to gain its production and lose its consumption every watch,
+whatever its stock. Any good a port used faster than it made fell to nothing
+and stayed there, and the bare shelves drained labor and drove unrest in every
+harbor. Now stock pushes back (`src/core/economy.js`, `src/core/regional.js`):
+
+- Supply and demand move with stock ÷ target to the power `PRICE_RESPONSE`
+  (0.35), up and down respectively. Coasting craft bring up to one unit a watch
+  of any good below 45% of its target.
+- Workshops leave 60% of an input's target in the market, and remelt their own
+  product only when no other input is to be had.
+- Labor and unrest react only to goods the exchange lists, below 12% of target.
+  Labor recovers to 110% at most, and growth stops at 250,000 people.
+- Event, crisis, and law amounts are not softened, and the scenario's shortage
+  port stays cut off until its law passes.
+
+A world run for 60 days with merchants and events but no captain, counting
+listed goods:
+
+| Day 61               | Before | After |
+| -------------------- | -----: | ----: |
+| Sold out             |    84% |    0% |
+| In shortage          |    91% |   17% |
+| Average unrest       |    100 |     0 |
+| Collapsed industries |     25 |     0 |
+
+Merchant-policy voyages of 700 seconds (17 to 20 days), before and after:
+
+| Seed  | Crowns before | Crowns after |
+| ----- | ------------: | -----------: |
+| alpha |         9,574 |        5,351 |
+| bravo |         7,482 |        3,202 |
+| c2    |         6,795 |        4,103 |
+| c4    |         7,702 |        5,740 |
+
+That is about 415 crowns a day before and 250 after. The new rate is closer to
+the 200 crowns a day the prices above were set for. A higher `PRICE_RESPONSE`
+evens out prices between ports and cuts income further.
+
+Discovery routes now carry the daily amount the captain is told. They had moved
+it every watch, six times as much.
+
 ## A large fortune draws trouble
 
 Raising prices only delays the point where crowns stop mattering, so a large

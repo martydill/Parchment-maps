@@ -116,6 +116,12 @@ export function advanceDiscoveryConsequences(state, day) {
   return activated;
 }
 
+// What a route carries in one watch. Its `units` are the daily amount the
+// captain is told of.
+export function discoveryTradePerWatch(route) {
+  return route.units / WATCHES_PER_DAY;
+}
+
 export function activeDiscoveryTrade(state) {
   return state.routeConsequences.filter((route) => route.active);
 }
