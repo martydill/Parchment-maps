@@ -23,7 +23,7 @@ export const GRAPHICS_PROFILES = {
     surfaceScale: 0.5,
     // Live paper relief (fibers, creases, raised ink, gilt) is off on low.
     paperRelief: 0,
-    lightning: { intervalScale: 2.6, segments: 4, glow: false },
+    lightning: { intervalScale: 2.6, segments: 5, branches: 1, glow: false },
   },
   medium: {
     tier: "medium",
@@ -35,7 +35,7 @@ export const GRAPHICS_PROFILES = {
     ambientEffects: true,
     surfaceScale: 0.75,
     paperRelief: 0.7,
-    lightning: { intervalScale: 1.7, segments: 6, glow: false },
+    lightning: { intervalScale: 1.7, segments: 10, branches: 3, glow: false },
   },
   high: {
     tier: "high",
@@ -47,7 +47,7 @@ export const GRAPHICS_PROFILES = {
     ambientEffects: true,
     surfaceScale: 1,
     paperRelief: 1,
-    lightning: { intervalScale: 1, segments: 9, glow: true },
+    lightning: { intervalScale: 1, segments: 16, branches: 5, glow: true },
   },
 };
 

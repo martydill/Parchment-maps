@@ -42,7 +42,6 @@ import { recordMilestone } from "../core/ship-identity.js";
 import { landSighting } from "../core/soundscape.js";
 import { windStrengthAt, windVeer } from "../core/wind.js";
 import { groundingImpactStrength } from "../core/impact.js";
-import { pilotStep } from "../core/helm.js";
 import { expeditionConcluded } from "../core/exploration.js";
 import {
   discoverySites,
@@ -140,7 +139,6 @@ export function createUnderway(ctx) {
   // Shakes the view for a blow to the hull.
   const jolt = ctx.jolt ?? (() => {});
   // The bearing of the plotted course's next leg, or null without one.
-  const pilotHeading = ctx.pilotHeading ?? (() => null);
   let sightingState = {};
 
   /**
@@ -153,10 +151,9 @@ export function createUnderway(ctx) {
   // harbor's, or fast into a charted shoal deep enough to strike her, he
   // calls it a moment before she would touch and says which way open water
   // lies, so a captain new to these waters can bear away (or, over a shoal,
-  // ease her) instead of running aground. A pilot at the helm needs no
-  // warning.
+  // ease her) instead of running aground.
   function soundAhead(gates, inp) {
-    if (session.harborPilot || !inp.active) return;
+    if (!inp.active) return;
     if (ship.speed < LEADSMAN_MIN_SPEED) return;
     const clearOfLand = (px, py) => !onLand(px, py);
     const clearOfShoals = (px, py) =>
@@ -244,36 +241,7 @@ export function createUnderway(ctx) {
       gates.leadsman ?? { armed: true, quietFor: 0 },
       dt,
     );
-    let inp = readInput();
-    // After "Cast off" a harbor pilot takes her out along the plotted course
-    // until she clears the harbor or the captain takes the wheel.
-    if (session.harborPilot) {
-      const pilot = session.harborPilot;
-      // Lying off the harbor she was bound for, the pilot's work is done.
-      const arrivedAt =
-        session.nearPort?.name === game.navigation.destination
-          ? session.nearPort
-          : null;
-      const step = pilotStep(pilot, inp, {
-        heading: pilotHeading()?.angle,
-        shipAngle: ship.angle,
-        distance: wrappedDistance(ship.x, ship.y, pilot.fromX, pilot.fromY),
-        dt,
-        arrived: Boolean(arrivedAt),
-      });
-      session.harborPilot = step.pilot;
-      inp = step.input;
-      if (step.released === "arrived")
-        showMessage(
-          `The pilot brings her into ${arrivedAt.name}'s roads. Dock when you are ready.`,
-          4,
-        );
-      else if (step.released === "clear")
-        showMessage(
-          "The pilot hands you the wheel. Follow the red course line; the course card says which way to turn.",
-          4,
-        );
-    }
+    const inp = readInput();
     const edge = edgeInwardVector(ship.y, WORLD.h, EDGE_RECOVERY_ZONE);
     session.edgeRecoveryActive = edge.strength > 0.56;
     if (ship.anchored) {

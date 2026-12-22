@@ -18,12 +18,8 @@ function engaged(overrides, { strength = 2, seed = 40 } = {}) {
 test("opening an encounter counts the crew's fighting quality", () => {
   const world = getTestWorld();
   const stats = { defense: 2, maxSpeed: 120 };
-  // A harbor pilot still aboard is dismissed: he must not retake the helm
-  // once the fight is settled.
-  world.session.harborPilot = { remaining: 9, fromX: 0, fromY: 0 };
   const combat = world.beginCombat({ attackStrength: 1, seed: 9 }, stats);
   assert.equal(world.session.pendingCombat, combat);
-  assert.equal(world.session.harborPilot, null);
   assert.equal(
     combat.stats.defense,
     2 + crewVoyageModifiers(world.game.operations.crew).defense,

@@ -30,6 +30,7 @@ export function planTidalShoreline(segments) {
       across: s.kind === "sand" ? 5 + s.grain * 5 : 3 + s.grain * 3,
       kind: s.kind,
       grain: s.grain,
+      drop: coastDrop(s),
       pool: s.kind !== "sand" && s.grain > 0.82,
     }));
 }
@@ -151,7 +152,7 @@ export function tidalPatchBounds(patch, depth, exposure) {
     sin = Math.abs(Math.sin(patch.angle));
   const halfX = cos * patch.along + sin * across;
   const halfY = sin * patch.along + cos * across;
-  const y = patch.y + depth;
+  const y = patch.y + depth * (patch.drop ?? 1);
   return {
     left: patch.x - halfX,
     right: patch.x + halfX,
@@ -223,7 +224,107 @@ export function planShoreline(poly, seed, biome = "temperate") {
     }
     distance += length;
   }
+  return settleWaterline(segments);
+}
+
+// How far below its raised edge each kind of coast meets the sea, as a share
+// of the island's face depth. Beaches and marshes shelve gently; cliffs rise
+// and fall along their length and only their tallest stretches use it all.
+function waterlineTarget({ kind, phase }) {
+  if (kind === "sand") return 0.36;
+  if (kind === "marsh") return 0.3;
+  return 0.8 + Math.sin(phase * 0.9) * 0.13 + Math.sin(phase * 2.3) * 0.07;
+}
+
+// Neighboring stretches blend, so a cliff walks down to the beach beside it.
+// Both ends of a segment share their drop with the segments they touch.
+function settleWaterline(segments) {
+  const count = segments.length;
+  let drops = segments.map(waterlineTarget);
+  for (let pass = 0; pass < 3; pass++)
+    drops = drops.map(
+      (drop, i) =>
+        (drops[(i - 1 + count) % count] + drop * 2 + drops[(i + 1) % count]) /
+        4,
+    );
+  segments.forEach((segment, i) => {
+    segment.dropA = (drops[(i - 1 + count) % count] + drops[i]) / 2;
+    segment.dropB = (drops[i] + drops[(i + 1) % count]) / 2;
+  });
   return segments;
+}
+
+// The share of the face depth at `t` along a segment, 1 when unplanned.
+export function coastDrop({ dropA = 1, dropB = 1 }, t = 0.5) {
+  return dropA + (dropB - dropA) * t;
+}
+
+// The share of the face depth where the coast passes closest to a point.
+export function coastDropAt(segments, x, y) {
+  let nearest = Infinity;
+  let drop = 1;
+  for (const segment of segments) {
+    const { a, b } = segment;
+    const distance = Math.hypot((a.x + b.x) / 2 - x, (a.y + b.y) / 2 - y);
+    if (distance >= nearest) continue;
+    nearest = distance;
+    drop = coastDrop(segment);
+  }
+  return drop;
+}
+
+// Where the painted coast meets the sea: the eroded outline lowered by each
+// point's own share of the face depth.
+export function shorelineWaterline(segments, depth) {
+  return segments.flatMap((segment) =>
+    shorelineEdge(segment)
+      .slice(0, -1)
+      .map(([x, y], step) => [x, y + depth * coastDrop(segment, step / 4)]),
+  );
+}
+
+// Joins neighboring segments of one kind into runs, so their faces are
+// painted as single areas without a seam at every subdivision. Each point
+// carries the averaged outward normal and its share of the face depth.
+export function shorelineRuns(segments) {
+  const count = segments.length;
+  if (!count) return [];
+  const corners = segments.map((s, i) => {
+    const previous = segments[(i - 1 + count) % count];
+    const nx = previous.nx + s.nx,
+      ny = previous.ny + s.ny;
+    const length = Math.hypot(nx, ny);
+    return length < 0.001
+      ? { nx: s.nx, ny: s.ny }
+      : { nx: nx / length, ny: ny / length };
+  });
+  const pointsOf = (s, i) => {
+    const from = corners[i],
+      to = corners[(i + 1) % count];
+    return shorelineEdge(s).map(([x, y], step) => {
+      const t = step / 4;
+      return {
+        x,
+        y,
+        nx: from.nx + (to.nx - from.nx) * t,
+        ny: from.ny + (to.ny - from.ny) * t,
+        drop: coastDrop(s, t),
+        phase: s.phase + (s.length * t) / 43,
+      };
+    });
+  };
+  const runs = [];
+  segments.forEach((s, i) => {
+    const run = runs.at(-1);
+    const points = pointsOf(s, i);
+    if (run?.kind === s.kind) run.points.push(...points.slice(1));
+    else runs.push({ kind: s.kind, points });
+  });
+  if (runs.length > 1 && runs[0].kind === runs.at(-1).kind) {
+    const last = runs.pop();
+    runs[0].points = [...last.points, ...runs[0].points.slice(1)];
+  }
+  return runs;
 }
 
 // Fine erosion belongs to the painted chart, never the navigation polygon.
@@ -363,7 +464,7 @@ export function planShoreBreaks(segments, depth = 0, size = 16) {
   for (const segment of segments) {
     if (segment.kind === "marsh" || segment.grain < SURF_GRAIN) continue;
     const x = (segment.a.x + segment.b.x) / 2;
-    const y = (segment.a.y + segment.b.y) / 2 + depth;
+    const y = (segment.a.y + segment.b.y) / 2 + depth * coastDrop(segment);
     if (!run || run.breaks.length >= size) {
       run = { left: x, right: x, top: y, bottom: y, breaks: [] };
       runs.push(run);
@@ -419,6 +520,7 @@ export function shorelineCliffFaces(segments, depth) {
       a: s.a,
       b: s.b,
       depth,
+      drops: [coastDrop(s, 0), coastDrop(s, 1)],
       kind: s.kind,
       normal: [s.nx, s.ny, 0],
       fissures: Array.from({ length: Math.floor(s.length / 7) }, (_, i) => ({

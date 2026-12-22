@@ -67,9 +67,8 @@ test("a fixed setting names its tier and auto defers to the detected tier", () =
 });
 
 test("tiers scale effect scalars monotonically with high reproducing the classic look", () => {
-  // The high tier must match the pre-tier rendering exactly: full particles,
-  // the historical half-resolution masks, the classic grain, and instant
-  // glowing nine-segment lightning.
+  // The high tier keeps full particles, the historical half-resolution masks,
+  // the classic grain, and glowing, fully forked lightning.
   assert.deepEqual(GRAPHICS_PROFILES.high, {
     tier: "high",
     resolutionScale: 1,
@@ -80,7 +79,7 @@ test("tiers scale effect scalars monotonically with high reproducing the classic
     ambientEffects: true,
     surfaceScale: 1,
     paperRelief: 1,
-    lightning: { intervalScale: 1, segments: 9, glow: true },
+    lightning: { intervalScale: 1, segments: 16, branches: 5, glow: true },
   });
   for (const field of [
     "resolutionScale",
@@ -109,6 +108,14 @@ test("tiers scale effect scalars monotonically with high reproducing the classic
   assert.ok(
     GRAPHICS_PROFILES.medium.lightning.segments <
       GRAPHICS_PROFILES.high.lightning.segments,
+  );
+  assert.ok(
+    GRAPHICS_PROFILES.low.lightning.branches <
+      GRAPHICS_PROFILES.medium.lightning.branches,
+  );
+  assert.ok(
+    GRAPHICS_PROFILES.medium.lightning.branches <
+      GRAPHICS_PROFILES.high.lightning.branches,
   );
   assert.equal(GRAPHICS_PROFILES.low.lightning.glow, false);
   assert.equal(GRAPHICS_PROFILES.medium.lightning.glow, false);

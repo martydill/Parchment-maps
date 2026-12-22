@@ -57,7 +57,11 @@ test("lightning flashes lower the threshold, brighten bloom, and clamp", () => {
   const calm = compositorGrade(NOON);
   const strike = compositorGrade(NOON, { flash: 1 });
   assert.ok(strike.bloomThreshold < calm.bloomThreshold);
-  assert.ok(strike.bloomStrength > calm.bloomStrength + 0.8);
+  assert.ok(strike.bloomStrength > calm.bloomStrength + 0.2);
+  // Pale daytime parchment stays below the bloom, so a strike lights its bolt
+  // without whiting out the chart.
+  assert.ok(strike.bloomThreshold > 0.9);
+  assert.ok(strike.gain.every((channel) => channel <= 1.05));
   assert.ok(strike.gain[2] > 1);
   assert.deepEqual(compositorGrade(NOON, { flash: 7 }), strike);
   assert.deepEqual(compositorGrade(NOON, { flash: -3 }), calm);

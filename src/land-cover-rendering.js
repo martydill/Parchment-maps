@@ -301,7 +301,20 @@ function drawMarks(c, patch, season) {
         dot(c, x + s * 0.35, y + s * 0.2, 0.6);
       });
       break;
-    case "snowfield":
+    case "snowfield": {
+      // Windblown drifts: a cool shadow under each bright, tapered brush mark.
+      const drift =
+        (reach, rise, sink) =>
+        ({ x, y, s, a, t }) => {
+          const r = s * reach * (0.25 + t * t * 1.15);
+          const dx = Math.cos(a * 0.5) * r,
+            dy = Math.sin(a * 0.5) * r;
+          c.moveTo(x - dx, y - dy);
+          c.quadraticCurveTo(x - dx * 0.2, y - r * rise, x + dx, y + dy);
+          c.quadraticCurveTo(x + dx * 0.1, y + r * sink, x - dx, y - dy);
+        };
+      fillAll(c, marks, "rgba(120,150,172,.2)", drift(0.95, 0.12, 0.42));
+      fillAll(c, marks, "rgba(252,253,248,.62)", drift(0.9, 0.34, 0.16));
       strokeAll(c, marks, "rgba(116,148,168,.45)", 0.6, ({ x, y, s, a }) => {
         const r = s * 0.4;
         c.moveTo(x + Math.cos(a + 0.4) * r, y + Math.sin(a + 0.4) * r * 0.5);
@@ -313,6 +326,7 @@ function drawMarks(c, patch, season) {
         );
       });
       break;
+    }
     case "lichen":
       strokeAll(c, marks, "rgba(94,102,82,.45)", 0.5, ({ x, y, s }) => {
         const r = Math.max(0.9, s * 0.12);
@@ -329,8 +343,34 @@ function drawMarks(c, patch, season) {
   }
 }
 
+// One wash that fades outward along the patch's own ragged outline.
+function featheredWash(c, { outline, x, y, rx, ry, angle }, color) {
+  const [r, g, b] = [1, 3, 5].map((at) =>
+    parseInt(color.slice(at, at + 2), 16),
+  );
+  const pigment = c.createRadialGradient(0, 0, 0, 0, 0, 1.12);
+  for (const [stop, alpha] of [
+    [0, 0.94],
+    [0.42, 0.86],
+    [0.7, 0.44],
+    [0.88, 0.13],
+    [1, 0],
+  ])
+    pigment.addColorStop(stop, `rgba(${r},${g},${b},${alpha})`);
+  c.save();
+  c.beginPath();
+  outlinePath(c, outline, x, y, 1);
+  // The path keeps its place; the gradient takes the patch's lean and reach.
+  c.translate(x, y);
+  c.rotate(angle);
+  c.scale(rx, ry);
+  c.fillStyle = pigment;
+  c.fill();
+  c.restore();
+}
+
 // Paints planned land cover beneath relief, rivers and tree silhouettes. Each
-// patch costs a soft two-step wash and a few batched paths for its marks.
+// patch costs a feathered wash and a few batched paths for its marks.
 export function drawLandCover(c, cover = [], season) {
   if (!cover.length) return;
   c.save();
@@ -344,15 +384,14 @@ export function drawLandCover(c, cover = [], season) {
     const wash = style.seasonal ? tint(style.wash, season) : style.wash;
     c.globalAlpha = baseAlpha;
     c.fillStyle = wash;
-    for (const [scale, alpha] of [
-      [1, 0.36],
-      [0.66, 0.26],
-    ]) {
-      c.globalAlpha = baseAlpha * alpha;
-      c.beginPath();
-      outlinePath(c, patch.outline, patch.x, patch.y, scale);
-      c.fill();
-    }
+    // A faint tide line where the wash dried, then pigment that pools at the
+    // heart of the patch and thins to nothing before it reaches that line.
+    c.globalAlpha = baseAlpha * 0.07;
+    c.beginPath();
+    outlinePath(c, patch.outline, patch.x, patch.y, 0.92);
+    c.fill();
+    c.globalAlpha = baseAlpha * 0.62;
+    featheredWash(c, patch, wash);
     // Snow settles over vegetation marks; mineral ground keeps its texture.
     c.globalAlpha = baseAlpha * (style.seasonal ? 1 - snow * 0.55 : 1) * 0.95;
     drawMarks(c, patch, season);
