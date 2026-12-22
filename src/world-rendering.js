@@ -1,3 +1,4 @@
+import { drawTonalRange } from "./tonal-range-rendering.js";
 import {
   MAP_TILT_COS,
   pixelAlignedMapOrigin,
@@ -491,6 +492,14 @@ export function createWorldRendering(deps) {
         maskScale: view.graphics.maskScale,
       });
     renderFog(visualTime, lighting);
+    if (view.graphics.ambientEffects)
+      drawTonalRange(ctx, {
+        ship: shipScreen,
+        zoom: z,
+        lighting,
+        width: view.vw,
+        height: view.vh,
+      });
     drawSceneLightWash(ctx, lighting, view.vw, view.vh);
     activeLighthouses.length = 0;
     if (lighting.night >= 0.015) {
