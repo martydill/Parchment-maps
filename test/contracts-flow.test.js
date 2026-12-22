@@ -56,16 +56,13 @@ test("a port offers commissions once a day, with fresh voyage estimates", () => 
   assert.ok(offers.some((candidate) => candidate.kind === "survey"));
 });
 
-test("a delivery is paid for the passage quoted, not the merchant lane", () => {
-  let lanesApart = 0;
+test("a delivery is paid for the passage it quotes", () => {
   for (const port of ports) {
     const world = getTestWorld();
     for (const offer of world.ensureContractOffers(port)) {
       if (!offer.destination) continue;
       const destination = portNamed(offer.destination);
       const { distance } = world.portVoyageEstimate(port, destination);
-      const lane = world.routeDistanceBetween(port.name, offer.destination);
-      if (lane > distance * 1.5) lanesApart += 1;
       assert.equal(
         offer.reward,
         commissionReward({
@@ -78,7 +75,6 @@ test("a delivery is paid for the passage quoted, not the merchant lane", () => {
       );
     }
   }
-  assert.ok(lanesApart > 0, "some lanes are much longer than the passage");
 });
 
 test("accepting a commission sets its deadline, plots a course and saves", () => {

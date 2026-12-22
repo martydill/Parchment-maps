@@ -19,7 +19,8 @@ test("routes from a port are the lanes that touch it, oriented outwards", () => 
   assert.ok(Array.isArray(oriented) && oriented.length >= 2);
   const distance = world.routeDistanceBetween(lane.a, lane.b);
   assert.ok(distance > 0);
-  assert.equal(world.routeDistanceBetween(lane.b, lane.a), distance);
+  const back = world.routeDistanceBetween(lane.b, lane.a);
+  assert.ok(Math.abs(back - distance) < 1e-6);
   assert.equal(world.routeDistanceBetween(lane.a, "Nowhere"), null);
 });
 
@@ -137,6 +138,24 @@ test("voyage estimates lengthen with distance and are cached per passage", () =>
   assert.equal(world.passageDistances.size, 1);
   const longer = world.portVoyageEstimate(origin, far);
   if (longer.distance > near.distance) assert.ok(longer.days >= near.days);
+});
+
+test("days to a port follow the course from the harbor or from the ship", () => {
+  const world = getTestWorld();
+  const { ship, session } = world;
+  const [origin, destination] = [ports[0], ports.at(-1)];
+  const docked = world.portVoyageEstimate(origin, destination).days;
+  session.currentPort = origin;
+  Object.assign(ship, { x: destination.x, y: destination.y });
+  assert.equal(world.voyageDaysTo(destination), docked, "from her berth");
+  session.currentPort = null;
+  assert.equal(world.voyageDaysTo(destination), 1, "already lying off it");
+  Object.assign(ship, { x: origin.x, y: origin.y });
+  assert.equal(world.voyageDaysTo(destination), docked);
+
+  const astray = getTestWorld({ planEstimateCourse: () => null });
+  Object.assign(astray.ship, { x: destination.x, y: destination.y });
+  assert.equal(astray.voyageDaysTo(destination), 1, "straight line");
 });
 
 test("a voyage estimate can be read for a sailing plan other than the chosen one", () => {

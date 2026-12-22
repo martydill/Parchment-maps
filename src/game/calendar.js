@@ -18,7 +18,6 @@ import {
   WATCHES_PER_DAY,
   WATCH_SECONDS,
   advanceClock,
-  estimateVoyageDays,
   watchesToDays,
 } from "../core/voyage-time.js";
 import {
@@ -79,12 +78,10 @@ export function createCalendar(ctx) {
     getInterpolatedWeather,
     getPortByName,
     goodName,
-    operationalShipStats,
     queueNotice,
     refreshOpenShipPanel,
     rememberMarket,
     revealContractDestination,
-    routeDistanceBetween,
     scenario,
     session,
     shiftFactionInfluence,
@@ -92,8 +89,8 @@ export function createCalendar(ctx) {
     showMessage,
     trackRivalShips,
     visibility,
+    voyageDaysTo,
     worldEvents,
-    wrappedDistance,
   } = ctx;
   function initializeWorldSchedule() {
     // Event timings are written in one-watch days; watchesToDays keeps their
@@ -450,21 +447,7 @@ export function createCalendar(ctx) {
     const result = advanceOfficerAmbitions(
       game.specialists,
       game.day,
-      (destination) => {
-        const port = getPortByName(destination);
-        const distance = session.currentPort
-          ? (routeDistanceBetween(session.currentPort.name, destination) ??
-            wrappedDistance(
-              session.currentPort.x,
-              session.currentPort.y,
-              port.x,
-              port.y,
-            ))
-          : wrappedDistance(ship.x, ship.y, port.x, port.y);
-        return estimateVoyageDays(distance, {
-          maxSpeed: operationalShipStats().maxSpeed,
-        });
-      },
+      (destination) => voyageDaysTo(getPortByName(destination)),
     );
     game.specialists = result.state;
     for (const event of result.events) {

@@ -1605,6 +1605,29 @@ test("fleet legs sail a looping lane once and prefer a far shorter passage", () 
   assert.equal(ship.route.legs[0].points.length, 4);
 });
 
+test("a vessel takes up the current lane when a saved leg is out of date", () => {
+  const ctx = makeEconomyCtx();
+  const game = makeGame(20_000);
+  const { ship } = commissionFleetShip(game, "cutter");
+  assignRoute(game, ship.id, ["A", "B"], ctx);
+  const [outbound, homeward] = ship.route.legs;
+  const current = structuredClone(homeward);
+  homeward.points = [
+    [900, 900],
+    [950, 950],
+  ];
+  homeward.routeLength = 71;
+  ship.distance = outbound.routeLength;
+  resolveFleetArrival(game, ship, ctx);
+  assert.equal(ship.route.legIndex, 1);
+  assert.deepEqual(ship.route.legs[1], current);
+
+  // With no lane to be found, the saved leg is all she has to go by.
+  ship.distance = current.routeLength;
+  resolveFleetArrival(game, ship, { ...ctx, routes: [] });
+  assert.deepEqual(ship.route.legs[0], outbound);
+});
+
 test("suggested routes only join charted harbors", () => {
   const ctx = { ...makeEconomyCtx(), isKnownPort: (port) => port !== "C" };
   const templates = suggestRouteTemplates(ctx);

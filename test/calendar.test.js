@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { WATCH_SECONDS, WATCHES_PER_DAY } from "../src/core/voyage-time.js";
 import { eventTemplates } from "../src/data/world-events.js";
+import { OFFICER_AMBITIONS } from "../src/core/specialists.js";
 import { ports } from "../src/world-data.js";
 import { getTestWorld } from "./helpers/test-world.js";
 
@@ -317,6 +318,32 @@ test("a shared discovery's trade route moves its goods each day", () => {
   );
   world.advanceDays(1);
   assert.ok(origin.stock < 50);
+});
+
+test("an officer's favor allows for the course the ship must sail", () => {
+  // A long way round: about four days' sailing between neighboring ports.
+  const planEstimateCourse = (origin, destination) => [
+    [origin.x, origin.y],
+    [origin.x, origin.y + 12000],
+    [destination.x, destination.y],
+  ];
+  for (const docked of [true, false]) {
+    const world = newVoyage({ planEstimateCourse });
+    const { game, session, ship } = world;
+    game.day = 30;
+    game.completedContracts = 5;
+    const [officer] = game.specialists.officers;
+    const home = world.getPortByName(OFFICER_AMBITIONS[officer.id].destination);
+    const berth = ports.find((port) => port !== home);
+    Object.assign(ship, { x: berth.x, y: berth.y });
+    session.currentPort = docked ? berth : null;
+    const { days } = world.portVoyageEstimate(berth, home);
+    assert.ok(days > 2);
+    world.processOfficerAmbitions();
+    const favor = game.specialists.officers[0].ambition;
+    assert.equal(favor.status, "offered");
+    assert.equal(favor.deadline, game.day + days + 1);
+  }
 });
 
 test("a long campaign runs its wars, crises and fortunes without error", () => {
