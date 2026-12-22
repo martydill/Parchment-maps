@@ -69,6 +69,17 @@ export const MAP_MARGIN = 58;
 export const EDGE_RECOVERY_ZONE = 155;
 
 /**
+ * The harbor a restored voyage lies off. A docked ship may have coasted to
+ * the edge of the release radius, so the resumed ship is given that whole
+ * reach; the port she was saved in wins over any other in range.
+ */
+export function harborOnResume(ports, ship, { dockedPortName, distance }) {
+  const docked = ports.find((port) => port.name === dockedPortName);
+  if (docked && distance(ship, docked) < DOCK_RELEASE_RADIUS) return docked;
+  return selectNearPort(ports, ship, { radius: DOCK_RELEASE_RADIUS, distance });
+}
+
+/**
  * Turns and accelerates the ship toward the helm's heading. Input weighs
  * anchor; near the chart's edge the crew turns harder, and with the helm
  * released they bring her round toward open water. Mutates `ship`.

@@ -1,10 +1,9 @@
 // Land-avoiding navigation for sea lanes and player course markers.
 //
 // Rival merchants and the player's fleet follow fixed polylines ("sea lanes").
-// Several of those lanes cut straight across islands. This module bakes a
-// land-avoiding detour into a lane's waypoints by rasterizing the world's land
-// polygons into a grid once, then running a small A* per lane segment that
-// crosses land. Everything here is pure and deterministic; DOM/Canvas live in
+// This module plots those lanes, and the player's courses, clear of land by
+// rasterizing the world's land polygons into a grid once, then running A* over
+// it. Everything here is pure and deterministic; DOM/Canvas live in
 // app.js. The grid is cylindrical in x (the world wraps horizontally), so a
 // lane that crosses the east/west seam still routes the short way around.
 
@@ -596,58 +595,4 @@ export function findCoursePath(
   });
   if (!path) return [];
   return smoothSeaPath(field, [start, ...path, goal]);
-}
-
-// Bake a land-avoiding version of a lane's waypoints. Waypoints on land are
-// lifted to the nearest open water; ones too far inland to snap are dropped so
-// the route runs between their (sea-going) neighbours instead. Each consecutive
-// pair is kept straight when already clear, otherwise re-routed via findSeaPath;
-// a pair with no route falls back to its straight segment (never worse than
-// authored). Output stays in [0,width) with consecutive points within width/2,
-// so orientRoute/unwrapPath reconstruct it downstream.
-export function routeLaneAroundLand(
-  field,
-  waypoints,
-  { snapRing = 24, maxNodes } = {},
-) {
-  if (!Array.isArray(waypoints) || waypoints.length < 2) {
-    return (waypoints || []).map((point) => [point[0], point[1]]);
-  }
-  const snapped = waypoints
-    .map((point) => snapWaypoint(field, point, snapRing))
-    .filter(Boolean);
-  if (snapped.length < 2) {
-    return waypoints.map((point) => [point[0], point[1]]);
-  }
-  const out = [];
-  for (let i = 0; i < snapped.length - 1; i += 1) {
-    const a = snapped[i];
-    const b = snapped[i + 1];
-    let leg;
-    if (segmentClear(field, a[0], a[1], b[0], b[1])) {
-      leg = [a, b];
-    } else {
-      // Lanes are baked once, so a long detour that exhausts the ordinary
-      // search budget is retried across the whole field rather than left
-      // running straight through land.
-      const path =
-        findSeaPath(field, a[0], a[1], b[0], b[1], { maxNodes }) ??
-        findSeaPath(field, a[0], a[1], b[0], b[1], {
-          maxNodes: field.cols * field.rows,
-        });
-      // Smooth the whole leg, endpoints included. The path starts at the
-      // centre of the waypoint's own cell; a centre within half a unit of the
-      // waypoint is dropped first, so every shortcut that survives smoothing
-      // is one that was actually checked from the point that stays.
-      leg = path
-        ? smoothSeaPath(field, withoutRepeats(field, [a, ...path, b]))
-        : [a, b];
-    }
-    for (const point of leg) {
-      const copy = [point[0], point[1]];
-      if (out.length && samePoint(field, out[out.length - 1], copy)) continue;
-      out.push(copy);
-    }
-  }
-  return out;
 }

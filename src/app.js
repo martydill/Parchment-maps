@@ -13,7 +13,7 @@ import { createSettingsMenu } from "./ui/settings-menu.js";
 import { createDebugMenu } from "./ui/debug-menu.js";
 import { createDebugScenarios } from "./game/debug-scenarios.js";
 import { readStoredSave, restoreGame } from "./game/save-game.js";
-import { createUnderway, MAP_MARGIN } from "./game/underway.js";
+import { createUnderway, harborOnResume, MAP_MARGIN } from "./game/underway.js";
 import {
   bakeMerchantLanes,
   buildNavigation,
@@ -413,7 +413,7 @@ if (!automationConfig) storage.setItem(MAP_SEED_KEY, mapSeed);
 const mapTransform = createMapTransform(mapSeed);
 const WORLD = { w: mapTransform.width, h: mapTransform.height };
 
-const mapWorldPoint = transformWorldData(mapTransform);
+transformWorldData(mapTransform);
 // Each startup phase below costs up to a second on a phone; pausing between
 // them keeps the opening screen painting and "Skip intro" responsive.
 await yieldToBrowser();
@@ -631,18 +631,18 @@ function generateScenario(seed) {
   });
 }
 
-// Bake land-avoidance into every lane now that the coastlines are in world
-// coordinates. Rivals, the player's fleet (which reuses these same lanes), and
-// the minimap overlay all consume the result.
+// Plot every lane now that the ports and coastlines are in world coordinates.
+// Rivals, the player's fleet (which reuses these same lanes), and the minimap
+// overlay all consume the result.
 const { seaField, passagePlanner, planCourse, planEstimateCourse } =
   buildNavigation({ lands, shoals: worldShoals, ...WORLD });
 const passageDistances = new Map();
 const { lanes: merchantRoutePaths, landCrossings } = bakeMerchantLanes(
   createMerchantRoutePaths(),
-  mapWorldPoint,
+  ports,
   seaField,
 );
-// A count here means a detour fell back to its authored (crossing) segment.
+// A count here means a lane found no course and fell back to a straight line.
 if (landCrossings > 0 && typeof console !== "undefined") {
   console.warn(`${landCrossings} sea-lane segments still cross land`);
 }
@@ -984,10 +984,10 @@ const {
   hostileRiskBetween,
   orientRoute,
   portVoyageEstimate,
-  routeDistanceBetween,
   routeRisk,
   routesFrom,
   scenarioCharterPath,
+  voyageDaysTo,
 } = createRoutePlanning({
   WORLD,
   dominantFaction,
@@ -1030,12 +1030,10 @@ const {
   getInterpolatedWeather,
   getPortByName,
   goodName,
-  operationalShipStats,
   queueNotice,
   refreshOpenShipPanel,
   rememberMarket,
   revealContractDestination,
-  routeDistanceBetween,
   scenario,
   session,
   shiftFactionInfluence,
@@ -1043,8 +1041,8 @@ const {
   showMessage,
   trackRivalShips: (...args) => trackRivalShips(...args),
   visibility,
+  voyageDaysTo,
   worldEvents,
-  wrappedDistance,
 });
 const {
   announceHonors,
@@ -1103,7 +1101,6 @@ const {
   portVoyageEstimate,
   renderPortSystems,
   revealContractDestination,
-  routeDistanceBetween,
   saveGameState,
   scenario,
   session,
@@ -1792,10 +1789,10 @@ function beginGame() {
 }
 
 function resumeSavedVoyage() {
-  session.nearPort =
-    ports.find(
-      (port) => wrappedDistance(ship.x, ship.y, port.x, port.y) < 95,
-    ) || null;
+  session.nearPort = harborOnResume(ports, ship, {
+    dockedPortName: game.dockedPortName,
+    distance: (a, b) => wrappedDistance(a.x, a.y, b.x, b.y),
+  });
   revealStartedGame({
     message: "Voyage restored from this browser.",
   });

@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Worker } from "node:worker_threads";
-import { createMerchantRoutePaths } from "../src/data/merchant-lanes.js";
 import {
   bakeMerchantLanes,
   buildNavigation,
   landSightGeometry,
   transformWorldData,
 } from "../src/game/world-setup.js";
+import { DOCK_RADIUS } from "../src/game/underway.js";
+import { wrappedDelta } from "../src/core/math.js";
 import { buildSeaField, segmentClear } from "../src/core/navfield.js";
+import { coursePathLength } from "../src/core/navigation.js";
 
 const isSea = (field, x, y) => segmentClear(field, x, y, x, y);
 
@@ -23,20 +25,26 @@ function buildInWorker(seed) {
     const setup = await import(base + "game/world-setup.js");
     const data = await import(base + "world-data.js");
     const { segmentClear } = await import(base + "core/navfield.js");
+    const { coursePathLength } = await import(base + "core/navigation.js");
     const isSea = (field, x, y) => segmentClear(field, x, y, x, y);
     const transform = createMapTransform(workerData.seed);
     const world = { w: transform.width, h: transform.height };
-    const mapPoint = setup.transformWorldData(transform);
+    setup.transformWorldData(transform);
     const nav = setup.buildNavigation({ lands: data.lands, shoals: data.worldShoals, ...world });
     const { lanes, landCrossings } = setup.bakeMerchantLanes(
-      createMerchantRoutePaths(), mapPoint, nav.seaField);
+      createMerchantRoutePaths(), data.ports, nav.seaField);
     parentPort.postMessage({
       world,
       landCrossings,
       home: { x: data.HOME_PORT.x, y: data.HOME_PORT.y },
       ports: data.ports.map((p) => ({ name: p.name, x: p.x, y: p.y,
         sea: isSea(nav.seaField, p.x, p.y) })),
-      lanes: lanes.map((l) => ({ a: l.a, b: l.b, points: l.points })),
+      lanes: lanes.map((l) => {
+        const port = (name) => data.ports.find((p) => p.name === name);
+        return { a: l.a, b: l.b, points: l.points,
+          passage: coursePathLength(
+            nav.planEstimateCourse(port(l.a), port(l.b)), world.w) };
+      }),
       firstLand: data.lands[0].poly.slice(0, 4),
     });
   `;
@@ -82,6 +90,26 @@ test("seeded worlds keep ports in bounds and baked lanes off land", async () => 
   }
 });
 
+test("merchant lanes run harbor to harbor, no longer than the captain's passage", async () => {
+  // Under s1, s2 and s4 lanes once ended far from Heliovar and wandered to
+  // many times the length of the passage.
+  const seeds = ["s1", "s2", "s4"];
+  const worlds = await Promise.all(seeds.map(buildInWorker));
+  for (const [index, built] of worlds.entries()) {
+    const width = built.world.w;
+    const port = (name) => built.ports.find((entry) => entry.name === name);
+    const offPort = ([x, y], { x: px, y: py }) =>
+      Math.hypot(wrappedDelta(x, px, width), y - py);
+    for (const lane of built.lanes) {
+      const label = `${seeds[index]}: ${lane.a} to ${lane.b}`;
+      assert.ok(offPort(lane.points[0], port(lane.a)) < DOCK_RADIUS, label);
+      assert.ok(offPort(lane.points.at(-1), port(lane.b)) < DOCK_RADIUS, label);
+      const length = coursePathLength(lane.points, width);
+      assert.ok(length <= lane.passage * 1.1, `${label}: ${length}`);
+    }
+  }
+});
+
 // A square island in the middle of a 400 × 200 sea.
 const island = [
   {
@@ -94,34 +122,27 @@ const island = [
   },
 ];
 
-test("bakeMerchantLanes maps waypoints and detours around land", () => {
-  const seaField = buildSeaField(island, { width: 1000, height: 200 });
-  const lanes = [
-    {
-      a: "West",
-      b: "East",
-      points: [
-        [50, 50],
-        [200, 50],
-      ],
-    },
-  ];
-  // The mapping doubles both axes, so the lane now runs through the island.
+test("bakeMerchantLanes plots each lane between its ports around land", () => {
   // The sea is wide enough that the short way does not cross the seam.
-  const double = (x, y) => ({ x: x * 2, y: y * 2 });
-  const result = bakeMerchantLanes(lanes, double, seaField);
+  const seaField = buildSeaField(island, { width: 1000, height: 200 });
+  const harbors = [
+    { name: "East", x: 400, y: 100 },
+    { name: "West", x: 100, y: 100 },
+  ];
+  const lanes = [{ a: "West", b: "East" }];
+  const result = bakeMerchantLanes(lanes, harbors, seaField);
   assert.equal(result.lanes, lanes);
   const points = lanes[0].points;
   assert.deepEqual(points[0], [100, 100]);
   assert.deepEqual(points.at(-1), [400, 100]);
-  assert.ok(points.length > 2, "the lane gains detour waypoints");
+  assert.ok(points.length > 2, "the lane goes around the island");
   assert.equal(result.landCrossings, 0);
   for (let i = 0; i + 1 < points.length; i++)
     assert.ok(segmentClear(seaField, ...points[i], ...points[i + 1]));
 });
 
-test("bakeMerchantLanes counts segments it cannot clear", () => {
-  // Land covers the whole sea, so no detour exists.
+test("bakeMerchantLanes falls back to a straight lane where no course exists", () => {
+  // Land covers the whole sea.
   const solid = [
     {
       poly: [
@@ -133,22 +154,17 @@ test("bakeMerchantLanes counts segments it cannot clear", () => {
     },
   ];
   const seaField = buildSeaField(solid, { width: 400, height: 200 });
-  const lanes = [
-    {
-      a: "A",
-      b: "B",
-      points: [
-        [50, 100],
-        [350, 100],
-      ],
-    },
+  const lanes = [{ a: "A", b: "B" }];
+  const harbors = [
+    { name: "A", x: 50, y: 100 },
+    { name: "B", x: 150, y: 100 },
   ];
-  const { landCrossings } = bakeMerchantLanes(
-    lanes,
-    (x, y) => ({ x, y }),
-    seaField,
-  );
-  assert.ok(landCrossings >= 1);
+  const { landCrossings } = bakeMerchantLanes(lanes, harbors, seaField);
+  assert.deepEqual(lanes[0].points, [
+    [50, 100],
+    [150, 100],
+  ]);
+  assert.equal(landCrossings, 1);
 });
 
 test("buildNavigation plans courses around shoals that lanes ignore", () => {
@@ -177,22 +193,13 @@ test("landSightGeometry pads each coastline's bounds and finds its centre", () =
   assert.deepEqual(geometry.center, { x: 200, y: 100 });
 });
 
-test("authored lanes are untouched until baked", () => {
-  const before = createMerchantRoutePaths();
-  const after = createMerchantRoutePaths();
-  const openSea = buildSeaField([], { width: 6000, height: 3000 });
-  bakeMerchantLanes(after, (x, y) => ({ x: x + 1, y }), openSea);
-  assert.notDeepEqual(after[0].points[0], before[0].points[0]);
-});
-
 test("transformWorldData moves the home port and its spawn onto the seeded map", async () => {
   // Runs last in this file: it rewrites the shared world data in place.
   const { createMapTransform } = await import("../src/core/map-generation.js");
   const data = await import("../src/world-data.js");
   const transform = createMapTransform("in-process");
   const before = { x: data.HOME_PORT.x, spawnX: data.HOME_PORT.spawnX };
-  const mapPoint = transformWorldData(transform);
-  assert.equal(typeof mapPoint, "function");
+  transformWorldData(transform);
   assert.notDeepEqual(
     { x: data.HOME_PORT.x, spawnX: data.HOME_PORT.spawnX },
     before,

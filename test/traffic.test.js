@@ -65,6 +65,19 @@ test("merchants sail their lanes, deliver, and take the next leg", () => {
   assert.equal(merchant.legCount, 1);
 });
 
+test("merchants load no more than a bare market holds", () => {
+  const world = trafficWorld();
+  const [merchant] = world.merchantShips;
+  const port = world.getPortByName(merchant.destination);
+  for (const key of Object.keys(goods))
+    world.economyState(port, key).stock = 1.5;
+  merchant.cargoUnits = 0;
+  merchant.distance = merchant.routeLength;
+  world.updateMerchantShips(1);
+  assert.equal(merchant.cargoUnits, 1);
+  assert.equal(world.economyState(port, merchant.cargoKey).stock, 0.5);
+});
+
 test("sea ice slows merchants", () => {
   const free = trafficWorld();
   const iced = trafficWorld({

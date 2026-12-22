@@ -50,11 +50,11 @@ let built = null;
 function buildWorld() {
   const mapTransform = createMapTransform(TEST_SEED);
   const WORLD = { w: mapTransform.width, h: mapTransform.height };
-  const mapPoint = transformWorldData(mapTransform);
+  transformWorldData(mapTransform);
   const navigation = buildNavigation({ lands, shoals: worldShoals, ...WORLD });
   const { lanes } = bakeMerchantLanes(
     createMerchantRoutePaths(),
-    mapPoint,
+    ports,
     navigation.seaField,
   );
   // Campaigns shift harbor-council influence on the shared port records;

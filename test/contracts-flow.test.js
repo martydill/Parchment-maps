@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { surveyMatchingSites } from "../src/core/contracts.js";
+import {
+  commissionReward,
+  surveyMatchingSites,
+} from "../src/core/contracts.js";
 import { discoverySites, explorationSites, ports } from "../src/world-data.js";
 import { getTestWorld } from "./helpers/test-world.js";
 
@@ -51,6 +54,27 @@ test("a port offers commissions once a day, with fresh voyage estimates", () => 
     world.portVoyageEstimate(port, portNamed(offer.destination)).days,
   );
   assert.ok(offers.some((candidate) => candidate.kind === "survey"));
+});
+
+test("a delivery is paid for the passage it quotes", () => {
+  for (const port of ports) {
+    const world = getTestWorld();
+    for (const offer of world.ensureContractOffers(port)) {
+      if (!offer.destination) continue;
+      const destination = portNamed(offer.destination);
+      const { distance } = world.portVoyageEstimate(port, destination);
+      assert.equal(
+        offer.reward,
+        commissionReward({
+          distance,
+          cargoUnits: offer.cargoUnits,
+          courier: offer.urgent,
+          perishable: offer.perishable,
+        }),
+        `${port.name} to ${offer.destination}`,
+      );
+    }
+  }
 });
 
 test("accepting a commission sets its deadline, plots a course and saves", () => {

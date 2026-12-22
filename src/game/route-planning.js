@@ -163,6 +163,25 @@ export function createRoutePlanning(ctx) {
     );
   }
 
+  // How far the ship must sail from where she lies, along a plotted course.
+  function courseDistanceFromShip(destination) {
+    return (
+      routeGuidance(
+        planEstimateCourse({ x: ship.x, y: ship.y }, destination),
+        WORLD.w,
+      )?.distance ??
+      wrappedDistance(ship.x, ship.y, destination.x, destination.y)
+    );
+  }
+
+  // Days to reach a port from the harbor the ship is docked in, or from her
+  // position at sea.
+  function voyageDaysTo(destination) {
+    return session.currentPort
+      ? portVoyageEstimate(session.currentPort, destination).days
+      : voyageEstimateFor(courseDistanceFromShip(destination)).days;
+  }
+
   // The passage from the ship's position to the next delivery due, so a shore
   // party can be sized to leave it stocked and on time.
   function deliveryReserve() {
@@ -172,13 +191,7 @@ export function createRoutePlanning(ctx) {
     const contract = game.activeContracts
       .filter((entry) => entry.destination === name)
       .sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))[0];
-    const distance =
-      routeGuidance(
-        planEstimateCourse({ x: ship.x, y: ship.y }, destination),
-        WORLD.w,
-      )?.distance ??
-      wrappedDistance(ship.x, ship.y, destination.x, destination.y);
-    const estimate = voyageEstimateFor(distance);
+    const estimate = voyageEstimateFor(courseDistanceFromShip(destination));
     return {
       destination: name,
       provisions: estimate.provisionsNeeded,
@@ -256,5 +269,6 @@ export function createRoutePlanning(ctx) {
     routeRisk,
     routesFrom,
     scenarioCharterPath,
+    voyageDaysTo,
   };
 }

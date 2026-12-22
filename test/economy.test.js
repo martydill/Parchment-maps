@@ -7,10 +7,12 @@ import {
   formatCrowns,
   buyPrice,
   createEconomyState,
+  demandResponse,
   economyCondition,
   MARKET_HALF_SPREAD,
   marketReferenceValue,
   sellPrice,
+  supplyResponse,
   TRADE_PROFIT_SCALE,
 } from "../src/core/economy.js";
 
@@ -121,4 +123,56 @@ test("formatCrowns uses the singular for exactly one crown", () => {
 test("formatCrowns groups thousands", () => {
   assert.equal(formatCrowns(5460), "5,460 crowns");
   assert.equal(formatCrowns(-12000), "-12,000 crowns");
+});
+
+const market = (stock, production, consumption) => ({
+  stock,
+  target: 26,
+  production,
+  consumption,
+});
+const settle = (state, modifiers, watches = 1200) => {
+  for (let watch = 0; watch < watches; watch++)
+    advanceEconomyState(state, modifiers);
+  return state.stock;
+};
+
+test("supply rises and demand falls as stock runs short of its target", () => {
+  assert.equal(supplyResponse(market(26)), 1);
+  assert.equal(demandResponse(market(26)), 1);
+  assert.ok(supplyResponse(market(5)) > 1 && demandResponse(market(5)) < 1);
+  assert.ok(supplyResponse(market(60)) < 1 && demandResponse(market(60)) > 1);
+  assert.equal(demandResponse(market(0)), 0);
+  assert.ok(Number.isFinite(supplyResponse(market(0))));
+});
+
+test("markets settle short or full by region and never run dry", () => {
+  // The rates createEconomyState gives importing, ordinary, and exporting ports.
+  const importer = settle(market(20, 0.33, 1.35));
+  const ordinary = settle(market(20, 0.86, 0.96));
+  const exporter = settle(market(20, 1.43, 0.55));
+  assert.ok(importer > 26 * 0.2 && importer < 26 * 0.5, `${importer}`);
+  assert.ok(ordinary > 26 * 0.7 && ordinary < 26, `${ordinary}`);
+  // Its warehouses fill when no ship carries the surplus away.
+  assert.equal(exporter, 70);
+  // An emptied market climbs back to the same level.
+  assert.ok(Math.abs(settle(market(0, 0.33, 1.35)) - importer) < 0.01);
+});
+
+test("goods a port cannot make still reach it in small coasting craft", () => {
+  assert.ok(settle(market(0, 0, 1)) > 2);
+  // Coasters call only while the good is scarce.
+  assert.equal(advanceEconomyState(market(26, 0, 0)).stock, 26);
+});
+
+test("a cut-off harbor stays empty until its suppliers can reach it", () => {
+  const state = market(3, 0.86, 0.96);
+  assert.ok(settle(state, { cutOff: true }) < 26 * 0.3);
+  assert.ok(settle(state) > 26 * 0.7);
+});
+
+test("poor resource health lowers a port's own yield", () => {
+  const healthy = advanceEconomyState(market(26, 2, 1), { yield: 1 }).stock;
+  const depleted = advanceEconomyState(market(26, 2, 1), { yield: 0.5 }).stock;
+  assert.equal(healthy - depleted, 1);
 });

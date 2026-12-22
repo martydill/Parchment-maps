@@ -833,7 +833,7 @@ export function resolveFleetArrival(game, ship, ctx) {
     });
   }
 
-  advanceRouteLeg(ship);
+  advanceRouteLeg(ship, ctx);
   departFleetShip(game, ship, ctx, events);
   return events;
 }
@@ -1045,14 +1045,18 @@ export function runFleetDay(game) {
   }
 }
 
-function advanceRouteLeg(ship) {
+function advanceRouteLeg(ship, ctx) {
   const route = ship.route;
   // The approach ends at the route's first port; the loop starts there.
   if (route.approach) {
     delete route.approach;
     route.legIndex = 0;
   } else route.legIndex = (route.legIndex + 1) % route.legs.length;
-  const leg = route.legs[route.legIndex];
+  // Legs are saved with the vessel, so take the lane as it runs now: older
+  // saves hold lanes that ended far from their harbors.
+  const saved = route.legs[route.legIndex];
+  const leg = buildLeg(saved.a, saved.b, ctx) ?? saved;
+  route.legs[route.legIndex] = leg;
   ship.origin = leg.a;
   ship.destination = leg.b;
   ship.distance = 0;

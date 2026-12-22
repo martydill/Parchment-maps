@@ -110,7 +110,7 @@ export function openExpeditionPanel({
     const unavailable = progress
       ? "Expedition concluded"
       : shortage
-        ? `Need ${shortage} more provisions`
+        ? `Need ${shortage} more provision${shortage === 1 ? "" : "s"}`
         : expeditionDeliveryWarning(plan, game.operations.provisions, reserve);
     // Artwork is decorative; the button's native text supplies its accessible name.
     card.innerHTML =

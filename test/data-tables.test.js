@@ -63,19 +63,16 @@ test("world event templates reference real ports, goods and factions", () => {
   }
 });
 
-test("merchant lanes join two distinct real ports with at least two waypoints", () => {
+test("merchant lanes each join two distinct real ports once", () => {
   const lanes = createMerchantRoutePaths();
   assert.ok(lanes.length > 20);
   for (const lane of lanes) {
     assert.ok(portNames.has(lane.a), `unknown port ${lane.a}`);
     assert.ok(portNames.has(lane.b), `unknown port ${lane.b}`);
     assert.notEqual(lane.a, lane.b);
-    assert.ok(lane.points.length >= 2);
-    for (const [x, y] of lane.points) {
-      assert.ok(Number.isFinite(x) && Number.isFinite(y));
-      assert.ok(x >= 0 && y >= 0);
-    }
   }
+  const pairs = lanes.map(({ a, b }) => [a, b].sort().join("|"));
+  assert.equal(new Set(pairs).size, lanes.length);
 });
 
 test("every port is reachable on the merchant lane network", () => {
@@ -95,12 +92,9 @@ test("every port is reachable on the merchant lane network", () => {
 });
 
 test("createMerchantRoutePaths returns an independent copy each call", () => {
-  const first = createMerchantRoutePaths();
-  first[0].points[0][0] = -999;
-  first[0].points.push([1, 1]);
-  const second = createMerchantRoutePaths();
-  assert.notEqual(second[0].points[0][0], -999);
-  assert.equal(second[0].points.length, first[0].points.length - 1);
+  const [first] = createMerchantRoutePaths();
+  first.points = [[1, 1]];
+  assert.equal(createMerchantRoutePaths()[0].points, undefined);
 });
 
 test("merchant liveries and vessel classes are unique", () => {

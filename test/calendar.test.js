@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { WATCH_SECONDS, WATCHES_PER_DAY } from "../src/core/voyage-time.js";
 import { eventTemplates } from "../src/data/world-events.js";
+import { OFFICER_AMBITIONS } from "../src/core/specialists.js";
 import { ports } from "../src/world-data.js";
 import { getTestWorld } from "./helpers/test-world.js";
 
@@ -317,6 +318,94 @@ test("a shared discovery's trade route moves its goods each day", () => {
   );
   world.advanceDays(1);
   assert.ok(origin.stock < 50);
+});
+
+test("a discovery route carries the daily amount the captain is told", () => {
+  const destinationStock = (units) => {
+    const world = newVoyage();
+    const { game } = world;
+    const lane = world.merchantRoutePaths[0];
+    const good = Object.keys(game.economy[lane.b])[0];
+    // Nothing else moves this good, so the route's cargo is all that changes.
+    for (const port of [lane.a, lane.b])
+      Object.assign(game.economy[port][good], {
+        stock: 30,
+        target: 30,
+        production: 0,
+        consumption: 0,
+      });
+    game.discoveries.routeConsequences.push({
+      discoveryId: "none",
+      origin: lane.a,
+      destination: lane.b,
+      good,
+      units,
+      maturesDay: 1,
+      active: true,
+    });
+    const before = game.day;
+    world.advanceDays(1);
+    assert.equal(game.day, before + 1);
+    return game.economy[lane.b][good].stock;
+  };
+  assert.ok(Math.abs(destinationStock(1.8) - destinationStock(0) - 1.8) < 1e-9);
+});
+
+test("the scenario's shortage lasts until its law passes", () => {
+  const world = newVoyage();
+  const { game, worldEvents } = world;
+  game.completedContracts = 2;
+  game.day = 40;
+  world.maybeStartShortage();
+  const plan = world.scenario();
+  const state = world.economyState(world.getPortByName(plan.port), plan.good);
+  world.advanceDays(12);
+  assert.ok(state.stock / state.target < 0.38, `${state.stock}`);
+  const cutOff = state.stock;
+  worldEvents.shortage.active = false;
+  game.laws.charter = true;
+  world.advanceDays(12);
+  assert.ok(state.stock > cutOff + 2, `${cutOff} to ${state.stock}`);
+});
+
+test("no market runs dry over a long voyage", () => {
+  const world = newVoyage();
+  world.advanceDays(60);
+  const states = Object.values(world.game.economy).flatMap((port) =>
+    Object.values(port),
+  );
+  const empty = states.filter((state) => state.stock < 1);
+  assert.ok(empty.length <= states.length * 0.02, `${empty.length} empty`);
+  // Trade still has somewhere to go: some ports stay short, others full.
+  const ratios = states.map((state) => state.stock / state.target);
+  assert.ok(ratios.filter((ratio) => ratio < 0.5).length > 25);
+  assert.ok(ratios.filter((ratio) => ratio > 1.16).length > 25);
+});
+
+test("an officer's favor allows for the course the ship must sail", () => {
+  // A long way round: about four days' sailing between neighboring ports.
+  const planEstimateCourse = (origin, destination) => [
+    [origin.x, origin.y],
+    [origin.x, origin.y + 12000],
+    [destination.x, destination.y],
+  ];
+  for (const docked of [true, false]) {
+    const world = newVoyage({ planEstimateCourse });
+    const { game, session, ship } = world;
+    game.day = 30;
+    game.completedContracts = 5;
+    const [officer] = game.specialists.officers;
+    const home = world.getPortByName(OFFICER_AMBITIONS[officer.id].destination);
+    const berth = ports.find((port) => port !== home);
+    Object.assign(ship, { x: berth.x, y: berth.y });
+    session.currentPort = docked ? berth : null;
+    const { days } = world.portVoyageEstimate(berth, home);
+    assert.ok(days > 2);
+    world.processOfficerAmbitions();
+    const favor = game.specialists.officers[0].ambition;
+    assert.equal(favor.status, "offered");
+    assert.equal(favor.deadline, game.day + days + 1);
+  }
 });
 
 test("a long campaign runs its wars, crises and fortunes without error", () => {

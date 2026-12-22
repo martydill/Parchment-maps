@@ -106,12 +106,52 @@ export function sellPrice(options) {
   );
 }
 
+// How far a market answers its own prices: supply and demand move with the
+// ratio of stock to target raised to this power. Scarce goods draw growers,
+// makers and traders while households make do with less; a glut does the
+// reverse. Stock settles where the two meet, so importing ports stay short and
+// exporting ones full, which is what trade lives on, but neither runs out.
+// A higher power evens out prices between ports and thins the trader's margin.
+const PRICE_RESPONSE = 0.35;
+// Supply answers no harder than it does at this share of the target.
+const SCARCEST_RATIO = 0.05;
+// Small coasting craft bring in whatever a port is running out of, made goods
+// it cannot make for itself included: up to this many units a watch to empty
+// shelves, tapering to none at this share of the good's target.
+const COASTING_UNITS = 1;
+const COASTING_FLOOR = 0.45;
+// A harbor its usual suppliers cannot reach makes this share of its normal
+// supply, however high the price.
+const CUT_OFF_SUPPLY = 0.5;
+
+function stockRatio(state) {
+  return state.target ? Math.max(0, state.stock) / state.target : 1;
+}
+
+export function supplyResponse(state) {
+  return Math.max(SCARCEST_RATIO, stockRatio(state)) ** -PRICE_RESPONSE;
+}
+
+export function demandResponse(state) {
+  return stockRatio(state) ** PRICE_RESPONSE;
+}
+
+function coastingTrade(state) {
+  return COASTING_UNITS * Math.max(0, 1 - stockRatio(state) / COASTING_FLOOR);
+}
+
+// Moves a market on by one watch. `yield` scales what the port itself grows
+// or digs (its resource health). Event and crisis modifiers are flat amounts
+// that prices do not soften, so a shock still empties shelves while it lasts.
+// `cutOff` marks a harbor its usual suppliers cannot reach.
 export function advanceEconomyState(state, modifiers = {}) {
+  const supply = modifiers.cutOff ? CUT_OFF_SUPPLY : supplyResponse(state);
   state.stock = clamp(
     state.stock +
-      state.production +
+      state.production * (modifiers.yield ?? 1) * supply +
+      (modifiers.cutOff ? 0 : coastingTrade(state)) +
       (modifiers.production || 0) -
-      state.consumption -
+      state.consumption * demandResponse(state) -
       (modifiers.consumption || 0),
     0,
     70,

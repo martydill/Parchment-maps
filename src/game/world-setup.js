@@ -1,6 +1,6 @@
 // One-time construction of the seeded world: moving the authored world data
 // onto the generated map, rasterizing the sea for course planning, and
-// re-routing the authored merchant lanes around the generated coastlines.
+// plotting the merchant lanes around the generated coastlines.
 // Each step is separate so the caller can let the browser paint between them.
 import { LAND_NAMES } from "../names.js";
 import {
@@ -14,7 +14,7 @@ import {
 import {
   blockSeaEllipses,
   buildSeaField,
-  routeLaneAroundLand,
+  findCoursePath,
   segmentClear,
 } from "../core/navfield.js";
 import { createCoursePlanner } from "../core/navigation.js";
@@ -38,8 +38,7 @@ import {
 
 /**
  * Moves every authored world record (ports, sites, terrain, seas) onto the
- * map generated for `mapTransform`, in place. Returns the point mapping so
- * later authored coordinates (merchant lanes) can follow.
+ * map generated for `mapTransform`, in place.
  */
 export function transformWorldData(mapTransform) {
   const width = mapTransform.width;
@@ -126,8 +125,6 @@ export function transformWorldData(mapTransform) {
   mapRecord(HOME_PORT, LAND_NAMES.orravelle);
   HOME_PORT.spawnX = spawn.x;
   HOME_PORT.spawnY = spawn.y;
-
-  return mapPoint;
 }
 
 /**
@@ -153,18 +150,24 @@ export function buildNavigation({ lands, shoals, w, h }) {
 }
 
 /**
- * Maps authored lane waypoints into world coordinates and re-routes any
- * segment that crosses land. `landCrossings` counts segments that still do,
- * which happens only when a detour fell back to its authored segment.
+ * Plots each lane's `points` from harbor to harbor around the generated
+ * coastlines. `landCrossings` counts segments that still cross land, which
+ * happens only when no course exists and the lane falls back to a straight
+ * line.
  */
-export function bakeMerchantLanes(lanes, mapPoint, seaField) {
+export function bakeMerchantLanes(lanes, ports, seaField) {
+  const portsByName = new Map(ports.map((port) => [port.name, port]));
   for (const route of lanes) {
-    for (const point of route.points) {
-      const mapped = mapPoint(point[0], point[1]);
-      point[0] = mapped.x;
-      point[1] = mapped.y;
-    }
-    route.points = routeLaneAroundLand(seaField, route.points);
+    const origin = portsByName.get(route.a);
+    const destination = portsByName.get(route.b);
+    const course = findCoursePath(seaField, origin, destination);
+    route.points =
+      course.length >= 2
+        ? course
+        : [
+            [origin.x, origin.y],
+            [destination.x, destination.y],
+          ];
   }
   let landCrossings = 0;
   for (const route of lanes) {

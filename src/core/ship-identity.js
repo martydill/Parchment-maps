@@ -433,6 +433,11 @@ const BATTLE_TITLES = Object.freeze({
   drivenOff: "Drove off a raider",
 });
 
+// What the log and the news call each way a sea encounter can end.
+export function battleTitle(outcome) {
+  return BATTLE_TITLES[outcome] || "Sea battle";
+}
+
 export function recordBattle(
   identity,
   {
@@ -447,6 +452,9 @@ export function recordBattle(
   identity.record.battlesFought += 1;
   // Instant actions report "repelled"; broadside duels flag their victories.
   if (outcome === "repelled" || victory) identity.record.battlesWon += 1;
+  // Breaking away from a boarding or a duel outruns a raider as surely as
+  // shaking one off during the chase.
+  if (outcome === "escaped") identity.record.raidersEvaded += 1;
   const before = Number(hullBefore);
   const after = Number(hullAfter);
   const loss =
@@ -461,7 +469,7 @@ export function recordBattle(
   recordLogEntry(identity, {
     day,
     kind: "battle",
-    title: BATTLE_TITLES[outcome] || "Sea battle",
+    title: battleTitle(outcome),
     detail: `${description}${scarred ? " The hull took lasting scars." : ""}`,
   });
   return awardEarnedHonors(identity, day);

@@ -15,8 +15,22 @@ test("previews a batch with fuel without changing stock or the recipe", () => {
     recipeId: "standard",
     recipeLabel: "Standard recipe",
     inputs: [
-      { key: "ore", required: 1.5, stock: 3, shortfall: 0, fuel: false },
-      { key: "timber", required: 0.2, stock: 1, shortfall: 0, fuel: true },
+      {
+        key: "ore",
+        required: 1.5,
+        stock: 3,
+        shortfall: 0,
+        heldBack: false,
+        fuel: false,
+      },
+      {
+        key: "timber",
+        required: 0.2,
+        stock: 1,
+        shortfall: 0,
+        heldBack: false,
+        fuel: true,
+      },
     ],
     outputs: [{ key: "iron", units: 1 }],
     limited: false,
@@ -70,7 +84,14 @@ test("uses the simulation's alternative recipe and its output multiplier", () =>
   assert.equal(preview.recipeId, "scrap");
   assert.equal(preview.recipeLabel, "Scrap remelting");
   assert.deepEqual(preview.inputs, [
-    { key: "scrap", required: 1, stock: 4, shortfall: 0, fuel: false },
+    {
+      key: "scrap",
+      required: 1,
+      stock: 4,
+      shortfall: 0,
+      heldBack: false,
+      fuel: false,
+    },
   ]);
   assert.deepEqual(preview.outputs, [{ key: "iron", units: 0.7 }]);
   assert.equal(preview.limited, false);
@@ -84,4 +105,17 @@ test("does not invent fuel consumption for a recipe with no fuel", () => {
   assert.equal(preview.inputs.length, 1);
   assert.equal(preview.inputs[0].fuel, false);
   assert.equal(preview.outputs.length, 2);
+});
+
+test("inputs too scarce for the market to spare are held back from workshops", () => {
+  const preview = productionPreview(chain, {
+    ore: { stock: 10, target: 26 },
+    timber: { stock: 26, target: 26 },
+  });
+  const [ore, timber] = preview.inputs;
+  assert.equal(preview.limited, true);
+  assert.equal(ore.heldBack, true);
+  assert.equal(ore.shortfall, 1.5);
+  assert.equal(timber.heldBack, false);
+  assert.equal(timber.shortfall, 0);
 });

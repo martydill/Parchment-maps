@@ -279,10 +279,13 @@ export function resolveExpeditionAftermath({ site, approach, record }) {
 
   if (record.injuries > 0) {
     const role = roll("injury-role") >= 55 ? "deck" : "marines";
+    const single = record.injuries === 1;
+    const hands =
+      (role === "deck" ? "deck hand" : "marine") + (single ? "" : "s");
     events.push({
       type: "crew-treatment",
       title: "Landing-party injury",
-      summary: `${record.injuries} ${role} hand${record.injuries === 1 ? " needs" : "s need"} treatment after ${site.name}.`,
+      summary: `${record.injuries} ${hands} ${single ? "needs" : "need"} treatment after ${site.name}.`,
       role,
       injuries: record.injuries,
       treatmentCost: 6 + record.injuries * 4,

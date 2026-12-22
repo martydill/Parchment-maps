@@ -7,12 +7,10 @@ import {
   dilateSeaField,
   findCoursePath,
   findSeaPath,
-  routeLaneAroundLand,
   segmentClear,
   smoothSeaPath,
 } from "../src/core/navfield.js";
 import { pointInWrappedPolygon } from "../src/core/geometry.js";
-import { unwrapPath } from "../src/core/routes.js";
 import { lands } from "../src/world-data.js";
 
 // Tests use a world much wider than any test segment so the "direct" path
@@ -320,92 +318,6 @@ test("smoothSeaPath keeps a vertex when the direct shortcut crosses land", () =>
   assert.equal(everySegmentClear(field, smoothed), true);
 });
 
-test("routeLaneAroundLand preserves an already-clear lane verbatim", () => {
-  const field = fieldFrom([]);
-  const lane = [
-    [100, 100],
-    [500, 500],
-    [900, 700],
-  ];
-  const baked = routeLaneAroundLand(field, lane);
-  assert.deepEqual(baked, lane);
-});
-
-test("routeLaneAroundLand re-routes a crossing leg and keeps clear legs straight", () => {
-  const field = fieldFrom([rectangle(580, 300, 620, 500)]);
-  const lane = [
-    [200, 400],
-    [500, 400],
-    [800, 400],
-  ];
-  const baked = routeLaneAroundLand(field, lane);
-  assert.equal(baked[0][0], 200);
-  assert.equal(baked.at(-1)[0], 800);
-  assert.ok(baked.length > 3); // the crossing leg gained detour waypoints
-  assert.equal(everySegmentClear(field, baked), true);
-});
-
-test("routeLaneAroundLand widens the search when a long detour runs out of budget", () => {
-  const field = fieldFrom([rectangle(580, 300, 620, 500)]);
-  const lane = [
-    [450, 400],
-    [750, 400],
-  ];
-  // A budget of one node can never reach the goal; the whole-field retry can.
-  const baked = routeLaneAroundLand(field, lane, { maxNodes: 1 });
-  assert.ok(baked.length > 2, "the leg was routed around the land");
-  assert.equal(everySegmentClear(field, baked), true);
-});
-
-test("routeLaneAroundLand falls back to the straight leg when A* fails", () => {
-  const ringed = fieldFrom([
-    rectangle(400, 300, 600, 340),
-    rectangle(400, 460, 600, 500),
-    rectangle(400, 300, 440, 500),
-    rectangle(560, 300, 600, 500),
-  ]);
-  // The goal waypoint sits sealed inside the ring, so the leg cannot route.
-  const baked = routeLaneAroundLand(ringed, [
-    [100, 400],
-    [500, 400],
-  ]);
-  assert.deepEqual(baked, [
-    [100, 400],
-    [500, 400],
-  ]);
-});
-
-test("routeLaneAroundLand handles short input and dedups shared waypoints", () => {
-  const field = fieldFrom([]);
-  assert.deepEqual(routeLaneAroundLand(field, [[300, 300]]), [[300, 300]]);
-  assert.deepEqual(routeLaneAroundLand(field, []), []);
-  // Two clear legs share the middle waypoint; the duplicate is collapsed.
-  const baked = routeLaneAroundLand(field, [
-    [100, 100],
-    [500, 500],
-    [500, 500],
-    [900, 100],
-  ]);
-  assert.deepEqual(baked, [
-    [100, 100],
-    [500, 500],
-    [900, 100],
-  ]);
-});
-
-test("routeLaneAroundLand output round-trips through unwrapPath without a seam jump", () => {
-  const field = fieldFrom([rectangle(480, 300, 520, 500)]);
-  const baked = routeLaneAroundLand(field, [
-    [980, 400],
-    [20, 400],
-  ]);
-  const unwrapped = unwrapPath(baked, baked[0][0], WIDTH);
-  for (let i = 1; i < unwrapped.length; i += 1) {
-    const dx = Math.abs(unwrapped[i][0] - unwrapped[i - 1][0]);
-    assert.ok(dx < WIDTH / 2, `unwrapped lane jumped ${dx} across the seam`);
-  }
-});
-
 test("buildSeaField rasterizes the real refined coastline quickly (integration)", () => {
   // lands are authored in source coordinates (6400x2400) before the app maps
   // them to world space, so build the field in that space. This exercises the
@@ -423,54 +335,6 @@ test("buildSeaField rasterizes the real refined coastline quickly (integration)"
   assert.ok(land > 1000, `expected substantial land, got ${land}`);
   assert.ok(land < field.grid.length, "expected open water too");
   assert.ok(elapsed < 500, `rasterize took ${elapsed.toFixed(1)}ms`);
-});
-
-test("routeLaneAroundLand snaps stranded transformed waypoints or falls back", () => {
-  const field = fieldFrom([rectangle(0, 0, WIDTH, HEIGHT)], {
-    width: WIDTH,
-    height: HEIGHT,
-    cellSize: 50,
-  });
-  const waypoints = [
-    [100, 100],
-    [200, 200],
-  ];
-  assert.deepEqual(routeLaneAroundLand(field, waypoints), waypoints);
-
-  const coastal = fieldFrom([rectangle(100, 100, 300, 300)], {
-    width: WIDTH,
-    height: HEIGHT,
-    cellSize: 50,
-  });
-  const detoured = routeLaneAroundLand(coastal, [
-    [150, 150],
-    [500, 150],
-  ]);
-  assert.ok(detoured.length >= 2);
-  assert.ok(everySegmentClear(coastal, detoured));
-});
-
-test("routeLaneAroundLand never leaves a waypoint joined across land to a smoothed shortcut", () => {
-  // The waypoint sits a fraction of a unit from its cell centre beside a
-  // slanted coast. The path's first centre collapses into the waypoint, so a
-  // shortcut checked only from that centre could clip the headland.
-  const field = fieldFrom([
-    [
-      [300, 300],
-      [520, 260],
-      [560, 480],
-      [340, 520],
-    ],
-  ]);
-  for (const start of [
-    [305.3, 295.2],
-    [305.45, 294.55],
-  ]) {
-    const baked = routeLaneAroundLand(field, [start, [100, 700]]);
-    assert.deepEqual(baked[0], start);
-    assert.deepEqual(baked.at(-1), [100, 700]);
-    assert.equal(everySegmentClear(field, baked), true);
-  }
 });
 
 test("shoal ellipses block their shallows, wrap the seam, and skip degenerate radii", () => {

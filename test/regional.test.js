@@ -275,8 +275,12 @@ test("recipes adapt to available inputs and input stocks affect quality", () => 
   market.ore.stock = 4;
   market.iron.stock = 60;
   assert.equal(chooseRecipe(market, chains[0]).id, "standard");
+  // Ore too scarce to spare idles the forge rather than burning its iron.
+  market.ore.stock = 0.5;
+  assert.equal(chooseRecipe(market, chains[0]).id, "standard");
+  assert.equal(chooseRecipe(market, chains[0]).availability, 0);
   market.ore.stock = 0;
-  market.iron.stock = 9;
+  market.iron.stock = 15;
   assert.equal(chooseRecipe(market, chains[0]).id, "scrap");
   assert.ok(inputQuality(market, chains[0].alternatives[0]) > 0.8);
   assert.equal(inputQuality({}, { inputs: {} }), 0.8);
@@ -291,7 +295,7 @@ test("recipes adapt to available inputs and input stocks affect quality", () => 
     chooseRecipe(states(), {
       inputs: { grain: 0 },
     }).availability,
-    2000,
+    800,
   );
   const noScaleAlternative = chooseRecipe(
     { grain: { stock: 0 }, herbs: { stock: 5 } },
@@ -305,14 +309,22 @@ test("recipes adapt to available inputs and input stocks affect quality", () => 
 
 test("regional industries consume inputs, fuel, and create quality-adjusted output", () => {
   const market = states();
+  market.ore.stock = 18;
+  market.timber.stock = 20;
   const regional = createRegionalState(ports, chains).Forgeport;
   const reports = runRegionalIndustries(market, chains, { forge: 1 }, regional);
   assert.equal(reports.length, 1);
   assert.ok(reports[0].batches > 0);
   assert.equal(reports[0].recipeId, "standard");
-  assert.ok(market.ore.stock < 10);
-  assert.ok(market.timber.stock < 10);
+  assert.ok(market.ore.stock < 18);
+  assert.ok(market.timber.stock < 20);
   assert.ok(market.iron.stock > 1);
+
+  // Workshops leave the town its share of a scarce input.
+  for (let watch = 0; watch < 200; watch++)
+    runRegionalIndustries(market, chains, { forge: 1 }, regional);
+  assert.ok(market.ore.stock >= 12 - 1e-9 && market.ore.stock < 12.5);
+  market.ore.stock = 20;
 
   market.timber.stock = 0;
   const limited = runRegionalIndustries(
@@ -391,11 +403,11 @@ test("regional industries consume inputs, fuel, and create quality-adjusted outp
 test("extractive resources deplete under pressure and labor follows shortages", () => {
   const regional = createRegionalState(ports, chains).Forgeport;
   const market = states();
-  market.ore.production = 4;
   market.grain.stock = 1;
-  const modifiers = advanceRegionalResources(regional, market);
+  // Scarce ore is dug harder than the deposit can bear.
+  const yields = advanceRegionalResources(regional, market);
   assert.ok(regional.resourceHealth.ore < 1);
-  assert.ok(modifiers.ore.production < 0);
+  assert.equal(yields.ore, regional.resourceHealth.ore);
   assert.ok(regional.labor < 1.1);
 
   market.ore.production = 0;
@@ -405,8 +417,8 @@ test("extractive resources deplete under pressure and labor follows shortages", 
   advanceRegionalResources(regional, market);
   assert.ok(regional.resourceHealth.ore > previous);
   const missingMarket = {};
-  const missingModifier = advanceRegionalResources(regional, missingMarket);
-  assert.equal(missingModifier.ore.production, 0);
+  const missingYields = advanceRegionalResources(regional, missingMarket);
+  assert.equal(missingYields.ore, regional.resourceHealth.ore);
   advanceRegionalResources(regional, {
     ore: { stock: 20, production: 1 },
   });
@@ -422,4 +434,42 @@ test("extractive resources deplete under pressure and labor follows shortages", 
     }).infrastructure,
     "Subsistence",
   );
+});
+
+test("towns only miss goods their exchange lists", () => {
+  const market = states();
+  market.iron.stock = 0;
+  const unlisted = createRegionalState(ports, chains).Forgeport;
+  const listed = createRegionalState(ports, chains).Forgeport;
+  advanceRegionalResources(unlisted, market, chains, ["ore", "grain"]);
+  advanceRegionalResources(listed, market, chains, ["ore", "grain", "iron"]);
+  assert.equal(unlisted.unrest, 0);
+  assert.ok(unlisted.labor >= 1.1);
+  assert.ok(listed.unrest > 0);
+  assert.ok(listed.labor < 1.1);
+});
+
+test("labor recovers to a steady level and keeps what investment added", () => {
+  const regional = createRegionalState(ports, chains).Forgeport;
+  regional.labor = 0.5;
+  const market = states();
+  market.iron.stock = 20;
+  for (let watch = 0; watch < 400; watch++)
+    advanceRegionalResources(regional, market, chains);
+  assert.ok(Math.abs(regional.labor - 1.1) < 0.005);
+  regional.labor = 1.4;
+  advanceRegionalResources(regional, market, chains);
+  assert.equal(regional.labor, 1.4);
+});
+
+test("harbor growth slows to nothing at the largest population", () => {
+  const regional = createRegionalState(ports, chains).Forgeport;
+  const market = states();
+  market.iron.stock = 20;
+  regional.labor = 1.4;
+  for (const population of [250000, 400000]) {
+    regional.population = population;
+    advanceRegionalResources(regional, market, chains);
+    assert.equal(regional.population, population);
+  }
 });

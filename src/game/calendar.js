@@ -18,17 +18,18 @@ import {
   WATCHES_PER_DAY,
   WATCH_SECONDS,
   advanceClock,
-  estimateVoyageDays,
   watchesToDays,
 } from "../core/voyage-time.js";
 import {
   activeDiscoveryTrade,
+  discoveryTradePerWatch,
   advanceDiscoveryConsequences,
   seasonalSiteActive,
 } from "../core/discoveries.js";
 import { advanceEconomyState, formatCrowns } from "../core/economy.js";
 import {
   advanceRegionalResources,
+  availableMarketGoods,
   runRegionalIndustries,
 } from "../core/regional.js";
 import { advanceRivalDay } from "../core/rivals.js";
@@ -79,12 +80,10 @@ export function createCalendar(ctx) {
     getInterpolatedWeather,
     getPortByName,
     goodName,
-    operationalShipStats,
     queueNotice,
     refreshOpenShipPanel,
     rememberMarket,
     revealContractDestination,
-    routeDistanceBetween,
     scenario,
     session,
     shiftFactionInfluence,
@@ -92,8 +91,8 @@ export function createCalendar(ctx) {
     showMessage,
     trackRivalShips,
     visibility,
+    voyageDaysTo,
     worldEvents,
-    wrappedDistance,
   } = ctx;
   function initializeWorldSchedule() {
     // Event timings are written in one-watch days; watchesToDays keeps their
@@ -341,20 +340,31 @@ export function createCalendar(ctx) {
   }
 
   function runEconomyDay() {
+    // The scenario's emergency lasts until its law passes, whatever the price.
+    const emergency = worldEvents.shortage.active ? scenario() : null;
     for (const port of ports) {
       const regional = game.regionalEconomy[port.name];
-      const resourceModifiers = advanceRegionalResources(
+      const yields = advanceRegionalResources(
         regional,
         game.economy[port.name],
         productionChains,
+        [
+          ...availableMarketGoods(
+            regional,
+            productionChains,
+            Object.keys(goods),
+            port.industries,
+          ),
+        ],
       );
       const yardDemand = shipyardDemand(game.portProjects, port.name);
       for (const key of Object.keys(goods)) {
         const state = economyState(port, key),
           mods = dynamicEventModifiers(port, key);
         advanceEconomyState(state, {
-          production:
-            mods.production + (resourceModifiers[key]?.production || 0),
+          yield: yields[key],
+          cutOff: emergency?.port === port.name && emergency.good === key,
+          production: mods.production,
           consumption: mods.consumption + (yardDemand?.[key] || 0),
         });
       }
@@ -387,9 +397,10 @@ export function createCalendar(ctx) {
       )
         continue;
       const source = game.economy[origin.name]?.[trade.good];
+      const carried = discoveryTradePerWatch(trade);
       const moved = source
-        ? Math.min(trade.units, Math.max(0, source.stock - 5))
-        : trade.units;
+        ? Math.min(carried, Math.max(0, source.stock - 5))
+        : carried;
       if (source) source.stock -= moved;
       game.economy[destination.name][trade.good].stock = clamp(
         game.economy[destination.name][trade.good].stock + moved,
@@ -450,21 +461,7 @@ export function createCalendar(ctx) {
     const result = advanceOfficerAmbitions(
       game.specialists,
       game.day,
-      (destination) => {
-        const port = getPortByName(destination);
-        const distance = session.currentPort
-          ? (routeDistanceBetween(session.currentPort.name, destination) ??
-            wrappedDistance(
-              session.currentPort.x,
-              session.currentPort.y,
-              port.x,
-              port.y,
-            ))
-          : wrappedDistance(ship.x, ship.y, port.x, port.y);
-        return estimateVoyageDays(distance, {
-          maxSpeed: operationalShipStats().maxSpeed,
-        });
-      },
+      (destination) => voyageDaysTo(getPortByName(destination)),
     );
     game.specialists = result.state;
     for (const event of result.events) {

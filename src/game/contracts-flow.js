@@ -52,7 +52,6 @@ export function createContractsFlow(ctx) {
     portVoyageEstimate,
     renderPortSystems,
     revealContractDestination,
-    routeDistanceBetween,
     saveGameState,
     scenario,
     session,
@@ -72,9 +71,10 @@ export function createContractsFlow(ctx) {
       cargoNames: contractCargoNames,
       perishableCargoNames: contractPerishableCargoNames,
       getPort: getPortByName,
+      // Pay follows the same course as the days quoted beside it. Merchant
+      // lanes can run several times longer than the passage a captain sails.
       distanceBetween: (destination, source) =>
-        routeDistanceBetween(source.name, destination.name) ??
-        wrappedDistance(destination.x, destination.y, source.x, source.y),
+        portVoyageEstimate(source, destination).distance,
       estimateDays: (_distance, { origin: source, destination }) =>
         portVoyageEstimate(source, destination).days,
       estimateWatches: (_distance, { origin: source, destination }) =>
