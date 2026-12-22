@@ -197,6 +197,26 @@ test("voyages consume supplies and convert comfort and weather into consequences
   );
   assert.ok(hungry.shortage > 0);
   assert.ok(hungry.operations.morale < result.operations.morale);
+  // Hunger already charged at sea is credited back, once.
+  const charged = resolveVoyageOperations(
+    { ...createOperationsState(), provisions: 0, hungerCharged: 14 },
+    {
+      distance: 620,
+      days: 1,
+      roughness: 0,
+      stats: { crewComfort: 1.5, stormResistance: 2 },
+    },
+  );
+  assert.equal(
+    charged.operations.morale,
+    Math.min(100, hungry.operations.morale + 14),
+  );
+  assert.equal(charged.operations.hungerCharged, 0);
+  assert.equal(normalizeOperationsState({}).hungerCharged, 0);
+  assert.equal(
+    normalizeOperationsState({ hungerCharged: "x" }).hungerCharged,
+    0,
+  );
   const capped = resolveVoyageOperations(createOperationsState(), {
     distance: 100000,
     days: 100,

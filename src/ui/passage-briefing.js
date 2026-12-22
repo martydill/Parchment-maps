@@ -1,6 +1,6 @@
 import { formatCrowns } from "../core/economy.js";
 import { estimateChange } from "../core/passage-briefing.js";
-import { dayCount } from "../core/voyage-time.js";
+import { dayCount, passageLength } from "../core/voyage-time.js";
 import { element } from "./dom.js";
 
 // Dock → Passage: where the ship is bound, how she will sail there, and what
@@ -80,7 +80,14 @@ function renderDestinations(view, previewPlan) {
   const table = element("div", "passage-table");
   const head = element("div", "passage-row passage-head");
   head.setAttribute("aria-hidden", "true");
-  for (const label of ["Destination", "Days", "Arrive", "Stores", "Wear", ""])
+  for (const label of [
+    "Destination",
+    "Sailing",
+    "Arrive",
+    "Stores",
+    "Wear",
+    "",
+  ])
     head.append(element("span", "", label));
   table.append(head);
   for (const destination of view.destinations) {
@@ -93,7 +100,7 @@ function renderDestinations(view, previewPlan) {
     row.setAttribute("aria-pressed", String(destination.plotted));
     row.setAttribute(
       "aria-label",
-      `${destination.name}: ${dayCount(shown.days)}, arrive ${arrivalText(shown)}, ${shown.provisionsNeeded} stores, about ${shown.conditionRisk}% wear. ${shown.verdict.label}.${destination.plotted ? " Plotted course." : ""}`,
+      `${destination.name}: about ${passageLength(shown.watches)}, arrive ${arrivalText(shown)}, ${shown.provisionsNeeded} stores, about ${shown.conditionRisk}% wear. ${shown.verdict.label}.${destination.plotted ? " Plotted course." : ""}`,
     );
     const name = element("span", "passage-destination-name");
     name.append(element("b", "", destination.name));
@@ -111,7 +118,7 @@ function renderDestinations(view, previewPlan) {
     if (shown.provisionsNeeded > view.provisions) stores.classList.add("short");
     row.append(
       name,
-      figure(change.days, (value) => dayCount(value), "Days"),
+      figure(change.watches, (value) => passageLength(value), "Sailing"),
       arrival,
       stores,
       figure(change.conditionRisk, (value) => `~${value}%`, "Wear"),

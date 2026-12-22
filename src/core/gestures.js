@@ -59,11 +59,30 @@ export function zoomKeyDirection({ key, code }) {
   return 0;
 }
 
+// HUD shortcuts: M opens or closes the world chart and L the captain's
+// ledger. Browser shortcuts (with a modifier) and held-key repeats are left
+// alone.
+export function hudShortcut({ key, altKey, ctrlKey, metaKey, repeat }) {
+  if (altKey || ctrlKey || metaKey || repeat || typeof key !== "string")
+    return null;
+  const lower = key.toLowerCase();
+  if (lower === "m") return "chart";
+  if (lower === "l") return "ledger";
+  return null;
+}
+
 /** How far the arrow keys pan the open chart, by its width; 0 otherwise. */
 export function chartPanStep({ key, altKey, ctrlKey, metaKey }, width) {
   if (altKey || ctrlKey || metaKey) return 0;
   const direction = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
   return direction * Math.max(40, width / 4);
+}
+
+/** How far the up and down arrows pan a zoomed chart, by its height. */
+export function chartPanStepY({ key, altKey, ctrlKey, metaKey }, height) {
+  if (altKey || ctrlKey || metaKey) return 0;
+  const direction = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
+  return direction * Math.max(40, height / 4);
 }
 
 /**

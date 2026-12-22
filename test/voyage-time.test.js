@@ -3,7 +3,9 @@ import test from "node:test";
 
 import {
   advanceClock,
+  arrivalDayAfter,
   dayCount,
+  passageLength,
   clockFromTimeOfDay,
   clockTimeOfDay,
   dailyAmount,
@@ -210,4 +212,30 @@ test("day counts use the singular only for exactly one day", () => {
   assert.equal(dayCount(1), "1 day");
   assert.equal(dayCount(0), "0 days");
   assert.equal(dayCount(3), "3 days");
+});
+
+test("passages shorter than a day are told in watches, longer ones in days", () => {
+  assert.equal(passageLength(1), "1 watch");
+  assert.equal(passageLength(2.2), "3 watches");
+  assert.equal(passageLength(5), "5 watches");
+  assert.equal(passageLength(6), "1 day");
+  assert.equal(passageLength(8), "1 day");
+  assert.equal(passageLength(9), "2 days");
+  assert.equal(passageLength("x"), "1 watch");
+});
+
+test("arrival is reckoned from the hour she sails", () => {
+  const morning = { watch: 0, progress: 0 };
+  const evening = { watch: 4, progress: 0.5 };
+  assert.equal(arrivalDayAfter(1, morning, 2), 1, "a morning hop lands today");
+  assert.equal(
+    arrivalDayAfter(1, evening, 2),
+    2,
+    "an evening hop sails past dawn",
+  );
+  assert.equal(arrivalDayAfter(3, morning, WATCHES_PER_DAY), 4);
+  assert.equal(arrivalDayAfter(3, morning, 13), 5);
+  // A missing or broken clock counts from dawn; a bad day from Day 1.
+  assert.equal(arrivalDayAfter(2, null, 1), 2);
+  assert.equal(arrivalDayAfter(undefined, { watch: 99, progress: 9 }, 0), 2);
 });

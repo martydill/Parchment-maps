@@ -352,6 +352,54 @@ test("a slow ship by an expedition site or a find can act on it", () => {
   assert.notEqual(finder.session.nearDiscovery, find);
 });
 
+test("a crew on short rations loses morale while still at sea", () => {
+  const world = sailing({ onLand: () => false }, { input: helm(0, 1) });
+  world.game.departedFromPort = ports[0].name;
+  Object.assign(world.game.operations, { provisions: 0, morale: 80 });
+  for (let step = 0; step < 30 * 25; step++) world.advance(1 / 30);
+  assert.ok(world.game.operations.hungerCharged > 0);
+  assert.ok(world.game.operations.morale < 80, "hunger bites under way");
+});
+
+test("a find beside a quay can be investigated from the harbor's roads", () => {
+  const world = sailing({ onLand: () => false });
+  const { wrappedDistance } = world;
+  const portNear = (site) =>
+    ports.find(
+      (port) => wrappedDistance(site.x, site.y, port.x, port.y) < DOCK_RADIUS,
+    );
+  const find = discoverySites.find(
+    (entry) =>
+      !entry.requiresExpedition &&
+      portNear(entry) &&
+      explorationSites.every(
+        (other) =>
+          wrappedDistance(entry.x, entry.y, other.x, other.y) >
+          other.radius + 50,
+      ),
+  );
+  assert.ok(find, "the world has a find inside a harbor's roads");
+  const port = portNear(find);
+
+  // Atop the find, within the harbor's reach: both can be acted on.
+  Object.assign(world.ship, { x: find.x, y: find.y, speed: 0 });
+  world.advance(0.016);
+  assert.equal(world.session.nearPort, port);
+  assert.equal(world.session.nearDiscovery, find);
+
+  // In the roads but off the find, it is not sighted from the quay.
+  const away = Math.atan2(port.y - find.y, port.x - find.x);
+  const reach = find.radius + 4;
+  Object.assign(world.ship, {
+    x: find.x + Math.cos(away) * reach,
+    y: find.y + Math.sin(away) * reach,
+    speed: 0,
+  });
+  world.advance(0.016);
+  if (world.session.nearPort === port)
+    assert.equal(world.session.nearDiscovery, null);
+});
+
 test("a shoal taken at speed is a hazard, then not again for a while", () => {
   const dangers = [];
   const world = sailing({
@@ -421,4 +469,71 @@ test("with a course plotted and the helm idle, nothing sails her", () => {
   assert.equal(ship.speed, 0);
   assert.deepEqual([ship.x, ship.y], [x, y]);
   assert.equal(session.harborPilot, undefined);
+});
+
+test("the leadsman calls a coast ahead before she strikes it", () => {
+  let coast = Infinity;
+  const world = sailing({ onLand: (x) => x > coast }, { input: helm(0) });
+  const { ship } = world;
+  coast = ship.x + 120;
+  Object.assign(ship, { angle: 0, speed: 120 });
+  world.advance(0.05);
+  const [call] = messages(world);
+  assert.match(call, /^SHOAL WATER AHEAD · .*bear away to the (N|NW|W|SW|S)\./);
+  assert.ok(ship.x < coast, "still afloat");
+  // He calls once per incident, however long she keeps on.
+  for (let i = 0; i < 5; i++) world.advance(0.05);
+  assert.equal(
+    messages(world).filter((text) => text.startsWith("SHOAL WATER")).length,
+    1,
+  );
+});
+
+test("the leadsman keeps quiet with no hand on the helm, or at a drift", () => {
+  for (const setup of [
+    { input: idleHelm, speed: 120 },
+    { input: helm(0), speed: 20 },
+  ]) {
+    let coast = Infinity;
+    const world = sailing({ onLand: (x) => x > coast }, { input: setup.input });
+    const { ship } = world;
+    coast = ship.x + 60;
+    Object.assign(ship, { angle: 0, speed: setup.speed });
+    world.advance(0.016);
+    assert.ok(
+      !messages(world).some((text) => text.startsWith("SHOAL WATER")),
+      JSON.stringify(setup),
+    );
+  }
+});
+
+test("making for a harbor, its quay ahead is no shoal", () => {
+  const port = ports[0];
+  const world = sailing(
+    { onLand: (x, y) => Math.abs(y - port.y) < 400 && x > port.x - 30 },
+    { input: helm(0) },
+  );
+  Object.assign(world.ship, {
+    x: port.x - 140,
+    y: port.y,
+    angle: 0,
+    speed: 120,
+  });
+  world.advance(0.016);
+  assert.ok(!messages(world).some((text) => text.startsWith("SHOAL WATER")));
+});
+
+test("the leadsman calls a charted shoal ahead only while she makes way to strike it", () => {
+  const [x, y, rx] = worldShoals[0];
+  for (const [speed, called] of [
+    [120, true],
+    [40, false],
+  ]) {
+    const world = sailing({ onLand: () => false }, { input: helm(0) });
+    Object.assign(world.ship, { x: x - rx - 30, y, angle: 0, speed });
+    world.advance(0.016);
+    const call = messages(world).find((text) => text.startsWith("SHOAL WATER"));
+    if (called) assert.match(call, /ease her or bear away to the \w+\./);
+    else assert.equal(call, undefined);
+  }
 });

@@ -125,3 +125,87 @@ test("standing sea conditions alone move the stack clear of a panel", (t) => {
   assert.equal(stack.style.top, "");
   assert.equal(stack.style.bottom, "");
 });
+
+test("a notice rises above the duel's controls and settles once they go", () => {
+  const element = fakeElement();
+  const stack = { style: {}, offsetHeight: 40, querySelectorAll: () => [] };
+  let controls = { getBoundingClientRect: () => ({ top: 690 }) };
+  const api = createNotices({
+    element,
+    stack,
+    document: { getElementById: () => null },
+    now: () => 0,
+    viewHeight: () => 800,
+    panelIds: ["portPanel"],
+    floorControls: () => controls,
+  });
+  api.showMessage("CLEAR FOR ACTION · bring a battery to bear", 3.5);
+  assert.equal(stack.style.bottom, "122px");
+  controls = null;
+  api.tickNotices(0.2);
+  assert.equal(stack.style.bottom, "");
+});
+
+test("in a full-screen harbor a notice too tall for the header rests above the footer and any card", (t) => {
+  globalThis.getComputedStyle = () => ({ display: "grid" });
+  t.after(() => delete globalThis.getComputedStyle);
+  const element = fakeElement();
+  const stack = { style: {}, offsetHeight: 60 };
+  const box = (top, bottom, extra = {}) => ({
+    getBoundingClientRect: () => ({
+      top,
+      bottom,
+      height: bottom - top,
+      ...extra,
+    }),
+  });
+  const footer = box(337, 390);
+  const header = box(0, 52, { left: 0, right: 844 });
+  const identity = box(10, 42);
+  const stats = box(4, 48, { left: 560 });
+  const panel = {
+    hidden: false,
+    getClientRects: () => [{}],
+    querySelector: (selector) =>
+      selector === ".port-header"
+        ? {
+            ...header,
+            querySelector: (s) => (s === ".port-identity" ? identity : stats),
+          }
+        : selector === ".departure-bar"
+          ? footer
+          : null,
+    firstElementChild: box(0, 390),
+  };
+  const banner = { hidden: false, ...box(230, 330) };
+  const api = createNotices({
+    element,
+    stack,
+    document: {
+      getElementById: (id) => (id === "portPanel" ? panel : null),
+      createRange: () => ({
+        selectNodeContents() {},
+        getBoundingClientRect: () => ({ right: 220 }),
+      }),
+    },
+    now: () => 0,
+    viewHeight: () => 390,
+    panelIds: ["portPanel"],
+    panelOverlays: () => [banner, null],
+  });
+  // The gap between name and purse is wide enough, but the notice wraps
+  // taller than the 52px header there, so it is not left over the tabs.
+  api.showMessage("Urgent dispatch delivered. Earned 92 crowns.");
+  assert.equal(stack.style.maxWidth, "");
+  assert.equal(stack.style.left, "");
+  assert.equal(stack.style.top, `${230 - 60 - 6}px`);
+  // Once the milestone card has gone, it rests on the departure bar.
+  banner.hidden = true;
+  api.tickNotices(0.3);
+  assert.equal(stack.style.top, `${337 - 60 - 6}px`);
+  // A notice that fits the header stays in its gap.
+  stack.offsetHeight = 40;
+  api.tickNotices(0.3);
+  assert.notEqual(stack.style.left, "");
+  assert.equal(stack.style.top, `${(52 - 40) / 2}px`);
+});

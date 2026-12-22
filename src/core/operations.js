@@ -229,6 +229,9 @@ export function createOperationsState() {
     // Day of the most recent repair, or 0. Drives the fresh canvas patches
     // shown on the hull at sea; absent from older saves and normalized to 0.
     patchedDay: 0,
+    // Morale already taken at sea by short rations on the current passage,
+    // so landfall settles only the rest. Absent from older saves: 0.
+    hungerCharged: 0,
   };
 }
 
@@ -262,6 +265,7 @@ export function normalizeOperationsState(value) {
     nextObligationId: Math.max(1, Math.floor(value.nextObligationId ?? 1)),
     routePlan: normalizeRoutePlan(value.routePlan),
     patchedDay: Math.max(0, Math.floor(Number(value.patchedDay) || 0)),
+    hungerCharged: Math.max(0, Number(value.hungerCharged) || 0),
   };
 }
 
@@ -829,8 +833,11 @@ export function resolveVoyageOperations(
     (days * 1.5 + shortage * 7 + damage * 0.25) *
       (stats.moraleLossMultiplier ?? 1) *
       plan.moraleMultiplier -
-    (plan.moraleFlatPenalty ?? 0);
+    (plan.moraleFlatPenalty ?? 0) +
+    // Short rations already charged at sea are not charged twice.
+    next.hungerCharged;
   next.morale = clamp(next.morale + moraleChange, 0, 100);
+  next.hungerCharged = 0;
 
   return {
     operations: next,

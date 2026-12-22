@@ -5,6 +5,7 @@ import {
   NOTICE_MARGIN,
   dialogBandTop,
   enqueueNotice,
+  headerGapFits,
   headerGapPlacement,
   noticeMustWait,
 } from "../src/core/notices.js";
@@ -95,4 +96,24 @@ test("beside a dialog the notice takes the band above, else below", () => {
     }),
     NOTICE_MARGIN,
   );
+});
+
+test("a notice too tall for the header gap is not left spilling over the tabs", () => {
+  const header = { top: 0, height: 52 };
+  assert.equal(headerGapFits(40, header), true);
+  assert.equal(headerGapFits(52, header), true);
+  assert.equal(headerGapFits(64, header), false);
+});
+
+test("in a full-screen dialog the notice rests above its footer", () => {
+  const full = { height: 40, viewHeight: 390, paperTop: 0, paperBottom: 390 };
+  assert.equal(
+    dialogBandTop({ ...full, floorTop: 337 }),
+    337 - 40 - NOTICE_MARGIN,
+  );
+  // A footer with no room above it, or none at all, leaves the top edge.
+  assert.equal(dialogBandTop({ ...full, floorTop: 30 }), NOTICE_MARGIN);
+  assert.equal(dialogBandTop({ ...full, floorTop: NaN }), NOTICE_MARGIN);
+  // A band beside the paper still wins over the footer.
+  assert.equal(dialogBandTop({ ...full, paperTop: 100, floorTop: 337 }), 30);
 });

@@ -5,7 +5,7 @@ import { createNoticeGates } from "./core/notices.js";
 import { createGameAutomation } from "./automation.js";
 import { createNotices } from "./ui/notices.js";
 import { wirePanels } from "./ui/panel-wiring.js";
-import { steppedZoom } from "./core/gestures.js";
+import { hudShortcut, steppedZoom } from "./core/gestures.js";
 import { wireHelmInput } from "./input/helm-input.js";
 import { wireMapPointer } from "./input/map-pointer.js";
 import { createPreferences } from "./game/preferences.js";
@@ -80,7 +80,11 @@ import {
   unprojectMapPoint,
   visibleWorldCopies,
 } from "./core/projection.js";
-import { readSailingInput, worldDistanceToLeagues } from "./core/sailing.js";
+import {
+  openWaterHeading,
+  readSailingInput,
+  worldDistanceToLeagues,
+} from "./core/sailing.js";
 import { createGameState } from "./core/state.js";
 import { createMerchantScenario } from "./core/merchant-scenario.js";
 import {
@@ -105,7 +109,11 @@ import {
   LEADERBOARD_LIMIT,
 } from "./core/leaderboard.js";
 import { renderLeaderboard } from "./ui/leaderboard-panel.js";
-import { clearCourse, plotCourse } from "./core/navigation.js";
+import {
+  clearCourse,
+  compassDirection,
+  plotCourse,
+} from "./core/navigation.js";
 import {
   OFFICER_AMBITIONS,
   resolveOfficerAmbition,
@@ -440,6 +448,9 @@ session.selectedTown = null;
 const { hideMessage, queueNotice, showMessage, tickNotices } = createNotices({
   element: document.getElementById("message"),
   stack: document.getElementById("notices"),
+  panelOverlays: () => [document.getElementById("milestoneBanner")],
+  floorControls: () =>
+    session.broadside ? document.querySelector(".broadside-controls") : null,
 });
 session.edgeRecoveryActive = false;
 session.noticeGates = createNoticeGates();
@@ -541,6 +552,7 @@ const {
   operationalShipStats,
   passageWear,
   projectedPassageOperations,
+  chargeSeaHunger,
   seaProvisionStatus,
   shipDamageState,
 } = createShipCondition({
@@ -2288,6 +2300,7 @@ const underway = createUnderway({
   advanceUnderwayTime,
   announceHonors,
   camera,
+  chargeSeaHunger,
   checkRumorLeads,
   combatReportOpen: (...args) => combatReportOpen(...args),
   currentWeather,
@@ -2326,6 +2339,11 @@ function updateExploreButton() {
       ? "sighting"
       : "";
   ui.explore.style.display = target ? "block" : "none";
+  // A find beside a quay shares the corner with the harbor's Dock button.
+  ui.explore.classList.toggle(
+    "beside-dock",
+    Boolean(target && session.nearPort),
+  );
   if (!target || ui.explore.dataset.target === target) return;
   ui.explore.dataset.target = target;
   const label =
@@ -2994,6 +3012,16 @@ function departPort() {
   revealCurrentView(true);
   const coarse = matchMedia("(pointer: coarse)").matches;
   const course = getPortByName(game.navigation.destination);
+  // With no course, say which way open water lies, and lie with her bow
+  // that way, so a new captain does not sail straight onto the coast.
+  const open = course
+    ? null
+    : openWaterHeading({
+        x: ship.x,
+        y: ship.y,
+        isOpen: (x, y) => !onLand(x, y),
+      });
+  if (open) ship.angle = open.heading;
   const helm = coarse
     ? "drag the wheel"
     : "use WASD / arrow keys or drag the wheel";
@@ -3001,8 +3029,10 @@ function departPort() {
   showMessage(
     course
       ? `Cast off for ${course.name}. Steer along the red course line — ${helm}.`
-      : `At anchor. Steer toward open water — ${helm} — to cast off.`,
-    course ? 4 : 3,
+      : open
+        ? `At anchor. Open water lies to the ${compassDirection(open.heading)} — ${helm} that way to cast off.`
+        : `At anchor. Steer toward open water — ${helm} — to cast off.`,
+    course ? 4 : open ? 4.5 : 3,
   );
   saveGameState();
 }
@@ -3319,6 +3349,33 @@ addEventListener(
   },
   { capture: true },
 );
+
+// M and L open (or close) the chart and the ledger from the keyboard, as
+// their HUD buttons do. A key does nothing while a text field has focus or
+// another panel holds the HUD inert.
+const hudShortcutTargets = {
+  chart: { panel: "minimapWrap", open: "mapButton", close: "closeMap" },
+  ledger: { panel: "ledgerPanel", open: "ledgerButton", close: "closeLedger" },
+};
+addEventListener("keydown", (event) => {
+  const target = hudShortcutTargets[hudShortcut(event)];
+  if (!target || event.defaultPrevented || mapOpening?.active) return;
+  if (encounters.active || session.broadside) return;
+  if (event.target.closest?.("input, textarea, select, [contenteditable]"))
+    return;
+  const panel = document.getElementById(target.panel);
+  const shown = !panel.hidden && panel.getClientRects().length > 0;
+  const button = document.getElementById(shown ? target.close : target.open);
+  if (
+    !button ||
+    button.disabled ||
+    button.closest("[inert]") ||
+    !button.getClientRects().length
+  )
+    return;
+  event.preventDefault();
+  button.click();
+});
 
 const restoredSavedGame = loadGameState();
 if (!restoredSavedGame) {

@@ -13,6 +13,8 @@ import {
   WORLD_UNITS_PER_LEAGUE,
   worldDistanceToLeagues,
   leaguesText,
+  landAhead,
+  openWaterHeading,
 } from "../src/core/sailing.js";
 import { SAILING_SECONDS_PER_DAY } from "../src/core/voyage-time.js";
 import { SHIP_CLASSES } from "../src/core/upgrades.js";
@@ -405,4 +407,36 @@ test("isHelmKey accepts arrows and WASD in any case and rejects other keys", () 
     7,
   ])
     assert.equal(isHelmKey(key), false, String(key));
+});
+
+test("openWaterHeading points down the middle of a harbor's way out", () => {
+  // A quay at the head of a bay that opens to the north (negative y): land
+  // everywhere but a channel 120 wide running north from the quay.
+  const isOpen = (x, y) => Math.abs(x) < 60 && y < 20;
+  const open = openWaterHeading({ x: 0, y: 0, isOpen });
+  assert.ok(Math.abs(open.heading - (3 * Math.PI) / 2) < 1e-9, "due north");
+  assert.equal(open.run, 640);
+  // Off a straight coast to the east, the best way out is away from it.
+  const coast = openWaterHeading({ x: 0, y: 0, isOpen: (x) => x < 50 });
+  assert.ok(Math.cos(coast.heading) < 0, "never toward the coast");
+  // Boxed in on every side there is no way out.
+  assert.equal(openWaterHeading({ x: 0, y: 0, isOpen: () => false }), null);
+});
+
+test("landAhead sounds the first land along a heading", () => {
+  const isOpen = (x) => x < 100;
+  assert.equal(
+    landAhead({ x: 0, y: 0, heading: 0, isOpen, lookahead: 200 }),
+    104,
+  );
+  assert.equal(
+    landAhead({ x: 0, y: 0, heading: 0, isOpen, lookahead: 80 }),
+    null,
+    "clear as far as it sounds",
+  );
+  assert.equal(
+    landAhead({ x: 0, y: 0, heading: Math.PI, isOpen, lookahead: 200 }),
+    null,
+    "clear astern",
+  );
 });

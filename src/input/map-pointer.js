@@ -4,16 +4,23 @@
 import {
   CHART_DRAG_SLOP,
   chartPanStep,
+  chartPanStepY,
   isTap,
   pinchZoom,
   tapReach,
   touchSpan,
+  zoomKeyDirection,
 } from "../core/gestures.js";
+import { CHART_ZOOM_STEP } from "../core/chart.js";
 import {
   chartIsPannable,
   chartWorldPoint,
   panChart,
+  zoomChart,
 } from "../ui/chart-panel.js";
+
+// How long the chart's zoom must rest before the sheet is drawn again.
+const CHART_ZOOM_SETTLE_MS = 140;
 
 export function wireMapPointer(deps) {
   const {
@@ -132,29 +139,152 @@ export function wireMapPointer(deps) {
         : "default";
   });
 
-  // A chart narrower than the world pans by dragging; a short press is a tap.
+  // The chart zooms about the pointer (the wheel), a pinch's midpoint or
+  // its centre (the + and - keys). Each step stretches the drawn sheet at
+  // once; the whole sheet is drawn again, sharp, once the steps pause.
+  let zoomRedraw = 0;
+  function zoomChartBy(factor, clientX, clientY) {
+    const rect = minimap.getBoundingClientRect();
+    const zoomed = zoomChart(
+      factor,
+      Number.isFinite(clientX) ? clientX - rect.left : undefined,
+      Number.isFinite(clientY) ? clientY - rect.top : undefined,
+    );
+    if (zoomed) {
+      clearTimeout(zoomRedraw);
+      zoomRedraw = setTimeout(renderChart, CHART_ZOOM_SETTLE_MS);
+    }
+    return zoomed;
+  }
+  minimap.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+      if (!event.deltaY) return;
+      zoomChartBy(
+        event.deltaY < 0 ? CHART_ZOOM_STEP : 1 / CHART_ZOOM_STEP,
+        event.clientX,
+        event.clientY,
+      );
+    },
+    { passive: false },
+  );
+
+  // A chart larger than its view pans by dragging; a short press is a tap,
+  // and two fingers pinch its zoom. A finger may land on a harbor's marker
+  // or name above the chart, so the pinch is followed on the chart's whole
+  // frame, ahead of the marker's own handlers.
   let chartDrag = null;
+  const chartTouches = new Map();
+  let chartPinch = null;
+  // Set from a pinch's start until its last finger lifts, so the finger
+  // that lifts last is not taken for a tap; and when that was, so a marker
+  // under it does not take the pinch's end for a click.
+  let chartPinched = false;
+  let pinchEndedAt = -Infinity;
+  const PINCH_CLICK_GUARD_MS = 400;
+  const onChart = (event) =>
+    event.target === minimap ||
+    Boolean(event.target?.closest?.("#chartedCities"));
+  minimapWrap.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (!onChart(event)) return;
+      chartTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (chartTouches.size !== 2) return;
+      const [a, b] = [...chartTouches.values()];
+      chartPinch = { span: touchSpan(a, b) };
+      chartPinched = true;
+      // A pinch is never a tap or a drag.
+      chartDrag = null;
+    },
+    true,
+  );
+  minimapWrap.addEventListener(
+    "pointermove",
+    (event) => {
+      if (!chartTouches.has(event.pointerId)) return;
+      chartTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (!chartPinch || chartTouches.size !== 2) return;
+      const [a, b] = [...chartTouches.values()];
+      const span = touchSpan(a, b);
+      if (chartPinch.span > 0 && span > 0) {
+        zoomChartBy(span / chartPinch.span, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        chartPinch.span = span;
+      }
+    },
+    true,
+  );
+  function releaseChartTouch(event) {
+    if (!chartTouches.delete(event.pointerId)) return;
+    if (chartTouches.size < 2) chartPinch = null;
+    if (chartPinched) pinchEndedAt = performance.now();
+    if (!chartTouches.size) chartPinched = false;
+  }
+  for (const type of ["pointerup", "pointercancel"])
+    minimapWrap.addEventListener(
+      type,
+      (event) => {
+        // The chart's own pointerup reads whether this finger ended a pinch.
+        event.chartPinch = chartPinched;
+        releaseChartTouch(event);
+      },
+      true,
+    );
+  minimapWrap.addEventListener(
+    "click",
+    (event) => {
+      if (
+        onChart(event) &&
+        performance.now() - pinchEndedAt < PINCH_CLICK_GUARD_MS
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },
+    true,
+  );
   minimap.addEventListener("pointerdown", (event) => {
-    chartDrag = { id: event.pointerId, x: event.clientX, moved: 0 };
-    if (chartIsPannable()) minimap.setPointerCapture?.(event.pointerId);
+    if (chartPinched) return;
+    minimap.setPointerCapture?.(event.pointerId);
+    chartDrag = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      moved: 0,
+    };
   });
   minimap.addEventListener("pointermove", (event) => {
-    if (!chartDrag || chartDrag.id !== event.pointerId) return;
+    if (chartPinched || !chartDrag || chartDrag.id !== event.pointerId) return;
     const dx = event.clientX - chartDrag.x;
+    const dy = event.clientY - chartDrag.y;
     chartDrag.x = event.clientX;
-    chartDrag.moved += Math.abs(dx);
-    if (chartDrag.moved > CHART_DRAG_SLOP) panChart(-dx);
+    chartDrag.y = event.clientY;
+    chartDrag.moved += Math.hypot(dx, dy);
+    if (chartDrag.moved > CHART_DRAG_SLOP && chartIsPannable())
+      panChart(-dx, -dy);
   });
   minimap.addEventListener("pointercancel", () => (chartDrag = null));
   minimapWrap.addEventListener("keydown", (event) => {
     if (event.defaultPrevented) return;
+    const zoom = zoomKeyDirection(event);
+    if (zoom) {
+      event.preventDefault();
+      zoomChartBy(zoom > 0 ? CHART_ZOOM_STEP : 1 / CHART_ZOOM_STEP);
+      return;
+    }
     const step = chartPanStep(event, minimap.clientWidth);
-    if (step && panChart(step)) {
+    const stepY = chartPanStepY(event, minimap.clientHeight);
+    if ((step || stepY) && panChart(step, stepY)) {
       event.preventDefault();
       renderChart();
     }
   });
   minimap.addEventListener("pointerup", (event) => {
+    if (event.chartPinch) {
+      chartDrag = null;
+      return;
+    }
     const dragged =
       chartDrag?.id === event.pointerId && chartDrag.moved > CHART_DRAG_SLOP;
     chartDrag = null;

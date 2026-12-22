@@ -678,6 +678,7 @@ export function createCalendar(ctx) {
   function resetVoyageTimeState() {
     game.voyageDayProgress = 0;
     game.voyageDaysElapsed = 0;
+    game.operations.hungerCharged = 0;
   }
 
   // Watches charged for the passage just completed.
