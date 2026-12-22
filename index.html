@@ -348,7 +348,8 @@
         id="mapButton"
         class="main-icon-button"
         aria-label="Open chart"
-        data-tooltip="Map"
+        aria-keyshortcuts="M"
+        data-tooltip="Map · M"
       >
         <span class="hud-paper-edge" aria-hidden="true"></span>
         <svg
@@ -364,7 +365,8 @@
         id="ledgerButton"
         class="main-icon-button"
         aria-label="Open captain’s ledger"
-        data-tooltip="Captain’s ledger"
+        aria-keyshortcuts="L"
+        data-tooltip="Captain’s ledger · L"
       >
         <span class="hud-paper-edge" aria-hidden="true"></span>
         <span
@@ -2017,7 +2019,12 @@
       <div class="menu-paper chart-paper">
         <span class="hud-paper-edge" aria-hidden="true"></span>
         <div id="minimapCard">
-          <canvas id="minimap" width="1200" height="800"></canvas>
+          <canvas
+            id="minimap"
+            width="1200"
+            height="800"
+            aria-label="World chart: scroll, pinch or press + and - to zoom; drag or use the arrow keys to pan"
+          ></canvas>
           <div id="chartedCities" aria-label="Discovered cities"></div>
           <ol
             id="rivalSightings"

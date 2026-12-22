@@ -265,3 +265,51 @@ export function recoverFromShallows({
   // thrust can try to work the hull free. Never return an on-land position.
   return { x, y, heading: seaward };
 }
+
+/**
+ * Where open sea lies from a point: of `rays` evenly spaced headings, the
+ * one with the longest run of open water (out to `reach`), each run counted
+ * with half of its two neighbours' so the bow points down the middle of a
+ * channel rather than along one shore. Tells a captain at anchor which way
+ * to sail out of a harbor, and one in shoal water which way to bear away.
+ * Returns { heading, run }, or null when land closes every heading at once.
+ */
+export function openWaterHeading({
+  x,
+  y,
+  isOpen,
+  rays = 24,
+  step = 16,
+  reach = 640,
+}) {
+  const runs = Array.from({ length: rays }, (_, i) => {
+    const heading = (i / rays) * Math.PI * 2;
+    const dx = Math.cos(heading);
+    const dy = Math.sin(heading);
+    let run = 0;
+    while (run < reach && isOpen(x + dx * (run + step), y + dy * (run + step)))
+      run += step;
+    return run;
+  });
+  let best = null;
+  runs.forEach((run, i) => {
+    if (!run) return;
+    const score =
+      run + (runs[(i + rays - 1) % rays] + runs[(i + 1) % rays]) / 2;
+    if (!best || score > best.score)
+      best = { heading: (i / rays) * Math.PI * 2, run, score };
+  });
+  return best && { heading: best.heading, run: best.run };
+}
+
+/**
+ * How far ahead along a heading the first land lies, sounded every `step`
+ * out to `lookahead`; null when the water is clear that far.
+ */
+export function landAhead({ x, y, heading, isOpen, lookahead, step = 8 }) {
+  const dx = Math.cos(heading);
+  const dy = Math.sin(heading);
+  for (let distance = step; distance <= lookahead; distance += step)
+    if (!isOpen(x + dx * distance, y + dy * distance)) return distance;
+  return null;
+}

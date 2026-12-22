@@ -147,6 +147,11 @@ export function courseLegHazard({
   });
 }
 
+// A shoal strikes a hull only this deep into it and making more way than
+// this; slower, she touches bottom and comes off unharmed.
+export const SHOAL_STRIKE_EXPOSURE = 0.4;
+export const SHOAL_SAFE_SPEED = 45;
+
 export function resolveUnderwayHazard({
   type,
   exposure,
@@ -155,7 +160,8 @@ export function resolveUnderwayHazard({
   stormResistance = 1,
 }) {
   if (type === "shoal") {
-    if (exposure < 0.4 || speed <= 45) return null;
+    if (exposure < SHOAL_STRIKE_EXPOSURE || speed <= SHOAL_SAFE_SPEED)
+      return null;
     const severity = clamp(
       exposure * 0.7 + speed / 200 - seamanship * 0.08,
       0,

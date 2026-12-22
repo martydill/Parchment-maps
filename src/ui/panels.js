@@ -17,6 +17,7 @@ import {
 } from "../core/market-order.js";
 import { marketOrderLimit } from "../core/market-order.js";
 import { leaguesText } from "../core/sailing.js";
+import { passageLength } from "../core/voyage-time.js";
 import { goodPronoun } from "../core/guidance.js";
 import { weatherReading } from "../core/weather.js";
 import { sceneLighting } from "../core/lighting.js";
@@ -692,13 +693,18 @@ function renderContractList(root, contracts, active = false) {
       ]);
     else {
       const days = Number(contract.estimatedDays);
+      const watches = Number(contract.estimatedWatches);
       meta.innerHTML = detailFactsMarkup([
         ["Cargo", cargo.charAt(0).toUpperCase() + cargo.slice(1)],
         ["Destination", contract.destination],
         ["Sponsor", contract.faction],
         [
           survey ? "Survey work" : "Passage",
-          `~${contract.estimatedDays} ${days === 1 ? "day" : "days"}`,
+          // Survey work is reckoned in days; a passage in watches when it
+          // is shorter than a day (offers saved before watches use days).
+          !survey && Number.isFinite(watches) && watches > 0
+            ? `~${passageLength(watches)}`
+            : `~${contract.estimatedDays} ${days === 1 ? "day" : "days"}`,
         ],
         [
           "Due",

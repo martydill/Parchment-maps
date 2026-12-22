@@ -3,8 +3,11 @@ import {
   chartPointToWorld,
   chartScreenXs,
   chartViewport,
+  frameChartRegion,
   visibleSheetBounds,
   wrapPan,
+  wrappedExtent,
+  zoomChartAt,
 } from "../core/chart.js";
 import {
   CALLOUT_OFFSETS,
@@ -86,6 +89,15 @@ const chartSheet =
   typeof document === "undefined" ? null : document.createElement("canvas");
 // Sheet pixels scrolled past the view's left edge; null recenters on the ship.
 let chartPan = null;
+// How far the chart is zoomed in, and the sheet pixels scrolled past the
+// view's top edge once it is taller than the view.
+let chartZoom = 1;
+let chartPanY = 0;
+// A narrow chart opens framed on the charted waters; see frameKnownWaters.
+let chartNeedsFraming = true;
+// The sheet is drawn whole at the chart's zoom: past this many backing
+// pixels its density drops (a zoomed-in sheet is already large on screen).
+const CHART_PIXEL_BUDGET = 16e6;
 // The ship's longitude, which a framed (unpannable) chart turns to mid-frame.
 let chartCenter = null;
 let chartView = null;
@@ -93,18 +105,99 @@ let presentation = null;
 
 export function recenterChart() {
   chartPan = null;
+  chartZoom = 1;
+  chartPanY = 0;
+  chartNeedsFraming = true;
 }
 
 export function chartIsPannable() {
-  return Boolean(chartView?.pannable);
+  return Boolean(chartView?.pannable || chartView?.maxPanY > 0);
 }
 
-// Scroll a pannable chart by screen pixels; returns whether it moved.
-export function panChart(dx) {
-  if (!chartView?.pannable || !Number.isFinite(dx) || !dx) return false;
-  chartPan = wrapPan((chartPan ?? 0) + dx, chartView.sheetWidth);
+// Scroll the chart by screen pixels, across the wrapping world when it is
+// wider than the view and down it when zoomed taller; returns whether it
+// moved.
+export function panChart(dx, dy = 0) {
+  if (!chartView) return false;
+  let moved = false;
+  if (chartView.pannable && Number.isFinite(dx) && dx) {
+    chartPan = wrapPan((chartPan ?? 0) + dx, chartView.sheetWidth);
+    moved = true;
+  }
+  if (chartView.maxPanY > 0 && Number.isFinite(dy) && dy) {
+    const next = Math.min(chartView.maxPanY, Math.max(0, chartPanY + dy));
+    moved ||= next !== chartPanY;
+    chartPanY = next;
+  }
+  if (moved) presentChart();
+  return moved;
+}
+
+// Zoom the chart by `factor` about a point in the view (the pointer, or the
+// view's centre), keeping the waters under it in place. The sheet already
+// drawn is shown stretched to the new scale at once; returns whether the
+// zoom changed, and the caller then redraws the sheet sharp at its new
+// scale.
+export function zoomChart(factor, anchorX, anchorY) {
+  if (!chartView || !presentation || !(factor > 0)) return false;
+  const next = zoomChartAt({
+    view: chartView,
+    world: presentation.world,
+    factor,
+    anchorX: Number.isFinite(anchorX) ? anchorX : chartView.width / 2,
+    anchorY: Number.isFinite(anchorY) ? anchorY : chartView.height / 2,
+  });
+  if (Math.abs(next.zoom - chartZoom) < 1e-6) return false;
+  chartZoom = next.zoom;
+  chartPan = next.pan;
+  chartPanY = next.panY;
+  chartNeedsFraming = false;
   presentChart();
   return true;
+}
+
+export function chartZoomLevel() {
+  return chartZoom;
+}
+
+// A phone's chart, fitted to the whole world's height, would show the few
+// harbors a new captain knows crowded into one corner of a blank sheet. It
+// opens instead framed on the charted harbors and the ship. A chart wide
+// enough to frame the whole world keeps that overview.
+function frameKnownWaters({
+  viewWidth,
+  viewHeight,
+  world,
+  ports,
+  ship,
+  explored,
+}) {
+  const base = chartViewport({ viewWidth, viewHeight, world });
+  if (!base.pannable) return;
+  const known = ports.filter((port) => explored(port.x, port.y));
+  const points = [...known, ship];
+  const extent = wrappedExtent(
+    points.map((point) => point.x),
+    world.w,
+  );
+  const ys = points.map((point) => point.y);
+  const top = Math.min(...ys);
+  const bottom = Math.max(...ys);
+  // Never closer than a sixth of the world's height, so a lone harbor
+  // keeps its coasts and neighbors around it.
+  const least = world.h / 6;
+  const framed = frameChartRegion({
+    viewWidth,
+    viewHeight,
+    world,
+    centerX: extent.center,
+    centerY: (top + bottom) / 2,
+    width: Math.max(least, extent.width),
+    height: Math.max(least, bottom - top),
+  });
+  chartZoom = framed.zoom;
+  chartPan = framed.pan;
+  chartPanY = framed.panY;
 }
 
 // The world point under a pointer, or null in the margins beside the chart.
@@ -159,20 +252,37 @@ export function renderChartPanel({
   // Draw in CSS pixels with a dense backing store so labels and routes stay
   // sharp as the chart fills the viewport, including on Retina displays.
   const viewWidth = minimap.clientWidth;
-  const h = minimap.clientHeight;
-  if (!viewWidth || !h || !chartSheet) return;
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  const viewHeight = minimap.clientHeight;
+  if (!viewWidth || !viewHeight || !chartSheet) return;
+  const screenRatio = Math.min(window.devicePixelRatio || 1, 2);
   chartCenter = wrapX(ship.x);
+  if (chartNeedsFraming) {
+    chartNeedsFraming = false;
+    frameKnownWaters({
+      viewWidth,
+      viewHeight,
+      world,
+      ports,
+      ship: { x: wrapX(ship.x), y: ship.y },
+      explored: isWorldPointExplored,
+    });
+  }
   const layout = chartViewport({
     viewWidth,
-    viewHeight: h,
+    viewHeight,
     world,
     center: chartCenter,
+    zoom: chartZoom,
   });
   if (chartPan === null)
     chartPan = layout.pannable ? centeredPan(chartCenter, layout) : 0;
   // One uniform scale for both axes keeps coastlines in proportion.
   const w = layout.sheetWidth;
+  const h = layout.sheetHeight;
+  const pixelRatio = Math.min(
+    screenRatio,
+    Math.sqrt(CHART_PIXEL_BUDGET / Math.max(1, w * h)),
+  );
   const sx = layout.scale,
     sy = layout.scale;
   const width = Math.round(w * pixelRatio);
@@ -313,7 +423,10 @@ export function renderChartPanel({
     minimapCtx,
     minimapWrap,
     onOpenTown,
-    pixelRatio,
+    pixelRatio: screenRatio,
+    // The scale the sheet and its labels were drawn at; a zoom shows the
+    // sheet stretched to its new scale until it is drawn again.
+    sheetScale: layout.scale,
     portLabels: portLabelBoxes,
     ports,
     world,
@@ -334,7 +447,9 @@ function presentChart() {
     viewHeight: h,
     world,
     pan: chartPan,
+    panY: chartPanY,
     center: chartCenter,
+    zoom: chartZoom,
   });
   const width = Math.round(viewWidth * pixelRatio);
   const height = Math.round(h * pixelRatio);
@@ -353,16 +468,34 @@ function presentChart() {
   for (const copy of [-1, 0, 1]) {
     const x = chartView.originX + copy * chartView.sheetWidth;
     if (x + chartView.sheetWidth < 0 || x > viewWidth) continue;
-    c.drawImage(chartSheet, x, 0, chartView.sheetWidth, h);
+    c.drawImage(
+      chartSheet,
+      x,
+      chartView.originY,
+      chartView.sheetWidth,
+      chartView.sheetHeight,
+    );
   }
   c.restore();
-  if (!chartView.pannable) {
+  if (!chartView.pannable && !chartView.maxPanY) {
     // Ink the world's edges so the margins read as the chart's border.
     c.strokeStyle = "rgba(88,61,34,.45)";
     c.lineWidth = 1;
     c.strokeRect(chartView.frameX + 0.5, 0.5, chartView.frameWidth - 1, h - 1);
   }
   renderChartedCities(presentation, chartView);
+}
+
+// Sheet labels drawn at the sheet's scale, moved to where a zoom since has
+// stretched them.
+function labelsAtScale(labels, from, to) {
+  const ratio = from > 0 ? to / from : 1;
+  if (Math.abs(ratio - 1) < 1e-9) return labels;
+  return labels.map((label) => ({
+    ...label,
+    x: label.x * ratio,
+    y: label.y * ratio,
+  }));
 }
 
 function drawChartPortLabels(
@@ -769,10 +902,18 @@ function drawPlayerShip(c, sx, sy, { drawShipOptions, ship, wrapX }, tag) {
 }
 
 function renderChartedCities(
-  { chartedCities, isWorldPointExplored, onOpenTown, portLabels = [], ports },
+  {
+    chartedCities,
+    isWorldPointExplored,
+    onOpenTown,
+    portLabels: drawnLabels = [],
+    ports,
+    sheetScale,
+  },
   view,
 ) {
   chartedCities.replaceChildren();
+  const portLabels = labelsAtScale(drawnLabels, sheetScale, view.scale);
   // A harbor's printed name opens it too, not only its small marker. The
   // name buttons repeat the markers' action, so they stay out of the tab
   // order and the accessibility tree.
@@ -798,7 +939,7 @@ function renderChartedCities(
       name.title = `Open ${city.name}`;
       Object.assign(name.style, {
         left: `${left}px`,
-        top: `${label.y}px`,
+        top: `${label.y + view.originY}px`,
         width: `${label.width}px`,
         height: `${label.height}px`,
       });
@@ -814,7 +955,7 @@ function renderChartedCities(
       marker.type = "button";
       marker.className = "charted-city";
       marker.style.left = `${left}px`;
-      marker.style.top = `${city.y * view.scale}px`;
+      marker.style.top = `${city.y * view.scale + view.originY}px`;
       marker.setAttribute("aria-label", `Open ${city.name}`);
       // The atlas hides the chart itself, and brings it back when closed.
       marker.addEventListener("click", () => onOpenTown(city, true));

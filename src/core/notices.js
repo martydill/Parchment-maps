@@ -60,7 +60,9 @@ export function enqueueNotice(queue, notice, limit = MAX_QUEUED_NOTICES) {
 /**
  * In harbor the header has a gap between the port's name and the purse
  * readouts: the notice sits there, clear of the tabs and the purse. Returns
- * null when the gap is too narrow or the readouts wrap below the name.
+ * null when the gap is too narrow or the readouts wrap below the name. Once
+ * the notice has been narrowed to the gap, check it with headerGapFits: a
+ * notice that wraps taller than the header would spill over the tabs.
  */
 export function headerGapPlacement({
   identityRight,
@@ -80,17 +82,31 @@ export function headerGapPlacement({
   };
 }
 
+export function headerGapFits(height, header) {
+  return height <= header.height;
+}
+
 /**
  * A centred dialog usually leaves a band above or below its paper; the
  * notice is centred in whichever fits. A dialog that fills the screen (a
- * harbor on a phone) keeps it at the top edge, over its title, never its
- * controls. Returns the notice's top.
+ * harbor on a phone) has no band: the notice rests just above its footer
+ * (`floorTop`, the departure bar), clear of its title, tabs and controls,
+ * or at the top edge when there is no footer to rest on. Returns the
+ * notice's top.
  */
-export function dialogBandTop({ paperTop, paperBottom, height, viewHeight }) {
+export function dialogBandTop({
+  paperTop,
+  paperBottom,
+  height,
+  viewHeight,
+  floorTop,
+}) {
   const room = height + NOTICE_MARGIN * 2;
   if (paperTop >= room) return Math.max(NOTICE_MARGIN, (paperTop - height) / 2);
   if (viewHeight - paperBottom >= room)
     return paperBottom + (viewHeight - paperBottom - height) / 2;
+  if (Number.isFinite(floorTop) && floorTop - room >= 0)
+    return floorTop - height - NOTICE_MARGIN;
   return NOTICE_MARGIN;
 }
 
@@ -106,6 +122,7 @@ export function createNoticeGates() {
     edge: { armed: true, quietFor: 0 },
     shallows: { armed: true, quietFor: 0 },
     shoal: { armed: true, quietFor: 0 },
+    leadsman: { armed: true, quietFor: 0 },
   };
 }
 

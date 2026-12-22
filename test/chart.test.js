@@ -2,7 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  CHART_MAX_ZOOM,
+  clampChartZoom,
+  frameChartRegion,
   visibleSheetBounds,
+  wrappedExtent,
+  zoomChartAt,
   centeredPan,
   chartPointToWorld,
   chartScreenXs,
@@ -184,5 +189,169 @@ test("visibleSheetBounds gives the stretch of a panned sheet in view", () => {
   assert.deepEqual(visibleSheetBounds(600, 100, 300, 1000, 500), {
     width: 1000,
     height: 500,
+  });
+});
+
+test("zoom is kept between the whole world and the closest view", () => {
+  assert.equal(clampChartZoom(0.2), 1);
+  assert.equal(clampChartZoom(99), CHART_MAX_ZOOM);
+  assert.equal(clampChartZoom(2.5), 2.5);
+  assert.equal(clampChartZoom("x"), 1);
+});
+
+test("a zoomed chart grows past its view and pans down within the world", () => {
+  const view = chartViewport({
+    viewWidth: 1400,
+    viewHeight: 816,
+    world,
+    zoom: 2,
+    panY: 300,
+  });
+  assert.equal(view.scale, (816 / 3200) * 2);
+  assert.equal(view.sheetHeight, 816 * 2);
+  assert.equal(view.pannable, true, "now wider than the view");
+  assert.equal(view.maxPanY, 816);
+  assert.equal(view.originY, -300);
+  // The vertical pan stops at the world's top and bottom edges.
+  const past = chartViewport({
+    viewWidth: 1400,
+    viewHeight: 816,
+    world,
+    zoom: 2,
+    panY: 5000,
+  });
+  assert.equal(past.originY, -816);
+  const above = chartViewport({
+    viewWidth: 1400,
+    viewHeight: 816,
+    world,
+    zoom: 2,
+    panY: -50,
+  });
+  assert.equal(above.originY, -0);
+  // At zoom 1 the chart does not pan vertically at all.
+  const whole = chartViewport({ viewWidth: 1400, viewHeight: 816, world });
+  assert.equal(whole.maxPanY, 0);
+  assert.equal(whole.zoom, 1);
+});
+
+test("a pointer on a zoomed chart reads the waters beneath it", () => {
+  const view = chartViewport({
+    viewWidth: 400,
+    viewHeight: 800,
+    world,
+    zoom: 2,
+    pan: 0,
+    panY: 400,
+  });
+  const point = chartPointToWorld(100, 200, view, world);
+  assert.equal(point.x, 100 / view.scale);
+  assert.equal(point.y, 600 / view.scale);
+});
+
+test("zooming keeps the waters under the pointer in place", () => {
+  const view = chartViewport({ viewWidth: 400, viewHeight: 800, world });
+  const anchor = { anchorX: 120, anchorY: 300 };
+  const before = chartPointToWorld(anchor.anchorX, anchor.anchorY, view, world);
+  const next = zoomChartAt({ view, world, factor: 2, ...anchor });
+  assert.equal(next.zoom, 2);
+  const zoomed = chartViewport({
+    viewWidth: 400,
+    viewHeight: 800,
+    world,
+    zoom: next.zoom,
+    pan: next.pan,
+    panY: next.panY,
+  });
+  const after = chartPointToWorld(
+    anchor.anchorX,
+    anchor.anchorY,
+    zoomed,
+    world,
+  );
+  assert.ok(Math.abs(after.x - before.x) < 1e-6);
+  assert.ok(Math.abs(after.y - before.y) < 1e-6);
+  // Zoomed back out until the whole world fits a wide panel, it returns
+  // to the framed, ship-centred view.
+  const wide = chartViewport({
+    viewWidth: 1400,
+    viewHeight: 816,
+    world,
+    zoom: 1.25,
+    pan: 40,
+  });
+  const out = zoomChartAt({
+    view: wide,
+    world,
+    factor: 0.5,
+    anchorX: 700,
+    anchorY: 400,
+  });
+  assert.deepEqual(out, { zoom: 1, pan: null, panY: 0 });
+});
+
+test("a narrow chart can frame the charted waters", () => {
+  const framed = frameChartRegion({
+    viewWidth: 400,
+    viewHeight: 800,
+    world,
+    centerX: 1000,
+    centerY: 1600,
+    width: 600,
+    height: 400,
+  });
+  // The region's width, with its margins, sets the zoom on an upright view.
+  const base = 800 / 3200;
+  assert.ok(Math.abs(framed.zoom - 400 / (600 * base * 1.3)) < 1e-9);
+  const view = chartViewport({
+    viewWidth: 400,
+    viewHeight: 800,
+    world,
+    zoom: framed.zoom,
+    pan: framed.pan,
+    panY: framed.panY,
+  });
+  const [screenX] = chartScreenXs(1000, view);
+  assert.ok(Math.abs(screenX - 200) < 1e-6);
+  assert.ok(Math.abs(1600 * view.scale + view.originY - 400) < 1e-6);
+  // Waters near the world's top edge keep the top of the sheet in view.
+  const north = frameChartRegion({
+    viewWidth: 400,
+    viewHeight: 800,
+    world,
+    centerX: 1000,
+    centerY: 50,
+    width: 600,
+    height: 100,
+  });
+  assert.equal(north.panY, 0);
+  // A region larger than the world never zooms out past the whole sheet.
+  const all = frameChartRegion({
+    viewWidth: 1400,
+    viewHeight: 816,
+    world,
+    centerX: 2400,
+    centerY: 1600,
+    width: 9000,
+    height: 9000,
+  });
+  assert.deepEqual(all, { zoom: 1, pan: null, panY: 0 });
+});
+
+test("the charted waters' extent takes the short way across the seam", () => {
+  assert.equal(wrappedExtent([], 4800), null);
+  assert.deepEqual(wrappedExtent([1000], 4800), { center: 1000, width: 0 });
+  assert.deepEqual(wrappedExtent([1000, 2000, 1500], 4800), {
+    center: 1500,
+    width: 1000,
+  });
+  // 4700 and 100 are 200 apart across the seam, not 4600 apart.
+  assert.deepEqual(wrappedExtent([4700, 100, NaN], 4800), {
+    center: 0,
+    width: 200,
+  });
+  assert.deepEqual(wrappedExtent([-100, 300], 4800), {
+    center: 100,
+    width: 400,
   });
 });

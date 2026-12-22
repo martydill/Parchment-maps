@@ -156,3 +156,26 @@ export function frameSubsteps(
 export function dayCount(days) {
   return `${days} ${days === 1 ? "day" : "days"}`;
 }
+
+// A passage's length as a captain reckons it: in watches while it is
+// shorter than a day ("2 watches"), in whole days beyond ("2 days").
+export function passageLength(watches) {
+  const count = Math.max(1, Math.ceil(Number(watches) || 0));
+  if (count < WATCHES_PER_DAY)
+    return `${count} ${count === 1 ? "watch" : "watches"}`;
+  return dayCount(Math.round(count / WATCHES_PER_DAY));
+}
+
+// The calendar day a passage of `watches` ends on, sailing from where the
+// clock stands today. The day turns over at dawn, at the first watch, so a
+// short hop begun in the morning lands the same day.
+export function arrivalDayAfter(day, clock, watches) {
+  const today = Math.max(1, Math.floor(Number(day) || 1));
+  const elapsed =
+    Math.min(
+      WATCHES_PER_DAY - 1,
+      Math.max(0, Math.floor(Number(clock?.watch) || 0)),
+    ) + Math.min(1, Math.max(0, Number(clock?.progress) || 0));
+  const span = Math.max(0, Number(watches) || 0);
+  return today + Math.floor((elapsed + span) / WATCHES_PER_DAY);
+}
