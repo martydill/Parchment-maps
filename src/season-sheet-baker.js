@@ -1,12 +1,13 @@
 // Paints the world chart's seasonal sheets on a worker thread (see
-// season-sheet-worker.js), so a season change costs the page one copy of the
-// finished sheet instead of thousands of drawing calls spread over its frames.
+// season-sheet-worker.js), so a season change, or the rest of the world after
+// a startup that painted only the ship's surroundings, costs the page one copy
+// of the finished sheet instead of thousands of drawing calls over its frames.
 //
 // `createWorker()` returns a Worker (or anything with its postMessage,
 // terminate, and message and error handlers). `init()` resolves to
 // `{ message, transfer }`: what the worker needs to rebuild the seeded world
 // and its chart, posted once, before the first bake. The worker starts on the
-// first bake, not before, so a session that never turns a season pays nothing.
+// first bake, not before, so it never competes with startup.
 //
 // `bake(day, regionalEconomy)` resolves to an ImageBitmap of the sheet for
 // that day. Once anything goes wrong (no worker, an error in it, a message it

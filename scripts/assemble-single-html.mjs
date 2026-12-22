@@ -1,11 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-const [, , bundlePath, outputPath] = process.argv;
+const [, , bundlePath, outputPath, workerPath] = process.argv;
 
 if (!bundlePath || !outputPath) {
   throw new Error(
-    "Usage: node scripts/assemble-single-html.mjs <bundle> <output>",
+    "Usage: node scripts/assemble-single-html.mjs <bundle> <output> [season-worker]",
   );
 }
 
@@ -86,6 +86,14 @@ for (const [index, path] of assetPaths.entries()) {
 }
 embeddedJavascript = `${prelude.join("\n")}\n${embeddedJavascript}`;
 
+// The season worker's bundle travels as inert text, which the game turns into
+// a worker when it needs one (see createSeasonWorker in src/app.js).
+const workerTag = workerPath
+  ? `<script type="text/plain" id="seasonWorkerSource">${(
+      await readFile(workerPath, "utf8")
+    ).replaceAll("</script", "<\\/script")}</script>\n`
+  : "";
+
 const packagedHtml = html
   .replace(
     stylesheetTag,
@@ -98,7 +106,7 @@ const packagedHtml = html
       // Keep the module type: like the original external module, an inline
       // module runs only after the document is parsed, so the game can find
       // elements that follow the script tag in index.html.
-      `${indentation}<script type="module">\n${embeddedJavascript.replaceAll("</script", "<\\/script")}\n${indentation}</script>`,
+      `${workerTag && `${indentation}${workerTag}`}${indentation}<script type="module">\n${embeddedJavascript.replaceAll("</script", "<\\/script")}\n${indentation}</script>`,
   );
 
 await mkdir(dirname(outputPath), { recursive: true });

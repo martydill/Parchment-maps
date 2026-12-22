@@ -203,6 +203,11 @@ new season's chart sheet on its own thread and sends it as a message; the
 report's frames show the main thread's share, a single copy of the finished
 sheet, while the worker's painting runs alongside.
 
+Automated runs paint the whole chart sheet during startup. Ordinary play paints
+only the waters around the ship before the game appears, and the season worker
+supplies the rest of the sheet a few seconds later, so measure startup time in
+an ordinary session rather than with this profiler.
+
 The report first names the scene at the start and end of recording (at sea,
 or docked at a named harbor) and counts the frames recorded behind the harbor
 screen, which hides the world, so those frames draw almost nothing. With the
