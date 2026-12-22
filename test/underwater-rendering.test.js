@@ -194,7 +194,7 @@ test("partly offscreen plates only sample strips that can reach the viewport", (
   }
 });
 
-test("cached refraction composites one 30 Hz image and skips empty views", (t) => {
+test("cached refraction composites one 15 Hz image and skips empty views", (t) => {
   const env = setup(t);
   const view = (changes = {}) => {
     const r = recorder();
@@ -237,8 +237,10 @@ test("cached refraction composites one 30 Hz image and skips empty views", (t) =
   view({ time: 1016 });
   assert.equal(strips(), painted, "between refreshes the strips are reused");
   view({ time: 1034 });
-  assert.equal(strips(), painted * 2, "the ripple refreshes at 30 Hz");
-  view({ time: 1040, lighting: { daylight: 0.5 } });
+  assert.equal(strips(), painted, "thirty times a second is not needed");
+  view({ time: 1067 });
+  assert.equal(strips(), painted * 2, "the ripple refreshes at 15 Hz");
+  view({ time: 1080, lighting: { daylight: 0.5 } });
   assert.equal(strips(), painted * 2, "slow light changes wait for it");
   assert.equal(view({ lighting: { daylight: 0 } }).length, 0, "dark water");
   assert.equal(

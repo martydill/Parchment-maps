@@ -198,15 +198,22 @@ export function hasPortMiniature(name) {
 // The sun's angle is quantized finely, so every harbor in view would retrace
 // its plate on the same frame several times a second. A caller that renders
 // frames can call `beginFrame(limit)` to refresh at most `limit` existing
-// plates per frame; the rest keep their previous light step for a frame or
-// two, and never for more than MAX_STALE_FRAMES. Missing plates always bake.
-const MAX_STALE_FRAMES = 3;
+// plates per frame, or one every few frames when `limit` is a fraction. The
+// plates that have waited longest go first, so each gets its turn, and light
+// steps that pass while a plate waits cost it one refresh rather than one
+// each. Missing plates always bake.
 export function createPortMiniatureCache(resolution = 2) {
   const plates = new Map();
   let refreshes = Infinity;
+  // The longest wait among the plates drawn last frame, and so far in this one.
+  let longestWait = 0;
+  let waiting = 0;
   return {
     beginFrame(limit = 1) {
-      refreshes = limit;
+      const unused = Number.isFinite(refreshes) ? Math.max(0, refreshes) : 0;
+      refreshes = Math.min(Math.max(1, limit), unused + limit);
+      longestWait = waiting;
+      waiting = 0;
     },
     draw(
       c,
@@ -229,10 +236,9 @@ export function createPortMiniatureCache(resolution = 2) {
       if (
         plate &&
         plate.key !== key &&
-        refreshes <= 0 &&
-        plate.staleFrames < MAX_STALE_FRAMES
+        (refreshes < 1 || plate.staleFrames < longestWait)
       )
-        plate.staleFrames++;
+        waiting = Math.max(waiting, ++plate.staleFrames);
       else if (!plate || plate.key !== key) {
         if (plate) refreshes--;
         const canvas = plate?.canvas ?? document.createElement("canvas");

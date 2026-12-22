@@ -942,6 +942,7 @@ function sailFaces(
   seed = 0,
   grid = 3,
   cloth = null,
+  stitched = true,
 ) {
   const sailColor = cloth?.color || liveryOf(profile).sail;
   const patchColor = mixHex(sailColor, "#b99a68", 0.5);
@@ -1013,9 +1014,11 @@ function sailFaces(
                   .filter(([, v]) => v === 0)
                   .map(([u]) => corner(u, 0))
               : null,
-          stitches: sailStitchLines(material).map((line) =>
-            line.map((point) => point.slice(1)),
-          ),
+          stitches: stitched
+            ? sailStitchLines(material).map((line) =>
+                line.map((point) => point.slice(1)),
+              )
+            : null,
           doubleSided: true,
         });
       });
@@ -1824,6 +1827,7 @@ function drawShipModel(
   bioluminescence = null,
   sailResponse = { x: windX, y: windY },
   identity = null,
+  stitched = true,
 ) {
   const profile = getShipModelProfile(vesselClass, seed);
   // The player's livery and earned honors; merchant hulls pass neither.
@@ -1905,6 +1909,7 @@ function drawShipModel(
       livery || honors
         ? { color: livery?.sails, patches: honors?.patches || 0 }
         : null,
+      stitched,
     ),
   );
   const spars = profile.masts.flatMap((mast, index) => {
@@ -2435,6 +2440,10 @@ function hullBioluminescence(environment) {
   };
 }
 
+// Seams on another vessel's sails are under half a pixel wide, yet take two
+// clipped strokes a cloth panel. Graphics tiers below High leave them off.
+const STITCH_DETAIL = 0.9;
+
 export function drawMerchantShip(
   c,
   merchant,
@@ -2483,6 +2492,8 @@ export function drawMerchantShip(
     0,
     hullBioluminescence({ ...environment, seed: merchant.idNum || 0 }),
     response,
+    null,
+    (environment.detail ?? 1) >= STITCH_DETAIL,
   );
   // Smoke climbs from the deck and drifts astern, so it renders above the
   // hull while the oldest puffs fall away behind it.

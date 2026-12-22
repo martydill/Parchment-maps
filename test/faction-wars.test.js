@@ -169,6 +169,9 @@ test("war drives up materials of war and a lost war levies an indemnity", () => 
   );
   assert.equal(warsAtPort(state, PORT_NAMES.pearlveinBay).length, 1);
   assert.equal(warsAtPort(state, PORT_NAMES.orvessaQuay).length, 0);
+  // Damaged saves read as no war.
+  for (const damaged of [null, {}, { wars: { sythrenSuccession: 5 } }])
+    assert.deepEqual(warsAtPort(damaged, PORT_NAMES.pearlveinBay), []);
   state.wars.sythrenSuccession.phase = "settled";
   state.wars.sythrenSuccession.victor = PORT_NAMES.heliovar;
   assert.equal(

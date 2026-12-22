@@ -34,7 +34,7 @@ function chartWorld(overrides = {}) {
   const sight = { explored: true, visible: true, inView: true };
   const deps = {
     ...world,
-    view: { vw: 1280, vh: 800 },
+    view: { vw: 1280, vh: 800, graphics: { detail: 1 } },
     isWorldCircleInViewport: () => sight.inView,
     isWorldPointExplored: () => sight.explored,
     pointCurrentlyVisible: () => sight.visible,

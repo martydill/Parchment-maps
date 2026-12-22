@@ -162,6 +162,21 @@ test("a frame refreshes one stale harbor plate, and none stays stale for long", 
       }
     }
     for (const index of refreshed.values()) assert.ok(index >= 21);
+    // A fractional budget repaints one plate every few frames, in turn, and
+    // light steps passed over while a plate waits cost nothing extra.
+    const turns = [];
+    for (let index = 0; index < 48; index++) {
+      const start = bakes.length;
+      cache.beginFrame(1 / 4);
+      for (const name of ports)
+        cache.draw(context, name, {}, undefined, sceneLighting(index * 0.02));
+      assert.ok(bakes.length - start <= 1);
+      turns.push(...bakes.slice(start).map((plate) => plates.indexOf(plate)));
+    }
+    assert.ok(turns.length >= 11 && turns.length <= 13, `${turns.length}`);
+    for (let index = 3; index < turns.length; index++)
+      assert.equal(turns[index], turns[index - 3]);
+    assert.equal(new Set(turns.slice(0, 3)).size, 3);
     // A cache that never begins a frame keeps every plate current.
     const menu = createPortMiniatureCache(4);
     const before = bakes.length;

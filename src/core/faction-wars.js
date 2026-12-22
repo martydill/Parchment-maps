@@ -84,14 +84,19 @@ function war(data) {
   });
 }
 
+const createWar = (id) => ({
+  id,
+  phase: "dormant",
+  front: 0,
+  victor: null,
+  reported: 0,
+});
+
 export function createFactionWarState() {
   return {
     day: 0,
     wars: Object.fromEntries(
-      Object.keys(FACTION_WARS).map((id) => [
-        id,
-        { id, phase: "dormant", front: 0, victor: null, reported: 0 },
-      ]),
+      Object.keys(FACTION_WARS).map((id) => [id, createWar(id)]),
     ),
   };
 }
@@ -102,21 +107,25 @@ export function normalizeFactionWarState(value) {
   normalized.day = Number.isFinite(Number(value.day))
     ? Math.max(0, Math.floor(Number(value.day)))
     : 0;
-  for (const [id, fresh] of Object.entries(normalized.wars)) {
-    const saved = value.wars?.[id];
-    if (!saved || typeof saved !== "object") continue;
-    if (["dormant", "brewing", "active", "settled"].includes(saved.phase))
-      fresh.phase = saved.phase;
-    fresh.front = Number.isFinite(Number(saved.front))
-      ? clamp(Number(saved.front), -1, 1)
-      : 0;
-    fresh.victor =
-      fresh.phase === "settled" && FACTION_WARS[id].ports.includes(saved.victor)
-        ? saved.victor
-        : null;
-    fresh.reported = clamp(Math.floor(Number(saved.reported) || 0), 0, 3);
-  }
+  for (const id of Object.keys(normalized.wars))
+    normalized.wars[id] = normalizeWar(id, value.wars?.[id]);
   return normalized;
+}
+
+function normalizeWar(id, saved) {
+  const fresh = createWar(id);
+  if (!saved || typeof saved !== "object") return fresh;
+  if (["dormant", "brewing", "active", "settled"].includes(saved.phase))
+    fresh.phase = saved.phase;
+  fresh.front = Number.isFinite(Number(saved.front))
+    ? clamp(Number(saved.front), -1, 1)
+    : 0;
+  fresh.victor =
+    fresh.phase === "settled" && FACTION_WARS[id].ports.includes(saved.victor)
+      ? saved.victor
+      : null;
+  fresh.reported = clamp(Math.floor(Number(saved.reported) || 0), 0, 3);
+  return fresh;
 }
 
 function roll(seed, id, day) {
@@ -260,15 +269,16 @@ export function warFronts(state, portsByName, worldWidth) {
     .filter((entry) => entry.point);
 }
 
+// Every market quote asks this, so only the wars that name the port are
+// normalized.
 export function warsAtPort(state, portName) {
-  const normalized = normalizeFactionWarState(state);
-  return Object.values(normalized.wars)
-    .filter(
-      (arc) =>
-        arc.phase !== "dormant" &&
-        FACTION_WARS[arc.id].ports.includes(portName),
-    )
-    .map((arc) => ({ ...arc, template: FACTION_WARS[arc.id] }));
+  const wars = [];
+  for (const [id, template] of Object.entries(FACTION_WARS)) {
+    if (!template.ports.includes(portName)) continue;
+    const war = normalizeWar(id, state?.wars?.[id]);
+    if (war.phase !== "dormant") wars.push({ ...war, template });
+  }
+  return wars;
 }
 
 const WAR_GOODS = Object.freeze({
