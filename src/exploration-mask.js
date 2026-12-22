@@ -5,16 +5,22 @@ export function createExplorationSampler(mask, context) {
   let width = mask.width;
   let height = mask.height;
   let snapshot = null;
+  let revision = 0;
 
   function invalidate() {
     samples.clear();
     snapshot = null;
+    revision++;
     width = mask.width;
     height = mask.height;
   }
 
   return {
     invalidate,
+    // Counts changes to the mask, for layers that keep an image of it.
+    get revision() {
+      return revision;
+    },
     snapshot() {
       if (mask.width !== width || mask.height !== height) invalidate();
       if (snapshot === null) snapshot = mask.toDataURL("image/png");

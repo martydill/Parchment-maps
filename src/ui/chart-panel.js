@@ -238,6 +238,7 @@ export function renderChartPanel({
   minimapWrap,
   nearPort,
   onOpenTown,
+  paintUncharted,
   ports,
   punchCurrentVisibility,
   rivalSightings = [],
@@ -304,14 +305,9 @@ export function renderChartPanel({
   const f = minimapFogCtx;
   f.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   f.clearRect(0, 0, w, h);
-  const unchartedPaper = f.createLinearGradient(0, 0, 0, h);
-  unchartedPaper.addColorStop(0, "rgba(166,161,125,.95)");
-  unchartedPaper.addColorStop(0.55, "rgba(148,153,123,.95)");
-  unchartedPaper.addColorStop(1, "rgba(129,142,119,.95)");
-  f.fillStyle = unchartedPaper;
-  f.fillRect(0, 0, w, h);
+  paintUncharted(f, sx);
   f.globalCompositeOperation = "destination-out";
-  f.globalAlpha = 0.64;
+  f.globalAlpha = 0.8;
   f.drawImage(exploredMask, 0, 0, w, h);
   f.globalAlpha = 1;
   f.save();

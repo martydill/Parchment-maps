@@ -110,3 +110,15 @@ test("save snapshots encode once per mask change and retry failed encodes", () =
   fails = false;
   assert.equal(sampler.snapshot(), "snapshot-6");
 });
+
+test("the revision counts changes to the mask, not reads of it", () => {
+  const mask = { width: 1, height: 1 };
+  const sampler = createExplorationSampler(mask, {
+    getImageData: () => ({ data: [0, 0, 0, 255] }),
+  });
+  const before = sampler.revision;
+  sampler.isExplored(0, 0);
+  assert.equal(sampler.revision, before);
+  sampler.invalidate();
+  assert.equal(sampler.revision, before + 1);
+});

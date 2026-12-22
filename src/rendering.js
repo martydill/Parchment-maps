@@ -2786,6 +2786,7 @@ export async function createMapRendering({
     exploredCtx,
     exploredMask,
     FOG_MASK_SCALE,
+    shorePlans,
     fogCanvas,
     fogCtx,
     mapLayer,

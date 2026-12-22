@@ -56,6 +56,7 @@ import {
   graphicsQualityProfile,
 } from "./core/graphics-quality.js";
 import { createMistRendering } from "./mist-rendering.js";
+import { createUndrawnChartRendering } from "./undrawn-chart-rendering.js";
 import { createDepthRendering } from "./depth-rendering.js";
 import { createSiteMarkerRendering } from "./site-marker-rendering.js";
 import { createExplorationSampler } from "./exploration-mask.js";
@@ -757,6 +758,7 @@ const {
   exploredCtx,
   exploredMask,
   FOG_MASK_SCALE,
+  shorePlans,
   fogCanvas,
   fogCtx,
   mapLayer,
@@ -2096,6 +2098,14 @@ for (let index = 0; index < 480; index++) {
 grainCtx.globalAlpha = 1;
 const fogGrain = fogCtx.createPattern(fogGrainTile, "repeat");
 const mistRendering = createMistRendering(WORLD.w, mistStamp);
+const undrawnChart = createUndrawnChartRendering({
+  WORLD,
+  exploredMask,
+  explorationSampler,
+  lands,
+  shorePlans,
+  worldCopiesNear,
+});
 const { punchCurrentVisibility, renderFog } = createFogRendering({
   WORLD,
   blurredHorizonCtx,
@@ -3161,6 +3171,7 @@ const { closeChart, openChart, renderChart } = createChartScreen({
   buildVisibilityPolygon,
   chartedCities,
   exploredMask,
+  paintUncharted: undrawnChart.paintWorld,
   game,
   getPortByName,
   isWorldPointExplored,
@@ -3245,6 +3256,7 @@ const { render, advanceHidden } = createWorldRendering({
   shipDamageState,
   tiltShift,
   shipScreen,
+  undrawnChart,
   updateSeason,
   view,
   visibility,

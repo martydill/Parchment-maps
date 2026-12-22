@@ -81,6 +81,7 @@ export function createWorldRendering(deps) {
     shipDamageState,
     tiltShift,
     shipScreen,
+    undrawnChart,
     updateSeason,
     view,
     visibility,
@@ -499,6 +500,19 @@ export function createWorldRendering(deps) {
         lighting,
         width: view.vw,
         height: view.vh,
+      });
+    // Bare paper goes over the stretched tones, so it stays matte beside the
+    // ship while the painted waters stand out against it.
+    if (session.gameStarted)
+      undrawnChart.draw(ctx, {
+        camera,
+        vw: view.vw,
+        vh: view.vh,
+        pixelRatio: view.DPR,
+        graphics: view.graphics,
+        lighting,
+        time,
+        reducedMotion: reducedMotion.matches,
       });
     drawSceneLightWash(ctx, lighting, view.vw, view.vh);
     activeLighthouses.length = 0;
