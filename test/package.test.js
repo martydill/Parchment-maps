@@ -25,16 +25,19 @@ const mimeFor = (path) =>
   path.endsWith(".webp") ? "image/webp" : "image/jpeg";
 const occurrences = (text, fragment) => text.split(fragment).length - 1;
 
-async function assemble(bundleSource) {
+async function assemble(bundleSource, workerSource) {
   const directory = await mkdtemp(join(tmpdir(), "parchment-package-"));
   try {
     const bundle = join(directory, "game.js");
     const output = join(directory, "game.html");
+    const worker = join(directory, "season-worker.js");
     await writeFile(bundle, bundleSource);
+    if (workerSource) await writeFile(worker, workerSource);
     await run(process.execPath, [
       "scripts/assemble-single-html.mjs",
       bundle,
       output,
+      ...(workerSource ? [worker] : []),
     ]);
     return await readFile(output, "utf8");
   } finally {
@@ -126,4 +129,16 @@ test("single-file packaging keeps the game script deferred until the page is par
 
   assert.match(html, /<script type="module">\nvar __embeddedAsset/);
   assert.equal(occurrences(html, "<script>"), 0);
+});
+
+test("single-file packaging carries the season worker as inert text", async () => {
+  const bundle = `const materials = ${JSON.stringify(paths.map((path) => `./${path}`))};`;
+  const html = await assemble(bundle, `const end = "</script>"; bake("$&");`);
+  assert.ok(
+    html.includes(
+      `<script type="text/plain" id="seasonWorkerSource">const end = "<\\/script>"; bake("$&");</script>`,
+    ),
+  );
+  assert.match(html, /<script type="module">\nvar __embeddedAsset/);
+  assert.doesNotMatch(await assemble(bundle), /seasonWorkerSource/);
 });

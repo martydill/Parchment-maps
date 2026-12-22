@@ -4,6 +4,7 @@
 // undeclared identifiers, such as a variable referenced outside its scope.
 const runtimeGlobals = Object.fromEntries(
   [
+    "Blob",
     "DOMMatrix",
     "Event",
     "Image",

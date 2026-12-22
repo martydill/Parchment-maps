@@ -95,6 +95,7 @@ import {
   serializeSave,
 } from "./core/persistence.js";
 import { frameSubsteps, MAX_FRAME_SECONDS } from "./core/voyage-time.js";
+import { chartView } from "./core/sheet-window.js";
 import { beginAtHomePort } from "./core/startup.js";
 import { cargoCondition, cargoValueMultiplier } from "./core/cargo.js";
 import { SHIP_CLASSES } from "./core/upgrades.js";
@@ -295,6 +296,8 @@ function showChartProgress(fraction) {
     fraction * 100,
   )}%`;
 }
+// Planning the islands' terrain, the first part of the chart's progress.
+const PLANNING_SHARE = 0.25;
 // Resolves once the browser has painted a frame, or shortly after even when
 // a background tab gets no animation frames, so startup never stalls there.
 function yieldToBrowser() {
@@ -308,6 +311,28 @@ function yieldToBrowser() {
     );
   });
 }
+// The weathered-skin photograph that the opening scroll multiplies over the
+// chart. The chart bake waits for it (bounded by the timeout below) so the
+// sheet is painted once. It is requested before the world is set up, so on a
+// slow network it downloads during that work instead of after it.
+function loadParchmentTexture(url) {
+  return new Promise((resolve) => {
+    const image = new Image();
+    const timeout = setTimeout(() => resolve(null), 2500);
+    image.onload = () => {
+      clearTimeout(timeout);
+      resolve(image);
+    };
+    image.onerror = () => {
+      clearTimeout(timeout);
+      resolve(null);
+    };
+    image.src = url;
+  });
+}
+const parchmentTextureLoading = loadParchmentTexture(
+  "./assets/map-opening/parchment-weathered.jpg",
+);
 showChartProgress(0);
 await yieldToBrowser();
 // Phones bake a smaller chart and start Auto on a lighter tier before any
@@ -684,25 +709,6 @@ const fishingGrounds = discoverySites.filter(
 );
 const offshoreFleetPlans = new Map();
 
-// The weathered-skin photograph that the opening scroll multiplies over the
-// chart. The chart bake waits for it (bounded by the timeout below) so the
-// sheet is painted once.
-function loadParchmentTexture(url) {
-  return new Promise((resolve) => {
-    const image = new Image();
-    const timeout = setTimeout(() => resolve(null), 2500);
-    image.onload = () => {
-      clearTimeout(timeout);
-      resolve(image);
-    };
-    image.onerror = () => {
-      clearTimeout(timeout);
-      resolve(null);
-    };
-    image.src = url;
-  });
-}
-
 // Seeded worlds can raise land under the title cartouche's preferred corner.
 const titleCartouche = placeTitleCartouche(
   (x, y) => !isLandPoint(x, y, lands, WORLD.w),
@@ -713,14 +719,26 @@ const titleCartouche = placeTitleCartouche(
 // the full sheet takes seconds on a phone; re-baking it when the photograph
 // arrived used to double the startup time. A missing or slow photograph
 // falls back to the procedural parchment after the loader's timeout.
-const parchmentTexture = await loadParchmentTexture(
-  "./assets/map-opening/parchment-weathered.jpg",
-);
+const parchmentTexture = await parchmentTextureLoading;
 const chartScale = chartBakeScale(preferences.graphics, startupProfile);
-// Season changes repaint the whole chart sheet. Where the browser can draw
-// in a worker, the worker rebuilds this seeded world from the same inputs and
-// paints them there; a single-file copy of the game, which has no worker
-// script beside it, paints them on this thread instead.
+// The rest of the sheet after startup, and every season change, repaint the
+// whole chart. Where the browser can draw in a worker, the worker rebuilds
+// this seeded world from the same inputs and paints them there; otherwise they
+// are painted on this thread. A single-file copy of the game has no worker
+// script beside it, and carries its source in the page instead.
+function startSeasonWorker() {
+  const packaged = document.getElementById("seasonWorkerSource");
+  if (!packaged)
+    return new Worker(new URL("./season-sheet-worker.js", import.meta.url), {
+      type: "module",
+    });
+  // Opened from a file, a page may start a classic worker from a blob, but
+  // not a module worker.
+  const url = URL.createObjectURL(
+    new Blob([packaged.textContent], { type: "text/javascript" }),
+  );
+  return new Worker(url);
+}
 function createSeasonWorker() {
   if (
     typeof Worker !== "function" ||
@@ -729,10 +747,7 @@ function createSeasonWorker() {
   )
     return null;
   return createSeasonSheetBaker({
-    createWorker: () =>
-      new Worker(new URL("./season-sheet-worker.js", import.meta.url), {
-        type: "module",
-      }),
+    createWorker: startSeasonWorker,
     init: async () => {
       const texture = parchmentTexture
         ? await createImageBitmap(parchmentTexture)
@@ -769,6 +784,8 @@ const {
   minimapFog,
   minimapFogCtx,
   updateSeason,
+  paintSheet,
+  extendSheet,
 } = await createMapRendering({
   WORLD,
   game,
@@ -778,7 +795,7 @@ const {
   parchmentTexture,
   chartScale,
   yieldToBrowser,
-  onProgress: showChartProgress,
+  onProgress: (fraction) => showChartProgress(fraction * PLANNING_SHARE),
   seasonSheetBaker: createSeasonWorker(),
 });
 // While the chart's progress is still on screen, so the first cloudy sky
@@ -1537,7 +1554,6 @@ const minimapWrap = document.getElementById("minimapWrap");
 const minimap = document.getElementById("minimap");
 const minimapCtx = minimap.getContext("2d");
 const chartedCities = document.getElementById("chartedCities");
-minimapCtx.drawImage(mapLayer, 0, 0, minimap.width, minimap.height);
 
 function resize() {
   view.vw = innerWidth;
@@ -3183,6 +3199,18 @@ const { closeChart, openChart, renderChart } = createChartScreen({
   ship,
   wrapX,
 });
+// The waters startup paints: the widest view around the ship, and enough beyond
+// it to sail for a while before more are needed.
+const STARTUP_SHEET_MARGIN = 300;
+function startupChartView(center = camera) {
+  return chartView({
+    camera: center,
+    vw: view.vw,
+    vh: view.vh,
+    zoom: Math.min(MIN_ZOOM, camera.zoom),
+    margin: STARTUP_SHEET_MARGIN,
+  });
+}
 const { render, advanceHidden } = createWorldRendering({
   WORLD,
   activeLighthouses,
@@ -3246,6 +3274,8 @@ const { render, advanceHidden } = createWorldRendering({
   tiltShift,
   shipScreen,
   updateSeason,
+  extendSheet,
+  startupChartView,
   view,
   visibility,
   wakeSystem,
@@ -3396,8 +3426,20 @@ if (restoredSavedGame && session.gameStarted) {
 // Capture the actual starting view so the cinematic lands on the same ship,
 // chart, camera, and weather for both new games and restored voyages.
 await yieldToBrowser();
-render();
+// Paint the chart now that the ship's position and the day are known. Only
+// the waters around the ship are needed to set sail; the rest of the sheet is
+// painted during play and swapped in whole, as a new season's is. Automated
+// runs paint all of it here, so their frames never depend on that timing.
+await paintSheet(automationConfig ? null : startupChartView(), (fraction) =>
+  showChartProgress(PLANNING_SHARE + fraction * (1 - PLANNING_SHARE)),
+);
 await yieldToBrowser();
+// An opening that will not play draws the first view itself as it finishes;
+// drawing it here as well would only delay that.
+if (playMapOpening && !introSkipRequested && !reducedMotion.matches) {
+  render();
+  await yieldToBrowser();
+}
 mapOpeningSkip.removeEventListener("click", requestIntroSkip);
 document.removeEventListener("keydown", handleEarlyIntroKey);
 mapOpeningSkip.disabled = false;

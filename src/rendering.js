@@ -20,6 +20,7 @@ import {
   taperedOutline,
 } from "./core/lightning.js";
 import { coastFaceDepth } from "./core/seascape.js";
+import { sheetRects, touchesRects } from "./core/sheet-window.js";
 import { LIGHT_DIRECTION } from "./core/lighting.js";
 import {
   COMPASS_HUB_RATIO,
@@ -1416,11 +1417,12 @@ export async function createMapRendering({
   // Resolution of the baked sheet relative to world units. Phones bake a
   // smaller sheet; every caller maps world coordinates through `chartScale`.
   chartScale = 1,
-  // Called between slices of the first bake so the page can paint and handle
-  // input; resolves when the browser has had a turn. Without it the first
-  // bake runs to completion in one task, as seasonal re-bakes still do.
+  // Called between slices of startup work so the page can paint and handle
+  // input; resolves when the browser has had a turn. With it the terrain is
+  // planned here in slices and the sheet stays blank until `paintSheet`.
+  // Without it the whole sheet is painted here in one task.
   yieldToBrowser = null,
-  // Receives the first bake's completed fraction (0..1) between slices.
+  // Receives the planning's completed fraction (0..1) between slices.
   onProgress = null,
   // Paints whole season sheets off the main thread (see
   // createSeasonSheetBaker): `bake(day, regionalEconomy)` resolves to an
@@ -1453,12 +1455,27 @@ export async function createMapRendering({
     planShoreline(land.poly, 811 + index * 59, terrainBiome(land)),
   );
   const coastOutlines = shorePlans.map(shorelineOutline);
+  const coastBounds = coastOutlines.map((outline) => {
+    const bounds = { left: Infinity, top: Infinity, right: -1e9, bottom: -1e9 };
+    for (const [x, y] of outline) {
+      bounds.left = Math.min(bounds.left, x);
+      bounds.right = Math.max(bounds.right, x);
+      bounds.top = Math.min(bounds.top, y);
+      bounds.bottom = Math.max(bounds.bottom, y);
+    }
+    return bounds;
+  });
   const terrainIslands = [];
   // `seasonDay` and `seasonKey` describe the pigments the live sheet shows.
   let seasonDay = game.day;
   let seasonKey = seasonAtDay(seasonDay).key;
   // A seasonal re-bake under way: its day, key, generator, and target sheet.
   let seasonBake = null;
+  // While startup has painted only the waters around the ship, the rectangles
+  // painted so far (see sheetRects); null once the sheet is whole.
+  let paintedRects = null;
+  // The next stretch of sea being painted ahead of the ship meanwhile.
+  let extension = null;
   const terrainDetailRendering = createTerrainDetailRendering({
     world: WORLD,
     islands: terrainIslands,
@@ -1964,7 +1981,7 @@ export async function createMapRendering({
   // The sheet's base pigment, paper grain, and fibers. It yields between
   // sections and grain batches, each outside a balanced save/restore, so a
   // sliced bake never spends a long stretch here.
-  function* parchmentBaseSteps(c, day) {
+  function* parchmentBaseSteps(c, day, shows) {
     c.clearRect(0, 0, WORLD.w, WORLD.h);
     const base = c.createLinearGradient(0, 0, 0, WORLD.h);
     // Desaturated verdigris pigment, with the same paper grain and engraved
@@ -1982,6 +1999,7 @@ export async function createMapRendering({
       const y = rnd() * WORLD.h;
       const radius = 120 + rnd() * 280;
       // Repeat pigment blooms over the seam, just like the land contours.
+      if (!shows(x, y, radius)) continue;
       for (const offset of [-WORLD.w, 0, WORLD.w]) {
         const wash = c.createRadialGradient(
           x + offset,
@@ -2023,9 +2041,12 @@ export async function createMapRendering({
       for (let i = batch; i < batch + GRAIN_BATCH; i++) {
         const x = rnd() * WORLD.w,
           y = rnd() * WORLD.h,
-          a = 0.08 + rnd() * 0.34;
+          a = 0.08 + rnd() * 0.34,
+          w = 0.5 + rnd() * 1.7,
+          h = 0.5 + rnd() * 1.7;
+        if (!shows(x, y, 3)) continue;
         c.globalAlpha = 0.2 * a;
-        c.fillRect(x, y, 0.5 + rnd() * 1.7, 0.5 + rnd() * 1.7);
+        c.fillRect(x, y, w, h);
       }
       c.restore();
       yield;
@@ -2036,10 +2057,12 @@ export async function createMapRendering({
     for (let i = 0; i < 1300; i++) {
       const x = rnd() * WORLD.w,
         y = rnd() * WORLD.h,
-        len = 7 + rnd() * 32;
+        len = 7 + rnd() * 32,
+        rise = (rnd() - 0.5) * 2;
+      if (!shows(x, y, 42)) continue;
       c.beginPath();
       c.moveTo(x, y);
-      c.lineTo(x + len, y + (rnd() - 0.5) * 2);
+      c.lineTo(x + len, y + rise);
       c.stroke();
     }
     c.restore();
@@ -2136,6 +2159,75 @@ export async function createMapRendering({
     c.restore();
   }
 
+  // Each island's terrain, planned once for every bake and for the renderers
+  // that draw over the sheet. Yields after each island it plans.
+  function* terrainPlanSteps() {
+    const mountainLands = new Set([
+      LAND_NAMES.thrymmSpires,
+      LAND_NAMES.drazhmark,
+      LAND_NAMES.veyrAshreach,
+      LAND_NAMES.sivvynIsle,
+      LAND_NAMES.thornvayle,
+      LAND_NAMES.sythrenCoast,
+      LAND_NAMES.orynthSteppe,
+      LAND_NAMES.aurelmarch,
+      LAND_NAMES.solvyrMarch,
+      LAND_NAMES.verdantate,
+      LAND_NAMES.stormvaneCrown,
+      PORT_NAMES.ossuwhale,
+      LAND_NAMES.rimevault,
+    ]);
+
+    for (const [li, l] of lands.entries()) {
+      if (terrainPlans.has(li)) continue;
+      const center = polygonCentroid(l.poly);
+      const clearings = ports.map((port) => ({
+        x: port.x + Math.round((center.x - port.x) / WORLD.w) * WORLD.w,
+        y: port.y,
+        rx: Math.max(48, port.name.length * 5.5),
+        ry: 50,
+      }));
+      if (l.name)
+        clearings.push({
+          x: center.x,
+          y: center.y - 8,
+          rx: Math.max(45, l.name.length * 7),
+          ry: 23,
+        });
+      const terrain = planTerrainIllustration(l.poly, 1349 + li * 97, {
+        mountainous: mountainLands.has(l.name),
+        biome: terrainBiome(l),
+        clearings,
+      });
+      terrainPlans.set(li, terrain);
+      terrainIslands[li] = {
+        poly: coastOutlines[li],
+        terrain,
+        depth: coastFaceDepth(li, l.satellite) * MAP_TILT_TAN,
+        shoreline: shorePlans[li],
+      };
+      riverPaths[li] = [...terrain.rivers, ...terrain.tributaries];
+      riverBridges[li] = terrain.riverDetails.bridges;
+      yield;
+    }
+  }
+
+  // Whether an island, or the water washed around its coast, can show in the
+  // rectangles being painted. The washes reach at most 150 world units out.
+  function landShows(li, rects) {
+    if (!rects) return true;
+    const { left, right, top, bottom } = coastBounds[li];
+    const reach = 160;
+    return touchesRects(
+      rects,
+      WORLD,
+      left - reach,
+      top - reach,
+      right + reach,
+      bottom + terrainIslands[li].depth + reach,
+    );
+  }
+
   // The bake is a generator so the first, startup bake can pause between
   // sections and islands. Each `yield` marks a point where nothing is half
   // drawn outside a balanced save/restore on the sheet's own context.
@@ -2143,7 +2235,15 @@ export async function createMapRendering({
     for (const step of mapLayerSteps()) void step;
   }
 
-  function* mapLayerSteps(m = sheetContext, day = seasonDay) {
+  //
+  // With `rects` only what can show in them is drawn; the caller clips to
+  // them. Every random draw is still taken, so they come out just as those
+  // parts of a whole sheet would.
+  function* mapLayerSteps(m = sheetContext, day = seasonDay, rects = null) {
+    const shows = rects
+      ? (x, y, reach) =>
+          touchesRects(rects, WORLD, x - reach, y - reach, x + reach, y + reach)
+      : () => true;
     m.setTransform(
       mapLayer.width / WORLD.w,
       0,
@@ -2152,7 +2252,7 @@ export async function createMapRendering({
       0,
       0,
     );
-    yield* parchmentBaseSteps(m, day);
+    yield* parchmentBaseSteps(m, day, shows);
     yield;
     const rnd = mulberry32(91);
 
@@ -2160,6 +2260,7 @@ export async function createMapRendering({
     // instead of a single flat wash. Repeat fields at the meridian seam.
     seaRegionLabels.forEach(([, x, y], index) => {
       const radius = 300 + ((index * 79) % 190);
+      if (!shows(x, y, radius + 2)) return;
       const verticalScale = 0.58 + (index % 3) * 0.09;
       const offsets = [0];
       if (x - radius < 0) offsets.push(WORLD.w);
@@ -2205,14 +2306,13 @@ export async function createMapRendering({
         x < WORLD.w - 40;
         x += 76
       ) {
-        if (!onLand(x, y) && rnd() > 0.11)
-          drawWaveGlyph(
-            m,
-            x + (rnd() - 0.5) * 18,
-            y + (rnd() - 0.5) * 8,
-            0.58 + rnd() * 0.55,
-            0.1 + rnd() * 0.11,
-          );
+        if (onLand(x, y) || rnd() <= 0.11) continue;
+        const glyphX = x + (rnd() - 0.5) * 18;
+        const glyphY = y + (rnd() - 0.5) * 8;
+        const size = 0.58 + rnd() * 0.55;
+        const alpha = 0.1 + rnd() * 0.11;
+        if (shows(glyphX, glyphY, 20))
+          drawWaveGlyph(m, glyphX, glyphY, size, alpha);
       }
     }
     yield;
@@ -2223,16 +2323,11 @@ export async function createMapRendering({
         const radius = Math.sqrt(seaRnd());
         const x = sea.x + Math.cos(theta) * sea.rx * radius;
         const y = sea.y + Math.sin(theta) * sea.ry * radius;
-        if (!onLand(x, y)) {
-          drawRoughWaterMark(
-            m,
-            x,
-            y,
-            0.55 + seaRnd() * 0.75,
-            sea.angle + (seaRnd() - 0.5) * 0.32,
-            0.15 + seaRnd() * 0.14,
-          );
-        }
+        if (onLand(x, y)) continue;
+        const size = 0.55 + seaRnd() * 0.75;
+        const angle = sea.angle + (seaRnd() - 0.5) * 0.32;
+        const alpha = 0.15 + seaRnd() * 0.14;
+        if (shows(x, y, 36)) drawRoughWaterMark(m, x, y, size, angle, alpha);
       }
     });
 
@@ -2265,7 +2360,11 @@ export async function createMapRendering({
     merchantRoutePaths.forEach((route) => drawRoute(m, route.points, null));
 
     // shoals, bars, currents and hazards
-    worldShoals.forEach((values) => drawShoal(m, ...values));
+    for (const values of worldShoals) {
+      const [x, y, rx, ry] = values;
+      // The label above a shoal can be wider than the shoal itself.
+      if (shows(x, y, Math.max(rx, ry) + 200)) drawShoal(m, ...values);
+    }
     worldCurrents.forEach((values) => drawCurrent(m, ...values));
     worldMonsters.forEach((values) => drawSeaMonster(m, ...values));
 
@@ -2284,7 +2383,9 @@ export async function createMapRendering({
         x = rnd() * WORLD.w;
         y = rnd() * WORLD.h;
       }
-      if (!onLand(x, y)) drawRock(m, x, y, 4 + rnd() * 8);
+      if (onLand(x, y)) continue;
+      const size = 4 + rnd() * 8;
+      if (shows(x, y, 24)) drawRock(m, x, y, size);
     }
 
     yield;
@@ -2344,60 +2445,14 @@ export async function createMapRendering({
     m.stroke();
     m.restore();
 
-    const mountainLands = new Set([
-      LAND_NAMES.thrymmSpires,
-      LAND_NAMES.drazhmark,
-      LAND_NAMES.veyrAshreach,
-      LAND_NAMES.sivvynIsle,
-      LAND_NAMES.thornvayle,
-      LAND_NAMES.sythrenCoast,
-      LAND_NAMES.orynthSteppe,
-      LAND_NAMES.aurelmarch,
-      LAND_NAMES.solvyrMarch,
-      LAND_NAMES.verdantate,
-      LAND_NAMES.stormvaneCrown,
-      PORT_NAMES.ossuwhale,
-      LAND_NAMES.rimevault,
-    ]);
-
     // Plan once, then lay sediment beneath every island so a plume can never
     // paint over a neighboring coast. Seasonal rebakes reuse the geometry.
     yield;
-    for (const [li, l] of lands.entries()) {
-      const center = polygonCentroid(l.poly);
-      const clearings = ports.map((port) => ({
-        x: port.x + Math.round((center.x - port.x) / WORLD.w) * WORLD.w,
-        y: port.y,
-        rx: Math.max(48, port.name.length * 5.5),
-        ry: 50,
-      }));
-      if (l.name)
-        clearings.push({
-          x: center.x,
-          y: center.y - 8,
-          rx: Math.max(45, l.name.length * 7),
-          ry: 23,
-        });
-      const terrain =
-        terrainPlans.get(li) ??
-        planTerrainIllustration(l.poly, 1349 + li * 97, {
-          mountainous: mountainLands.has(l.name),
-          biome: terrainBiome(l),
-          clearings,
-        });
-      terrainPlans.set(li, terrain);
-      if (!terrainIslands[li])
-        terrainIslands[li] = {
-          poly: coastOutlines[li],
-          terrain,
-          depth: coastFaceDepth(li, l.satellite) * MAP_TILT_TAN,
-          shoreline: shorePlans[li],
-        };
-      riverPaths[li] = [...terrain.rivers, ...terrain.tributaries];
-      riverBridges[li] = terrain.riverDetails.bridges;
-      yield;
-    }
-    for (const [li, land] of lands.entries()) {
+    yield* terrainPlanSteps();
+    const shownLands = [...lands.entries()].filter(([li]) =>
+      landShows(li, rects),
+    );
+    for (const [li, land] of shownLands) {
       const coastDepth = terrainIslands[li].depth;
       for (const offset of polygonWorldOffsets(land.poly, 100)) {
         m.save();
@@ -2423,7 +2478,7 @@ export async function createMapRendering({
     }
 
     // Eroded shore silhouettes, material relief, and internal parchment texture
-    for (const [li, l] of lands.entries()) {
+    for (const [li, l] of shownLands) {
       const coastDepth = terrainIslands[li].depth;
       const shoreline = shorePlans[li];
       const outline = coastOutlines[li];
@@ -2632,23 +2687,87 @@ export async function createMapRendering({
     drawTatteredEdges(m);
   }
 
-  // Steps the generator yields: the fixed sections plus four per island.
+  // Steps the bake yields once the terrain is planned: the fixed sections,
+  // sediment for every island, and two more for each island it paints.
   const MAP_LAYER_FIXED_STEPS =
     9 + 2 + Math.ceil(PARCHMENT_GRAIN / GRAIN_BATCH);
-  async function bakeInSlices() {
-    const total = MAP_LAYER_FIXED_STEPS + lands.length * 4;
+  async function runInSlices(steps, total, report) {
     const budgetMs = 40;
     let done = 0;
     let sliceStart = performance.now();
-    for (const step of mapLayerSteps()) {
+    for (const step of steps) {
       void step;
       done++;
       if (performance.now() - sliceStart < budgetMs) continue;
-      onProgress?.(Math.min(1, done / total));
+      report?.(Math.min(1, done / total));
       await yieldToBrowser();
       sliceStart = performance.now();
     }
-    onProgress?.(1);
+    report?.(1);
+  }
+
+  // Flat washes of sea and land over the whole sheet, so a chart opened while
+  // the rest of the world is still being painted shows its coastlines.
+  function underpaintSheet(c, day) {
+    c.setTransform(
+      mapLayer.width / WORLD.w,
+      0,
+      0,
+      mapLayer.height / WORLD.h,
+      0,
+      0,
+    );
+    c.fillStyle = seasonalSeaPalette(day)[1];
+    c.fillRect(0, 0, WORLD.w, WORLD.h);
+    // About as much as the soundings and paper grain darken the finished sea.
+    c.fillStyle = "rgba(30,42,28,.38)";
+    c.fillRect(0, 0, WORLD.w, WORLD.h);
+    c.strokeStyle = "rgba(56,34,17,.5)";
+    c.lineWidth = 2;
+    lands.forEach((land, li) => {
+      c.fillStyle = seasonalLandColor(
+        land.color,
+        seasonalAppearance(day, terrainBiome(land)),
+      );
+      drawWrappedPolyPath(c, coastOutlines[li], (poly) => {
+        polyPath(c, poly);
+        c.fill();
+        c.stroke();
+      });
+    });
+  }
+
+  // Paints only `rects` of the live sheet, exactly as a whole bake would.
+  function* rectSteps(rects) {
+    if (!paintedRects) {
+      underpaintSheet(sheetContext, seasonDay);
+      paintedRects = [];
+    }
+    sheetContext.save();
+    try {
+      sheetContext.setTransform(
+        mapLayer.width / WORLD.w,
+        0,
+        0,
+        mapLayer.height / WORLD.h,
+        0,
+        0,
+      );
+      sheetContext.beginPath();
+      for (const { left, top, right, bottom } of rects)
+        sheetContext.rect(left, top, right - left, bottom - top);
+      sheetContext.clip();
+      yield* mapLayerSteps(sheetContext, seasonDay, rects);
+      paintedRects.push(...rects);
+    } finally {
+      // Also when the whole sheet arrives first and the rest is abandoned.
+      sheetContext.restore();
+    }
+  }
+  // Call before painting the live sheet as a whole.
+  function abandonExtension() {
+    extension?.return();
+    extension = null;
   }
 
   // Torn, deckled north and south sheet edges — the vellum ends even though
@@ -2702,7 +2821,7 @@ export async function createMapRendering({
   }
 
   if (yieldToBrowser) {
-    await bakeInSlices();
+    await runInSlices(terrainPlanSteps(), lands.length, onProgress);
     await yieldToBrowser();
   } else buildMapLayer();
   const mountainShadows = createMountainShadowRendering({
@@ -2721,6 +2840,7 @@ export async function createMapRendering({
   // A sliced bake paints a spare sheet, so the chart stays whole meanwhile.
   let bakeProbe = null;
   function startSeasonBake(day, key, inPlace) {
+    if (inPlace) abandonExtension();
     if (!inPlace && seasonSheetBaker) return requestSeasonSheet(day, key);
     let target = sheetContext;
     let spare = null;
@@ -2765,6 +2885,7 @@ export async function createMapRendering({
   function finishSeasonBake() {
     const { day, key, spare, sheet } = seasonBake;
     seasonBake = null;
+    abandonExtension();
     const source = spare ?? sheet;
     if (source) {
       sheetContext.save();
@@ -2778,6 +2899,7 @@ export async function createMapRendering({
     }
     seasonDay = day;
     seasonKey = key;
+    paintedRects = null;
     terrainDetailRendering.invalidate();
   }
 
@@ -2799,6 +2921,46 @@ export async function createMapRendering({
     riverBridges,
     minimapFog,
     minimapFogCtx,
+    // The startup bake, in slices, for a chart created with `yieldToBrowser`.
+    // Paints the season of the current game day: only the waters in `view`
+    // (see chartView) when one is given, or else the whole sheet. After a
+    // partial bake `updateSeason` paints the whole sheet, by the same path as
+    // a season change, and swaps it in.
+    async paintSheet(view = null, report = null) {
+      seasonDay = game.day;
+      seasonKey = seasonAtDay(seasonDay).key;
+      const rects = view && sheetRects(view, WORLD, mapLayer);
+      const painted = lands.filter((_, li) => landShows(li, rects));
+      await runInSlices(
+        rects ? rectSteps(rects) : mapLayerSteps(),
+        MAP_LAYER_FIXED_STEPS + lands.length + painted.length * 2,
+        report,
+      );
+    },
+    // Keeps a partly painted sheet ahead of the ship until the whole one is
+    // in. Once part of `near` is unpainted, that and the unpainted parts of
+    // the views in `ahead` are painted for about `budgetMs` a call; if the ship gets there
+    // first and part of `visible` is still unpainted, they are finished at
+    // once. Returns true when that changed what `visible` shows.
+    extendSheet({ visible, near, ahead, budgetMs }) {
+      if (!paintedRects) return false;
+      const unpainted = (view, done = paintedRects) =>
+        sheetRects(view, WORLD, mapLayer, done);
+      if (!extension) {
+        if (!unpainted(near).length) return false;
+        const rects = [];
+        for (const view of [near, ...ahead])
+          rects.push(...unpainted(view, [...paintedRects, ...rects]));
+        extension = rectSteps(rects);
+      }
+      const late = unpainted(visible).length > 0;
+      const started = performance.now();
+      let done;
+      do done = extension.next().done;
+      while (!done && (late || performance.now() - started < budgetMs));
+      if (done) extension = null;
+      return late;
+    },
     // Seasonal pigment steps reuse the deterministic terrain plans. Returns
     // true when the live sheet changed. Without a budget the sheet is rebuilt
     // in place at once. With `budgetMs`, the season worker paints the new
@@ -2814,7 +2976,7 @@ export async function createMapRendering({
       for (;;) {
         if (!seasonBake) {
           const key = seasonAtDay(day).key;
-          if (key === seasonKey) {
+          if (key === seasonKey && !paintedRects) {
             seasonDay = day;
             return changed;
           }
@@ -2848,7 +3010,9 @@ export async function createMapRendering({
     // shows: the season worker's bake.
     bakeSheet(day) {
       seasonBake = null;
+      abandonExtension();
       for (const step of mapLayerSteps(sheetContext, day)) void step;
+      paintedRects = null;
       seasonDay = day;
       seasonKey = seasonAtDay(day).key;
       terrainDetailRendering.invalidate();

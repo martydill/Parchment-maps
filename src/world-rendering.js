@@ -4,6 +4,7 @@ import {
   visibleWorldCopies,
 } from "./core/projection.js";
 import { MAX_LIGHTHOUSE_REACH } from "./core/seascape.js";
+import { chartView } from "./core/sheet-window.js";
 import { bioluminescentSeas, lands, ports } from "./world-data.js";
 import { compositorGrade, vignetteShape } from "./core/post-grade.js";
 import { createWorldLayerCache } from "./world-layer-cache.js";
@@ -21,6 +22,15 @@ import { tiltShiftLayout } from "./core/tilt-shift.js";
 // Main-thread time a frame may spend on each deferred bake: the next season's
 // chart, and island detail plates that are missing or out of date.
 const BAKE_BUDGET_MS = 4;
+// How far ahead of the view, in world units, unpainted sea starts to be painted.
+const SHEET_LEAD = 170;
+// Main-thread time a frame may spend on it: more than on a season, since the
+// ship is on its way there.
+const SHEET_BUDGET_MS = 8;
+// How much further towards the ship's heading each new stretch reaches.
+const SHEET_STRETCH = 400;
+// CSS pixels of chart kept around the view in the cached world layer.
+const CHART_PADDING = 96;
 
 export function createWorldRendering(deps) {
   const {
@@ -81,6 +91,8 @@ export function createWorldRendering(deps) {
     tiltShift,
     shipScreen,
     updateSeason,
+    extendSheet,
+    startupChartView,
     view,
     visibility,
     wakeSystem,
@@ -88,7 +100,7 @@ export function createWorldRendering(deps) {
   } = deps;
   // The baked chart and its sculpted relief are static between season bakes,
   // so they share one padded image instead of a blit plus two plates an island.
-  const chartCache = createWorldLayerCache({ padding: 96 });
+  const chartCache = createWorldLayerCache({ padding: CHART_PADDING });
   // Coastal fog sites in world units, rebuilt when a new map replaces the
   // land outlines, and a reused list of the ones on screen in CSS pixels.
   let coastalPolys = [];
@@ -185,13 +197,34 @@ export function createWorldRendering(deps) {
     }
   }
 
+  // Startup paints only the waters around the ship. Until the whole sheet is
+  // swapped in (see advanceSeason), more is painted as the ship nears the edge.
+  function extendChart(zoom) {
+    const { vw, vh } = view;
+    const cached = CHART_PADDING / zoom + 4;
+    return extendSheet({
+      visible: chartView({ camera, vw, vh, zoom, margin: cached }),
+      near: chartView({ camera, vw, vh, zoom, margin: cached + SHEET_LEAD }),
+      ahead: [
+        // A little more on every side, so drifting never adds slivers.
+        chartView({ camera, vw, vh, zoom, margin: cached + SHEET_LEAD + 80 }),
+        startupChartView({
+          x: camera.x + Math.cos(ship.angle) * SHEET_STRETCH,
+          y: camera.y + Math.sin(ship.angle) * SHEET_STRETCH,
+        }),
+      ],
+      budgetMs: SHEET_BUDGET_MS,
+    });
+  }
+
   function render() {
     view.renderTick++;
     ctx.setTransform(view.DPR, 0, 0, view.DPR, 0, 0);
     ctx.clearRect(0, 0, view.vw, view.vh);
     const bakeBudget = bakeBudgetMs();
-    advanceSeason();
     const z = camera.zoom;
+    advanceSeason();
+    if (extendChart(z)) chartCache.invalidate();
     // Automated runs animate on simulation time, including the part of the
     // next fixed tick that demo playback has already covered.
     const time = automationConfig

@@ -558,60 +558,195 @@ test("an out-of-range chart scale falls back to the full-resolution sheet", asyn
   }
 });
 
-test("a sliced first bake yields to the browser, reports progress, and draws the same sheet", async () => {
+test("a sliced startup bake yields to the browser, reports progress, and draws the same sheet", async () => {
   const realNow = performance.now;
   let clock = 0;
-  // Every reading advances the clock past the slice budget, so the bake
+  // Every reading advances the clock past the slice budget, so the work
   // yields at every step boundary it offers.
   performance.now = () => (clock += 50);
-  const progress = [];
+  const planning = [];
+  const painting = [];
   let yields = 0;
   try {
-    const sliced = await bakeMap({
+    const { rendering, sheet } = await bakeMap({
       yieldToBrowser: async () => {
         yields++;
       },
-      onProgress: (fraction) => progress.push(fraction),
+      onProgress: (fraction) => planning.push(fraction),
     });
+    assert.equal(sheet.recorder.fillCount(), 0, "only planned so far");
+    await rendering.paintSheet(null, (fraction) => painting.push(fraction));
     assert.ok(yields > 10, `expected many slices, saw ${yields}`);
-    assert.equal(progress.at(-1), 1);
-    assert.ok(progress.every((value) => value > 0 && value <= 1));
-    assert.ok(
-      progress.every((value, i) => i === 0 || value >= progress[i - 1]),
-    );
+    for (const progress of [planning, painting]) {
+      assert.equal(progress.at(-1), 1);
+      assert.ok(progress.every((value) => value > 0 && value <= 1));
+      assert.ok(
+        progress.every((value, i) => i === 0 || value >= progress[i - 1]),
+      );
+    }
     performance.now = realNow;
     const whole = await bakeMap();
-    assert.deepEqual(
-      sliced.sheet.recorder.coordinates,
-      whole.sheet.recorder.coordinates,
-    );
-    assert.equal(
-      sliced.sheet.recorder.fillCount(),
-      whole.sheet.recorder.fillCount(),
-    );
+    // Compared as one boolean: a diff of a whole sheet exhausts the memory.
+    const drawn = sheet.recorder.coordinates;
+    const expected = whole.sheet.recorder.coordinates;
+    assert.equal(drawn.length, expected.length);
+    assert.ok(drawn.every((value, i) => value === expected[i]));
+    assert.equal(sheet.recorder.fillCount(), whole.sheet.recorder.fillCount());
   } finally {
     performance.now = realNow;
   }
 });
 
-test("a fast device finishes the sliced bake without yielding mid-sheet", async () => {
+test("a fast device finishes the startup bake without yielding mid-sheet", async () => {
   const realNow = performance.now;
   performance.now = () => 0;
   const progress = [];
   let yields = 0;
   try {
-    await bakeMap({
+    const { rendering } = await bakeMap({
       yieldToBrowser: async () => {
         yields++;
       },
       onProgress: (fraction) => progress.push(fraction),
     });
+    // One yield after planning so the page can paint before shadows are built.
+    assert.equal(yields, 1);
+    assert.deepEqual(progress, [1]);
+    await rendering.paintSheet(null, (fraction) => progress.push(fraction));
   } finally {
     performance.now = realNow;
   }
-  // One yield after the sheet so the page can paint before shadows are built.
   assert.equal(yields, 1);
-  assert.deepEqual(progress, [1]);
+  assert.deepEqual(progress, [1, 1]);
+});
+
+const harborView = { x: 900, y: 900, halfWidth: 300, halfHeight: 300 };
+const viewAt = (x, y, half = 300) => ({
+  x,
+  y,
+  halfWidth: half,
+  halfHeight: half,
+});
+
+test("startup paints only the opening view, then the whole sheet lands like a season", async () => {
+  await withRecordingDocument(async (canvases) => {
+    const baker = manualSheetBaker();
+    const game = { day: 1, regionalEconomy: {} };
+    const rendering = await createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game,
+      merchantRoutePaths: [],
+      seasonSheetBaker: baker,
+      yieldToBrowser: async () => {},
+    });
+    const live = canvases[0];
+    let clips = [];
+    live.recorder.context.rect = (...rect) => clips.push(rect);
+    // The saved voyage is loaded between planning and painting.
+    game.day = 25;
+    await rendering.paintSheet(harborView);
+    assert.deepEqual(clips[0], [600, 600, 600, 600], "clipped to the view");
+    const opening = live.recorder.fillCount();
+
+    const copies = [];
+    live.recorder.context.drawImage = (image) => copies.push(image);
+    const budget = { budgetMs: 4 };
+    assert.equal(rendering.updateSeason(25, budget), false);
+    assert.equal(baker.requests[0].day, 25, "the saved day's season");
+    const sheet = workerSheet();
+    baker.requests[0].resolve(sheet);
+    await settle();
+    assert.equal(rendering.updateSeason(25, budget), true);
+    assert.ok(copies.at(-1) === sheet);
+    assert.equal(sheet.closed, 1);
+    assert.equal(rendering.updateSeason(25, budget), false, "whole now");
+    assert.equal(baker.requests.length, 1);
+
+    // With the sheet whole there is nothing left to extend.
+    clips = [];
+    const far = viewAt(3000, 1600);
+    assert.equal(
+      rendering.extendSheet({ visible: far, near: far, ahead: [], ...budget }),
+      false,
+    );
+    assert.deepEqual(clips, []);
+    rendering.bakeSheet(25);
+    assert.ok(live.recorder.fillCount() - opening > opening);
+  });
+});
+
+test("the partly painted sheet is extended ahead of the ship, or at once if it is late", async () => {
+  await withRecordingDocument(async (canvases) => {
+    const rendering = await createMapRendering({
+      WORLD: { w: 4800, h: 3200 },
+      game: { day: 1, regionalEconomy: {} },
+      merchantRoutePaths: [],
+      seasonSheetBaker: manualSheetBaker(),
+      yieldToBrowser: async () => {},
+    });
+    const context = canvases[0].recorder.context;
+    let clips = [];
+    let depth = 0;
+    context.rect = (...rect) => clips.push(rect);
+    context.save = () => depth++;
+    context.restore = () => depth--;
+    await rendering.paintSheet(harborView);
+    clips = [];
+    const inside = viewAt(900, 900, 200);
+    assert.equal(
+      rendering.extendSheet({
+        visible: inside,
+        near: harborView,
+        ahead: [viewAt(1500, 900)],
+        budgetMs: 0,
+      }),
+      false,
+      "nothing near is missing yet",
+    );
+    assert.deepEqual(clips, []);
+
+    // Sailing east brings the edge near: only the unpainted strips are drawn.
+    const east = {
+      visible: viewAt(950, 900, 200),
+      near: viewAt(950, 900),
+      ahead: [viewAt(1100, 900)],
+      budgetMs: 0,
+    };
+    let calls = 1;
+    assert.equal(rendering.extendSheet(east), false);
+    assert.deepEqual(clips.slice(0, 2), [
+      [1200, 600, 50, 600],
+      [1250, 600, 150, 600],
+    ]);
+    assert.ok(depth > 0, "still clipped between calls");
+    while (depth > 0) {
+      assert.equal(rendering.extendSheet(east), false);
+      calls++;
+    }
+    assert.ok(calls > 20, `spread over frames (${calls})`);
+    clips = [];
+    assert.equal(rendering.extendSheet(east), false);
+    assert.deepEqual(clips, [], "that stretch is painted");
+
+    // A view that is already out of the painted waters is painted at once.
+    const lost = viewAt(4700, 2400);
+    const jump = { visible: lost, near: lost, ahead: [], budgetMs: 0 };
+    assert.equal(rendering.extendSheet(jump), true);
+    assert.equal(depth, 0);
+    assert.equal(rendering.extendSheet(jump), false);
+
+    // The whole sheet can arrive with an extension half painted.
+    const next = viewAt(2600, 1600);
+    rendering.extendSheet({
+      visible: inside,
+      near: next,
+      ahead: [],
+      budgetMs: 0,
+    });
+    assert.ok(depth > 0);
+    assert.equal(rendering.updateSeason(1), true);
+    assert.equal(depth, 0, "its clip is released before the sheet is painted");
+  });
 });
 
 // Records fillRect calls with the fill style in force, plus pattern requests.
