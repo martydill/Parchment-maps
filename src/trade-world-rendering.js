@@ -20,6 +20,9 @@ import { vesselBioluminescence } from "./core/bioluminescence.js";
 import { placeCaption } from "./core/label-layout.js";
 import { MAP_TILT_COS } from "./core/projection.js";
 
+// The least time between two repaints of harbor plates whose light changed.
+const PLATE_INTERVAL_MS = 66;
+
 export function createTradeWorldRendering(ctx) {
   const {
     WORLD,
@@ -56,6 +59,7 @@ export function createTradeWorldRendering(ctx) {
     wrappedDistance,
   } = ctx;
   let offshoreFleetDay;
+  let platesDrawnAt = -Infinity;
 
   // A caption written at world (x, y) and `dy` screen pixels from it: a
   // screen box centred on it, `width` wide, for clearing port names.
@@ -108,9 +112,18 @@ export function createTradeWorldRendering(ctx) {
     return offsets[boxes.indexOf(box)];
   }
 
+  // Harbor plates to repaint this frame: one every PLATE_INTERVAL_MS, however
+  // fast frames arrive, and never more than one a frame. A dusk or a building
+  // storm changes the light many times a second for every harbor in view.
+  function plateBudget(time) {
+    const elapsed = time - platesDrawnAt;
+    platesDrawnAt = time;
+    return elapsed > 0 ? Math.min(1, elapsed / PLATE_INTERVAL_MS) : 1;
+  }
+
   function drawDynamicTradeWorld(c, z, time, lighting) {
     frameCaptions = [];
-    chartPortArt.beginFrame(1);
+    chartPortArt.beginFrame(plateBudget(time));
     c.save();
     const seasonDay = session.debugSeasonDay ?? game.day;
     if (offshoreFleetDay !== seasonDay) {
@@ -367,6 +380,7 @@ export function createTradeWorldRendering(ctx) {
         roughness: getInterpolatedWeather().roughness,
         windAngle: game.windAngle,
         windStrength: game.windStrength,
+        detail: view.graphics.detail,
         reducedMotion: reducedMotion.matches,
         lighting,
         bioluminescence: vesselBioluminescence(
@@ -435,6 +449,7 @@ export function createTradeWorldRendering(ctx) {
           roughness: currentWeather().roughness,
           windAngle: game.windAngle,
           windStrength: game.windStrength,
+          detail: view.graphics.detail,
           reducedMotion: reducedMotion.matches,
           lighting,
           bioluminescence: vesselBioluminescence(
@@ -485,6 +500,7 @@ export function createTradeWorldRendering(ctx) {
         roughness: getInterpolatedWeather().roughness,
         windAngle: game.windAngle,
         windStrength: game.windStrength,
+        detail: view.graphics.detail,
         reducedMotion: reducedMotion.matches,
         lighting,
         worldWidth: WORLD.w,

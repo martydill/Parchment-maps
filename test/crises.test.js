@@ -170,6 +170,9 @@ test("crisis modifiers distinguish warning, emergency, and both aftermaths", () 
   );
   assert.equal(crisisAtPort(ignored, PORT_NAMES.velquorin).length, 1);
   assert.equal(crisisAtPort(ignored, PORT_NAMES.orvessaQuay).length, 0);
+  // Damaged saves read as no crisis.
+  for (const damaged of [null, {}, { arcs: { loomUnrest: 5 } }])
+    assert.deepEqual(crisisAtPort(damaged, PORT_NAMES.velquorin), []);
 });
 
 test("aftermath permanently changes bounded regional conditions", () => {

@@ -228,12 +228,14 @@ export function createUnderwaterRendering({
 }) {
   const sites = planUnderwaterSites(WORLD, lands, shoals);
   const plates = new Map();
-  // The veil ripples slowly, so a cached caller repaints the strips at 30 Hz
-  // into one padded image that pans with the chart, in its own lane,
-  // opposite the sea surface at 60 Hz (see RENDER_LANES).
+  // The veil ripples slowly: at 15 Hz refraction moves a strip by under a
+  // tenth of a world unit between repaints. A cached caller repaints the
+  // strips, hundreds of image draws, at that rate into one padded image that
+  // pans with the chart, in its own lane, opposite the sea surface at 60 Hz
+  // (see RENDER_LANES).
   const cache = createWorldLayerCache({ padding: 96 });
   const cadence = createRenderCadence(
-    1000 / 30,
+    1000 / 15,
     Infinity,
     RENDER_LANES.underwater,
   );
@@ -329,7 +331,7 @@ export function createUnderwaterRendering({
     c.restore();
   }
   return {
-    // `cached` composites a 30 Hz image (it needs the world transform and a
+    // `cached` composites a 15 Hz image (it needs the world transform and a
     // render `tick`); otherwise every strip is drawn directly.
     draw(c, options) {
       if (!options.cached) return paint(c, options);

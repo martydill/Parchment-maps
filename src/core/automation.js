@@ -87,7 +87,7 @@ export function createAutomationSession(options, adapter) {
     record(result.ok ? action.type : "rejected", { action, result });
     return structuredClone(result);
   };
-  const step = (frames = 1) => {
+  const advance = (frames) => {
     if (!Number.isInteger(frames) || frames < 1 || frames > 1800)
       throw new RangeError("frames must be an integer from 1 to 1800");
     if (error) throw new Error(error);
@@ -106,6 +106,9 @@ export function createAutomationSession(options, adapter) {
       record("error", error);
       throw cause;
     }
+  };
+  const step = (frames = 1) => {
+    advance(frames);
     return snapshot();
   };
   return Object.freeze({
@@ -140,7 +143,8 @@ export function createAutomationSession(options, adapter) {
       const frames = Math.floor((accumulator + 1e-9) / AUTOMATION_DT);
       if (frames) {
         accumulator -= frames * AUTOMATION_DT;
-        step(frames);
+        // Nobody reads the state here, so it is not copied every tick.
+        advance(frames);
       }
     },
   });

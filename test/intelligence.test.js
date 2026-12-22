@@ -55,6 +55,36 @@ test("bestTradeOpportunity compares executable prices across distinct ports", ()
   );
 });
 
+test("bestTradeOpportunity quotes each port once per good and keeps the first of equal trades", () => {
+  const ports = ["A", "B", "C", "D"].map((name) => ({ name }));
+  const quotes = [];
+  const quote = (side, value) => (port, good) => {
+    quotes.push(`${side}:${port.name}:${good}`);
+    return value;
+  };
+  assert.deepEqual(
+    bestTradeOpportunity(
+      ["tea", "silk"],
+      ports,
+      quote("buy", 5),
+      quote("sell", 9),
+    ),
+    { key: "tea", buy: "A", sell: "B", margin: 4 },
+  );
+  assert.equal(quotes.length, 16);
+  assert.equal(new Set(quotes).size, 16);
+  // A lone port has nowhere to sell.
+  assert.equal(
+    bestTradeOpportunity(
+      ["tea"],
+      [ports[0]],
+      quote("buy", 1),
+      quote("sell", 9),
+    ),
+    null,
+  );
+});
+
 test("intelligence report helpers describe every report type", () => {
   assert.equal(
     intelEffectText({ type: "forecast", affectedPort: PORT_NAMES.orvessaQuay }),

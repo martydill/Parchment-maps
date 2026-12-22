@@ -133,6 +133,20 @@ test("real-time playback accumulates fixed ticks and drops paused elapsed time",
   assert.equal(fast.snapshot().ticks, 30);
 });
 
+test("playback copies the game state only when someone asks for it", () => {
+  let observed = 0;
+  const { api } = session("demo", {
+    observe: () => {
+      observed++;
+      return {};
+    },
+  });
+  for (let index = 0; index < 5; index++) api.frame(AUTOMATION_DT);
+  assert.equal(observed, 0);
+  assert.equal(api.step().ticks, 6);
+  assert.equal(observed, 1);
+});
+
 test("policies, commands, snapshots, and bounded events support research agents", () => {
   const { api } = session("step", { decide: () => ({ type: "move" }) });
   api.step(2);

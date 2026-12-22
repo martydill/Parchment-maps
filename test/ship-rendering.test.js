@@ -128,6 +128,37 @@ test("each merchant vessel class draws a detailed projected model", () => {
   }
 });
 
+test("lower graphics detail leaves the seams off other vessels' sails only", () => {
+  const stitching = new Set(["rgba(104,81,48,.32)", "rgba(255,243,207,.65)"]);
+  const seams = (calls) =>
+    calls.filter(
+      ([method, value]) => method === "fillStyle" && stitching.has(value),
+    ).length;
+  const merchant = (detail) => {
+    const context = canvasContext();
+    drawMerchantShip(
+      context,
+      { x: 0, y: 0, angle: 0.7, vesselClass: "brig", idNum: 3 },
+      1,
+      0,
+      { reducedMotion: true, detail },
+    );
+    return context.calls;
+  };
+  const full = merchant(undefined);
+  assert.ok(seams(full) > 0);
+  assert.deepEqual(merchant(1), full, "High draws every seam");
+  const plain = merchant(0.75);
+  assert.equal(seams(plain), 0);
+  assert.ok(plain.length < full.length);
+  const player = canvasContext();
+  drawShip(player, 0, 0, 0.7, 0, 0.4, "brig", 1, {
+    reducedMotion: true,
+    detail: 0.6,
+  });
+  assert.ok(seams(player.calls) > 0, "the captain's own ship keeps them");
+});
+
 test("warm hull geometry saves work, preserves timber variants, and survives eviction", () => {
   const merchant = {
     x: 10,

@@ -9,13 +9,17 @@ export function upcomingEvents(events, day, days = watchesToDays(9)) {
     .sort((left, right) => left.startDay - right.startDay);
 }
 
+// Each port is quoted once per good, not once per pair of ports: a quote reads
+// the port's events, wars, crises, and laws, and harbor screens ask often.
 export function bestTradeOpportunity(goodKeys, ports, buyPrice, sellPrice) {
   let best = null;
   for (const key of goodKeys) {
-    for (const buy of ports) {
-      for (const sell of ports) {
+    const buyQuotes = ports.map((port) => buyPrice(port, key));
+    const sellQuotes = ports.map((port) => sellPrice(port, key));
+    for (const [from, buy] of ports.entries()) {
+      for (const [to, sell] of ports.entries()) {
         if (buy === sell) continue;
-        const margin = sellPrice(sell, key) - buyPrice(buy, key);
+        const margin = sellQuotes[to] - buyQuotes[from];
         if (!best || margin > best.margin) {
           best = { key, buy: buy.name, sell: sell.name, margin };
         }

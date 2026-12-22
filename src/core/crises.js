@@ -148,43 +148,51 @@ export function createCrisisState() {
     arcs: Object.fromEntries(
       Object.entries(CRISIS_TEMPLATES).map(([id, template]) => [
         id,
-        {
-          id,
-          phase: "dormant",
-          startDay: template.startDay,
-          activeDay: null,
-          endDay: null,
-          outcome: null,
-        },
+        createArc(id, template),
       ]),
     ),
+  };
+}
+
+function createArc(id, template) {
+  return {
+    id,
+    phase: "dormant",
+    startDay: template.startDay,
+    activeDay: null,
+    endDay: null,
+    outcome: null,
   };
 }
 
 export function normalizeCrisisState(value) {
   const normalized = createCrisisState();
   if (!value || typeof value !== "object") return normalized;
-  for (const [id, fresh] of Object.entries(normalized.arcs)) {
-    const saved = value.arcs?.[id];
-    if (!saved || typeof saved !== "object") continue;
-    const phase = ["dormant", "warning", "active", "aftermath"].includes(
-      saved.phase,
-    )
-      ? saved.phase
-      : fresh.phase;
-    fresh.phase = phase;
-    fresh.startDay = Math.max(
-      1,
-      Math.floor(Number(saved.startDay ?? fresh.startDay)),
-    );
-    fresh.activeDay = finiteDay(saved.activeDay);
-    fresh.endDay = finiteDay(saved.endDay);
-    fresh.outcome =
-      phase === "aftermath" && ["resolved", "ignored"].includes(saved.outcome)
-        ? saved.outcome
-        : null;
-  }
+  for (const id of Object.keys(normalized.arcs))
+    normalized.arcs[id] = normalizeArc(id, value.arcs?.[id]);
   return normalized;
+}
+
+function normalizeArc(id, saved) {
+  const fresh = createArc(id, CRISIS_TEMPLATES[id]);
+  if (!saved || typeof saved !== "object") return fresh;
+  const phase = ["dormant", "warning", "active", "aftermath"].includes(
+    saved.phase,
+  )
+    ? saved.phase
+    : fresh.phase;
+  fresh.phase = phase;
+  fresh.startDay = Math.max(
+    1,
+    Math.floor(Number(saved.startDay ?? fresh.startDay)),
+  );
+  fresh.activeDay = finiteDay(saved.activeDay);
+  fresh.endDay = finiteDay(saved.endDay);
+  fresh.outcome =
+    phase === "aftermath" && ["resolved", "ignored"].includes(saved.outcome)
+      ? saved.outcome
+      : null;
+  return fresh;
 }
 
 function finiteDay(value) {
@@ -320,14 +328,16 @@ export function interveneInCrisisWithCargo(state, id, cargoLots, day) {
   };
 }
 
+// Every market quote and harbor beacon asks this, so only the crises that
+// name the port are normalized.
 export function crisisAtPort(state, portName) {
-  const normalized = normalizeCrisisState(state);
-  return Object.values(normalized.arcs)
-    .filter(
-      (arc) =>
-        arc.phase !== "dormant" && CRISIS_TEMPLATES[arc.id].port === portName,
-    )
-    .map((arc) => ({ ...arc, template: CRISIS_TEMPLATES[arc.id] }));
+  const crises = [];
+  for (const [id, template] of Object.entries(CRISIS_TEMPLATES)) {
+    if (template.port !== portName) continue;
+    const arc = normalizeArc(id, state?.arcs?.[id]);
+    if (arc.phase !== "dormant") crises.push({ ...arc, template });
+  }
+  return crises;
 }
 
 export function crisisEconomyModifiers(state, portName, good) {
