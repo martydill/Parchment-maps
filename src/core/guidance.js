@@ -228,8 +228,9 @@ export function voyageWarnings(operations, estimate, contracts = []) {
     );
   }
   if (operations.provisions < estimate.provisionsNeeded) {
+    const shortage = estimate.provisionsNeeded - operations.provisions;
     warnings.push(
-      `Load ${estimate.provisionsNeeded - operations.provisions} more provisions.`,
+      `Load ${shortage} more provision${shortage === 1 ? "" : "s"}.`,
     );
   }
   if (operations.condition < 55) {

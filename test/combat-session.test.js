@@ -167,7 +167,7 @@ test("a repelled boarding is logged, honored and counted toward legacies", () =>
   });
   assert.equal(world.game.coins, 460);
   assert.equal(world.game.legacyProgress.piratesRepelled, 1);
-  assert.equal(world.game.news[0].title, "Sea encounter: repelled");
+  assert.equal(world.game.news[0].title, "Sea encounter: Raider repelled");
   assert.match(world.game.news[0].body, /Prize salvage yielded 60 crowns/);
   assert.equal(world.session.pendingShipwreckCause, null);
   assert.ok(aftermath.gains.some((line) => line.label === "Prize salvage"));
@@ -204,6 +204,26 @@ test("a surrender may cost the cargo raiders want, or find the hold bare", () =>
   assert.ok(aftermath.losses.length > 0);
   world.applyCombatResult("surrender", lost);
   assert.match(world.game.news[0].body, /nothing in the hold worth taking/);
+
+  // A roll that spares the cargo must not claim the hold was bare.
+  world.game.cargoLots = [lot("y", key, 25)];
+  world.applyCombatResult("surrender", { ...lost, cargoLossRisk: 1e-9 });
+  assert.equal(world.game.cargoLots.length, 1);
+  assert.match(world.game.news[0].body, /left the cargo in the hold untouched/);
+  assert.doesNotMatch(world.game.news[0].body, /nothing in the hold/);
+});
+
+test("the news names an encounter's outcome in words", () => {
+  const world = engaged();
+  world.applyCombatResult("fight", {
+    outcome: "drivenOff",
+    description: "She fled.",
+    componentDamage: {},
+    moraleChange: 0,
+    coinsLost: 0,
+    victory: true,
+  });
+  assert.equal(world.game.news[0].title, "Sea encounter: Drove off a raider");
 });
 
 test("a hull holed in the fight leaves a wreck pending", () => {

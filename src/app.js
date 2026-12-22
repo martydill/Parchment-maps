@@ -13,7 +13,7 @@ import { createSettingsMenu } from "./ui/settings-menu.js";
 import { createDebugMenu } from "./ui/debug-menu.js";
 import { createDebugScenarios } from "./game/debug-scenarios.js";
 import { readStoredSave, restoreGame } from "./game/save-game.js";
-import { createUnderway, MAP_MARGIN } from "./game/underway.js";
+import { createUnderway, harborOnResume, MAP_MARGIN } from "./game/underway.js";
 import {
   bakeMerchantLanes,
   buildNavigation,
@@ -1103,7 +1103,6 @@ const {
   portVoyageEstimate,
   renderPortSystems,
   revealContractDestination,
-  routeDistanceBetween,
   saveGameState,
   scenario,
   session,
@@ -1792,10 +1791,10 @@ function beginGame() {
 }
 
 function resumeSavedVoyage() {
-  session.nearPort =
-    ports.find(
-      (port) => wrappedDistance(ship.x, ship.y, port.x, port.y) < 95,
-    ) || null;
+  session.nearPort = harborOnResume(ports, ship, {
+    dockedPortName: game.dockedPortName,
+    distance: (a, b) => wrappedDistance(a.x, a.y, b.x, b.y),
+  });
   revealStartedGame({
     message: "Voyage restored from this browser.",
   });

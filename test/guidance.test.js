@@ -338,6 +338,16 @@ test("voyageWarnings explains readiness failures and clears safe voyages", () =>
   );
 });
 
+test("voyageWarnings asks for a single missing provision in the singular", () => {
+  assert.deepEqual(
+    voyageWarnings(
+      { provisions: 3, condition: 90, morale: 80, wagesDueDay: 8 },
+      { provisionsNeeded: 4, arrivalDay: 3 },
+    ),
+    ["Load 1 more provision."],
+  );
+});
+
 test("voyageWarnings flags commissions the passage may reach too late", () => {
   const ready = { provisions: 10, condition: 90, morale: 80, wagesDueDay: 20 };
   const contracts = [

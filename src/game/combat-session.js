@@ -17,7 +17,7 @@ import { combatAftermath } from "../core/combat-aftermath.js";
 import { formatCrowns } from "../core/economy.js";
 import { goods } from "../world-data.js";
 import { isFoundering } from "../core/shipwreck.js";
-import { recordBattle } from "../core/ship-identity.js";
+import { battleTitle, recordBattle } from "../core/ship-identity.js";
 import { recordVoyageEntry } from "../core/voyage-ledger.js";
 import { syncCargoCounts } from "../core/cargo.js";
 import { crewVoyageModifiers, woundCrewInBattle } from "../core/crew.js";
@@ -259,7 +259,9 @@ export function createCombatSession(ctx) {
     }
     // Striking the colors with cargo aboard risks a share of it; say which.
     if (action === "surrender" && result.cargoLossRisk && !cargoSeized)
-      cargoText = " They found nothing in the hold worth taking.";
+      cargoText = game.cargoLots.length
+        ? " They left the cargo in the hold untouched."
+        : " They found nothing in the hold worth taking.";
     // Hands lost in a duel's fighting are wounded, not just disheartened.
     const wounds = woundCrewInBattle(
       game.operations.crew,
@@ -281,7 +283,7 @@ export function createCombatSession(ctx) {
       }),
     );
     addNews(
-      `Sea encounter: ${result.outcome}`,
+      `Sea encounter: ${battleTitle(result.outcome)}`,
       `${result.description}${cargoText}${result.prizeValue ? ` Prize salvage yielded ${result.prizeValue} crowns.` : ""}`,
     );
     session.pendingShipwreckCause = isFoundering(game.operations)

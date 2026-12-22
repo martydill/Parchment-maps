@@ -215,7 +215,10 @@ test("striking the colors settles the duel as a surrender", () => {
   assert.equal(world.game.seaRaid.duel, null);
   assert.equal(tally, " Your guns never fired.");
   assert.ok(aftermath.title);
-  assert.equal(world.game.news[0].title, "Sea encounter: surrendered");
+  assert.equal(
+    world.game.news[0].title,
+    "Sea encounter: Struck colors to raiders",
+  );
   assert.deepEqual(world.broadsideEffects(), []);
 });
 

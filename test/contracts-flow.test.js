@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { surveyMatchingSites } from "../src/core/contracts.js";
+import {
+  commissionReward,
+  surveyMatchingSites,
+} from "../src/core/contracts.js";
 import { discoverySites, explorationSites, ports } from "../src/world-data.js";
 import { getTestWorld } from "./helpers/test-world.js";
 
@@ -51,6 +54,31 @@ test("a port offers commissions once a day, with fresh voyage estimates", () => 
     world.portVoyageEstimate(port, portNamed(offer.destination)).days,
   );
   assert.ok(offers.some((candidate) => candidate.kind === "survey"));
+});
+
+test("a delivery is paid for the passage quoted, not the merchant lane", () => {
+  let lanesApart = 0;
+  for (const port of ports) {
+    const world = getTestWorld();
+    for (const offer of world.ensureContractOffers(port)) {
+      if (!offer.destination) continue;
+      const destination = portNamed(offer.destination);
+      const { distance } = world.portVoyageEstimate(port, destination);
+      const lane = world.routeDistanceBetween(port.name, offer.destination);
+      if (lane > distance * 1.5) lanesApart += 1;
+      assert.equal(
+        offer.reward,
+        commissionReward({
+          distance,
+          cargoUnits: offer.cargoUnits,
+          courier: offer.urgent,
+          perishable: offer.perishable,
+        }),
+        `${port.name} to ${offer.destination}`,
+      );
+    }
+  }
+  assert.ok(lanesApart > 0, "some lanes are much longer than the passage");
 });
 
 test("accepting a commission sets its deadline, plots a course and saves", () => {

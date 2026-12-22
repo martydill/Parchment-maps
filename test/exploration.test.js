@@ -624,6 +624,25 @@ test("artifact omens always follow successful ruin discoveries", () => {
   assert.ok(omen.triggerDay > 9);
 });
 
+test("injured hands are named by their role, one or several", () => {
+  const summaries = new Set();
+  for (const injuries of [1, 2])
+    for (let id = 1; id <= 40; id++) {
+      const [event] = resolveExpeditionAftermath({
+        site: { id: "cove", name: "the cove" },
+        approach: "standard",
+        record: { id, completedDay: 2, injuries },
+      });
+      summaries.add(event.summary);
+    }
+  assert.deepEqual([...summaries].sort(), [
+    "1 deck hand needs treatment after the cove.",
+    "1 marine needs treatment after the cove.",
+    "2 deck hands need treatment after the cove.",
+    "2 marines need treatment after the cove.",
+  ]);
+});
+
 test("aftermath resolver covers fallback text and alternate branch conditions", () => {
   const injuryEvents = resolveExpeditionAftermath({
     site: { id: "fallback-site" },
@@ -642,7 +661,7 @@ test("aftermath resolver covers fallback text and alternate branch conditions", 
   const treatment = injuryEvents.find(
     (event) => event.type === "crew-treatment",
   );
-  assert.match(treatment.summary, /hand needs treatment/);
+  assert.match(treatment.summary, /^1 (deck hand|marine) needs treatment/);
   // Treatment is due within five watches: by the end of the next day.
   assert.equal(treatment.dueDay, 1);
   assert.equal(

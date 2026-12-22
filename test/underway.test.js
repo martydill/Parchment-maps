@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DOCK_RADIUS,
+  harborOnResume,
   EDGE_RECOVERY_ZONE,
   MAP_MARGIN,
   steer,
@@ -320,6 +321,24 @@ test("drifting slowly into a harbor's roads moors her there", () => {
   world.advance(0.016);
   assert.equal(world.session.nearPort, port);
   assert.equal(world.ship.anchored, true);
+});
+
+test("a restored ship is found in the harbor she was docked at", () => {
+  const world = getTestWorld();
+  const distance = (a, b) => world.wrappedDistance(a.x, a.y, b.x, b.y);
+  const port = { name: "Quay", x: 10, y: 500 };
+  const other = { name: "Other", x: 10, y: 600 };
+  const harbors = [port, other];
+  const at = (x, y, dockedPortName) =>
+    harborOnResume(harbors, { x, y }, { dockedPortName, distance });
+  // Coasted to just inside the release radius, west across the map seam.
+  assert.equal(at(world.WORLD.w + 10 - 95.3, 500, "Quay"), port);
+  assert.equal(at(10 - 103.9, 500, "Quay"), port);
+  assert.equal(at(10 - 104.1, 500, "Quay"), null);
+  // Docked at one harbor while drifted nearer to its neighbor.
+  assert.equal(at(10, 560, "Quay"), port);
+  assert.equal(at(10, 560, null), other);
+  assert.equal(at(10, 560, "Lost harbor"), other);
 });
 
 test("a slow ship by an expedition site or a find can act on it", () => {

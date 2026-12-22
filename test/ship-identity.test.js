@@ -259,6 +259,21 @@ test("battles count victories, scars, and near-foundering", () => {
   assert.equal(identity.record.lowestHull, 20);
 });
 
+test("breaking away from a fight counts as outrunning the raider", () => {
+  const identity = createShipIdentity();
+  recordBattle(identity, { day: 1, outcome: "caught" });
+  assert.equal(identity.record.raidersEvaded, 0);
+  recordBattle(identity, { day: 2, outcome: "escaped" });
+  recordRaiderEvaded(identity, { day: 3 });
+  const awarded = recordBattle(identity, { day: 4, outcome: "escaped" });
+  assert.equal(identity.record.raidersEvaded, 3);
+  assert.equal(identity.record.battlesWon, 0);
+  assert.deepEqual(
+    awarded.map((honor) => honor.id),
+    ["swift-streamer"],
+  );
+});
+
 test("evasions, storms, landfalls, and discoveries fill the log", () => {
   const identity = createShipIdentity();
   for (let day = 1; day <= 3; day++) recordRaiderEvaded(identity, { day });
